@@ -295,7 +295,7 @@ void main() {
   );
 
   test(
-    'resume/recheck immediately hides revoked supplier membership',
+    'background recheck preserves the screen until server confirms revocation',
     () async {
       final clerk = FakeClerk();
       var revoked = false;
@@ -317,8 +317,8 @@ void main() {
       await until(controller, SupplierAccessStage.authorized);
       revoked = true;
       final check = controller.refresh();
-      expect(controller.activeSupplier, isNull);
-      expect(controller.stage, SupplierAccessStage.checking);
+      expect(controller.activeSupplier!.supplierId, idA);
+      expect(controller.stage, SupplierAccessStage.authorized);
       pending.complete(me([]));
       await check;
       expect(controller.stage, SupplierAccessStage.noSupplier);

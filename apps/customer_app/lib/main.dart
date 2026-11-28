@@ -28,7 +28,7 @@ const bool kBuildtoOfflineDemo = bool.fromEnvironment('BUILDTO_OFFLINE_DEMO', de
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   if (const bool.fromEnvironment('BUILDTO_CUSTOMER_V21', defaultValue: true)) {
-    runApp(const SplyzoStartup(child: SplyzoCustomerApp()));
+    runApp(const SplyzoStartup(waitForReady: true, child: SplyzoCustomerApp()));
     return;
   }
   // Push is an addition: the real Firebase layer starts after the first frame (AuthGate) and

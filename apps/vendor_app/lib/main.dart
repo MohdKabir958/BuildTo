@@ -31,7 +31,7 @@ void main() {
   // are required; no legacy session, restaurant push, kitchen queue or socket
   // starts in this mode. Missing configuration fails closed inside the gate.
   if (const bool.fromEnvironment('BUILDTO_SUPPLIER_V21', defaultValue: false)) {
-    runApp(const SplyzoStartup(child: BuildToSupplierV21App()));
+    runApp(const SplyzoStartup(waitForReady: true, child: BuildToSupplierV21App()));
     return;
   }
   // Explicit isolated S01 preview only. No legacy restaurant auth, socket, push

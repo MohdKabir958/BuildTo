@@ -1,9 +1,9 @@
 package site.kraveo.vendor
 
-import io.flutter.embedding.android.FlutterActivity
+import com.grozo.clerk.SplyzoFlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 
-class MainActivity : FlutterActivity() {
+class MainActivity : SplyzoFlutterActivity() {
     private var clerkBridge: com.grozo.clerk.GrozoClerkBridge? = null
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)

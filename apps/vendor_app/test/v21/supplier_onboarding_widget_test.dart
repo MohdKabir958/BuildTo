@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +10,7 @@ import 'package:vendor_app/v21/api/supplier_v21_api.dart';
 import 'package:vendor_app/v21/auth/supplier_auth_controller.dart';
 import 'package:vendor_app/v21/auth/supplier_auth_gate.dart';
 import 'package:vendor_app/v21/auth/supplier_clerk_port.dart';
+import 'package:vendor_app/v21/onboarding/supplier_application_models.dart';
 
 const supplierId = '123e4567-e89b-12d3-a456-426614174000';
 Map<String, Object?> summary({String approval = 'PENDING'}) => {
@@ -124,10 +126,12 @@ void main() {
         const Size(393, 852));
     await tester.tap(find.text('Sign in to my account'));
     await tester.pumpAndSettle();
-    expect(find.text('Your account is in review'), findsOneWidget);
-    await tester.tap(find.text('Open supplier applications'));
+    expect(find.text('Your account is in review'), findsNothing);
+    expect(find.text('Become a Splyzo supplier'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Start application'), 250,
+        scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('Start application'));
     await tester.pumpAndSettle();
-    expect(find.text('Grow with Splyzo'), findsOneWidget);
     expect(find.text('Your business'), findsOneWidget);
     Finder field(String label) =>
         find.byKey(ValueKey('supplier-registration-$label'));
@@ -140,6 +144,11 @@ void main() {
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
     expect(find.text('GST & contact'), findsOneWidget);
+    await tester
+        .tap(find.byType(DropdownButtonFormField<SupplierGstRegistration>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Registered for GST').last);
+    await tester.pumpAndSettle();
     await tester.enterText(field('15-character GSTIN'), '36ABCDE1234F1Z5');
     tester.testTextInput.hide();
     await tester.ensureVisible(find.text('Continue'));
@@ -166,7 +175,7 @@ void main() {
     expect(posted, 1);
     expect(find.text('Application progress'), findsOneWidget);
     expect(find.text('Pending review'), findsOneWidget);
-    expect(find.text('Document checklist'), findsOneWidget);
+    expect(find.text('Your documents'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -195,7 +204,9 @@ void main() {
         const Size(320, 800));
     await tester.tap(find.text('Sign in to my account'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Open supplier applications'));
+    await tester.scrollUntilVisible(find.text('Start application'), 250,
+        scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('Start application'));
     await tester.pumpAndSettle();
     expect(find.text('Your business'), findsOneWidget);
     expect(find.text('Approved'), findsNothing);
@@ -253,12 +264,157 @@ void main() {
         const Size(393, 852));
     await tester.tap(find.text('Sign in to my account'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Open supplier applications'));
-    await tester.pumpAndSettle();
     expect(find.text('Supplier registration'), findsNothing);
     expect(find.text('Home'), findsOneWidget);
     expect(find.text('Catalog'), findsOneWidget);
     expect(find.text('Verified'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets(
+      'form and current step survive notifications, app switch, and refresh',
+      (tester) async {
+    final clerk = ClerkFixture();
+    var reads = 0;
+    Completer<http.Response>? pendingCheck;
+    final controller = SupplierAuthController(
+        clerk: clerk,
+        api: SupplierV21Api(
+          origin: Uri.parse('https://buildto-v21-staging.onrender.com'),
+          token: () => clerk.token(),
+          httpClient: MockClient((request) async {
+            if (request.url.path == '/api/v2/me') {
+              reads++;
+              if (pendingCheck != null) return pendingCheck.future;
+              return http.Response(
+                  '{"data":{"id":"applicant","displayName":"Applicant","suppliers":[]}}',
+                  200);
+            }
+            return http.Response('{"data":[]}', 200);
+          }),
+        ));
+    addTearDown(() {
+      controller.dispose();
+      clerk.identityValue.dispose();
+    });
+    await pumpAt(tester, BuildToSupplierV21App(controller: controller),
+        const Size(393, 852));
+    await tester.tap(find.text('Create a new account'));
+    await tester.pumpAndSettle();
+    expect(find.text('Your account is in review'), findsNothing);
+    await tester.scrollUntilVisible(find.text('Start application'), 250,
+        scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('Start application'));
+    await tester.pumpAndSettle();
+    Finder field(String label) =>
+        find.byKey(ValueKey('supplier-registration-$label'));
+    await tester.enterText(
+        field('Registered legal name'), 'My Materials Company');
+    await tester.enterText(field('Supplier display name'), 'My Materials');
+    tester.testTextInput.hide();
+    await tester.ensureVisible(find.text('Continue'));
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    await tester.enterText(field('Phone (optional)'), '+919876543210');
+    tester.testTextInput.hide();
+    pendingCheck = Completer<http.Response>();
+    final before = reads;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(reads, before + 1, reason: 'Resume checks must be coalesced');
+    expect(find.text('Verifying your supplier account'), findsNothing);
+    expect(find.text('GST & contact'), findsOneWidget);
+    expect(
+        tester
+            .widget<TextFormField>(field('Phone (optional)'))
+            .controller!
+            .text,
+        '+919876543210');
+    pendingCheck.complete(http.Response(
+        '{"data":{"id":"applicant","displayName":"Applicant","suppliers":[]}}',
+        200));
+    await tester.pumpAndSettle();
+    pendingCheck = null;
+    await tester.tap(find.byTooltip('Refresh applications'));
+    await tester.pumpAndSettle();
+    expect(find.text('GST & contact'), findsOneWidget);
+    expect(
+        tester
+            .widget<TextFormField>(field('Phone (optional)'))
+            .controller!
+            .text,
+        '+919876543210');
+    await tester.ensureVisible(find.text('Back'));
+    await tester.tap(find.text('Back'));
+    await tester.pumpAndSettle();
+    expect(
+        tester
+            .widget<TextFormField>(field('Registered legal name'))
+            .controller!
+            .text,
+        'My Materials Company');
+    expect(
+        tester
+            .widget<TextFormField>(field('Supplier display name'))
+            .controller!
+            .text,
+        'My Materials');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'returning pending and rejected applicants see their real application and can apply again',
+      (tester) async {
+    final clerk = ClerkFixture();
+    var approval = 'PENDING';
+    final controller = SupplierAuthController(
+        clerk: clerk,
+        api: SupplierV21Api(
+          origin: Uri.parse('https://buildto-v21-staging.onrender.com'),
+          token: () => clerk.token(),
+          httpClient: MockClient((request) async {
+            if (request.url.path == '/api/v2/me') {
+              return http.Response(
+                  '{"data":{"id":"applicant","displayName":"Applicant","suppliers":[]}}',
+                  200);
+            }
+            final record = summary(approval: approval);
+            return http.Response(
+                jsonEncode({
+                  'data': request.url.path.endsWith(supplierId)
+                      ? {...record, 'documents': []}
+                      : [record]
+                }),
+                200);
+          }),
+        ));
+    addTearDown(() {
+      controller.dispose();
+      clerk.identityValue.dispose();
+    });
+    await pumpAt(tester, BuildToSupplierV21App(controller: controller),
+        const Size(393, 852));
+    await tester.tap(find.text('Sign in to my account'));
+    await tester.pumpAndSettle();
+    expect(find.text('Application progress'), findsOneWidget);
+    expect(find.text('Pending review'), findsOneWidget);
+    approval = 'REJECTED';
+    await tester.tap(find.byTooltip('Refresh applications'));
+    await tester.pumpAndSettle();
+    expect(find.text('Rejected'), findsOneWidget);
+    await tester.scrollUntilVisible(
+        find.text('Submit another application'), 300,
+        scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('Submit another application'));
+    await tester.pumpAndSettle();
+    expect(find.text('Your business'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

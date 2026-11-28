@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:kraveo_ui/kraveo_ui.dart' show GrozoAuthConfig;
+import 'package:kraveo_ui/kraveo_ui.dart'
+    show GrozoAuthConfig, SplyzoStartupBoundary;
 import '../api/supplier_v21_api.dart';
 import '../design/buildto_components.dart';
 import '../design/buildto_theme.dart';
@@ -44,6 +45,8 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
       _navigatorKey = GlobalKey<NavigatorState>();
       if (_navigationSession != controller.sessionKey) {
         _applicationsOpen = false;
+        _returnHomeOnApproval = false;
+        _approvalDepartureStarted = false;
       }
       _navigationSession = controller.sessionKey;
       _navigationScope = scope;
@@ -55,13 +58,16 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
 
   bool _departAfterApproval() {
     final controller = _controller;
-    if (!_returnHomeOnApproval ||
-        _approvalDepartureStarted ||
-        controller == null) {
+    if (_approvalDepartureStarted || controller == null) {
       return false;
     }
     _approvalDepartureStarted = true;
-    unawaited(controller.refresh());
+    _returnHomeOnApproval = true;
+    unawaited(controller.refresh().whenComplete(() {
+      if (mounted && controller.stage != SupplierAccessStage.authorized) {
+        _approvalDepartureStarted = false;
+      }
+    }));
     return true;
   }
 
@@ -112,7 +118,7 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
           controller.stage != SupplierAccessStage.starting &&
           controller.stage != SupplierAccessStage.misconfigured) {
         // Re-evaluate membership and suspension whenever the user returns.
-        unawaited(controller.refresh());
+        unawaited(controller.refresh(background: true));
       }
     }
   }
@@ -126,66 +132,89 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
   }
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-        navigatorKey: _navigatorKey,
-        title: 'Splyzo Supplier',
-        debugShowCheckedModeBanner: false,
-        theme: BuildToTheme.light(),
-        home: _setupFailure == null
-            ? AnimatedBuilder(
-                animation: _controller!,
-                builder: (context, _) {
-                  final controller = _controller!;
-                  final canView = controller.sessionKey != null &&
-                      (controller.stage == SupplierAccessStage.authorized ||
-                          controller.stage == SupplierAccessStage.noSupplier);
-                  final homeReady =
-                      controller.stage == SupplierAccessStage.authorized &&
-                          controller.activeSupplier != null;
-                  if (_applicationsOpen && _returnHomeOnApproval && homeReady) {
-                    _applicationsOpen = false;
-                    _returnHomeOnApproval = false;
-                  }
-                  if (_applicationsOpen && canView) {
-                    return SupplierOnboardingFlow(
-                      key: ValueKey(controller.sessionKey),
-                      controller: controller,
-                      api: controller.applications,
-                      leaveWhenApproved: _returnHomeOnApproval,
-                      onApproved: _departAfterApproval,
-                      onClose: () => setState(() {
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: Listenable.merge([_controller]),
+        builder: (context, _) => SplyzoStartupBoundary(
+          ready: _setupFailure != null ||
+              (_controller!.initialized &&
+                  _controller!.stage != SupplierAccessStage.checking),
+          child: MaterialApp(
+            navigatorKey: _navigatorKey,
+            title: 'Splyzo Supplier',
+            debugShowCheckedModeBanner: false,
+            theme: BuildToTheme.light(),
+            home: _setupFailure == null
+                ? AnimatedBuilder(
+                    animation: _controller!,
+                    builder: (context, _) {
+                      final controller = _controller!;
+                      final canView = controller.sessionKey != null &&
+                          (controller.stage == SupplierAccessStage.authorized ||
+                              controller.stage ==
+                                  SupplierAccessStage.noSupplier);
+                      final homeReady =
+                          controller.stage == SupplierAccessStage.authorized &&
+                              controller.activeSupplier != null;
+                      if (_applicationsOpen &&
+                          _returnHomeOnApproval &&
+                          homeReady) {
                         _applicationsOpen = false;
                         _returnHomeOnApproval = false;
-                        _approvalDepartureStarted = false;
-                      }),
-                    );
-                  }
-                  return _SupplierAccessView(
-                    controller: controller,
-                    openApplications: () => setState(() {
-                      _returnHomeOnApproval =
-                          controller.stage != SupplierAccessStage.authorized;
-                      _approvalDepartureStarted = false;
-                      _applicationsOpen = true;
-                    }),
-                  );
-                },
-              )
-            : _AccessScaffold(
-                title: 'Secure setup required',
-                subtitle: _setupFailure!,
-                icon: Icons.admin_panel_settings_outlined,
-                actions: [
-                  _AccessAction(
-                    'Retry setup',
-                    Icons.refresh_rounded,
-                    () => setState(() {
-                      _setupFailure = null;
-                      _initController();
-                    }),
+                      }
+                      if ((_applicationsOpen ||
+                              controller.stage ==
+                                  SupplierAccessStage.noSupplier) &&
+                          canView) {
+                        return SupplierOnboardingFlow(
+                          key: ValueKey(controller.sessionKey),
+                          controller: controller,
+                          api: controller.applications,
+                          leaveWhenApproved: _returnHomeOnApproval ||
+                              controller.stage ==
+                                  SupplierAccessStage.noSupplier,
+                          onApproved: _departAfterApproval,
+                          onClose: () {
+                            if (controller.stage ==
+                                SupplierAccessStage.noSupplier) {
+                              unawaited(controller.signOut());
+                              return;
+                            }
+                            setState(() {
+                              _applicationsOpen = false;
+                              _returnHomeOnApproval = false;
+                              _approvalDepartureStarted = false;
+                            });
+                          },
+                        );
+                      }
+                      return _SupplierAccessView(
+                        controller: controller,
+                        openApplications: () => setState(() {
+                          _returnHomeOnApproval = controller.stage !=
+                              SupplierAccessStage.authorized;
+                          _approvalDepartureStarted = false;
+                          _applicationsOpen = true;
+                        }),
+                      );
+                    },
+                  )
+                : _AccessScaffold(
+                    title: 'Secure setup required',
+                    subtitle: _setupFailure!,
+                    icon: Icons.admin_panel_settings_outlined,
+                    actions: [
+                      _AccessAction(
+                        'Retry setup',
+                        Icons.refresh_rounded,
+                        () => setState(() {
+                          _setupFailure = null;
+                          _initController();
+                        }),
+                      ),
+                    ],
                   ),
-                ],
-              ),
+          ),
+        ),
       );
 }
 
@@ -231,7 +260,7 @@ class _SupplierAccessView extends StatelessWidget {
     if (stage == SupplierAccessStage.checking) {
       return _AccessScaffold(
         title: 'Verifying your supplier account',
-        subtitle: 'Checking your Clerk session and current Splyzo permissions.',
+        subtitle: 'Checking your account. Please wait.',
         icon: Icons.shield_outlined,
         loading: true,
         actions: [
@@ -249,13 +278,12 @@ class _SupplierAccessView extends StatelessWidget {
     final (title, description, icon) = switch (stage) {
       SupplierAccessStage.signedOut || SupplierAccessStage.starting => (
           'Welcome to Splyzo Supplier',
-          'Already have an account? Sign in. New supplier? Create an '
-              'account to register your business and track approval.',
+          'Sign in to manage your business, or create an account to become a supplier.',
           Icons.storefront_outlined,
         ),
       SupplierAccessStage.noSupplier => (
-          'Your account is in review',
-          'Your registration is awaiting admin approval. Once accepted by Splyzo administration, your supplier workspace will activate immediately.',
+          'Register your business',
+          'Submit your application to get started as a Splyzo supplier.',
           Icons.domain_verification_outlined,
         ),
       SupplierAccessStage.accessDenied => (
@@ -399,19 +427,21 @@ class _AccessScaffold extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
                 children: [
                   const Align(
-                    alignment: Alignment.centerLeft,
+                    alignment: Alignment.center,
                     child: BuildToBrandMark(),
                   ),
                   const SizedBox(height: 32),
-                  Container(
-                    width: 80,
-                    height: 80,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: BuildToPalette.sky,
-                      borderRadius: BorderRadius.circular(23),
+                  Center(
+                    child: Container(
+                      width: 64,
+                      height: 64,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: BuildToPalette.sky,
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: Icon(icon, color: BuildToPalette.navy, size: 32),
                     ),
-                    child: Icon(icon, color: BuildToPalette.navy, size: 42),
                   ),
                   const SizedBox(height: 24),
                   Text(title,
@@ -420,10 +450,7 @@ class _AccessScaffold extends StatelessWidget {
                   Text(subtitle, style: Theme.of(context).textTheme.bodyMedium),
                   if (email != null && email!.isNotEmpty) ...[
                     const SizedBox(height: 14),
-                    Text(
-                      'Clerk account: ${email!}',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
+                    Text(email!, style: Theme.of(context).textTheme.bodySmall),
                   ],
                   if (message != null && message!.isNotEmpty) ...[
                     const SizedBox(height: 20),

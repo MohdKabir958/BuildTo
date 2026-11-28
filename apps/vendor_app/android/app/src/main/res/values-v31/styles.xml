@@ -4,5 +4,7 @@
     <item name="android:windowSplashScreenBackground">@color/banner_startup_background</item>
     <item name="android:windowSplashScreenAnimatedIcon">@drawable/banner_startup_no_icon</item>
     <item name="android:windowBackground">@drawable/launch_background</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
   </style>
 </resources>

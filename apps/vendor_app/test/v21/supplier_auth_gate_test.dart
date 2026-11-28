@@ -303,4 +303,35 @@ void main() {
       }
     },
   );
+  testWidgets(
+      'same-session rechecks preserve an open supplier screen and entered text',
+      (tester) async {
+    final clerk = UiClerk();
+    final controller = makeController(clerk);
+    addTearDown(() {
+      controller.dispose();
+      clerk.state.dispose();
+    });
+    await pumpPhone(tester, BuildToSupplierV21App(controller: controller),
+        const Size(393, 852));
+    await controller.authenticate();
+    await tester.pumpAndSettle();
+    final context = tester.element(find.byType(BuildToSupplierShell));
+    unawaited(Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => const Scaffold(
+            body: SafeArea(
+                child: TextField(key: ValueKey('open-supplier-form')))))));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('open-supplier-form')),
+        'Unsaved supplier details');
+    tester.testTextInput.hide();
+    await controller.refresh();
+    await tester.pumpAndSettle();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text('Unsaved supplier details'), findsOneWidget);
+    expect(find.text('Verifying your supplier account'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }

@@ -154,7 +154,7 @@ export function SupplierPanel({currentAdminId}:{currentAdminId:string}){
    await api.write('POST',path,{decision:review.decision,reason:review.reason.trim()});
    setReview(null);
    setInfo(stagingTestApproval&&review.type==='supplier'&&review.decision==='APPROVED'
-    ?'Test approval saved on staging without document verification. This supplier is NOT KYC-verified. The exception is recorded in the audit log.'
+    ?'Test approval saved on staging without document verification. The exception is recorded in the audit log.'
     :'Review saved with an audit reason. No payment or supplier data was changed.');
    await Promise.all([load(true),loadDetail(detail.id)]);
   }catch(e){setError(message(e));if(e instanceof V21ApiError)setLastRequestId(e.requestId);}
@@ -220,14 +220,14 @@ export function SupplierPanel({currentAdminId}:{currentAdminId:string}){
     </div>
     {stagingTestApproval&&<div role="status" className="mt-6 flex gap-3 rounded-2xl border border-orange-300 bg-orange-50 p-5 text-sm text-orange-950">
      <ShieldAlert size={21} className="mt-0.5 shrink-0"/>
-     <div><strong className="block">Staging testing mode is active</strong><p className="mt-1 leading-6">You can approve a test supplier without uploaded documents. This approval is NOT evidence of KYC verification. Admin permissions, independent review, required business details and an audit reason still apply. Production verification is unchanged.</p></div>
+     <div><strong className="block">Staging testing mode is active</strong><p className="mt-1 leading-6">You can approve a test supplier without uploaded documents. Admin permissions, independent review, business details and an audit reason are required.</p></div>
     </div>}
     <div className={`mt-6 rounded-2xl border p-5 ${stagingTestApproval?'border-orange-200 bg-[#fffaf1]':approvalReady?'border-emerald-200 bg-emerald-50':'border-amber-200 bg-[#fffbeb]'}`} aria-label="Approval readiness">
      <div className="flex items-start gap-3">
       {approvalReady?<ShieldCheck className="mt-0.5 shrink-0 text-emerald-700" size={22}/>:<ShieldAlert className="mt-0.5 shrink-0 text-amber-800" size={22}/>}
       <div className="flex-1">
        <h4 className="font-extrabold text-[#173251]">{stagingTestApproval?'Document requirement waived for staging test':approvalReady?'Documents ready for independent review':'Approval requirements not yet complete'}</h4>
-       <p className="mt-1 text-sm leading-6 text-slate-700">{stagingTestApproval?'Documents are optional for this temporary staging test; missing documents are still shown below. Do not represent this approval as verified.':approvalReady?'The required evidence is recorded as verified. Review the uploaded files and audit reason before granting access.':'Approval cannot proceed until every required document is uploaded and independently verified. The applicant can add missing evidence in the supplier app.'}</p>
+       <p className="mt-1 text-sm leading-6 text-slate-700">{stagingTestApproval?'Documents are optional while testing on staging; missing documents are still shown below. Review the business details before approving.':approvalReady?'The required evidence is recorded as verified. Review the uploaded files and audit reason before granting access.':'Approval cannot proceed until every required document is uploaded and independently verified. The applicant can add missing evidence in the supplier app.'}</p>
        <div className="mt-4 grid gap-2 sm:grid-cols-2">
         {evidence.map(item=><div key={item.type} className="flex items-start gap-2 rounded-xl border border-black/5 bg-white/80 px-3 py-3">
          {item.verified?<CheckCircle2 className="mt-0.5 shrink-0 text-emerald-700" size={18}/>:item.uploaded?<FileWarning className="mt-0.5 shrink-0 text-amber-700" size={18}/>:<XCircle className="mt-0.5 shrink-0 text-rose-700" size={18}/>}

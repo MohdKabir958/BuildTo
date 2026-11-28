@@ -65,6 +65,7 @@ class CustomerSession extends ChangeNotifier {
   Data? address;
   int epoch = 0;
   bool busy = false;
+  bool initialized = false;
   String? authNotice;
   String? _identityKey;
   bool _disposed = false;
@@ -105,6 +106,7 @@ class CustomerSession extends ChangeNotifier {
     } catch (_) {
       authNotice = 'Sign-in could not connect. You can still browse materials.';
     } finally {
+      initialized = true;
       _notify();
     }
   }

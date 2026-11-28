@@ -3,11 +3,11 @@ package `in`.buildto.customer
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.Settings
-import io.flutter.embedding.android.FlutterActivity
+import com.grozo.clerk.SplyzoFlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : FlutterActivity() {
+class MainActivity : SplyzoFlutterActivity() {
     private var clerkBridge: com.grozo.clerk.GrozoClerkBridge? = null
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {

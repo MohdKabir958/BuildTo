@@ -29,8 +29,9 @@ enum SupplierAccessStage {
 }
 
 /// Server memberships are the sole source of business access. Every identity
-/// change, re-selection and refresh clears the previous business scope *before*
-/// waiting for the network. Stale requests from prior sessions are discarded.
+/// change and explicit supplier selection clears the previous business scope.
+/// Same-session background checks preserve the current screen until the server
+/// reports a real access change. Stale responses cannot restore an old session.
 class SupplierAuthController extends ChangeNotifier {
   SupplierAuthController({
     required SupplierClerkPort clerk,
@@ -50,15 +51,19 @@ class SupplierAuthController extends ChangeNotifier {
   String? _notice;
   int _generation = 0;
   bool _started = false;
+  bool _initialized = false;
   bool _disposed = false;
   bool _locallyBlocked = false;
   bool _busy = false;
+  Future<void>? _refreshTask;
+  String? _refreshSession;
 
   SupplierAccessStage get stage => _stage;
   SupplierV21Identity? get account => _account;
   SupplierV21Membership? get activeSupplier => _activeSupplier;
   String? get notice => _notice;
   bool get busy => _busy;
+  bool get initialized => _initialized;
   String? get signedInEmail => _clerk.identity.value.email;
 
   /// Invalidates open onboarding screens across session and account changes.
@@ -90,8 +95,9 @@ class SupplierAuthController extends ChangeNotifier {
   late final SupplierShipmentsRepository shipmentsRepository =
       SupplierShipmentsRepository(_api);
 
-  late final SupplierCareRepository careRepository =
-      SupplierCareRepository(_api);
+  late final SupplierCareRepository careRepository = SupplierCareRepository(
+    _api,
+  );
 
   late final SupplierFinanceRepository financeRepository =
       SupplierFinanceRepository(_api);
@@ -147,6 +153,7 @@ class SupplierAuthController extends ChangeNotifier {
       _notice = 'Clerk could not connect. Check your internet connection, '
           'then tap Sign in, Create account or Retry connection.';
     } finally {
+      _initialized = true;
       if (!silent) _busy = false;
       _publish();
     }
@@ -183,16 +190,35 @@ class SupplierAuthController extends ChangeNotifier {
       RegExp(r'^user_[A-Za-z0-9]{6,150}$').hasMatch(identity.userId ?? '') &&
       RegExp(r'^sess_[A-Za-z0-9]{6,150}$').hasMatch(identity.sessionId ?? '');
 
-  /// Revalidates /me and supplier-specific /access, including after resume.
-  /// Previously approved permissions are not used while refresh is pending.
-  Future<void> refresh() async {
+  /// Coalesces resume events and refresh taps for the same account.
+  Future<void> refresh({bool background = true}) {
+    if (_refreshTask != null && _refreshSession == _fingerprint) {
+      return _refreshTask!;
+    }
+    _refreshSession = _fingerprint;
+    final task = _refresh(background: background);
+    _refreshTask = task;
+    return task.whenComplete(() {
+      if (identical(_refreshTask, task)) _refreshTask = null;
+    });
+  }
+
+  Future<void> _refresh({required bool background}) async {
     if (_disposed || _locallyBlocked || _fingerprint == null) return;
     final fingerprint = _fingerprint;
     final generation = ++_generation;
     final previouslySelected = _selectedId;
-    _activeSupplier = null;
-    _account = null;
-    _stage = SupplierAccessStage.checking;
+    final preserveScreen = background &&
+        {
+          SupplierAccessStage.authorized,
+          SupplierAccessStage.noSupplier,
+          SupplierAccessStage.chooseSupplier,
+        }.contains(_stage);
+    if (!preserveScreen) {
+      _activeSupplier = null;
+      _account = null;
+      _stage = SupplierAccessStage.checking;
+    }
     _notice = null;
     _publish();
     try {
@@ -201,6 +227,7 @@ class SupplierAuthController extends ChangeNotifier {
       if (!_current(generation, fingerprint)) return;
       _account = account;
       if (account.suppliers.isEmpty) {
+        _activeSupplier = null;
         _selectedId = null;
         _stage = SupplierAccessStage.noSupplier;
         _publish();
@@ -214,6 +241,7 @@ class SupplierAuthController extends ChangeNotifier {
           account.suppliers.length == 1 ? account.suppliers.first : null;
       final target = desired ?? single;
       if (target == null) {
+        _activeSupplier = null;
         _selectedId = null;
         _stage = SupplierAccessStage.chooseSupplier;
         _publish();
@@ -221,9 +249,22 @@ class SupplierAuthController extends ChangeNotifier {
       }
       await _verifySupplier(target, generation, fingerprint);
     } on SupplierV21Exception catch (error) {
-      if (_current(generation, fingerprint)) _fail(error);
+      if (_current(generation, fingerprint)) {
+        if (preserveScreen &&
+            {
+              SupplierV21Problem.network,
+              SupplierV21Problem.server,
+              SupplierV21Problem.rateLimited
+            }.contains(error.problem)) {
+          _notice = 'Could not refresh your account. Check your connection.';
+          _publish();
+        } else {
+          _fail(error);
+        }
+      }
     } on FormatException {
       if (_current(generation, fingerprint)) {
+        _activeSupplier = null;
         _stage = SupplierAccessStage.accessDenied;
         _notice = 'The backend returned an invalid supplier access record.';
         _publish();

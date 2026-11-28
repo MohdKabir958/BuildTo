@@ -34,9 +34,10 @@ class SupplierOnboardingFlow extends StatefulWidget {
 class _SupplierOnboardingFlowState extends State<SupplierOnboardingFlow> {
   List<SupplierApplicationSummary> applications = const [];
   SupplierApplicationDetail? details;
-  bool loading = true, showWizard = false, linking = false;
+  bool loading = true, loaded = false, showWizard = false, linking = false;
   String? selectedId, error;
   int generation = 0;
+  int draftVersion = 0;
 
   bool get sessionOk =>
       widget.controller.sessionKey != null &&
@@ -59,17 +60,17 @@ class _SupplierOnboardingFlowState extends State<SupplierOnboardingFlow> {
     if (e is SupplierV21Exception) {
       return switch (e.problem) {
         SupplierV21Problem.authentication =>
-          'Your Clerk session expired. Please sign in again.',
+          'Your session expired. Please sign in again.',
         SupplierV21Problem.forbidden =>
           'This account is not permitted to access that application.',
         SupplierV21Problem.conflict =>
-          'The server rejected a duplicate or conflicting action. Refresh and review before retrying.',
+          'An application with these business details may already exist. Check your applications before trying again.',
         SupplierV21Problem.network =>
           'The request may have reached the server. Refresh to check the result before retrying.',
         _ => 'Could not load supplier applications. Please retry.',
       };
     }
-    return 'The application response could not be verified. No approval or access is assumed.';
+    return 'We could not load your application. Please try again.';
   }
 
   Future<void> load({String? openId}) async {
@@ -78,31 +79,30 @@ class _SupplierOnboardingFlowState extends State<SupplierOnboardingFlow> {
     setState(() {
       loading = true;
       error = null;
-      details = null;
-      showWizard = false;
     });
     try {
       final records = await widget.api.list();
-      final target = openId ?? selectedId;
-      SupplierApplicationDetail? detail;
-      if (target != null && records.any((record) => record.id == target)) {
-        detail = await widget.api.detail(target);
-      }
       if (!mounted ||
           version != generation ||
           !sessionOk ||
           session != widget.controller.sessionKey) {
         return;
       }
-      final approved =
-          detail?.summary.approval == SupplierApplicationStatus.approved ||
-              records.any((record) =>
-                  record.approval == SupplierApplicationStatus.approved);
-      if (approved &&
-          widget.leaveWhenApproved &&
+      if (widget.leaveWhenApproved &&
           widget.controller.stage == SupplierAccessStage.noSupplier &&
-          (widget.onApproved?.call() ?? false)) {
-        return;
+          records.any((record) =>
+              record.approval == SupplierApplicationStatus.approved)) {
+        widget.onApproved?.call();
+      }
+
+      final target = openId ??
+          selectedId ??
+          (!showWizard && widget.leaveWhenApproved && records.isNotEmpty
+              ? records.first.id
+              : null);
+      SupplierApplicationDetail? detail;
+      if (target != null && records.any((record) => record.id == target)) {
+        detail = await widget.api.detail(target);
       }
       if (!mounted ||
           version != generation ||
@@ -114,7 +114,7 @@ class _SupplierOnboardingFlowState extends State<SupplierOnboardingFlow> {
         applications = records;
         details = detail;
         selectedId = detail?.summary.id;
-        showWizard = records.isEmpty;
+        loaded = true;
         loading = false;
       });
     } catch (e) {
@@ -176,133 +176,174 @@ class _SupplierOnboardingFlowState extends State<SupplierOnboardingFlow> {
     if (!sessionOk) {
       return const Scaffold(
         body: SafeArea(
-            child: Center(
-                child: BuildToStatePanel(
-          title: 'Secure account required',
-          message: 'Sign in again before viewing your private applications.',
-          icon: Icons.lock_outline_rounded,
-        ))),
+          child: Center(
+            child: BuildToStatePanel(
+              title: 'Secure account required',
+              message:
+                  'Sign in again before viewing your private applications.',
+              icon: Icons.lock_outline_rounded,
+            ),
+          ),
+        ),
       );
     }
-    final pending = applications.any((a) =>
-        a.approval == SupplierApplicationStatus.pending ||
-        a.approval == SupplierApplicationStatus.underReview);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Supplier registration'),
+        title: Text(showWizard ? 'Register your business' : 'My applications'),
         leading: IconButton(
-            tooltip: 'Back',
-            onPressed: widget.onClose,
-            icon: const Icon(Icons.arrow_back_rounded)),
+          tooltip: showWizard || details != null ? 'Back' : 'Sign out',
+          onPressed: () {
+            if (showWizard) {
+              setState(() => showWizard = false);
+            } else if (details != null) {
+              setState(() {
+                details = null;
+                selectedId = null;
+              });
+            } else {
+              widget.onClose();
+            }
+          },
+          icon: Icon(
+            showWizard || details != null
+                ? Icons.arrow_back_rounded
+                : Icons.logout_rounded,
+          ),
+        ),
         actions: [
           IconButton(
-              tooltip: 'Refresh applications',
-              onPressed: loading ? null : () => load(),
-              icon: const Icon(Icons.refresh_rounded))
+            tooltip: 'Refresh applications',
+            onPressed: loading ? null : () => load(),
+            icon: const Icon(Icons.refresh_rounded),
+          ),
         ],
       ),
       body: SafeArea(
-          child: BuildToPageWidth(
-              child: loading
-                  ? const Center(child: CircularProgressIndicator())
-                  : RefreshIndicator(
-                      onRefresh: load,
-                      child: ListView(
-                        padding: const EdgeInsets.fromLTRB(20, 20, 20, 36),
-                        children: [
-                          const BuildToSectionHeading(
-                            title: 'Grow with Splyzo',
-                            subtitle:
-                                'Register your construction-material business and follow independent verification.',
-                          ),
-                          const SizedBox(height: 18),
-                          _NavyBanner(email: widget.controller.signedInEmail),
-                          const SizedBox(height: 22),
-                          if (error != null) ...[
-                            BuildToCard(
-                                child: Row(children: [
-                              const Icon(Icons.error_outline,
-                                  color: BuildToPalette.danger),
-                              const SizedBox(width: 10),
-                              Expanded(child: Text(error!)),
-                            ])),
-                            const SizedBox(height: 14),
-                          ],
-                          if (showWizard)
-                            SupplierRegistrationWizard(
-                              email: widget.controller.signedInEmail,
-                              cancel: () => setState(() => showWizard = false),
-                              submit: widget.api.submit,
-                              completed: (submitted) {
-                                if (!mounted) return;
-                                setState(() => selectedId = submitted.id);
-                                load(openId: submitted.id);
-                              },
-                            )
-                          else if (details != null) ...[
-                            _ReviewDetail(
-                                detail: details!,
-                                onRefresh: () =>
-                                    load(openId: details!.summary.id),
-                                onRecheckAccess: widget.controller.refresh,
-                                onLinkEvidence:
-                                    linking ? null : () => linkMedia(details!)),
-                            const SizedBox(height: 18),
-                            OutlinedButton.icon(
-                                onPressed: () {
-                                  setState(() {
-                                    details = null;
-                                    selectedId = null;
-                                  });
-                                },
-                                icon: const Icon(Icons.list_alt_outlined),
-                                label: const Text('All applications')),
-                          ] else ...[
-                            const BuildToSectionHeading(
-                                title: 'Your applications'),
-                            const SizedBox(height: 12),
-                            if (applications.isEmpty)
-                              const BuildToStatePanel(
-                                  title: 'No application yet',
-                                  message:
-                                      'Start with your verified business and GST information. '
-                                      'Only Splyzo operations can approve a supplier.',
-                                  icon: Icons.storefront_outlined),
-                            for (final app in applications) ...[
-                              BuildToCard(
-                                  child: ListTile(
-                                contentPadding: EdgeInsets.zero,
-                                leading: const Icon(Icons.domain_rounded,
-                                    color: BuildToPalette.navy),
-                                title: Text(app.displayName,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleMedium),
-                                subtitle: Text(app.approval.name
-                                    .toUpperCase()
-                                    .replaceAll('UNDERREVIEW', 'UNDER REVIEW')),
-                                trailing:
-                                    const Icon(Icons.chevron_right_rounded),
-                                onTap: () => load(openId: app.id),
-                              )),
-                              const SizedBox(height: 10),
-                            ],
-                            const SizedBox(height: 20),
-                            if (!pending)
-                              BuildToPrimaryButton(
-                                  label: 'Start supplier application',
-                                  icon: Icons.add_business_rounded,
-                                  onPressed: () =>
-                                      setState(() => showWizard = true))
-                            else
-                              const BuildToCard(
-                                  child: Text(
-                                'An application is awaiting review. Open it to track progress. '
-                                'The backend prevents another pending application for this owner.',
-                              )),
-                          ],
-                        ],
-                      )))),
+        child: BuildToPageWidth(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 36),
+            children: [
+              const Center(child: BuildToBrandMark()),
+              const SizedBox(height: 20),
+              _NavyBanner(email: widget.controller.signedInEmail),
+              const SizedBox(height: 22),
+              if (loading) ...[
+                const LinearProgressIndicator(),
+                const SizedBox(height: 16),
+              ],
+              if (error != null) ...[
+                BuildToStatePanel(
+                  title: 'Please try again',
+                  message: error!,
+                  icon: Icons.wifi_off_rounded,
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: loading ? null : () => load(),
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: const Text('Try again'),
+                ),
+              ],
+              if (loaded) ...[
+                // Retain the form even while viewing status or refreshing.
+                // It is disposed only when this account's onboarding ends.
+                Offstage(
+                  offstage: !showWizard,
+                  child: SupplierRegistrationWizard(
+                    key: ValueKey(draftVersion),
+                    email: widget.controller.signedInEmail,
+                    cancel: () => setState(() => showWizard = false),
+                    submit: widget.api.submit,
+                    completed: (submitted) {
+                      setState(() {
+                        showWizard = false;
+                        draftVersion++;
+                        selectedId = submitted.id;
+                        details =
+                            SupplierApplicationDetail(submitted, const []);
+                        applications = [submitted, ...applications];
+                      });
+                      load(openId: submitted.id);
+                    },
+                  ),
+                ),
+                if (!showWizard && details != null) ...[
+                  _ReviewDetail(
+                    detail: details!,
+                    onRefresh: () => load(openId: details!.summary.id),
+                    onRecheckAccess: () {
+                      widget.onApproved?.call();
+                    },
+                    onLinkEvidence: linking ? null : () => linkMedia(details!),
+                  ),
+                  const SizedBox(height: 18),
+                  OutlinedButton.icon(
+                    onPressed: () => setState(() {
+                      details = null;
+                      selectedId = null;
+                    }),
+                    icon: const Icon(Icons.list_alt_outlined),
+                    label: const Text('All applications'),
+                  ),
+                ] else if (!showWizard) ...[
+                  BuildToSectionHeading(
+                    title: applications.isEmpty
+                        ? 'Become a Splyzo supplier'
+                        : 'Your applications',
+                    subtitle: applications.isEmpty
+                        ? 'Tell us about your business. We will review your application and update its status here.'
+                        : 'Open an application to see its latest status.',
+                  ),
+                  const SizedBox(height: 16),
+                  if (applications.isEmpty) ...[
+                    const _StepStatus(
+                      'Business details',
+                      'Add your business name and contact details.',
+                      false,
+                    ),
+                    const _StepStatus(
+                      'Business address',
+                      'Tell us where your business is located.',
+                      false,
+                    ),
+                    const _StepStatus(
+                      'Submit for approval',
+                      'Check your details and send your application.',
+                      false,
+                    ),
+                  ],
+                  for (final app in applications) ...[
+                    BuildToCard(
+                      child: ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(
+                          Icons.storefront_outlined,
+                          color: BuildToPalette.navy,
+                        ),
+                        title: Text(app.displayName),
+                        subtitle: Text(app.approval.label),
+                        trailing: const Icon(Icons.chevron_right_rounded),
+                        onTap: loading ? null : () => load(openId: app.id),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                ],
+                if (!showWizard) ...[
+                  const SizedBox(height: 20),
+                  BuildToPrimaryButton(
+                    label: applications.isEmpty
+                        ? 'Start application'
+                        : 'Submit another application',
+                    icon: Icons.add_business_outlined,
+                    onPressed: () => setState(() => showWizard = true),
+                  ),
+                ],
+              ],
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -314,43 +355,60 @@ class _NavyBanner extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(20),
-            gradient: const LinearGradient(
-                colors: [BuildToPalette.navyDeep, BuildToPalette.navy])),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Row(children: [
-            Icon(Icons.verified_user_outlined, color: BuildToPalette.orange),
-            SizedBox(width: 10),
-            Expanded(
-                child: Text('SPLYZO SUPPLIER',
+          borderRadius: BorderRadius.circular(20),
+          gradient: const LinearGradient(
+            colors: [BuildToPalette.navyDeep, BuildToPalette.navy],
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
+              children: [
+                Icon(Icons.verified_user_outlined,
+                    color: BuildToPalette.orange),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'SPLYZO SUPPLIER',
                     style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 1.2))),
-          ]),
-          const SizedBox(height: 12),
-          const Text('Build your business with confidence.',
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 1.2,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Your supplier application',
               style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 22,
-                  fontWeight: FontWeight.w800)),
-          const SizedBox(height: 8),
-          Text(
+                color: Colors.white,
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
               email == null || email!.isEmpty
-                  ? 'A verified Clerk email is required.'
-                  : 'Verified contact: ${email!}',
-              style: const TextStyle(color: Color(0xFFE1EDFA), fontSize: 12)),
-        ]),
+                  ? 'Register your business to get started.'
+                  : email!,
+              style: const TextStyle(color: Color(0xFFE1EDFA), fontSize: 12),
+            ),
+          ],
+        ),
       );
 }
 
 class _ReviewDetail extends StatelessWidget {
-  const _ReviewDetail(
-      {required this.detail,
-      required this.onRefresh,
-      required this.onRecheckAccess,
-      required this.onLinkEvidence});
+  const _ReviewDetail({
+    required this.detail,
+    required this.onRefresh,
+    required this.onRecheckAccess,
+    required this.onLinkEvidence,
+  });
   final SupplierApplicationDetail detail;
   final VoidCallback onRefresh, onRecheckAccess;
   final VoidCallback? onLinkEvidence;
@@ -361,17 +419,17 @@ class _ReviewDetail extends StatelessWidget {
       SupplierApplicationStatus.draft => ('Draft', BuildToStatus.neutral),
       SupplierApplicationStatus.pending => (
           'Pending review',
-          BuildToStatus.pending
+          BuildToStatus.pending,
         ),
       SupplierApplicationStatus.underReview => (
           'Under review',
-          BuildToStatus.warning
+          BuildToStatus.warning,
         ),
       SupplierApplicationStatus.approved => ('Approved', BuildToStatus.success),
       SupplierApplicationStatus.rejected => ('Rejected', BuildToStatus.danger),
       SupplierApplicationStatus.suspended => (
           'Suspended',
-          BuildToStatus.danger
+          BuildToStatus.danger,
         ),
     };
     final canLink = [
@@ -379,73 +437,97 @@ class _ReviewDetail extends StatelessWidget {
       SupplierApplicationStatus.underReview,
       SupplierApplicationStatus.rejected,
     ].contains(application.approval);
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      BuildToCard(
-          child:
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const BuildToSectionHeading(title: 'Application progress'),
-        const SizedBox(height: 14),
-        Text(application.displayName,
-            style: Theme.of(context).textTheme.headlineSmall),
-        const SizedBox(height: 10),
-        BuildToStatusChip(label: statusLabel, status: statusStyle),
-        const SizedBox(height: 16),
-        const _StepStatus(
-            'Application received', 'Your registration was submitted.', true),
-        _StepStatus(
-            'Business evidence review',
-            'Splyzo verifies your documents.',
-            application.approval == SupplierApplicationStatus.underReview ||
-                application.approval == SupplierApplicationStatus.approved),
-        _StepStatus(
-            'Independent approval',
-            'Only an approved supplier receives business access.',
-            application.approval == SupplierApplicationStatus.approved),
-        const SizedBox(height: 10),
-        if (application.approval == SupplierApplicationStatus.approved)
-          BuildToPrimaryButton(
-              label: 'Verify active supplier access',
-              onPressed: onRecheckAccess,
-              icon: Icons.shield_outlined)
-        else
-          OutlinedButton.icon(
-              onPressed: onRefresh,
-              icon: const Icon(Icons.refresh_rounded),
-              label: const Text('Refresh review status')),
-      ])),
-      const SizedBox(height: 22),
-      const BuildToSectionHeading(
-        title: 'Document checklist',
-        subtitle:
-            'Actual reviewer decisions. Private media object keys are never displayed.',
-      ),
-      const SizedBox(height: 12),
-      _EvidenceCard(
-          type: SupplierEvidenceType.businessRegistration,
-          documents: detail.documents),
-      if (application.gstRegistration.needsGstin) ...[
-        const SizedBox(height: 10),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        BuildToCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const BuildToSectionHeading(title: 'Application progress'),
+              const SizedBox(height: 14),
+              Text(
+                application.displayName,
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
+              const SizedBox(height: 10),
+              BuildToStatusChip(label: statusLabel, status: statusStyle),
+              const SizedBox(height: 16),
+              const _StepStatus(
+                'Application received',
+                'Your registration was submitted.',
+                true,
+              ),
+              _StepStatus(
+                'Business evidence review',
+                'Splyzo verifies your documents.',
+                application.approval == SupplierApplicationStatus.underReview ||
+                    application.approval == SupplierApplicationStatus.approved,
+              ),
+              _StepStatus(
+                'Admin approval',
+                'Your supplier dashboard opens after approval.',
+                application.approval == SupplierApplicationStatus.approved,
+              ),
+              const SizedBox(height: 10),
+              if (application.approval == SupplierApplicationStatus.approved)
+                BuildToPrimaryButton(
+                  label: 'Open supplier dashboard',
+                  onPressed: onRecheckAccess,
+                  icon: Icons.shield_outlined,
+                )
+              else
+                OutlinedButton.icon(
+                  onPressed: onRefresh,
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: const Text('Refresh review status'),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 22),
+        const BuildToSectionHeading(
+          title: 'Your documents',
+          subtitle: 'You can add supporting documents here.',
+        ),
+        const SizedBox(height: 12),
         _EvidenceCard(
+          type: SupplierEvidenceType.businessRegistration,
+          documents: detail.documents,
+        ),
+        if (application.gstRegistration.needsGstin) ...[
+          const SizedBox(height: 10),
+          _EvidenceCard(
             type: SupplierEvidenceType.gstCertificate,
-            documents: detail.documents),
-      ],
-      const SizedBox(height: 14),
-      const BuildToCard(
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Icon(Icons.lock_outline_rounded, color: BuildToPalette.navy),
-        SizedBox(width: 12),
-        Expanded(
-            child: Text('Upload a PDF, JPEG or PNG document up to 10 MB. '
-                'Your documents stay private and are checked by an independent reviewer.')),
-      ])),
-      if (canLink) ...[
+            documents: detail.documents,
+          ),
+        ],
         const SizedBox(height: 14),
-        OutlinedButton.icon(
+        const BuildToCard(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.lock_outline_rounded, color: BuildToPalette.navy),
+              SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'Upload a PDF, JPEG or PNG document up to 10 MB. '
+                  'Your documents stay private and are checked by an independent reviewer.',
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (canLink) ...[
+          const SizedBox(height: 14),
+          OutlinedButton.icon(
             onPressed: onLinkEvidence,
             icon: const Icon(Icons.attach_file_rounded),
-            label: const Text('Upload verification document')),
+            label: const Text('Upload verification document'),
+          ),
+        ],
       ],
-    ]);
+    );
   }
 }
 
@@ -456,21 +538,27 @@ class _StepStatus extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 9),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Icon(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
               complete
                   ? Icons.check_circle_rounded
                   : Icons.radio_button_unchecked,
-              color: complete ? BuildToPalette.success : BuildToPalette.muted),
-          const SizedBox(width: 12),
-          Expanded(
+              color: complete ? BuildToPalette.success : BuildToPalette.muted,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
               child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                Text(title, style: Theme.of(context).textTheme.titleMedium),
-                Text(note, style: Theme.of(context).textTheme.bodySmall),
-              ])),
-        ]),
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: Theme.of(context).textTheme.titleMedium),
+                  Text(note, style: Theme.of(context).textTheme.bodySmall),
+                ],
+              ),
+            ),
+          ],
+        ),
       );
 }
 
@@ -493,21 +581,35 @@ class _EvidenceCard extends StatelessWidget {
       null => ('Not attached', BuildToStatus.neutral),
     };
     return BuildToCard(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Row(children: [
-        const Icon(Icons.description_outlined, color: BuildToPalette.navy),
-        const SizedBox(width: 10),
-        Expanded(
-            child: Text(type.title,
-                style: Theme.of(context).textTheme.titleMedium)),
-      ]),
-      const SizedBox(height: 10),
-      BuildToStatusChip(label: label, status: status),
-      if (last?.reviewNote?.trim().isNotEmpty == true) ...[
-        const SizedBox(height: 10),
-        Text('Reviewer feedback: ${last!.reviewNote!}',
-            style: Theme.of(context).textTheme.bodyMedium),
-      ],
-    ]));
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.description_outlined,
+                color: BuildToPalette.navy,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  type.title,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          BuildToStatusChip(label: label, status: status),
+          if (last?.reviewNote?.trim().isNotEmpty == true) ...[
+            const SizedBox(height: 10),
+            Text(
+              'Reviewer feedback: ${last!.reviewNote!}',
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+          ],
+        ],
+      ),
+    );
   }
 }

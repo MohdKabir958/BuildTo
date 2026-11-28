@@ -7,7 +7,7 @@ const {PrismaClient}=require('../../generated/buildto-v21');
 const {createV21App}=require('../dist/app.js');
 const {InMemoryTestLimiter}=require('../dist/rateLimit.js');
 const {ApiError}=require('../dist/errors.js');
-const {isStagingSupplierTestBypass}=require('../dist/admin-supplier-service.js');
+const {supplierTestApprovalEnabled}=require('../dist/admin-supplier-service.js');
 
 const db=new PrismaClient();
 test.after(async()=>db.$disconnect());
@@ -38,16 +38,11 @@ async function evidence(owner){
  return db.mediaAsset.create({data:{objectKey:'private/suppliers/'+randomUUID(),ownerUserId:owner.id,
   mimeType:'application/pdf',sizeBytes:BigInt(1024),sha256:'a'.repeat(64)}});
 }
-test('A05: unverified approval bypass is explicitly scoped, expiring, and impossible in production',()=>{
- const now=Date.parse('2026-11-23T10:00:00.000Z');
- const enabled={enabled:true,scope:'SUPPLIER_APPROVAL_WITHOUT_DOCUMENTS_UAT',expiresAt:'2026-11-28T00:00:00.000Z'};
- assert.equal(isStagingSupplierTestBypass(enabled,'staging',now),true);
- assert.equal(isStagingSupplierTestBypass(enabled,'local',now),false);
- assert.equal(isStagingSupplierTestBypass(enabled,'production',now),false);
- assert.equal(isStagingSupplierTestBypass({...enabled,enabled:false},'staging',now),false);
- assert.equal(isStagingSupplierTestBypass({...enabled,scope:'SUPPLIER_APPROVAL_ALWAYS'},'staging',now),false);
- assert.equal(isStagingSupplierTestBypass({...enabled,expiresAt:'2026-11-21T00:00:00.000Z'},'staging',now),false);
- assert.equal(isStagingSupplierTestBypass({...enabled,expiresAt:'2027-01-01T00:00:00.000Z'},'staging',now),false);
+test('A05: document-free test approval is available throughout staging testing',()=>{
+ assert.equal(supplierTestApprovalEnabled('staging'),true);
+ assert.equal(supplierTestApprovalEnabled('local'),false);
+ assert.equal(supplierTestApprovalEnabled('production'),false);
+ assert.equal(supplierTestApprovalEnabled(undefined),false);
 });
 
 test('A05: signed-in applicant cannot use supplier endpoints before independent approval; reviewed evidence unlocks owner',async()=>{
@@ -156,4 +151,16 @@ test('S03: only applicant sees document review feedback without private media se
  assert(!JSON.stringify(detail.body).includes(media.sha256));
  assert(!JSON.stringify(detail.body).includes(media.id),'Media asset ID must stay private');
  assert.equal((await auth(api,'get','/api/v2/me/supplier-applications/'+id,'stranger')).status,404);
+});
+
+
+test('A05: applicants may submit another distinct application while one awaits review',async()=>{
+ const applicant=await user('multiple-businesses');
+ const api=request(app({applicant:applicant.clerkUserId}));
+ const first=await auth(api,'post','/api/v2/supplier-applications','applicant',apply(applicant));
+ assert.equal(first.status,201,JSON.stringify(first.body));
+ const second=await auth(api,'post','/api/v2/supplier-applications','applicant',apply(applicant));
+ assert.equal(second.status,201,JSON.stringify(second.body));
+ const applications=await auth(api,'get','/api/v2/me/supplier-applications','applicant');
+ assert.equal(applications.body.data.length,2);
 });

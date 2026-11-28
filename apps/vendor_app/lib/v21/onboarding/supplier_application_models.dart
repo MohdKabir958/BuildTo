@@ -9,14 +9,23 @@ enum SupplierApplicationStatus {
   suspended;
 
   static SupplierApplicationStatus parse(Object? value) => switch (value) {
-        'DRAFT' => draft,
-        'PENDING' => pending,
-        'UNDER_REVIEW' => underReview,
-        'APPROVED' => approved,
-        'REJECTED' => rejected,
-        'SUSPENDED' => suspended,
-        _ => throw const FormatException('Unknown supplier application status'),
-      };
+    'DRAFT' => draft,
+    'PENDING' => pending,
+    'UNDER_REVIEW' => underReview,
+    'APPROVED' => approved,
+    'REJECTED' => rejected,
+    'SUSPENDED' => suspended,
+    _ => throw const FormatException('Unknown supplier application status'),
+  };
+
+  String get label => switch (this) {
+    draft => 'Not submitted',
+    pending => 'Awaiting approval',
+    underReview => 'Under review',
+    approved => 'Approved',
+    rejected => 'Application declined',
+    suspended => 'Access paused',
+  };
 
   bool get businessAccessCandidate => this == approved;
 }
@@ -33,12 +42,12 @@ enum SupplierGstRegistration {
       this == SupplierGstRegistration.composition;
 
   static SupplierGstRegistration parse(Object? value) => switch (value) {
-        'REGULAR' => regular,
-        'COMPOSITION' => composition,
-        'UNREGISTERED' => unregistered,
-        'EXEMPT' => exempt,
-        _ => throw const FormatException('Unknown GST registration'),
-      };
+    'REGULAR' => regular,
+    'COMPOSITION' => composition,
+    'UNREGISTERED' => unregistered,
+    'EXEMPT' => exempt,
+    _ => throw const FormatException('Unknown GST registration'),
+  };
 }
 
 enum SupplierEvidenceType {
@@ -46,20 +55,20 @@ enum SupplierEvidenceType {
   gstCertificate;
 
   String get apiValue => switch (this) {
-        businessRegistration => 'BUSINESS_REGISTRATION',
-        gstCertificate => 'GST_CERTIFICATE',
-      };
+    businessRegistration => 'BUSINESS_REGISTRATION',
+    gstCertificate => 'GST_CERTIFICATE',
+  };
 
   String get title => switch (this) {
-        businessRegistration => 'Business registration certificate',
-        gstCertificate => 'GST registration certificate',
-      };
+    businessRegistration => 'Business registration certificate',
+    gstCertificate => 'GST registration certificate',
+  };
 
   static SupplierEvidenceType parse(Object? value) => switch (value) {
-        'BUSINESS_REGISTRATION' => businessRegistration,
-        'GST_CERTIFICATE' => gstCertificate,
-        _ => throw const FormatException('Unknown evidence type'),
-      };
+    'BUSINESS_REGISTRATION' => businessRegistration,
+    'GST_CERTIFICATE' => gstCertificate,
+    _ => throw const FormatException('Unknown evidence type'),
+  };
 }
 
 enum SupplierEvidenceStatus {
@@ -71,14 +80,14 @@ enum SupplierEvidenceStatus {
   expired;
 
   static SupplierEvidenceStatus parse(Object? value) => switch (value) {
-        'UPLOADED' => uploaded,
-        'PENDING' => pending,
-        'REVIEWED' => reviewed,
-        'VERIFIED' => verified,
-        'REJECTED' => rejected,
-        'EXPIRED' => expired,
-        _ => throw const FormatException('Unknown evidence review status'),
-      };
+    'UPLOADED' => uploaded,
+    'PENDING' => pending,
+    'REVIEWED' => reviewed,
+    'VERIFIED' => verified,
+    'REJECTED' => rejected,
+    'EXPIRED' => expired,
+    _ => throw const FormatException('Unknown evidence review status'),
+  };
 }
 
 class SupplierApplicationSummary {
@@ -115,7 +124,8 @@ class SupplierApplicationSummary {
     final legalName = source['legalName'];
     final displayName = source['displayName'];
     final createdAt = DateTime.tryParse(
-        source['createdAt'] is String ? source['createdAt'] as String : '');
+      source['createdAt'] is String ? source['createdAt'] as String : '',
+    );
     if (id is! String ||
         !_uuid.hasMatch(id) ||
         slug is! String ||
@@ -174,7 +184,8 @@ class SupplierEvidenceReview {
     }
     final id = source['id'];
     final created = DateTime.tryParse(
-        source['createdAt'] is String ? source['createdAt'] as String : '');
+      source['createdAt'] is String ? source['createdAt'] as String : '',
+    );
     if (id is! String ||
         !SupplierApplicationSummary._uuid.hasMatch(id) ||
         created == null ||
@@ -256,8 +267,12 @@ class SupplierRegistrationDraft {
     return validateSlug(slug) == null ? slug : '';
   }
 
-  static String? validateRequired(String? value, String label,
-      {int min = 3, int max = 200}) {
+  static String? validateRequired(
+    String? value,
+    String label, {
+    int min = 3,
+    int max = 200,
+  }) {
     final text = (value ?? '').trim();
     return text.length < min ||
             text.length > max ||
@@ -269,14 +284,14 @@ class SupplierRegistrationDraft {
   static String? validatePhone(String? value) {
     final phone = (value ?? '').trim();
     return phone.isNotEmpty && !RegExp(r'^\+[1-9]\d{7,14}$').hasMatch(phone)
-        ? 'Use international E.164 format, e.g. +919876543210.'
+        ? 'Enter your phone number with country code, for example +919876543210.'
         : null;
   }
 
   static String? validatePinCode(String? value) =>
       RegExp(r'^[1-9]\d{5}$').hasMatch((value ?? '').trim())
-          ? null
-          : 'Enter a valid six-digit Indian PIN code.';
+      ? null
+      : 'Enter a valid six-digit Indian PIN code.';
 
   static String? validateGstin(String? value, SupplierGstRegistration status) {
     final gstin = (value ?? '').trim().toUpperCase();
@@ -285,28 +300,28 @@ class SupplierRegistrationDraft {
           ? 'GSTIN is not allowed for unregistered or exempt businesses.'
           : null;
     }
-    return RegExp(r'^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$')
-            .hasMatch(gstin)
+    return RegExp(
+          r'^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$',
+        ).hasMatch(gstin)
         ? null
         : 'Enter a valid 15-character GSTIN.';
   }
 
   Map<String, Object?> toJson() => {
-        'slug': slug.trim().toLowerCase(),
-        'legalName': legalName.trim(),
-        'displayName': displayName.trim(),
-        'contactEmail': contactEmail.trim().toLowerCase(),
-        if (contactPhone?.trim().isNotEmpty ?? false)
-          'contactPhone': contactPhone!.trim(),
-        'gstRegistration': gstRegistration.apiValue,
-        if (gstin?.trim().isNotEmpty ?? false)
-          'gstin': gstin!.trim().toUpperCase(),
-        'billingAddress': <String, String>{
-          'line1': line1.trim(),
-          if (line2?.trim().isNotEmpty ?? false) 'line2': line2!.trim(),
-          'city': city.trim(),
-          'state': state.trim(),
-          'pinCode': pinCode.trim(),
-        },
-      };
+    'slug': slug.trim().toLowerCase(),
+    'legalName': legalName.trim(),
+    'displayName': displayName.trim(),
+    'contactEmail': contactEmail.trim().toLowerCase(),
+    if (contactPhone?.trim().isNotEmpty ?? false)
+      'contactPhone': contactPhone!.trim(),
+    'gstRegistration': gstRegistration.apiValue,
+    if (gstin?.trim().isNotEmpty ?? false) 'gstin': gstin!.trim().toUpperCase(),
+    'billingAddress': <String, String>{
+      'line1': line1.trim(),
+      if (line2?.trim().isNotEmpty ?? false) 'line2': line2!.trim(),
+      'city': city.trim(),
+      'state': state.trim(),
+      'pinCode': pinCode.trim(),
+    },
+  };
 }

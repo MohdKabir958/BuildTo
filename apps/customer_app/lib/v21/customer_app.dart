@@ -2,7 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
-import 'package:kraveo_ui/kraveo_ui.dart' show GrozoAuthConfig;
+import 'package:kraveo_ui/kraveo_ui.dart'
+    show GrozoAuthConfig, SplyzoStartupBoundary;
 
 import 'customer_api.dart';
 import 'customer_session.dart';
@@ -122,7 +123,15 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
             )
           : CustomerShell(key: ValueKey(epoch)),
     );
-    return session == null ? app : CustomerScope(session: session!, child: app);
+    if (session == null) {
+      return SplyzoStartupBoundary(ready: true, child: app);
+    }
+    return AnimatedBuilder(
+      animation: session!,
+      child: CustomerScope(session: session!, child: app),
+      builder: (context, child) =>
+          SplyzoStartupBoundary(ready: session!.initialized, child: child!),
+    );
   }
 }
 

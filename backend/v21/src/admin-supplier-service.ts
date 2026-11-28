@@ -9,23 +9,10 @@ const STATES=['DRAFT','PENDING','UNDER_REVIEW','APPROVED','REJECTED','SUSPENDED'
 type State=typeof STATES[number];
 const GST=['REGULAR','COMPOSITION','UNREGISTERED','EXEMPT'] as const;
 
-// Strictly temporary UAT override: only the approved V2.1 staging runtime may
-// read this expiring staging-database setting. Production never trusts it.
-// Does NOT bypass authenticated admin permission, independent review,
-// required applicant details, active owner, or the required audit reason.
-export const SUPPLIER_TEST_BYPASS_KEY='staging.supplierDocumentReviewBypass.v1';
-export function isStagingSupplierTestBypass(value:unknown,environment:string|undefined,now=Date.now()):boolean{
- if(environment!=='staging'||!value||typeof value!=='object'||Array.isArray(value))return false;
- const p=value as Record<string,unknown>;
- if(p.enabled!==true||p.scope!=='SUPPLIER_APPROVAL_WITHOUT_DOCUMENTS_UAT'||
-    typeof p.expiresAt!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(p.expiresAt))return false;
- const until=Date.parse(p.expiresAt);
- return Number.isFinite(until)&&until>now&&until<=now+7*24*60*60*1000;
-}
-async function stagingDocumentBypassEnabled(db:PrismaClient|Prisma.TransactionClient):Promise<boolean>{
- if(process.env.BUILDTO_V21_ENV!=='staging')return false;
- const policy=await db.appSetting.findUnique({where:{key:SUPPLIER_TEST_BYPASS_KEY},select:{value:true}});
- return isStagingSupplierTestBypass(policy?.value,process.env.BUILDTO_V21_ENV);
+// The testing instance permits document-free admin approval throughout UAT.
+// This policy is evaluated by the server for both UI readiness and the write.
+export function supplierTestApprovalEnabled(environment:string|undefined):boolean {
+ return environment==='staging';
 }
 const no=(code:string,message:string,status=400):never=>{throw new ApiError(status,code,message);};
 const obj=(x:unknown):Record<string,unknown>=>
@@ -94,10 +81,6 @@ export async function submitSupplierApplication(db:PrismaClient,actor:string,inp
    const user=await tx.user.findUnique({where:{id:actor},select:{email:true,clerkUserId:true,status:true,deletedAt:true}});
    if(!user||user.status!=='ACTIVE'||!user.clerkUserId||user.deletedAt||user.email?.toLowerCase()!==email)
     no('VERIFIED_CONTACT_REQUIRED','Use the verified email on your synchronized Clerk account.',403);
-   const open=await tx.supplierMember.findFirst({where:{
-    userId:actor,role:'OWNER',supplier:{approval:{in:['PENDING','UNDER_REVIEW']}}
-   }});
-   if(open)no('APPLICATION_ALREADY_OPEN','Finish existing supplier application first.',409);
    const created=await tx.supplier.create({data:{
     slug,legalName,displayName,contactEmail:email,contactPhone:phone,gstRegistration,
     gstin,billingAddress:billing,approval:'PENDING',
@@ -199,7 +182,7 @@ export async function adminSupplierDetail(db:PrismaClient,actor:string,id:string
  const {members,documents,businessType,contactEmail,contactPhone,billingAddress,...base}=found;
  return {...summary(base),businessType,contactEmail,contactPhone,billingAddress,
   storefront:storefrontDTO(found),
-  reviewPolicy:{stagingTestWithoutDocuments:await stagingDocumentBypassEnabled(db)},
+  reviewPolicy:{stagingTestWithoutDocuments:supplierTestApprovalEnabled(process.env.BUILDTO_V21_ENV)},
   owners:members.map(x=>({userId:x.userId,active:x.active,displayName:x.user.displayName,email:x.user.email})),
   documents:documents.map(x=>({id:x.id,documentType:x.documentType,status:x.status,reviewNote:x.reviewNote,
    expiresAt:iso(x.expiresAt),createdAt:x.createdAt.toISOString(),
@@ -250,7 +233,7 @@ export async function reviewSupplierApplication(db:PrismaClient,actor:string,id:
     no('INCOMPLETE_APPLICATION','Verified contact and billing address required.',409);
    const ownerCount=await tx.supplierMember.count({where:{supplierId:id,role:'OWNER',revokedAt:null}});
    if(ownerCount<1)no('OWNER_REQUIRED','Supplier requires an owner.',409);
-   stagingDocumentBypassUsed=await stagingDocumentBypassEnabled(tx);
+   stagingDocumentBypassUsed=supplierTestApprovalEnabled(process.env.BUILDTO_V21_ENV);
    if(!stagingDocumentBypassUsed){
     const required=['BUSINESS_REGISTRATION',...(['REGULAR','COMPOSITION'].includes(old.gstRegistration)?['GST_CERTIFICATE']:[])];
     const documents=await tx.supplierDocument.findMany({where:{supplierId:id,status:'VERIFIED',
@@ -270,6 +253,16 @@ export async function reviewSupplierApplication(db:PrismaClient,actor:string,id:
   if(decision==='APPROVED')await tx.supplierMember.updateMany({where:{
    supplierId:id,role:'OWNER',revokedAt:null
   },data:{active:true}});
+  if(decision==='APPROVED'||decision==='REJECTED'||decision==='SUSPENDED'){
+   const owners=await tx.supplierMember.findMany({where:{supplierId:id,role:'OWNER',revokedAt:null},select:{userId:true}});
+   const approved=decision==='APPROVED';
+   await tx.notification.createMany({data:owners.map(owner=>({
+    userId:owner.userId,kind:'SYSTEM' as const,
+    title:approved?'Supplier application approved':decision==='REJECTED'?'Supplier application declined':'Supplier access paused',
+    body:approved?'Your application for '+old.displayName+' is approved. Open Splyzo Supplier to access your dashboard.':'Open your supplier application to see its latest status.',
+    deepLink:'/supplier-applications/'+id,payload:{supplierId:id,approval:decision}
+   }))});
+  }
   await audit(tx,actor,id,'SUPPLIER_APPROVAL_CHANGED',
    {approval:old.approval},{approval:decision,reason:why,
     stagingUnverifiedDocumentsBypass:stagingDocumentBypassUsed});
