@@ -3,7 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {Prisma,PrismaClient} from '../../generated/buildto-v21';
 import {ApiError} from './errors';
 import {listingFields,record,uuid,integer,exactDecimal,requireNonemptyPatch} from './catalog-validation';
-import {requireCatalogImage} from './catalog-photos';
+import {proposeCatalogImage} from './catalog-photos';
 import {listingDTO} from './catalog-read';
 import {requireAdminPermission,requireSupplierPermission} from './permissions';
 import {publishOutbox} from './outbox';
@@ -125,14 +125,13 @@ export async function createListing(db:PrismaClient,actorId:string,supplierId:st
    await seller(tx,actorId,supplierId);
    let resolvedProduct=productId,resolvedSku=data.sku as string|undefined;
    const imageUrl=data.imageUrl as string|undefined;
-   if(imageUrl)await requireCatalogImage(tx,imageUrl);
    if(!resolvedProduct){
     await ensureSellingUnit(tx,unitCode);
     const categoryId=await supplierCategory(tx,data.categoryId as string|undefined);
     const codes=warehouseCodes(data.productName as string,supplierId,unitCode);
     const product=await tx.product.create({data:{
      code:codes.productCode,name:data.productName as string,categoryId,
-     specification:{},active:true,...(imageUrl?{imageUrl}:{}),
+     specification:{},active:true,
     },select:{id:true}});
     await tx.auditEvent.create({data:{
      actorUserId:actorId,actorSupplierId:supplierId,actorRole:'SUPPLIER_CATALOG',
@@ -142,8 +141,7 @@ export async function createListing(db:PrismaClient,actorId:string,supplierId:st
     resolvedSku=resolvedSku??codes.sku;
    }
    if(!resolvedSku)throw new ApiError(400,'SKU_REQUIRED','Enter a product code.');
-   if(resolvedProduct&&imageUrl&&productId)
-    await tx.product.update({where:{id:resolvedProduct},data:{imageUrl}});
+   if(imageUrl)await proposeCatalogImage(tx,imageUrl,supplierId,resolvedProduct);
    await assertCatalogReady(tx,resolvedProduct,unitCode);
    const created=await tx.supplierListing.create({data:{
     ...values,productId:resolvedProduct,sku:resolvedSku,
@@ -183,8 +181,7 @@ export async function updateListing(db:PrismaClient,actorId:string,supplierId:st
   const min=nextMin??row.minOrderQty,max=nextMax===undefined?row.maxOrderQty:nextMax;
   if(max!==null&&max.lt(min))throw new ApiError(400,'INVALID_QUANTITY_RANGE','Maximum below minimum.');
   if(imageUrl){
-   await requireCatalogImage(tx,imageUrl);
-   await tx.product.update({where:{id:row.productId},data:{imageUrl}});
+   await proposeCatalogImage(tx,imageUrl,supplierId,row.productId);
   }
   await casUpdate(tx,id,expectedVersion,normalized);
   await audit(tx,actorId,id,'SUPPLIER_LISTING_UPDATED');

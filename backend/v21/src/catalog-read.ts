@@ -9,8 +9,9 @@ const LISTING_DISCOVERED={
  unit:{active:true},
 };
 const productSelect={
- id:true,code:true,name:true,description:true,hsnCode:true,specification:true,imageUrl:true,
- images:{where:{purpose:'CATALOG_IMAGE'},select:{id:true,position:true},orderBy:{position:'asc' as const},take:12},
+ id:true,code:true,name:true,description:true,hsnCode:true,specification:true,
+ gallery:{where:{image:{reviewStatus:'APPROVED'}},select:{imageId:true,position:true},orderBy:{position:'asc' as const},take:12},
+ images:{where:{purpose:'CATALOG_IMAGE',catalogReviewStatus:'APPROVED'},select:{id:true,position:true},orderBy:[{position:'asc' as const},{id:'asc' as const}],take:12},
  category:{select:{id:true,name:true,slug:true}},brand:{select:{id:true,name:true,slug:true}},
  listings:{where:LISTING_DISCOVERED,select:{unitPrice:true,unitCode:true,taxInclusive:true},orderBy:[{unitCode:'asc' as const},{unitPrice:'asc' as const}],take:1},
 } as const;
@@ -69,12 +70,12 @@ export async function publicProducts(db:PrismaClient,params:{categoryId?:string;
      ...(params.supplierId?{listings:{some:{...LISTING_DISCOVERED,supplierId:params.supplierId}}}:{}),
      ...(params.search?{name:{contains:params.search,mode:'insensitive' as const}}:{})
    },
-   select:{...productSelect,listings:{...productSelect.listings,orderBy:[...productSelect.listings.orderBy],where:{...LISTING_DISCOVERED,...(params.supplierId?{supplierId:params.supplierId}:{})}}},
+   select:{...productSelect,images:{...productSelect.images,orderBy:[...productSelect.images.orderBy]},listings:{...productSelect.listings,orderBy:[...productSelect.listings.orderBy],where:{...LISTING_DISCOVERED,...(params.supplierId?{supplierId:params.supplierId}:{})}}},
    orderBy:{id:'asc'},take:26,
    ...(params.cursor?{cursor:{id:params.cursor},skip:1}:{})
  });
  const page=products.slice(0,25);
- return {items:page.map(({listings,...product})=>({...product,fromPrice:listings[0]?.unitPrice.toString()??null,fromUnit:listings[0]?.unitCode??null,fromPriceTaxInclusive:listings[0]?.taxInclusive??null})),nextCursor:products.length>25?page.at(-1)?.id??null:null};
+ return {items:page.map(({listings,gallery,images:legacy,...product})=>{const images=gallery.length?gallery.map(x=>({id:x.imageId,position:x.position})):legacy;return {...product,images,imageUrl:images.length?'/api/v2/catalog/images/'+images[0].id:null,fromPrice:listings[0]?.unitPrice.toString()??null,fromUnit:listings[0]?.unitCode??null,fromPriceTaxInclusive:listings[0]?.taxInclusive??null};}),nextCursor:products.length>25?page.at(-1)?.id??null:null};
 }
 export async function publicListings(db:PrismaClient,productId:string) {
  uuid(productId,'productId');

@@ -3,10 +3,10 @@ const assert=require('node:assert/strict');
 const {publicProducts,publicListings,publicSuppliers}=require('../dist/catalog-read');
 const id='00000000-0000-4000-8000-000000000001';
 test('customer product cards receive exact unit prices without internal listing rows',async()=>{
- let query;const db={product:{findMany:async input=>{query=input;return [{id,name:'Cement',listings:[{unitPrice:'390.50',unitCode:'BAG',taxInclusive:true}]}];}}};
+ let query;const db={product:{findMany:async input=>{query=input;return [{id,name:'Cement',gallery:[],images:[],listings:[{unitPrice:'390.50',unitCode:'BAG',taxInclusive:true}]}];}}};
  const data=await publicProducts(db,{supplierId:id});
  assert.equal(data.items[0].fromPrice,'390.50');assert.equal(data.items[0].fromUnit,'BAG');assert.equal(data.items[0].fromPriceTaxInclusive,true);
- assert.equal(data.items[0].listings,undefined);assert.equal(query.where.listings.some.supplierId,id);assert.equal(query.select.listings.where.supplierId,id);assert.equal(query.select.listings.where.supplier.approval,'APPROVED');
+ assert.equal(data.items[0].imageUrl,null);assert.deepEqual(data.items[0].images,[]);assert.equal(data.items[0].gallery,undefined);assert.equal(query.select.gallery.where.image.reviewStatus,'APPROVED');assert.equal(query.select.images.where.catalogReviewStatus,'APPROVED');assert.equal(data.items[0].listings,undefined);assert.equal(query.where.listings.some.supplierId,id);assert.equal(query.select.listings.where.supplierId,id);assert.equal(query.select.listings.where.supplier.approval,'APPROVED');
 });
 test('public storefront directory is bounded and selects no private supplier fields',async()=>{
  let query;const db={supplier:{findMany:async input=>{query=input;return Array.from({length:21},(_,i)=>({id:String(i),displayName:'Supplier '+i}));}}};

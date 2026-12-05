@@ -15,7 +15,8 @@ export const REVIEWED_V21_MIGRATIONS=[
  '20261112_rfq_freight_snapshot',
  '20261205_splyzo_v11_catalog_foundation',
  '20261205_splyzo_v11_catalog_identity_lock',
- '20261205_splyzo_v11_product_galleries'
+ '20261205_splyzo_v11_product_galleries',
+ '20261206_splyzo_v11_photo_moderation'
 ] as const;
 
 type MigrationRecord={

@@ -80,6 +80,9 @@ const V11_CATALOG={
     "Product.physicalIdentityLocked",
     "CatalogImage.uploadedByUserId",
     "CatalogImage.uploadedBySupplierId",
+    "CatalogImage.reviewStatus",
+    "CatalogImage.proposedProductId",
+    "MediaAsset.catalogReviewStatus",
     "ProductGalleryImage.productId",
     "ProductGalleryImage.imageId",
     "ProductGalleryImage.position",
@@ -127,7 +130,10 @@ const V11_CATALOG={
     "ProductGalleryImage_pkey",
     "ProductGalleryImage_productId_fkey",
     "ProductGalleryImage_imageId_fkey",
-    "product_gallery_position_range"
+    "product_gallery_position_range",
+    "CatalogImage_proposedProductId_fkey",
+    "catalog_image_review_status_valid",
+    "media_catalog_review_status_valid"
   ],
   "indexes": [
     "Category_active_popularOrder_idx",
@@ -147,7 +153,8 @@ const V11_CATALOG={
     "buildto_v11_product_option_identity",
     "buildto_v11_product_physical_lock",
     "buildto_v11_listing_physical_lock",
-    "buildto_v11_catalog_image_legacy_delete_guard"
+    "buildto_v11_catalog_image_legacy_delete_guard",
+    "buildto_v11_catalog_photo_provenance_immutable"
   ]
 };
 const PRE_V11={

@@ -71,9 +71,9 @@ export function registerMedia(app:Express,db:PrismaClient,auth:RequestHandler,st
   const o=record(req.body,['position']),position=integer(o.position,'position',0,11);
   const data=await serializable(db,async tx=>{
    await requireAdminPermission(tx,actor,'CATALOG_APPROVE');
-   const asset=await tx.mediaAsset.findFirst({where:{id,ownerUserId:actor,purpose:'CATALOG_IMAGE',mimeType:'image/png',OR:[{productId:null},{productId}]}});
+   const asset=await tx.mediaAsset.findFirst({where:{id,ownerUserId:actor,purpose:'CATALOG_IMAGE',mimeType:'image/png',catalogReviewStatus:{not:'REJECTED'},OR:[{productId:null},{productId}]}});
    if(!asset||!await tx.product.findUnique({where:{id:productId}}))throw new ApiError(404,'NOT_FOUND','Image or product unavailable.');
-   await tx.mediaAsset.update({where:{id},data:{productId,position}});
+   await tx.mediaAsset.update({where:{id},data:{productId,position,catalogReviewStatus:'APPROVED'}});
    await tx.auditEvent.create({data:{actorUserId:actor,actorRole:'ADMIN_CATALOG',action:'PRODUCT_IMAGE_LINKED',entityType:'Product',entityId:productId,afterState:{mediaId:id,position}}});
    return {id,position,url:'/api/v2/catalog/images/'+id};
   });res.json({data,requestId:res.locals.requestId});
@@ -81,7 +81,7 @@ export function registerMedia(app:Express,db:PrismaClient,auth:RequestHandler,st
  app.delete('/api/v2/admin/catalog/products/:productId/images/:mediaId',auth,async(req,res,next)=>{try{
   const productId=uuid(req.params.productId,'productId'),id=uuid(req.params.mediaId,'mediaId');
   await requireAdminPermission(db,res.locals.principal.id,'CATALOG_APPROVE');
-  const saved=await db.mediaAsset.updateMany({where:{id,productId,purpose:'CATALOG_IMAGE'},data:{productId:null}});
+  const saved=await db.mediaAsset.updateMany({where:{id,productId,purpose:'CATALOG_IMAGE'},data:{productId:null,catalogReviewStatus:'REJECTED'}});
   if(!saved.count)throw new ApiError(404,'NOT_FOUND','Image unavailable.');
   res.json({data:{removed:true},requestId:res.locals.requestId});
  }catch(e){next(e);}});
@@ -89,11 +89,11 @@ export function registerMedia(app:Express,db:PrismaClient,auth:RequestHandler,st
 export function registerPublicImages(app:Express,db:PrismaClient,store?:MediaStore){
  app.get('/api/v2/catalog/images/:mediaId',async(req,res,next)=>{try{
   const id=uuid(req.params.mediaId,'mediaId');
-  const asset=await db.mediaAsset.findFirst({where:{id,purpose:'CATALOG_IMAGE',product:{active:true,category:{active:true}}}});
+  const asset=await db.mediaAsset.findFirst({where:{id,purpose:'CATALOG_IMAGE',catalogReviewStatus:'APPROVED',product:{active:true,category:{active:true}}}});
   if(!asset){next();return;}
   if(!store)throw new ApiError(404,'NOT_FOUND','Image unavailable.');
   const bytes=await store.get(asset.objectKey);
   if(createHash('sha256').update(bytes).digest('hex')!==asset.sha256)throw new ApiError(503,'MEDIA_INTEGRITY_FAILED','Image unavailable.');
-  res.type('png').send(bytes);
+  res.setHeader('Cache-Control','private, no-store');res.setHeader('X-Content-Type-Options','nosniff');res.type('png').send(bytes);
  }catch(e){next(e);}});
 }

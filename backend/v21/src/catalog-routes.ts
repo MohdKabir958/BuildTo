@@ -5,7 +5,7 @@ import {publicCategories,publicBrands,publicProducts,publicUnits,publicListings,
 import {createCategory,updateCategory,createBrand,createProduct,updateProduct,addProductConversion} from './catalog-admin';
 import {adminCategories,adminBrands,adminProducts} from './catalog-admin-read';
 import {createListing,ownListings,updateListing,submitListing,replacePriceTiers,pendingListings,reviewListing} from './catalog-listings';
-import {productPhotoContentType,readProductPhoto,storeProductPhoto} from './catalog-photos';
+import {productPhotoContentType,readProductPhoto,storeProductPhoto,supplierPhoto,adminPhoto,supplierPhotos,adminPhotos,withdrawSupplierPhoto,reviewCatalogPhoto} from './catalog-photos';
 
 const queryString=(x:unknown,name:string):string|undefined=>{
  if(x===undefined)return undefined;
@@ -40,7 +40,7 @@ export function registerPublicCatalog(app:Express,db:PrismaClient) {
   try{
    const photo=await readProductPhoto(db,req.params.imageId);
    res.setHeader('Content-Type',photo.mimeType);
-   res.setHeader('Cache-Control','public, max-age=86400');
+   res.setHeader('Cache-Control','private, no-store');
    res.setHeader('X-Content-Type-Options','nosniff');
    res.status(200).send(Buffer.from(photo.bytes));
   }catch(error){next(error);}
@@ -84,6 +84,16 @@ export function registerProtectedCatalog(app:Express,db:PrismaClient,auth:Reques
     res.status(201).json({data:saved,requestId:res.locals.requestId});
    }catch(error){next(error);}
   });
+ const photos='/api/v2/suppliers/:supplierId/product-photos';
+ const sendPhoto=(read:(req:Request,res:Response)=>Promise<{mimeType:string;bytes:Uint8Array}>):RequestHandler=>async(req,res,next)=>{
+  try{const photo=await read(req,res);res.setHeader('Cache-Control','private, no-store');res.setHeader('X-Content-Type-Options','nosniff');res.type(photo.mimeType).send(Buffer.from(photo.bytes));}catch(e){next(e);}
+ };
+ app.get(photos,auth,handlers((req,res)=>supplierPhotos(db,owned(res),req.params.supplierId)));
+ app.get(photos+'/:imageId',auth,sendPhoto((req,res)=>supplierPhoto(db,owned(res),req.params.supplierId,req.params.imageId)));
+ app.delete(photos+'/:imageId',auth,handlers((req,res)=>withdrawSupplierPhoto(db,owned(res),req.params.supplierId,req.params.imageId)));
+ app.get(a+'/photos',auth,handlers((req,res)=>adminPhotos(db,owned(res),queryString(req.query.cursor,'cursor'))));
+ app.get(a+'/photos/:imageId',auth,sendPhoto((req,res)=>adminPhoto(db,owned(res),req.params.imageId)));
+ app.post(a+'/photos/:imageId/review',auth,handlers((req,res)=>reviewCatalogPhoto(db,owned(res),req.params.imageId,req.body)));
  const s='/api/v2/suppliers/:supplierId/listings';
  app.get(s,auth,handlers((req,res)=>ownListings(db,owned(res),req.params.supplierId)));
  app.post(s,auth,async(req,res,next)=>{
