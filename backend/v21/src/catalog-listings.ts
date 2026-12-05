@@ -172,10 +172,8 @@ export async function updateListing(db:PrismaClient,actorId:string,supplierId:st
   const nextPrice=(data.unitPrice as Prisma.Decimal|undefined)??row.unitPrice;
   if(row.priceTiers.some(tier=>tier.pricePerUnit.gt(nextPrice)))
    throw new ApiError(422,'INVALID_PRICE_TIERS','Lower the quantity prices before lowering the selling price.');
-  const normalized={
-   ...data,status:'APPROVED' as const,active:true,
-   publishedAt:row.publishedAt??new Date(),
-  };
+  // Editing commercial fields must not bypass catalog review or reactivate a hidden offer.
+  const normalized={...data};
   const nextMin=data.minOrderQty as Prisma.Decimal|undefined;
   const nextMax=data.maxOrderQty as Prisma.Decimal|null|undefined;
   const min=nextMin??row.minOrderQty,max=nextMax===undefined?row.maxOrderQty:nextMax;
@@ -197,13 +195,11 @@ export async function submitListing(db:PrismaClient,actorId:string,supplierId:st
   await seller(tx,actorId,supplierId);
   const row=await findListing(tx,supplierId,id);
   if(row.version!==version)throw new ApiError(409,'LISTING_VERSION_CONFLICT','Refresh listing before submitting.');
-  if(!['DRAFT','REJECTED','PENDING'].includes(row.status))throw new ApiError(409,'INVALID_LISTING_STATE','Only unpublished listings can be shown to customers.');
+  if(!['DRAFT','REJECTED'].includes(row.status))throw new ApiError(409,'INVALID_LISTING_STATE','Only draft or rejected listings can be submitted for review.');
   await assertCatalogReady(tx,row.productId,row.unitCode);
   if(row.unitPrice.lte(0))throw new ApiError(422,'INVALID_PUBLIC_PRICE','Publishable price must be positive.');
-  await casUpdate(tx,id,version,{
-   status:'APPROVED',active:true,publishedAt:row.publishedAt??new Date(),
-  });
-  await audit(tx,actorId,id,'SUPPLIER_LISTING_PUBLISHED');
+  await casUpdate(tx,id,version,{status:'PENDING',active:false,publishedAt:null});
+  await audit(tx,actorId,id,'SUPPLIER_LISTING_SUBMITTED');
   return listingDTO(await findListing(tx,supplierId,id));
  });
 }
@@ -232,21 +228,20 @@ export async function replacePriceTiers(db:PrismaClient,actorId:string,supplierI
    throw new ApiError(400,'INVALID_PRICE_TIERS','Tier price cannot exceed base unit price.');
   for(const tier of tiers)if(tier.minQty.lt(row.minOrderQty))
    throw new ApiError(400,'INVALID_PRICE_TIERS','Tier minimum below listing minimum order.');
-  await casUpdate(tx,id,version,{
-   status:'APPROVED',active:true,publishedAt:row.publishedAt??new Date(),
-  });
-  // Preserve formerly published tier history, but remove unapproved staged tiers.
-  await tx.supplierPriceTier.deleteMany({where:{listingId:id,active:false,effectiveUntil:null}});
+  await casUpdate(tx,id,version,{});
+  // Keep both staged and formerly published tiers as history. Only an already
+  // public approved listing may publish new active tiers without another review.
+  const publish=row.status==='APPROVED'&&row.active&&row.publishedAt!==null;
   await tx.$executeRaw(Prisma.sql`
     UPDATE "SupplierPriceTier" SET "active"=false,
       "effectiveUntil"=GREATEST(NOW(), "effectiveFrom" + INTERVAL '1 millisecond')
-    WHERE "listingId"=${id}::uuid AND "active"=true AND "effectiveUntil" IS NULL
+    WHERE "listingId"=${id}::uuid AND "effectiveUntil" IS NULL
   `);
   const latest=await tx.supplierPriceTier.findFirst({where:{listingId:id},
     orderBy:{effectiveFrom:'desc'},select:{effectiveFrom:true}});
   const from=new Date(Math.max(Date.now(),(latest?.effectiveFrom.getTime()??0)+1));
   if(tiers.length)await tx.supplierPriceTier.createMany({data:tiers.map(t=>({
-   listingId:id,minQty:t.minQty,pricePerUnit:t.pricePerUnit,active:true,effectiveFrom:from,
+   listingId:id,minQty:t.minQty,pricePerUnit:t.pricePerUnit,active:publish,effectiveFrom:from,
   }))});
   await audit(tx,actorId,id,'SUPPLIER_LISTING_TIERS_REPLACED');
   return listingDTO(await findListing(tx,supplierId,id));
@@ -272,6 +267,8 @@ export async function reviewListing(db:PrismaClient,actor:string,id:string,paylo
   const row=await tx.supplierListing.findUnique({where:{id},select});
   if(!row||row.status==='ARCHIVED'||row.deletedAt)throw new ApiError(404,'NOT_FOUND','Listing not found.');
   if(row.version!==version)throw new ApiError(409,'LISTING_VERSION_CONFLICT','Refresh listing before review.');
+  if(await tx.supplierMember.findUnique({where:{supplierId_userId:{supplierId:row.supplierId,userId:actor}},select:{userId:true}}))
+   throw new ApiError(403,'INDEPENDENT_LISTING_REVIEW_REQUIRED','Independent catalog reviewer required.');
   if(decision==='SUSPEND' && row.status!=='APPROVED')
    throw new ApiError(409,'INVALID_LISTING_STATE','Only approved listings may be suspended.');
   if(decision!=='SUSPEND'&&row.status!=='PENDING'&&row.status!=='SUSPENDED')

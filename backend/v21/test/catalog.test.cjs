@@ -284,3 +284,35 @@ test('category cannot deactivate while active products remain',async()=>{
  const done=await send('patch',url,'admin',{active:false});
  assert.equal(done.status,200);
 });
+
+test('rejected and pending offers cannot self-publish through supplier edits, tier replacement or submit',async()=>{
+ const category=await db.category.create({data:{slug:slug(),name:'Moderation fixture',active:true}});
+ const product=await db.product.create({data:{code:'MOD-'+id().toUpperCase(),name:'Moderation product',categoryId:category.id,active:true}});
+ const offer=await db.supplierListing.create({data:{supplierId:store.supplier.id,productId:product.id,sku:'MOD-'+id().toUpperCase(),unitCode:'BAG',unitPrice:'100',status:'PENDING',active:false}});
+ const url='/api/v2/suppliers/'+store.supplier.id+'/listings/'+offer.id;
+ const review='/api/v2/admin/catalog/listings/'+offer.id+'/review';
+ const publicUrl='/api/v2/catalog/listings?productId='+product.id;
+ const reject=await send('post',review,'admin',{decision:'REJECT',expectedVersion:offer.version});
+ assert.equal(reject.status,200,JSON.stringify(reject.body));assert.equal(reject.body.data.status,'REJECTED');
+ const edit=await send('patch',url,'seller',{expectedVersion:reject.body.data.version,unitPrice:'90'});
+ assert.equal(edit.status,200,JSON.stringify(edit.body));assert.equal(edit.body.data.status,'REJECTED');assert.equal(edit.body.data.active,false);
+ const tier=await send('put',url+'/price-tiers','seller',{expectedVersion:edit.body.data.version,tiers:[{minQty:'5',pricePerUnit:'80'}]});
+ assert.equal(tier.status,200,JSON.stringify(tier.body));assert.equal(tier.body.data.status,'REJECTED');assert.equal(tier.body.data.active,false);
+ assert.equal(await db.supplierPriceTier.count({where:{listingId:offer.id,active:true}}),0);
+ assert.equal((await http.get(publicUrl)).body.data.length,0);
+ const submitted=await send('post',url+'/submit','seller',{expectedVersion:tier.body.data.version});
+ assert.equal(submitted.status,200,JSON.stringify(submitted.body));assert.equal(submitted.body.data.status,'PENDING');assert.equal(submitted.body.data.active,false);
+ const pendingEdit=await send('patch',url,'seller',{expectedVersion:submitted.body.data.version,unitPrice:'95'});
+ assert.equal(pendingEdit.status,200,JSON.stringify(pendingEdit.body));assert.equal(pendingEdit.body.data.status,'PENDING');
+ assert.equal((await http.get(publicUrl)).body.data.length,0);
+ assert.equal((await send('post',url+'/submit','seller',{expectedVersion:pendingEdit.body.data.version})).status,409);
+ const dual=await db.user.create({data:{clerkUserId:subject(),displayName:'Dual role reviewer'}});
+ tokens.dual=dual.clerkUserId;
+ await db.adminMembership.create({data:{userId:dual.id,role:'CATALOG',active:true}});
+ await db.supplierMember.create({data:{userId:dual.id,supplierId:store.supplier.id,role:'OWNER',active:true}});
+ assert.equal((await send('post',review,'dual',{decision:'APPROVE',expectedVersion:pendingEdit.body.data.version})).status,403);
+ const approved=await send('post',review,'admin',{decision:'APPROVE',expectedVersion:pendingEdit.body.data.version});
+ assert.equal(approved.status,200,JSON.stringify(approved.body));assert.equal(approved.body.data.status,'APPROVED');
+ assert.equal((await http.get(publicUrl)).body.data.length,1);
+ assert.equal(await db.supplierPriceTier.count({where:{listingId:offer.id,active:true}}),1);
+});
