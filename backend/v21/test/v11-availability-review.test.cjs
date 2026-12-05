@@ -1,0 +1,48 @@
+'use strict';
+const test=require('node:test');const assert=require('node:assert/strict');const {randomUUID}=require('node:crypto');
+const {PrismaClient}=require('../../generated/buildto-v21');const request=require('supertest');
+const {createV21App}=require('../dist/app');const {InMemoryTestLimiter}=require('../dist/rateLimit');const {ApiError}=require('../dist/errors');
+const db=new PrismaClient();test.after(()=>db.$disconnect());
+const k=()=>randomUUID(),tokens={},f={};
+const api=request(createV21App({db,allowedOrigins:[],proxyHops:0,limiter:new InMemoryTestLimiter(),log:()=>{},identityVerifier:{verify:async token=>{if(!tokens[token])throw new ApiError(401,'INVALID_SESSION','Invalid token');return {subject:tokens[token],sessionId:'sess_review'};}}}));
+const sp=(kind)=>'/api/v2/suppliers/'+f.s.id+'/availability/'+kind,ad=(kind,id)=>'/api/v2/admin/availability/'+kind+(id?'/'+id:'');
+const req=(method,path,actor,body)=>{let r=api[method](path).set('Authorization','Bearer '+actor);return body===undefined?r:r.send(body);};
+const hours={weeklyHours:Array.from({length:7},()=>[[540,780],[840,1080]]),exceptions:{'2027-01-01':[]}};
+test('availability management fixtures',async()=>{
+ for(const role of ['supplier','other','admin','dual','viewer']){const u=await db.user.create({data:{clerkUserId:'user_'+k().replaceAll('-',''),displayName:role}});tokens[role]=u.clerkUserId;f[role]=u;}
+ f.s=await db.supplier.create({data:{slug:k(),displayName:'Supplier',approval:'APPROVED'}});
+ for(const [u,role] of [['supplier','OWNER'],['dual','OWNER'],['viewer','VIEWER']])await db.supplierMember.create({data:{supplierId:f.s.id,userId:f[u].id,role,active:true}});
+ for(const u of ['admin','dual'])await db.adminMembership.create({data:{userId:f[u].id,role:'OPERATIONS',active:true}});
+ const c=await db.category.create({data:{slug:k(),name:'Test',active:true}}),p=await db.product.create({data:{code:k(),name:'Test',categoryId:c.id,active:true}});
+ const unit=await db.unitOfMeasure.create({data:{code:'CI'+k().slice(0,8),name:'Bag',dimension:'COUNT',active:true}});
+ f.listing=await db.supplierListing.create({data:{supplierId:f.s.id,productId:p.id,sku:k(),unitCode:unit.code,unitPrice:'100',packSize:'2',status:'APPROVED',active:true,publishedAt:new Date(Date.now()-1000)}});
+ const city=await db.city.create({data:{code:'CI'+k().slice(0,8),name:'City',stateCode:'TG',countryCode:'IN',active:true}});
+ const area=await db.serviceArea.create({data:{cityId:city.id,name:'Area',postalCodes:['500001'],active:true}});
+ await db.supplierServiceArea.create({data:{supplierId:f.s.id,areaId:area.id,active:true}});
+ f.rate=await db.supplierDeliveryRate.create({data:{supplierId:f.s.id,areaId:area.id,active:true,effectiveFrom:new Date(Date.now()-1000)}});
+});
+test('supplier schedule ownership, input validation and independent review',async()=>{
+ assert.equal((await req('post',sp('schedules'),'other',hours)).status,404);
+ assert.equal((await req('post',sp('schedules'),'viewer',hours)).status,403);
+ assert.equal((await req('post',sp('schedules'),'supplier',{...hours,weeklyHours:Array.from({length:7},()=>[[600,700],[650,800]])})).status,400);
+ const r=await req('post',sp('schedules'),'supplier',hours);assert.equal(r.status,201,JSON.stringify(r.body));f.schedule=r.body.data;assert.equal(f.schedule.reviewStatus,'DRAFT');
+ assert.equal((await req('get',ad('schedules'),'supplier')).status,403);
+ assert.equal((await req('get',ad('schedules'),'admin')).body.data.items.some(x=>x.id===f.schedule.id),true);
+ assert.equal((await req('patch',ad('schedules',f.schedule.id),'dual',{decision:'APPROVED'})).status,403);
+ const approval=await req('patch',ad('schedules',f.schedule.id),'admin',{decision:'APPROVED'});assert.equal(approval.status,200,JSON.stringify(approval.body));assert.equal(approval.body.data.reviewStatus,'APPROVED');
+ assert.equal((await req('patch',ad('schedules',f.schedule.id),'admin',{decision:'REJECTED'})).status,409);
+ const next=await req('post',sp('schedules'),'supplier',hours);assert.equal(next.status,201);assert.equal(next.body.data.revision,2);
+ assert.equal((await req('patch',ad('schedules',next.body.data.id),'admin',{decision:'REJECTED'})).status,200);
+});
+test('SLA exact offer/unit, invalid range, independent approval and overlapping period rejected',async()=>{
+ const body={listingId:f.listing.id,rateId:f.rate.id,maxQuantity:'3',dispatchMinMinutes:10,dispatchMaxMinutes:20,transitMinMinutes:15,transitMaxMinutes:30,validFrom:new Date(Date.now()-1000).toISOString(),validUntil:new Date(Date.now()+86400000).toISOString()};
+ assert.equal((await req('post',sp('slas'),'supplier',{...body,rateId:k()})).status,404);
+ assert.equal((await req('post',sp('slas'),'supplier',{...body,dispatchMaxMinutes:1})).status,400);
+ const r=await req('post',sp('slas'),'supplier',body);assert.equal(r.status,201,JSON.stringify(r.body));const sla=r.body.data;assert.equal(sla.packSize,'2');assert.equal(sla.saleUnitCode,f.listing.unitCode);
+ assert.equal((await req('patch',ad('slas',sla.id),'dual',{decision:'APPROVED'})).status,403);
+ const a=await req('patch',ad('slas',sla.id),'admin',{decision:'APPROVED'});assert.equal(a.status,200,JSON.stringify(a.body));
+ const n=await req('post',sp('slas'),'supplier',body);assert.equal(n.status,201);
+ assert.equal((await req('patch',ad('slas',n.body.data.id),'admin',{decision:'APPROVED'})).status,409);
+ assert.equal((await req('patch',ad('slas',n.body.data.id),'admin',{decision:'REJECTED'})).status,200);
+ assert.equal(await db.auditEvent.count({where:{entityId:sla.id}}),2);
+});
