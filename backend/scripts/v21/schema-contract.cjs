@@ -67,7 +67,8 @@ const V11_CATALOG={
   "tables": [
     "CategoryAllowedUnit",
     "CategoryAttributeDefinition",
-    "ProductFamily"
+    "ProductFamily",
+    "ProductGalleryImage"
   ],
   "columns": [
     "Category.popularOrder",
@@ -77,6 +78,12 @@ const V11_CATALOG={
     "Product.optionLabel",
     "Product.netWeightKg",
     "Product.physicalIdentityLocked",
+    "CatalogImage.uploadedByUserId",
+    "CatalogImage.uploadedBySupplierId",
+    "ProductGalleryImage.productId",
+    "ProductGalleryImage.imageId",
+    "ProductGalleryImage.position",
+    "ProductGalleryImage.createdAt",
     "CategoryAllowedUnit.categoryId",
     "CategoryAllowedUnit.unitCode",
     "CategoryAllowedUnit.active",
@@ -113,7 +120,14 @@ const V11_CATALOG={
     "product_family_identity_valid",
     "Product_familyId_fkey",
     "product_physical_option_valid",
-    "product_net_weight_positive"
+    "product_net_weight_positive",
+    "CatalogImage_uploadedByUserId_fkey",
+    "CatalogImage_uploadedBySupplierId_fkey",
+    "catalog_image_supplier_uploader_required",
+    "ProductGalleryImage_pkey",
+    "ProductGalleryImage_productId_fkey",
+    "ProductGalleryImage_imageId_fkey",
+    "product_gallery_position_range"
   ],
   "indexes": [
     "Category_active_popularOrder_idx",
@@ -123,14 +137,17 @@ const V11_CATALOG={
     "ProductFamily_code_key",
     "ProductFamily_categoryId_active_idx",
     "ProductFamily_brandId_active_idx",
-    "Product_familyId_optionKey_key"
+    "Product_familyId_optionKey_key",
+    "ProductGalleryImage_productId_position_key",
+    "ProductGalleryImage_imageId_idx"
   ],
   "triggers": [
     "buildto_v11_category_acyclic",
     "buildto_v11_family_identity",
     "buildto_v11_product_option_identity",
     "buildto_v11_product_physical_lock",
-    "buildto_v11_listing_physical_lock"
+    "buildto_v11_listing_physical_lock",
+    "buildto_v11_catalog_image_legacy_delete_guard"
   ]
 };
 const PRE_V11={

@@ -298,6 +298,7 @@ model User {
   supportCases  SupportCase[] @relation("CustomerSupport")
   supportMessages SupportMessage[]
   reviews       Review[]
+  catalogUploads CatalogImage[] @relation("CatalogImageUploader")
   returnRequests ReturnRequest[]
   promotionRedemptions PromotionRedemption[]
   consents      UserConsent[]
@@ -348,6 +349,7 @@ model Supplier {
   members         SupplierMember[]
   documents       SupplierDocument[]
   listings        SupplierListing[]
+  catalogUploads  CatalogImage[]
   warehouses      Warehouse[]
   coverage        SupplierServiceArea[]
   quotes          SupplierQuote[]
@@ -610,7 +612,8 @@ model Product {
   category      Category  @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   brand         Brand?    @relation(fields: [brandId], references: [id], onDelete: Restrict)
   family        ProductFamily? @relation(fields: [familyId], references: [id], onDelete: Restrict)
-  images        MediaAsset[]
+  images        MediaAsset[] // legacy object-key references, not the canonical byte gallery
+  gallery       ProductGalleryImage[]
   listings      SupplierListing[]
   conversions   ProductUnitConversion[]
   rfqItems      RfqItem[]
@@ -623,6 +626,11 @@ model CatalogImage {
   mimeType  String   @db.VarChar(40)
   bytes     Bytes
   categoryCovers Category[]
+  galleryEntries ProductGalleryImage[]
+  uploadedByUserId String? @db.Uuid
+  uploadedBySupplierId String? @db.Uuid
+  uploadedByUser User? @relation("CatalogImageUploader", fields: [uploadedByUserId], references: [id], onDelete: Restrict)
+  uploadedBySupplier Supplier? @relation(fields: [uploadedBySupplierId], references: [id], onDelete: Restrict)
   createdAt DateTime @default(now()) @db.Timestamptz(3)
 }
 model ProductUnitConversion {
@@ -1549,4 +1557,18 @@ model ProductFamily {
   products Product[]
   @@index([categoryId, active])
   @@index([brandId, active])
+}
+
+// Canonical public product photos reuse CatalogImage bytes. Lowest position
+// is the cover; the API replaces/reorders the set in one transaction.
+model ProductGalleryImage {
+  productId String @db.Uuid
+  imageId String @db.Uuid
+  position Int
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+  image CatalogImage @relation(fields: [imageId], references: [id], onDelete: Restrict)
+  @@id([productId, imageId])
+  @@unique([productId, position])
+  @@index([imageId])
 }
