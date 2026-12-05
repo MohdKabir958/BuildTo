@@ -33,7 +33,7 @@ function terms(o:Record<string,unknown>){
  supportInstructions:requiredString(o.supportInstructions,'supportInstructions',1000)};
 }
 async function currentRoot(tx:Tx,at:Date){
- return tx.returnPolicyVersion.findFirst({where:{scope:'PLATFORM',effectiveFrom:{lte:at},OR:[{reviewStatus:'APPROVED'},{reviewStatus:'REVOKED',revokedAt:{gt:at}}]},orderBy:[{effectiveFrom:'desc'},{id:'asc'}]});
+ return tx.returnPolicyVersion.findFirst({where:{scope:'PLATFORM',effectiveFrom:{lte:at},reviewStatus:{in:['APPROVED','REVOKED']}},orderBy:[{effectiveFrom:'desc'},{id:'asc'}]});
 }
 export async function createReturnPolicy(db:PrismaClient,userId:string,input:unknown){
  const o=record(input,['scope','categoryId','listingId','platformVersionId',...termFields]);

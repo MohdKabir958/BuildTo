@@ -105,9 +105,20 @@ test('HTTP policy governance: draft privacy, independent review, current overrid
  assert.equal((await api.get(pub)).body.data.policy.id,childId);
  assert.equal((await req('patch',path+'/'+childId,'reviewer',{decision:'REJECTED'})).status,409);
  assert.equal((await req('patch',path+'/'+childId,'reviewer',{decision:'REVOKED'})).status,200);
- assert.equal((await api.get(pub)).body.data.policy.id,root.id);
+ assert.equal((await api.get(pub)).body.data.status,'UNKNOWN');
  assert.equal((await req('get',path+'?status=REVOKED','reviewer')).body.data.items.some(x=>x.id===childId),true);
  assert.equal(await tx.auditEvent.count({where:{entityId:childId}}),3);
  await tx.category.update({where:{id:f.c.id},data:{active:false}});
  assert.equal((await api.get(pub)).status,404);
+}));
+
+test('revoking newest effective platform or override never resurrects earlier terms; historical reads remain stable',()=>rollback(async tx=>{
+ const f=await fixture(tx);const root=await approve(tx,f,await draft(tx));
+ const next=await approve(tx,f,await draft(tx,{version:2,windowDays:10}),t2);
+ const old=await approve(tx,f,await listing(tx,f,next),t2);
+ const newer=await approve(tx,f,await listing(tx,f,next,{version:2,windowDays:14}),t3);
+ await tx.returnPolicyVersion.update({where:{id:newer.id},data:{reviewStatus:'REVOKED',revokedAt:t4,revokedByUserId:f.admin.id}});
+ assert.equal(await resolve(tx,f,t2),old.id);assert.equal(await resolve(tx,f,t3),newer.id);assert.equal(await resolve(tx,f,t4),null);
+ await tx.returnPolicyVersion.update({where:{id:next.id},data:{reviewStatus:'REVOKED',revokedAt:t4,revokedByUserId:f.admin.id}});
+ assert.equal(await resolve(tx,f,t1),root.id);assert.equal(await resolve(tx,f,t4),null);
 }));
