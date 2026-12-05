@@ -32,6 +32,7 @@ import {registerAdminOrders} from './admin-orders-routes';
 import {registerAdminAudit} from './admin-audit-routes';
 import {registerSourcing} from './sourcing-routes';
 import {registerOfferAvailability} from './offer-availability-routes';
+import {registerPublicReturnPolicy,registerAdminReturnPolicies} from './return-policy-routes';
 import {registerAvailabilityReview} from './availability-review-routes';
 import type {PayoutEvidenceGateway} from './payout-gateway';
 import {verifyRazorpayWebhook,receiveRazorpayEvent} from './payment-service';
@@ -160,6 +161,7 @@ export function createV21App(deps:AppDependencies) {
   registerPublicContent(app,deps.db);
   registerPublicImages(app,deps.db,deps.mediaStore);
   registerPublicCatalog(app,deps.db);
+  registerPublicReturnPolicy(app,deps.db);
   registerPublicDelivery(app,deps.db);
   registerPublicReviews(app,deps.db);
   // These are identity/permission introspection endpoints only. No supplier/admin
@@ -178,6 +180,7 @@ export function createV21App(deps:AppDependencies) {
     registerSourcing(app,deps.db,auth,deps.limiter);
     registerOfferAvailability(app,deps.db,auth);
     registerAvailabilityReview(app,deps.db,auth);
+    registerAdminReturnPolicies(app,deps.db,auth);
     registerCodAndInvoices(app,deps.db,auth);
     registerFulfillment(app,deps.db,auth,deps.deliveryOtpSecret);
     registerReturnsSupportReviews(app,deps.db,auth);
