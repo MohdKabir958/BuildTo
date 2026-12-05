@@ -301,6 +301,9 @@ model User {
   sourcingActions ProductSourcingRequest[] @relation("SourcingActor")
   sourcingAssignees ProductSourcingRequest[] @relation("SourcingAdmin")
   sourcingHistory ProductSourcingHistory[] @relation("SourcingHistoryActor")
+  featuredPlacements HomeFeaturedPlacement[] @relation("FeaturedReviewer")
+  dailyDealsReviewed ListingDailyDeal[] @relation("DailyDealReviewer")
+  dailyDealsRevoked ListingDailyDeal[] @relation("DailyDealRevoker")
   reviews       Review[]
   catalogUploads CatalogImage[] @relation("CatalogImageUploader")
   reviewedSchedules SupplierOperatingSchedule[] @relation("OperatingScheduleReviewer")
@@ -505,6 +508,8 @@ model ServiceArea {
   city          City       @relation(fields: [cityId], references: [id], onDelete: Restrict)
   suppliers     SupplierServiceArea[]
   deliveryRates SupplierDeliveryRate[]
+  featuredPlacements HomeFeaturedPlacement[]
+  dailyDeals ListingDailyDeal[]
   @@index([cityId, active])
 }
 model SupplierServiceArea {
@@ -628,6 +633,7 @@ model Product {
   gallery       ProductGalleryImage[]
   proposedPhotos CatalogImage[] @relation("CatalogPhotoProposal")
   sourcedRequests ProductSourcingRequest[]
+  featuredPlacements HomeFeaturedPlacement[]
   listings      SupplierListing[]
   conversions   ProductUnitConversion[]
   rfqItems      RfqItem[]
@@ -692,6 +698,7 @@ model SupplierListing {
   quoteLines      SupplierQuoteLine[]
   orderLines      SupplierOrderItem[]
   deliverySlas    SupplierOfferDeliverySla[]
+  dailyDeals ListingDailyDeal[]
   @@unique([supplierId, sku])
   @@unique([id, supplierId])
   @@index([productId, status, active])
@@ -1002,6 +1009,7 @@ model SupplierOrderItem {
   id               String          @id @default(uuid()) @db.Uuid
   supplierOrderId  String          @db.Uuid
   listingId        String?         @db.Uuid
+  dailyDealId      String?         @db.Uuid
   skuSnapshot      String          @db.VarChar(100)
   nameSnapshot     String          @db.VarChar(240)
   brandSnapshot    String?
@@ -1028,6 +1036,8 @@ model SupplierOrderItem {
   reservations     InventoryReservation[]
   shipmentLines    ShipmentItem[]
   returnLines      ReturnItem[]
+  dailyDeal ListingDailyDeal? @relation(fields:[dailyDealId,listingId],references:[id,listingId],onDelete:Restrict)
+  @@index([dailyDealId])
   @@index([supplierOrderId])
   @@index([listingId])
 }
@@ -1698,4 +1708,57 @@ model ProductSourcingHistory {
   request ProductSourcingRequest @relation(fields:[requestId],references:[id],onDelete:Restrict)
   actor User @relation("SourcingHistoryActor",fields:[actorId],references:[id],onDelete:Restrict)
   @@id([requestId,version])
+}
+
+// Curated placement is not a sales rank. Runtime must filter current offer eligibility.
+model HomeFeaturedPlacement {
+  id String @id @default(uuid()) @db.Uuid
+  productId String @db.Uuid
+  areaId String? @db.Uuid
+  displayOrder Int
+  startsAt DateTime? @db.Timestamptz(3)
+  endsAt DateTime? @db.Timestamptz(3)
+  active Boolean @default(false)
+  reviewedByUserId String? @db.Uuid
+  reviewedAt DateTime? @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  product Product @relation(fields:[productId],references:[id],onDelete:Restrict)
+  area ServiceArea? @relation(fields:[areaId],references:[id],onDelete:Restrict)
+  reviewedBy User? @relation("FeaturedReviewer",fields:[reviewedByUserId],references:[id],onDelete:Restrict)
+  @@index([active,areaId,displayOrder])
+  @@index([productId,active])
+}
+
+// Explicit reviewed listing price, never a cart-wide promotion or invented discount.
+model ListingDailyDeal {
+  id String @id @default(uuid()) @db.Uuid
+  listingId String @db.Uuid
+  areaId String? @db.Uuid
+  saleUnitCode String @db.VarChar(20)
+  packSize Decimal @db.Decimal(18,3)
+  taxRateBps Int
+  taxInclusive Boolean
+  referencePrice Decimal @db.Decimal(18,4)
+  dealPrice Decimal @db.Decimal(18,4)
+  maxOrderQty Decimal @db.Decimal(18,3)
+  globalQtyLimit Decimal? @db.Decimal(18,3)
+  perCustomerQtyLimit Decimal? @db.Decimal(18,3)
+  startsAt DateTime @db.Timestamptz(3)
+  endsAt DateTime @db.Timestamptz(3)
+  reviewStatus String @default("DRAFT") @db.VarChar(16)
+  reviewedByUserId String? @db.Uuid
+  reviewedAt DateTime? @db.Timestamptz(3)
+  revokedByUserId String? @db.Uuid
+  revokedAt DateTime? @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  listing SupplierListing @relation(fields:[listingId],references:[id],onDelete:Restrict)
+  area ServiceArea? @relation(fields:[areaId],references:[id],onDelete:Restrict)
+  reviewedBy User? @relation("DailyDealReviewer",fields:[reviewedByUserId],references:[id],onDelete:Restrict)
+  revokedBy User? @relation("DailyDealRevoker",fields:[revokedByUserId],references:[id],onDelete:Restrict)
+  orderLines SupplierOrderItem[]
+  @@unique([id,listingId])
+  @@index([reviewStatus,startsAt,endsAt])
+  @@index([listingId,reviewStatus])
 }

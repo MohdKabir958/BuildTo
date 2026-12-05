@@ -72,7 +72,9 @@ const V11_CATALOG={
     "SupplierOperatingSchedule",
     "SupplierOfferDeliverySla",
     "ProductSourcingRequest",
-    "ProductSourcingHistory"
+    "ProductSourcingHistory",
+    "HomeFeaturedPlacement",
+    "ListingDailyDeal"
   ],
   "columns": [
     "Category.popularOrder",
@@ -172,7 +174,40 @@ const V11_CATALOG={
     "ProductSourcingHistory.assignedSupplierId",
     "ProductSourcingHistory.sourcedProductId",
     "ProductSourcingHistory.duplicateOfId",
-    "ProductSourcingHistory.createdAt"
+    "ProductSourcingHistory.createdAt",
+    "HomeFeaturedPlacement.id",
+    "HomeFeaturedPlacement.productId",
+    "HomeFeaturedPlacement.areaId",
+    "HomeFeaturedPlacement.displayOrder",
+    "HomeFeaturedPlacement.startsAt",
+    "HomeFeaturedPlacement.endsAt",
+    "HomeFeaturedPlacement.active",
+    "HomeFeaturedPlacement.reviewedByUserId",
+    "HomeFeaturedPlacement.reviewedAt",
+    "HomeFeaturedPlacement.createdAt",
+    "HomeFeaturedPlacement.updatedAt",
+    "ListingDailyDeal.id",
+    "ListingDailyDeal.listingId",
+    "ListingDailyDeal.areaId",
+    "ListingDailyDeal.saleUnitCode",
+    "ListingDailyDeal.packSize",
+    "ListingDailyDeal.taxRateBps",
+    "ListingDailyDeal.taxInclusive",
+    "ListingDailyDeal.referencePrice",
+    "ListingDailyDeal.dealPrice",
+    "ListingDailyDeal.maxOrderQty",
+    "ListingDailyDeal.globalQtyLimit",
+    "ListingDailyDeal.perCustomerQtyLimit",
+    "ListingDailyDeal.startsAt",
+    "ListingDailyDeal.endsAt",
+    "ListingDailyDeal.reviewStatus",
+    "ListingDailyDeal.reviewedByUserId",
+    "ListingDailyDeal.reviewedAt",
+    "ListingDailyDeal.revokedByUserId",
+    "ListingDailyDeal.revokedAt",
+    "ListingDailyDeal.createdAt",
+    "ListingDailyDeal.updatedAt",
+    "SupplierOrderItem.dailyDealId"
   ],
   "constraints": [
     "Category_imageId_fkey",
@@ -223,7 +258,22 @@ const V11_CATALOG={
     "sourcing_request_status_valid",
     "ProductSourcingHistory_pkey",
     "ProductSourcingHistory_requestId_fkey",
-    "ProductSourcingHistory_actorId_fkey"
+    "ProductSourcingHistory_actorId_fkey",
+    "HomeFeaturedPlacement_pkey",
+    "HomeFeaturedPlacement_productId_fkey",
+    "HomeFeaturedPlacement_areaId_fkey",
+    "HomeFeaturedPlacement_reviewedByUserId_fkey",
+    "featured_placement_valid",
+    "ListingDailyDeal_pkey",
+    "ListingDailyDeal_listingId_fkey",
+    "ListingDailyDeal_areaId_fkey",
+    "ListingDailyDeal_reviewedByUserId_fkey",
+    "ListingDailyDeal_revokedByUserId_fkey",
+    "listing_daily_deal_prices_valid",
+    "listing_daily_deal_ist_window",
+    "listing_daily_deal_review_valid",
+    "SupplierOrderItem_dailyDealId_listingId_fkey",
+    "order_line_daily_deal_listing_required"
   ],
   "indexes": [
     "Category_active_popularOrder_idx",
@@ -248,7 +298,13 @@ const V11_CATALOG={
     "ProductSourcingRequest_customerId_createdAt_idx",
     "ProductSourcingRequest_status_createdAt_idx",
     "ProductSourcingRequest_assignedSupplierId_status_idx",
-    "ProductSourcingRequest_assignedAdminId_status_idx"
+    "ProductSourcingRequest_assignedAdminId_status_idx",
+    "HomeFeaturedPlacement_active_areaId_displayOrder_idx",
+    "HomeFeaturedPlacement_productId_active_idx",
+    "ListingDailyDeal_id_listingId_key",
+    "ListingDailyDeal_reviewStatus_startsAt_endsAt_idx",
+    "ListingDailyDeal_listingId_reviewStatus_idx",
+    "SupplierOrderItem_dailyDealId_idx"
   ],
   "triggers": [
     "buildto_v11_category_acyclic",
@@ -263,7 +319,10 @@ const V11_CATALOG={
     "buildto_v11_offer_sla_unit_guard",
     "buildto_v11_sourcing_guard",
     "buildto_v11_sourcing_history_write",
-    "buildto_v11_sourcing_history_guard"
+    "buildto_v11_sourcing_history_guard",
+    "buildto_v11_featured_placement_guard",
+    "buildto_v11_daily_deal_guard",
+    "buildto_v11_order_deal_lock"
   ]
 };
 const PRE_V11={
