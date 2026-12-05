@@ -3,6 +3,10 @@ import {ApiError} from './errors';
 import {computeDiscount} from './promotion-service';
 import {requireCommissionPolicy} from './commission-policy';
 import {splitOrderGst} from './checkout-tax';
+import {activeCategoryIds,visibleProductWhere} from './catalog-visibility';
+import {resolveReturnTerms} from './return-policy';
+import {selectedDeals,validateCheckoutDeal} from './checkout-deals';
+import {evaluateOfferAvailability} from './offer-availability';
 import {allocatePaise,checkedQuantity,MAX_ORDER,money,roundedPaise,taxFor} from './checkout-validation';
 
 type Tx=Prisma.TransactionClient;
@@ -10,6 +14,7 @@ export type PricedItem={
  listingId:string;supplierId:string;productName:string;sku:string;brandName:string|null;
  hsnCode:string|null;unitCode:string;packSize:string;quantity:string;unitPrice:string;
  listingVersion:number;taxRateBps:number;taxInclusive:boolean;
+ dailyDealId:string|null;returnTerms:Awaited<ReturnType<typeof resolveReturnTerms>>;
  taxablePaise:string;taxPaise:string;discountPaise:string;lineTotalPaise:string;
  cgstPaise:string;sgstPaise:string;utgstPaise:string;igstPaise:string;cessPaise:string;
 };
@@ -20,6 +25,7 @@ export type PricedSupplier={
  totalPaise:string;
 };
 export type PricedCheckout={
+ deliveryConfirmationRequired:true;
  commissionPolicyVersion:number;commissionRateBps:number;
  cartVersion:number;addressId:string;siteId:string|null;addressSnapshot:Prisma.InputJsonObject;
  promotionCode:string|null;promotionType:string|null;promotionAmountPaise:string;
@@ -30,7 +36,7 @@ export type PricedCheckout={
 type Rate={
  areaId:string;rateId:string;minimumPaise:bigint;feePaise:bigint;freeAbovePaise:bigint|null
 };
-async function eligibleRate(tx:Tx,addressId:string,supplierId:string):Promise<Rate> {
+async function eligibleRate(tx:Tx,addressId:string,supplierId:string,now:Date):Promise<Rate> {
  const rows=await tx.$queryRaw<{
   areaId:string;rateId:string;minimumPaise:bigint;baseFeePaise:bigint;
   handlingFeePaise:bigint;freeAbovePaise:bigint|null;
@@ -46,8 +52,8 @@ async function eligibleRate(tx:Tx,addressId:string,supplierId:string):Promise<Ra
     AND supplier.approval='APPROVED' AND supplier."suspendedAt" IS NULL
    JOIN "SupplierDeliveryRate" rate ON rate."supplierId"=ssa."supplierId"
     AND rate."areaId"=sa.id AND rate.active=true
-    AND rate."effectiveFrom"<=NOW()
-    AND (rate."effectiveTo" IS NULL OR rate."effectiveTo">NOW())
+    AND rate."effectiveFrom"<=${now}
+    AND (rate."effectiveTo" IS NULL OR rate."effectiveTo">${now})
    WHERE addr.id=${addressId}::uuid AND addr."deletedAt" IS NULL
     AND addr."postalCode"=ANY(sa."postalCodes")
     AND (
@@ -85,8 +91,8 @@ export async function lockedCartSnapshot(tx:Tx,customerId:string){
  return row;
 }
 export async function priceCheckout(tx:Tx,customerId:string,opts:{
- addressId:string;siteId:string|null;promotionCode:string|null
-}):Promise<PricedCheckout> {
+ addressId:string;siteId:string|null;promotionCode:string|null;dailyDealIds?:string[]
+},now=new Date()):Promise<PricedCheckout> {
  const cart=await lockedCartSnapshot(tx,customerId);
  const commissionPolicy=await requireCommissionPolicy(tx);
  const addr=await tx.address.findFirst({where:{
@@ -111,33 +117,48 @@ export async function priceCheckout(tx:Tx,customerId:string,opts:{
   instructions:addr.instructions??''
  };
  const listingIds=cart.lines.map(x=>x.listingId);
+ const deals=await selectedDeals(tx,opts.dailyDealIds??[],listingIds,opts.promotionCode);
+ const ids=await activeCategoryIds(tx);
  const listings=await tx.supplierListing.findMany({where:{
-  id:{in:listingIds},active:true,status:'APPROVED',publishedAt:{not:null},deletedAt:null,
+  id:{in:listingIds},active:true,status:'APPROVED',publishedAt:{not:null,lte:now},deletedAt:null,
   supplier:{approval:'APPROVED',suspendedAt:null},
-  product:{active:true,category:{active:true}},unit:{active:true}
+  product:visibleProductWhere(ids),unit:{active:true}
  },select:{
   id:true,supplierId:true,sku:true,unitCode:true,unitPrice:true,version:true,
   minOrderQty:true,maxOrderQty:true,stepQty:true,packSize:true,taxRateBps:true,taxInclusive:true,
   product:{select:{name:true,hsnCode:true,brand:{select:{name:true}}}},
   supplier:{select:{gstin:true,gstRegistration:true,verifiedAt:true}},
-  priceTiers:{where:{active:true,effectiveUntil:null,effectiveFrom:{lte:new Date()}},
-   select:{minQty:true,pricePerUnit:true},orderBy:{minQty:'desc'}},
-  balances:{where:{warehouse:{active:true}},select:{onHandQty:true,reservedQty:true}},
+  priceTiers:{where:{active:true,effectiveFrom:{lte:now},OR:[{effectiveUntil:null},{effectiveUntil:{gt:now}}]},
+   select:{minQty:true,pricePerUnit:true},orderBy:[{minQty:'desc'},{effectiveFrom:'desc'},{id:'asc'}]},
+  balances:{where:{warehouse:{active:true}},select:{onHandQty:true,reservedQty:true,warehouse:{select:{supplierId:true}}}},
  }});
  if(listings.length!==cart.lines.length)
   throw new ApiError(409,'LISTING_CHANGED','A product is no longer available. Refresh cart.');
  const byId=new Map(listings.map(l=>[l.id,l]));
+ const deliveryRates=new Map<string,Rate>();
  const prices:{item:PricedItem;net:bigint;tax:bigint;gross:bigint;
  gst:{gstin:string|null;gstRegistration:string;verifiedAt:Date|null}}[]=[];
  for(const line of cart.lines){
   const listing=byId.get(line.listingId)!;
   checkedQuantity(listing,line.quantity);
-  const available=listing.balances.reduce((sum,b)=>sum.plus(b.onHandQty.minus(b.reservedQty)),
+  const available=listing.balances.filter(b=>b.warehouse.supplierId===listing.supplierId).reduce((sum,b)=>sum.plus(b.onHandQty.minus(b.reservedQty)),
    new Prisma.Decimal(0));
   if(available.lt(line.quantity))throw new ApiError(409,'INSUFFICIENT_AVAILABLE_STOCK',
    'Requested quantity is not currently in stock.');
   const selected=listing.priceTiers.find(t=>line.quantity.gte(t.minQty));
-  const unitPrice=selected?.pricePerUnit??listing.unitPrice;
+  const deal=deals.get(listing.id);
+  let unitPrice=selected?.pricePerUnit??listing.unitPrice;
+  const availability=await evaluateOfferAvailability(tx,customerId,listing.id,addr.id,line.quantity,now);
+  if(availability.storeStatus==='CLOSED')throw new ApiError(409,'STORE_CLOSED','Store is closed. Review the cart after reopening.');
+  if(availability.storeStatus!=='OPEN')throw new ApiError(409,'HOURS_UNVERIFIED','Store opening hours are not verified.');
+  let rate=deliveryRates.get(listing.supplierId);
+  if(!rate){rate=await eligibleRate(tx,addr.id,listing.supplierId,now);deliveryRates.set(listing.supplierId,rate);}
+  if(availability.serviceability!=='SERVICEABLE'||availability.deliveryMode!=='FLAT'||availability.areaId!==rate.areaId||availability.rateId!==rate.rateId)throw new ApiError(422,'DELIVERY_UNAVAILABLE','A verified delivery rate is not available. Request a freight quote.');
+  if(deal){
+   await validateCheckoutDeal(tx,deal,listing,line.quantity,customerId,addr.id,rate.areaId,now);
+   unitPrice=deal.dealPrice;
+  }
+  const returnTerms=await resolveReturnTerms(tx,listing.id,now);
   const grossOrNet=roundedPaise(line.quantity.mul(unitPrice));
   if(grossOrNet<=0n)throw new ApiError(422,'INVALID_PRICE','Listing price is too small.');
   let net:bigint,tax:bigint;
@@ -153,7 +174,7 @@ export async function priceCheckout(tx:Tx,customerId:string,opts:{
    sku:listing.sku,brandName:listing.product.brand?.name??null,hsnCode:listing.product.hsnCode,
    unitCode:listing.unitCode,packSize:listing.packSize.toString(),quantity:line.quantity.toString(),
    unitPrice:unitPrice.toString(),listingVersion:listing.version,taxRateBps:listing.taxRateBps,
-   taxInclusive:listing.taxInclusive,taxablePaise:net.toString(),taxPaise:'0',
+   taxInclusive:listing.taxInclusive,dailyDealId:deal?.id??null,returnTerms,taxablePaise:net.toString(),taxPaise:'0',
    discountPaise:'0',lineTotalPaise:'0',cgstPaise:'0',sgstPaise:'0',
    utgstPaise:'0',igstPaise:'0',cessPaise:'0'
   },net,tax,gross:money(net+tax),gst:listing.supplier});
@@ -165,7 +186,7 @@ export async function priceCheckout(tx:Tx,customerId:string,opts:{
  for(const supplierId of supplierIds){
   const supplierLines=prices.filter(x=>x.item.supplierId===supplierId);
   const net=sum(supplierLines.map(x=>x.net)),gross=sum(supplierLines.map(x=>x.gross));
-  const rate=await eligibleRate(tx,addr.id,supplierId);
+  const rate=deliveryRates.get(supplierId)??await eligibleRate(tx,addr.id,supplierId,now);
   if(gross<rate.minimumPaise)
    throw new ApiError(422,'SUPPLIER_MINIMUM_NOT_MET','Supplier minimum material order not met.');
   const fee=rate.freeAbovePaise!==null&&gross>=rate.freeAbovePaise?0n:rate.feePaise;
@@ -214,7 +235,7 @@ export async function priceCheckout(tx:Tx,customerId:string,opts:{
  });
  if(sum(supplierGroups.map(x=>BigInt(x.totalPaise)))!==total)
   throw new Error('CHECKOUT_ALLOCATION_MISMATCH');
- return {commissionPolicyVersion:commissionPolicy.version,commissionRateBps:commissionPolicy.rateBps,
+ return {deliveryConfirmationRequired:true,commissionPolicyVersion:commissionPolicy.version,commissionRateBps:commissionPolicy.rateBps,
   cartVersion:cart.version,addressId:addr.id,siteId:opts.siteId,
   addressSnapshot,promotionCode:opts.promotionCode,promotionType,
   promotionAmountPaise:promotionAmount.toString(),

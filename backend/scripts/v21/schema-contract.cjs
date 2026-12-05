@@ -75,7 +75,8 @@ const V11_CATALOG={
     "ProductSourcingHistory",
     "HomeFeaturedPlacement",
     "ListingDailyDeal",
-    "ReturnPolicyVersion"
+    "ReturnPolicyVersion",
+    "CheckoutDeliveryConfirmation"
   ],
   "columns": [
     "Category.popularOrder",
@@ -232,7 +233,8 @@ const V11_CATALOG={
     "ReturnPolicyVersion.createdAt",
     "ReturnPolicyVersion.updatedAt",
     "SupplierOrderItem.returnPolicyVersionId",
-    "SupplierOrderItem.returnPolicySnapshot"
+    "SupplierOrderItem.returnPolicySnapshot",
+    "CheckoutDeliveryConfirmation.id","CheckoutDeliveryConfirmation.quoteId","CheckoutDeliveryConfirmation.supplierId","CheckoutDeliveryConfirmation.confirmedByUserId","CheckoutDeliveryConfirmation.confirmedAt","CheckoutDeliveryConfirmation.deliveryFrom","CheckoutDeliveryConfirmation.deliveryUntil","CheckoutDeliveryConfirmation.revokedByUserId","CheckoutDeliveryConfirmation.revokedAt","SupplierOrder.deliveryConfirmationId","SupplierOrder.deliveryConfirmationSnapshot"
   ],
   "constraints": [
     "Category_imageId_fkey",
@@ -309,7 +311,8 @@ const V11_CATALOG={
     "return_policy_terms_valid",
     "return_policy_review_valid",
     "SupplierOrderItem_returnPolicyVersionId_fkey",
-    "order_return_policy_snapshot_pair"
+    "order_return_policy_snapshot_pair",
+    "CheckoutDeliveryConfirmation_pkey","CheckoutDeliveryConfirmation_quoteId_fkey","CheckoutDeliveryConfirmation_supplierId_fkey","CheckoutDeliveryConfirmation_confirmedByUserId_fkey","CheckoutDeliveryConfirmation_revokedByUserId_fkey","SupplierOrder_deliveryConfirmationId_fkey","checkout_delivery_confirmation_valid","supplier_order_delivery_confirmation_pair"
   ],
   "indexes": [
     "Category_active_popularOrder_idx",
@@ -344,7 +347,8 @@ const V11_CATALOG={
     "ReturnPolicyVersion_scopeKey_version_key",
     "ReturnPolicyVersion_scopeKey_effectiveFrom_key",
     "ReturnPolicyVersion_scopeKey_reviewStatus_effectiveFrom_idx",
-    "SupplierOrderItem_returnPolicyVersionId_idx"
+    "SupplierOrderItem_returnPolicyVersionId_idx",
+    "CheckoutDeliveryConfirmation_quoteId_supplierId_key","CheckoutDeliveryConfirmation_supplierId_confirmedAt_idx","SupplierOrder_deliveryConfirmationId_key"
   ],
   "triggers": [
     "buildto_v11_category_acyclic",
@@ -364,7 +368,8 @@ const V11_CATALOG={
     "buildto_v11_daily_deal_guard",
     "buildto_v11_order_deal_lock",
     "buildto_v11_return_policy_guard",
-    "buildto_v11_order_return_policy_snapshot"
+    "buildto_v11_order_return_policy_snapshot",
+    "buildto_v11_checkout_delivery_confirmation_guard","buildto_v11_supplier_order_delivery_confirmation_guard"
   ]
 };
 const PRE_V11={

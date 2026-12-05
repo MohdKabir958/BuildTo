@@ -307,6 +307,8 @@ model User {
   dailyDealsRevoked ListingDailyDeal[] @relation("DailyDealRevoker")
   returnPoliciesReviewed ReturnPolicyVersion[] @relation("ReturnPolicyReviewer")
   returnPoliciesRevoked ReturnPolicyVersion[] @relation("ReturnPolicyRevoker")
+  checkoutDeliveryConfirmed CheckoutDeliveryConfirmation[] @relation("CheckoutDeliveryConfirmer")
+  checkoutDeliveryRevoked CheckoutDeliveryConfirmation[] @relation("CheckoutDeliveryRevoker")
   reviews       Review[]
   catalogUploads CatalogImage[] @relation("CatalogImageUploader")
   reviewedSchedules SupplierOperatingSchedule[] @relation("OperatingScheduleReviewer")
@@ -358,6 +360,7 @@ model Supplier {
   operatingHours  Json? // legacy, not an approved schedule
   operatingSchedules SupplierOperatingSchedule[]
   sourcingAssignments ProductSourcingRequest[]
+  checkoutDeliveryConfirmations CheckoutDeliveryConfirmation[]
   createdAt       DateTime       @default(now()) @db.Timestamptz(3)
   updatedAt       DateTime       @updatedAt @db.Timestamptz(3)
   members         SupplierMember[]
@@ -939,6 +942,7 @@ model CheckoutQuote {
   address         Address       @relation(fields: [addressId], references: [id], onDelete: Restrict)
   site            ConstructionSite? @relation(fields: [siteId], references: [id], onDelete: Restrict)
   purchaseOrder   PurchaseOrder?
+  deliveryConfirmations CheckoutDeliveryConfirmation[]
   @@index([customerId, status, expiresAt])
 }
 
@@ -977,6 +981,9 @@ model PurchaseOrder {
   @@index([status, placedAt])
 }
 model SupplierOrder {
+  deliveryConfirmationId String? @unique @db.Uuid
+  deliveryConfirmationSnapshot Json?
+  deliveryConfirmation CheckoutDeliveryConfirmation? @relation(fields:[deliveryConfirmationId],references:[id],onDelete:Restrict)
   id               String              @id @default(uuid()) @db.Uuid
   purchaseOrderId  String              @db.Uuid
   supplierId       String              @db.Uuid
@@ -1807,4 +1814,24 @@ model ReturnPolicyVersion {
   @@unique([scopeKey,version])
   @@unique([scopeKey,effectiveFrom])
   @@index([scopeKey,reviewStatus,effectiveFrom])
+}
+
+
+model CheckoutDeliveryConfirmation {
+  id String @id @default(uuid()) @db.Uuid
+  quoteId String @db.Uuid
+  supplierId String @db.Uuid
+  confirmedByUserId String @db.Uuid
+  confirmedAt DateTime @db.Timestamptz(3)
+  deliveryFrom DateTime @db.Timestamptz(3)
+  deliveryUntil DateTime @db.Timestamptz(3)
+  revokedByUserId String? @db.Uuid
+  revokedAt DateTime? @db.Timestamptz(3)
+  quote CheckoutQuote @relation(fields:[quoteId],references:[id],onDelete:Restrict)
+  supplier Supplier @relation(fields:[supplierId],references:[id],onDelete:Restrict)
+  confirmedBy User @relation("CheckoutDeliveryConfirmer",fields:[confirmedByUserId],references:[id],onDelete:Restrict)
+  revokedBy User? @relation("CheckoutDeliveryRevoker",fields:[revokedByUserId],references:[id],onDelete:Restrict)
+  order SupplierOrder?
+  @@unique([quoteId,supplierId])
+  @@index([supplierId,confirmedAt])
 }

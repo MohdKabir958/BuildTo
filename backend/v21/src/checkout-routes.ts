@@ -3,6 +3,7 @@ import type {PrismaClient} from '../../generated/buildto-v21';
 import {ApiError} from './errors';
 import {readCart,putCartLine,removeCartLine,clearCart} from './cart-service';
 import {placeAcceptedRfqOrder} from './rfq-order-service';
+import {listDeliveryRequests,confirmCheckoutDelivery,revokeCheckoutDelivery} from './checkout-delivery';
 import {previewCheckout,getCheckoutQuote,placeCheckoutOrder,
  listCustomerOrders,getCustomerOrder,cancelCustomerOrder} from './order-service';
 
@@ -30,6 +31,10 @@ export function registerProtectedCheckout(app:Express,db:PrismaClient,auth:Reque
  app.delete(cart+'/lines/:listingId',auth,result((req,res)=>
   removeCartLine(db,actor(res),req.params.listingId,req.body)));
  app.post(cart+'/clear',auth,result((req,res)=>clearCart(db,actor(res),req.body)));
+ const delivery='/api/v2/suppliers/:supplierId/checkout-delivery';
+ app.get(delivery,auth,result((req,res)=>listDeliveryRequests(db,actor(res),req.params.supplierId,req.query.cursor)));
+ app.post(delivery+'/:quoteId/confirm',auth,result((req,res)=>confirmCheckoutDelivery(db,actor(res),req.params.supplierId,req.params.quoteId,req.body),true));
+ app.post(delivery+'/:quoteId/revoke',auth,result((req,res)=>revokeCheckoutDelivery(db,actor(res),req.params.supplierId,req.params.quoteId)));
  const checkout='/api/v2/checkouts';
  app.post(checkout,auth,async(req,res,next)=>{
   try{

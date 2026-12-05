@@ -79,14 +79,14 @@ export async function evaluateOfferAvailability(tx:Tx,userId:string,listingId:st
   reasons.push('ETA_UNKNOWN');
  }
  // Reviewed SLA input is not proof that a delivery resource is available.
- // Until capacity/confirmed terms are integrated, this endpoint deliberately
- // does not emit AVAILABLE or a countdown. Existing checkout isn't changed.
+ // This preview does not itself confirm capacity; checkout requires a
+ // supplier-authored quote-specific delivery window, not an inferred ETA.
  const primaryStatus=serviceability.status==='NOT_SERVICEABLE'?'NOT_SERVICEABLE':
   stockStatus==='OUT_OF_STOCK'?'OUT_OF_STOCK':store.status==='CLOSED'?'STORE_CLOSED':
   checksPass?'ETA_UNKNOWN':'UNVERIFIED';
  return {listingId:listing.id,productId:listing.productId,supplierId:listing.supplierId,listingVersion:listing.version,
   saleUnitCode:listing.unitCode,packSize:listing.packSize.toString(),quantity:qty.toString(),
-  status:primaryStatus,reasons,serviceability:serviceability.status,deliveryMode:serviceability.rateMode,areaId:serviceability.areaId,
+  status:primaryStatus,reasons,serviceability:serviceability.status,deliveryMode:serviceability.rateMode,areaId:serviceability.areaId,rateId:serviceability.rateId,
   stockStatus,storeStatus:store.status,nextOpening:store.nextOpening,timezone:'Asia/Kolkata',eta:null,etaReason,
   canAdd:checksPass&&serviceability.rateMode==='FLAT',requiresDeliveryConfirmation:checksPass,
   checkedAt:now.toISOString()};
