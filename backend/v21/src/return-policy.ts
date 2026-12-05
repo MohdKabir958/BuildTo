@@ -33,7 +33,8 @@ function terms(o:Record<string,unknown>){
  supportInstructions:requiredString(o.supportInstructions,'supportInstructions',1000)};
 }
 async function currentRoot(tx:Tx,at:Date){
- return tx.returnPolicyVersion.findFirst({where:{scope:'PLATFORM',effectiveFrom:{lte:at},reviewStatus:{in:['APPROVED','REVOKED']}},orderBy:[{effectiveFrom:'desc'},{id:'asc'}]});
+ const rows=await tx.$queryRaw<{id:string}[]>`SELECT id FROM "ReturnPolicyVersion" WHERE scope='PLATFORM' AND "effectiveFrom"<=${at} AND ("reviewStatus"='APPROVED' OR ("reviewStatus"='REVOKED' AND "revokedAt">="effectiveFrom")) ORDER BY "effectiveFrom" DESC,id LIMIT 1`;
+ return rows[0]?tx.returnPolicyVersion.findUnique({where:{id:rows[0].id}}):null;
 }
 export async function createReturnPolicy(db:PrismaClient,userId:string,input:unknown){
  const o=record(input,['scope','categoryId','listingId','platformVersionId',...termFields]);
@@ -93,7 +94,7 @@ export async function reviewReturnPolicy(db:PrismaClient,userId:string,id:string
    if(latest?.effectiveFrom&&effectiveFrom<=latest.effectiveFrom)conflict('New effective time must follow previous effective versions.');
    if(row.scope!=='PLATFORM'){
     const root=await currentRoot(tx,effectiveFrom);
-    if(!root||root.reviewStatus!=='APPROVED'||root.id!==row.platformVersionId)conflict('Platform policy changed. Submit a new override for the current platform version.');
+    if(!root||(root.reviewStatus==='REVOKED'&&(!root.revokedAt||root.revokedAt<=effectiveFrom))||root.id!==row.platformVersionId)conflict('Platform policy changed. Submit a new override for the current platform version.');
    }
   }
   const result=await tx.returnPolicyVersion.update({where:{id},data:{reviewStatus:decision,reviewedByUserId:userId,reviewedAt:now,effectiveFrom}});

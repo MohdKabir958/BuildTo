@@ -22,7 +22,8 @@ export const REVIEWED_V21_MIGRATIONS=[
  '20261209_splyzo_v11_home_merchandising',
  '20261210_splyzo_v11_return_policy_versions',
  '20261211_splyzo_v11_sla_stale_draft_rejection',
- '20261212_splyzo_v11_return_policy_no_resurrection'
+ '20261212_splyzo_v11_return_policy_no_resurrection',
+ '20261213_splyzo_v11_cancel_future_policy'
 ] as const;
 
 type MigrationRecord={

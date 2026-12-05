@@ -122,3 +122,19 @@ test('revoking newest effective platform or override never resurrects earlier te
  await tx.returnPolicyVersion.update({where:{id:next.id},data:{reviewStatus:'REVOKED',revokedAt:t4,revokedByUserId:f.admin.id}});
  assert.equal(await resolve(tx,f,t1),root.id);assert.equal(await resolve(tx,f,t4),null);
 }));
+
+test('cancelled future replacement never takes effect, current withdrawal still fails closed and snapshots stay intact',()=>rollback(async tx=>{
+ const f=await fixture(tx);const root=await approve(tx,f,await draft(tx));
+ const active=await approve(tx,f,await listing(tx,f,root),t2);
+ const original=await order(tx,f,active.id);
+ const futureRoot=await approve(tx,f,await draft(tx,{version:2,windowDays:14}),t4);
+ const futureListing=await approve(tx,f,await listing(tx,f,root,{version:2,windowDays:10}),t4);
+ for(const p of [futureRoot,futureListing])await tx.returnPolicyVersion.update({where:{id:p.id},data:{reviewStatus:'REVOKED',revokedAt:t3,revokedByUserId:f.admin.id}});
+ assert.equal(await resolve(tx,f,t2),active.id);
+ assert.equal(await resolve(tx,f,t3),active.id);
+ assert.equal(await resolve(tx,f,t4),active.id);
+ assert.deepEqual((await tx.supplierOrderItem.findUniqueOrThrow({where:{id:original.id}})).returnPolicySnapshot,original.returnPolicySnapshot);
+ await tx.returnPolicyVersion.update({where:{id:active.id},data:{reviewStatus:'REVOKED',revokedAt:t4,revokedByUserId:f.admin.id}});
+ assert.equal(await resolve(tx,f,t4),null);
+ assert.deepEqual((await tx.supplierOrderItem.findUniqueOrThrow({where:{id:original.id}})).returnPolicySnapshot,original.returnPolicySnapshot);
+}));
