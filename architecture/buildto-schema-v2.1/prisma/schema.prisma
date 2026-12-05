@@ -297,6 +297,10 @@ model User {
   notifications Notification[]
   supportCases  SupportCase[] @relation("CustomerSupport")
   supportMessages SupportMessage[]
+  sourcingRequests ProductSourcingRequest[] @relation("SourcingCustomer")
+  sourcingActions ProductSourcingRequest[] @relation("SourcingActor")
+  sourcingAssignees ProductSourcingRequest[] @relation("SourcingAdmin")
+  sourcingHistory ProductSourcingHistory[] @relation("SourcingHistoryActor")
   reviews       Review[]
   catalogUploads CatalogImage[] @relation("CatalogImageUploader")
   reviewedSchedules SupplierOperatingSchedule[] @relation("OperatingScheduleReviewer")
@@ -347,6 +351,7 @@ model Supplier {
   suspendedAt     DateTime?      @db.Timestamptz(3)
   operatingHours  Json? // legacy, not an approved schedule
   operatingSchedules SupplierOperatingSchedule[]
+  sourcingAssignments ProductSourcingRequest[]
   createdAt       DateTime       @default(now()) @db.Timestamptz(3)
   updatedAt       DateTime       @updatedAt @db.Timestamptz(3)
   members         SupplierMember[]
@@ -572,6 +577,7 @@ model Category {
   allowedUnits CategoryAllowedUnit[]
   attributeDefinitions CategoryAttributeDefinition[]
   families ProductFamily[]
+  sourcingRequests ProductSourcingRequest[]
   @@index([parentId, active, displayOrder])
   @@index([active, popularOrder])
   @@index([imageId])
@@ -621,6 +627,7 @@ model Product {
   images        MediaAsset[] // legacy object-key references, not the canonical byte gallery
   gallery       ProductGalleryImage[]
   proposedPhotos CatalogImage[] @relation("CatalogPhotoProposal")
+  sourcedRequests ProductSourcingRequest[]
   listings      SupplierListing[]
   conversions   ProductUnitConversion[]
   rfqItems      RfqItem[]
@@ -1636,4 +1643,59 @@ model SupplierOfferDeliverySla {
   reviewedBy User? @relation("OfferSlaReviewer", fields: [reviewedByUserId], references: [id], onDelete: Restrict)
   @@unique([listingId, rateId, revision])
   @@index([listingId, rateId, reviewStatus, validFrom], map: "supplier_offer_sla_review_valid_idx")
+}
+
+// Dedicated customer sourcing queue. No public listing is created by a request.
+model ProductSourcingRequest {
+  id String @id @default(uuid()) @db.Uuid
+  publicNumber String @unique @db.VarChar(60)
+  customerId String @db.Uuid
+  requestKey String @db.VarChar(180)
+  requestHash String @db.VarChar(64)
+  categoryId String? @db.Uuid
+  searchContext String? @db.VarChar(240)
+  materialName String @db.VarChar(240)
+  brandText String? @db.VarChar(160)
+  sizeText String? @db.VarChar(160)
+  quantityText String? @db.VarChar(100)
+  notes String? @db.VarChar(2000)
+  status String @default("NEW") @db.VarChar(20)
+  assignedAdminId String? @db.Uuid
+  assignedSupplierId String? @db.Uuid
+  sourcedProductId String? @db.Uuid
+  duplicateOfId String? @db.Uuid
+  resolutionNote String? @db.VarChar(1000)
+  lastActorId String @db.Uuid
+  version Int @default(0)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  customer User @relation("SourcingCustomer",fields:[customerId],references:[id],onDelete:Restrict)
+  lastActor User @relation("SourcingActor",fields:[lastActorId],references:[id],onDelete:Restrict)
+  assignedAdmin User? @relation("SourcingAdmin",fields:[assignedAdminId],references:[id],onDelete:Restrict)
+  assignedSupplier Supplier? @relation(fields:[assignedSupplierId],references:[id],onDelete:Restrict)
+  category Category? @relation(fields:[categoryId],references:[id],onDelete:Restrict)
+  sourcedProduct Product? @relation(fields:[sourcedProductId],references:[id],onDelete:Restrict)
+  duplicateOf ProductSourcingRequest? @relation("SourcingDuplicates",fields:[duplicateOfId],references:[id],onDelete:Restrict)
+  duplicates ProductSourcingRequest[] @relation("SourcingDuplicates")
+  history ProductSourcingHistory[]
+  @@unique([customerId,requestKey])
+  @@index([customerId,createdAt])
+  @@index([status,createdAt])
+  @@index([assignedSupplierId,status])
+  @@index([assignedAdminId,status])
+}
+
+model ProductSourcingHistory {
+  requestId String @db.Uuid
+  version Int
+  actorId String @db.Uuid
+  status String @db.VarChar(20)
+  assignedAdminId String? @db.Uuid
+  assignedSupplierId String? @db.Uuid
+  sourcedProductId String? @db.Uuid
+  duplicateOfId String? @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  request ProductSourcingRequest @relation(fields:[requestId],references:[id],onDelete:Restrict)
+  actor User @relation("SourcingHistoryActor",fields:[actorId],references:[id],onDelete:Restrict)
+  @@id([requestId,version])
 }
