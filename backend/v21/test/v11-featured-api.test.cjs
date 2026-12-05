@@ -21,7 +21,7 @@ async function supplier(name,area){
 async function schedule(s,closed){
  const prior=await db.supplierOperatingSchedule.findFirst({where:{supplierId:s.id},orderBy:{revision:'desc'}});
  const draft=await db.supplierOperatingSchedule.create({data:{supplierId:s.id,revision:(prior?.revision??0)+1,timezone:'Asia/Kolkata',weeklyHours:Array.from({length:7},()=>closed?[]:[[0,1440]]),exceptions:{}}});
- const at=new Date(Date.now()-1000);return db.supplierOperatingSchedule.update({where:{id:draft.id},data:{reviewStatus:'APPROVED',reviewedByUserId:f.operations.id,reviewedAt:at,effectiveFrom:at}});
+ const at=new Date(Math.max(Date.now()-1000,(prior?.effectiveFrom?.getTime()??0)+1));return db.supplierOperatingSchedule.update({where:{id:draft.id},data:{reviewStatus:'APPROVED',reviewedByUserId:f.operations.id,reviewedAt:at,effectiveFrom:at}});
 }
 async function listing(s,p,price,qty='20',extra={}){
  const l=await db.supplierListing.create({data:{supplierId:s.s.id,productId:p.id,sku:k(),unitCode:f.unit.code,unitPrice:price,minOrderQty:'2',active:true,status:'APPROVED',publishedAt:new Date(Date.now()-60000),...extra}});
@@ -42,8 +42,8 @@ test('featured fixtures: selected area, owned address, physical options, approve
  f.near=await address(f.customer,'500001',{latitude:'17.3850000',longitude:'78.4867000'});f.far=await address(f.customer,'500001',{latitude:'18.3850000',longitude:'78.4867000'});
  f.root=await db.category.create({data:{slug:k(),name:'Featured parent',active:true}});
  f.category=await db.category.create({data:{slug:k(),name:'Featured leaf',active:true,parentId:f.root.id}});
- f.family=await db.productFamily.create({data:{code:k(),name:'Blocks',categoryId:f.category.id,active:true}});
  f.brand=await db.brand.create({data:{slug:k(),name:'Fixture brand'}});
+ f.family=await db.productFamily.create({data:{code:k(),name:'Blocks',categoryId:f.category.id,brandId:f.brand.id,active:true}});
  const product=(name,extra={})=>db.product.create({data:{code:k(),name,categoryId:f.category.id,brandId:f.brand.id,active:true,...extra}});
  f.a=await product('Block 4',{familyId:f.family.id,optionKey:'4',optionLabel:'4 inch'});
  f.variant=await product('Block 6',{familyId:f.family.id,optionKey:'6',optionLabel:'6 inch'});
