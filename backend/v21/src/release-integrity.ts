@@ -18,7 +18,8 @@ export const REVIEWED_V21_MIGRATIONS=[
  '20261205_splyzo_v11_product_galleries',
  '20261206_splyzo_v11_photo_moderation',
  '20261207_splyzo_v11_supplier_availability',
- '20261208_splyzo_v11_product_sourcing'
+ '20261208_splyzo_v11_product_sourcing',
+ '20261209_splyzo_v11_home_merchandising'
 ] as const;
 
 type MigrationRecord={
