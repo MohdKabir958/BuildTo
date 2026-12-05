@@ -299,6 +299,8 @@ model User {
   supportMessages SupportMessage[]
   reviews       Review[]
   catalogUploads CatalogImage[] @relation("CatalogImageUploader")
+  reviewedSchedules SupplierOperatingSchedule[] @relation("OperatingScheduleReviewer")
+  reviewedOfferSlas SupplierOfferDeliverySla[] @relation("OfferSlaReviewer")
   returnRequests ReturnRequest[]
   promotionRedemptions PromotionRedemption[]
   consents      UserConsent[]
@@ -343,7 +345,8 @@ model Supplier {
   approval        ApprovalStatus @default(PENDING)
   verifiedAt      DateTime?      @db.Timestamptz(3)
   suspendedAt     DateTime?      @db.Timestamptz(3)
-  operatingHours  Json?
+  operatingHours  Json? // legacy, not an approved schedule
+  operatingSchedules SupplierOperatingSchedule[]
   createdAt       DateTime       @default(now()) @db.Timestamptz(3)
   updatedAt       DateTime       @updatedAt @db.Timestamptz(3)
   members         SupplierMember[]
@@ -528,6 +531,8 @@ model SupplierDeliveryRate {
   supplier             Supplier    @relation(fields: [supplierId], references: [id], onDelete: Restrict)
   area                 ServiceArea @relation(fields: [areaId], references: [id], onDelete: Restrict)
   freightBrackets      SupplierFreightBracket[]
+  offerSlas             SupplierOfferDeliverySla[]
+  @@unique([id, supplierId])
   @@index([supplierId, areaId, active])
 }
 
@@ -679,7 +684,9 @@ model SupplierListing {
   wishlists       WishlistItem[]
   quoteLines      SupplierQuoteLine[]
   orderLines      SupplierOrderItem[]
+  deliverySlas    SupplierOfferDeliverySla[]
   @@unique([supplierId, sku])
+  @@unique([id, supplierId])
   @@index([productId, status, active])
   @@index([supplierId, status])
 }
@@ -1576,4 +1583,57 @@ model ProductGalleryImage {
   @@id([productId, imageId])
   @@unique([productId, position])
   @@index([imageId])
+}
+
+// Reviewed versions are immutable. Weekly hours: seven ISO weekdays (Mon–Sun),
+// each a sorted array of non-overlapping [startMinute,endMinute] intervals.
+// Exceptions: YYYY-MM-DD -> replacement intervals (empty array means closed).
+model SupplierOperatingSchedule {
+  id String @id @default(uuid()) @db.Uuid
+  supplierId String @db.Uuid
+  revision Int
+  timezone String @db.VarChar(80)
+  weeklyHours Json
+  exceptions Json @default("{}")
+  reviewStatus String @default("DRAFT") @db.VarChar(16)
+  reviewedByUserId String? @db.Uuid
+  reviewedAt DateTime? @db.Timestamptz(3)
+  effectiveFrom DateTime? @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  supplier Supplier @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  reviewedBy User? @relation("OperatingScheduleReviewer", fields: [reviewedByUserId], references: [id], onDelete: Restrict)
+  @@unique([supplierId, revision])
+  @@unique([supplierId, effectiveFrom])
+  @@index([supplierId, reviewStatus, effectiveFrom], map: "supplier_schedule_review_effective_idx")
+}
+
+// A reviewed, time-bounded estimate input for one exact offer and rate.
+// Capacity is a per-order upper bound in the captured selling unit, not stock
+// or a reservation of trucks. Runtime must independently validate both.
+model SupplierOfferDeliverySla {
+  id String @id @default(uuid()) @db.Uuid
+  supplierId String @db.Uuid
+  listingId String @db.Uuid
+  rateId String @db.Uuid
+  revision Int
+  saleUnitCode String @db.VarChar(20)
+  packSize Decimal @db.Decimal(18,3)
+  maxQuantity Decimal @db.Decimal(18,3)
+  dispatchMinMinutes Int
+  dispatchMaxMinutes Int
+  transitMinMinutes Int
+  transitMaxMinutes Int
+  reviewStatus String @default("DRAFT") @db.VarChar(16)
+  reviewedByUserId String? @db.Uuid
+  reviewedAt DateTime? @db.Timestamptz(3)
+  validFrom DateTime @db.Timestamptz(3)
+  validUntil DateTime @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  listing SupplierListing @relation(fields: [listingId, supplierId], references: [id, supplierId], onDelete: Restrict)
+  rate SupplierDeliveryRate @relation(fields: [rateId, supplierId], references: [id, supplierId], onDelete: Restrict)
+  reviewedBy User? @relation("OfferSlaReviewer", fields: [reviewedByUserId], references: [id], onDelete: Restrict)
+  @@unique([listingId, rateId, revision])
+  @@index([listingId, rateId, reviewStatus, validFrom], map: "supplier_offer_sla_review_valid_idx")
 }
