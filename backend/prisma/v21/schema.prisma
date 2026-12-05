@@ -604,6 +604,7 @@ model Product {
   optionKey     String?   @db.VarChar(120)
   optionLabel   String?   @db.VarChar(160)
   netWeightKg   Decimal?  @db.Decimal(18,3)
+  physicalIdentityLocked Boolean @default(false) // permanently set by the first listing
   active        Boolean   @default(false)
   createdAt     DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt     DateTime  @updatedAt @db.Timestamptz(3)

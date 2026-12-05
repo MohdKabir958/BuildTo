@@ -76,6 +76,7 @@ const V11_CATALOG={
     "Product.optionKey",
     "Product.optionLabel",
     "Product.netWeightKg",
+    "Product.physicalIdentityLocked",
     "CategoryAllowedUnit.categoryId",
     "CategoryAllowedUnit.unitCode",
     "CategoryAllowedUnit.active",
@@ -127,7 +128,9 @@ const V11_CATALOG={
   "triggers": [
     "buildto_v11_category_acyclic",
     "buildto_v11_family_identity",
-    "buildto_v11_product_option_identity"
+    "buildto_v11_product_option_identity",
+    "buildto_v11_product_physical_lock",
+    "buildto_v11_listing_physical_lock"
   ]
 };
 const PRE_V11={

@@ -13,7 +13,8 @@ export const REVIEWED_V21_MIGRATIONS=[
  '20261111_supplier_product_photo',
  '20261112_media_product_images',
  '20261112_rfq_freight_snapshot',
- '20261205_splyzo_v11_catalog_foundation'
+ '20261205_splyzo_v11_catalog_foundation',
+ '20261205_splyzo_v11_catalog_identity_lock'
 ] as const;
 
 type MigrationRecord={
