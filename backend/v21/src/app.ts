@@ -34,6 +34,7 @@ import {registerSourcing} from './sourcing-routes';
 import {registerOfferAvailability} from './offer-availability-routes';
 import {registerPublicReturnPolicy,registerAdminReturnPolicies} from './return-policy-routes';
 import {registerAvailabilityReview} from './availability-review-routes';
+import {registerFeatured} from './featured-routes';
 import type {PayoutEvidenceGateway} from './payout-gateway';
 import {verifyRazorpayWebhook,receiveRazorpayEvent} from './payment-service';
 import type {PaymentGateway} from './payment-gateway';
@@ -152,7 +153,7 @@ export function createV21App(deps:AppDependencies) {
         automaticPayoutExecution:false,
         bankStatementAPIReconciled:false,
         partialGstCreditSupported:false,
-        capabilities:['projects.customer','sites.customer','content.published','delivery.rfq-freight','devices.metadata',...(deps.mediaStore?['media.private','catalog.images']:[]),...(deps.deviceEncryptionKey?['devices.registration']:[]),'catalog.discovery','catalog.supplier','catalog.review','delivery.areas','delivery.flat-fees','inventory.warehouses','inventory.adjustments','inventory.transfers','rfq.requests','rfq.quotes','promotions.admin','cart.customer','checkout.pricing','orders.customer','wishlist.customer','notifications.inbox',...(deps.identityVerifier?['sourcing.requests']:[]),'cod.customer','cod.supplier','cod.finance-review','invoices.supplier','fulfillment.supplier','shipments.tracking','returns.customer','support.cases','reviews.moderated','finance.reconciliation','finance.commission-policy','finance.settlement-proposals','finance.cod-commissions','returns.credit-notes','finance.refund-requests','finance.refund-evidence','finance.payout-beneficiaries','finance.payout-reconciliation',
+        capabilities:['projects.customer','sites.customer','content.published','delivery.rfq-freight','devices.metadata',...(deps.mediaStore?['media.private','catalog.images']:[]),...(deps.deviceEncryptionKey?['devices.registration']:[]),'catalog.discovery','catalog.supplier','catalog.review','delivery.areas','delivery.flat-fees','inventory.warehouses','inventory.adjustments','inventory.transfers','rfq.requests','rfq.quotes','promotions.admin','cart.customer','checkout.pricing','orders.customer','wishlist.customer','notifications.inbox',...(deps.identityVerifier?['sourcing.requests','home.featured']:[]),'cod.customer','cod.supplier','cod.finance-review','invoices.supplier','fulfillment.supplier','shipments.tracking','returns.customer','support.cases','reviews.moderated','finance.reconciliation','finance.commission-policy','finance.settlement-proposals','finance.cod-commissions','returns.credit-notes','finance.refund-requests','finance.refund-evidence','finance.payout-beneficiaries','finance.payout-reconciliation',
           ...(deps.deliveryOtpSecret?['shipments.otp']:[]),...(deps.paymentGateway && deps.razorpayWebhookSecret?['payments.razorpay']:[])] as string[],
       },
       requestId:res.locals.requestId,
@@ -181,6 +182,7 @@ export function createV21App(deps:AppDependencies) {
     registerOfferAvailability(app,deps.db,auth);
     registerAvailabilityReview(app,deps.db,auth);
     registerAdminReturnPolicies(app,deps.db,auth);
+    registerFeatured(app,deps.db,auth);
     registerCodAndInvoices(app,deps.db,auth);
     registerFulfillment(app,deps.db,auth,deps.deliveryOtpSecret);
     registerReturnsSupportReviews(app,deps.db,auth);

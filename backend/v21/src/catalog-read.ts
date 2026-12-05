@@ -17,16 +17,17 @@ function tiersSelect(now:Date){
  orderBy:[{minQty:'asc' as const},{effectiveFrom:'desc' as const},{id:'asc' as const}],take:31};
 }
 function previewSelect(now:Date){
- return {id:true,supplierId:true,unitCode:true,packSize:true,minOrderQty:true,unitPrice:true,taxRateBps:true,taxInclusive:true,
+ return {id:true,supplierId:true,unitCode:true,packSize:true,minOrderQty:true,maxOrderQty:true,stepQty:true,version:true,unitPrice:true,taxRateBps:true,taxInclusive:true,
   balances:stockSelect,priceTiers:tiersSelect(now)} satisfies Prisma.SupplierListingSelect;
 }
-function productSelect(now:Date,supplierId?:string){
+function productSelect(now:Date,supplierId?:string,listingIds?:string[]){
+ const listingWhere={...discoveredListing(now,supplierId),...(listingIds?{id:{in:listingIds}}:{})};
  return {id:true,code:true,name:true,description:true,hsnCode:true,specification:true,familyId:true,optionKey:true,optionLabel:true,netWeightKg:true,
   gallery:{where:{image:{reviewStatus:'APPROVED'}},select:{imageId:true,position:true},orderBy:{position:'asc' as const},take:12},
   images:{where:{purpose:'CATALOG_IMAGE',catalogReviewStatus:'APPROVED'},select:{id:true,position:true},orderBy:[{position:'asc' as const},{id:'asc' as const}],take:12},
   category:{select:{id:true,name:true,slug:true}},brand:{select:{id:true,name:true,slug:true}},
-  listings:{where:discoveredListing(now,supplierId),select:previewSelect(now),orderBy:{id:'asc' as const},take:MAX_OFFERS+1},
-  _count:{select:{listings:{where:discoveredListing(now,supplierId)}}}
+  listings:{where:listingWhere,select:previewSelect(now),orderBy:{id:'asc' as const},take:MAX_OFFERS+1},
+  _count:{select:{listings:{where:listingWhere}}}
  } satisfies Prisma.ProductSelect;
 }
 type ProductRow=Prisma.ProductGetPayload<{select:ReturnType<typeof productSelect>}>;
@@ -207,5 +208,30 @@ export async function publicSuppliers(db:PrismaClient,cursor?:string){
   const rows=await tx.supplier.findMany({where:{approval:'APPROVED',suspendedAt:null,listings:{some:{...discoveredListing(now),product:visibleProductWhere(ids)}},...(cursor?{id:{gt:cursor}}:{})},
    select:{id:true,displayName:true},orderBy:{id:'asc'},take:21});
   return {items:rows.slice(0,20),nextCursor:rows.length>20?rows[19].id:null};
+ });
+}
+
+export type FeaturedSelection={placementId:string;productId:string;displayOrder:number;offerIds:string[];flatIds:string[];offerCount:number;supplierCount:number;optionCount:number};
+// Use exactly the area-filtered offers, never the ordinary global catalog price.
+export async function featuredProductCards(tx:Tx,selection:FeaturedSelection[],now:Date){
+ if(!selection.length)return [];
+ const rows=await tx.product.findMany({where:{id:{in:selection.map(x=>x.productId)}},select:productSelect(now,undefined,selection.flatMap(x=>x.offerIds))});
+ const byId=new Map(rows.map(row=>[row.id,row]));
+ return selection.map(s=>{
+  const row=byId.get(s.productId);
+  if(!row||row.listings.length===0)throw new ApiError(503,'FEATURED_UNAVAILABLE','Featured catalog changed. Retry.');
+  const counts=new Map<string,number>();if(row.familyId)counts.set(row.familyId,s.optionCount);
+  const summary=card({...row,_count:{listings:s.offerCount}},counts);
+  const offers=row.listings.slice(0,MAX_OFFERS).map(l=>({
+   listingId:l.id,supplierId:l.supplierId,listingVersion:l.version,unitCode:l.unitCode,packSize:l.packSize.toString(),
+   minOrderQty:l.minOrderQty.toString(),maxOrderQty:l.maxOrderQty?.toString()??null,stepQty:l.stepQty.toString(),
+   unitPrice:comparablePrice(l)?.toString()??null,taxInclusive:l.taxInclusive,taxRateBps:l.taxRateBps,
+   deliveryMode:s.flatIds.includes(l.id)?'FLAT':'FREIGHT_QUOTE',stockStatus:'SUFFICIENT' as const
+  }));
+  return {...summary,placementId:s.placementId,displayOrder:s.displayOrder,availabilityScope:'DELIVERY_AREA' as const,
+   supplierCount:s.supplierCount,optionCount:s.optionCount,eligibleOffers:offers,offersTruncated:s.offerCount>MAX_OFFERS,
+   requiresOfferSelection:s.optionCount>1||s.offerCount>1,
+   canAdd:s.optionCount===1&&s.offerCount===1&&offers[0].deliveryMode==='FLAT'&&offers[0].unitPrice!==null,
+   storeStatus:'OPEN' as const,serviceability:'SERVICEABLE' as const,eta:null,requiresDeliveryConfirmation:true};
  });
 }
