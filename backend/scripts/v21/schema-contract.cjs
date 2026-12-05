@@ -62,13 +62,89 @@ const PHOTO_ADDITIONS={
  tables:['CatalogImage'],
  columns:['CatalogImage.id','CatalogImage.mimeType','CatalogImage.bytes','CatalogImage.createdAt','Product.imageUrl']
 };
-const LATEST={
+// Reviewed Splyzo v1.1 catalog foundation, independently enumerated.
+const V11_CATALOG={
+  "tables": [
+    "CategoryAllowedUnit",
+    "CategoryAttributeDefinition",
+    "ProductFamily"
+  ],
+  "columns": [
+    "Category.popularOrder",
+    "Category.imageId",
+    "Product.familyId",
+    "Product.optionKey",
+    "Product.optionLabel",
+    "Product.netWeightKg",
+    "CategoryAllowedUnit.categoryId",
+    "CategoryAllowedUnit.unitCode",
+    "CategoryAllowedUnit.active",
+    "CategoryAttributeDefinition.categoryId",
+    "CategoryAttributeDefinition.key",
+    "CategoryAttributeDefinition.label",
+    "CategoryAttributeDefinition.valueType",
+    "CategoryAttributeDefinition.unitLabel",
+    "CategoryAttributeDefinition.choices",
+    "CategoryAttributeDefinition.required",
+    "CategoryAttributeDefinition.active",
+    "CategoryAttributeDefinition.displayOrder",
+    "ProductFamily.id",
+    "ProductFamily.code",
+    "ProductFamily.name",
+    "ProductFamily.categoryId",
+    "ProductFamily.brandId",
+    "ProductFamily.active",
+    "ProductFamily.createdAt",
+    "ProductFamily.updatedAt"
+  ],
+  "constraints": [
+    "Category_imageId_fkey",
+    "category_popular_order_nonnegative",
+    "CategoryAllowedUnit_pkey",
+    "CategoryAllowedUnit_categoryId_fkey",
+    "CategoryAllowedUnit_unitCode_fkey",
+    "CategoryAttributeDefinition_pkey",
+    "CategoryAttributeDefinition_categoryId_fkey",
+    "category_attribute_definition_valid",
+    "ProductFamily_pkey",
+    "ProductFamily_categoryId_fkey",
+    "ProductFamily_brandId_fkey",
+    "product_family_identity_valid",
+    "Product_familyId_fkey",
+    "product_physical_option_valid",
+    "product_net_weight_positive"
+  ],
+  "indexes": [
+    "Category_active_popularOrder_idx",
+    "Category_imageId_idx",
+    "CategoryAllowedUnit_unitCode_active_idx",
+    "CategoryAttributeDefinition_categoryId_active_displayOrder_idx",
+    "ProductFamily_code_key",
+    "ProductFamily_categoryId_active_idx",
+    "ProductFamily_brandId_active_idx",
+    "Product_familyId_optionKey_key"
+  ],
+  "triggers": [
+    "buildto_v11_category_acyclic",
+    "buildto_v11_family_identity",
+    "buildto_v11_product_option_identity"
+  ]
+};
+const PRE_V11={
  ...BASELINE,
  tables:BASELINE.tables.concat(PHOTO_ADDITIONS.tables),
  columns:BASELINE.columns.concat(ADDITIONS.columns,PAYOUT_ADDITIONS.columns,PHOTO_ADDITIONS.columns,["MediaAsset.productId","MediaAsset.position","MediaAsset.purpose","SupplierQuote.freightSnapshot","SupplierOrder.freightSnapshot"]),
  constraints:BASELINE.constraints.concat(ADDITIONS.constraints,PAYOUT_ADDITIONS.constraints,["MediaAsset_productId_fkey","MediaAsset_public_image_guard","supplier_quote_freight_amount","supplier_order_freight_amount"]),
  indexes:BASELINE.indexes.concat(ADDITIONS.indexes,PAYOUT_ADDITIONS.indexes,["MediaAsset_productId_position_idx"]),
  triggers:BASELINE.triggers.concat(ADDITIONS.triggers,PAYOUT_ADDITIONS.triggers,["buildto_quote_freight_immutable","buildto_order_freight_immutable"])
+};
+
+const LATEST={...PRE_V11,
+ tables:PRE_V11.tables.concat(V11_CATALOG.tables),
+ columns:PRE_V11.columns.concat(V11_CATALOG.columns),
+ constraints:PRE_V11.constraints.concat(V11_CATALOG.constraints),
+ indexes:PRE_V11.indexes.concat(V11_CATALOG.indexes),
+ triggers:PRE_V11.triggers.concat(V11_CATALOG.triggers)
 };
 
 async function verifyExistingSchema(prisma,{baselineOnly=false}={}) {

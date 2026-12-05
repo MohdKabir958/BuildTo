@@ -554,18 +554,27 @@ model Category {
   slug        String     @unique @db.VarChar(140)
   name        String     @db.VarChar(160)
   displayOrder Int       @default(0)
+  popularOrder Int?
+  imageId      String?   @db.Uuid
   active      Boolean    @default(false)
   createdAt   DateTime   @default(now()) @db.Timestamptz(3)
   parent      Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: Restrict)
   children    Category[] @relation("CategoryTree")
   products    Product[]
+  image       CatalogImage? @relation(fields: [imageId], references: [id], onDelete: Restrict)
+  allowedUnits CategoryAllowedUnit[]
+  attributeDefinitions CategoryAttributeDefinition[]
+  families ProductFamily[]
   @@index([parentId, active, displayOrder])
+  @@index([active, popularOrder])
+  @@index([imageId])
 }
 model Brand {
   id       String    @id @default(uuid()) @db.Uuid
   name     String    @db.VarChar(160)
   slug     String    @unique @db.VarChar(160)
   products Product[]
+  families ProductFamily[]
 }
 model UnitOfMeasure {
   code       String            @id @db.VarChar(20) // BAG, PIECE, KG, TONNE, SQM, CUM, etc.
@@ -574,6 +583,7 @@ model UnitOfMeasure {
   scale      Int               @default(3)
   active     Boolean           @default(false)
   listings   SupplierListing[]
+  categoryRules CategoryAllowedUnit[]
   rfqItems   RfqItem[]
   quoteLines SupplierQuoteLine[]
   orderItems SupplierOrderItem[]
@@ -590,15 +600,21 @@ model Product {
   hsnCode       String?   @db.VarChar(12)
   specification Json      @default("{}") // validate against category-specific JSON contract in API
   imageUrl      String?   @db.VarChar(200)
+  familyId      String?   @db.Uuid
+  optionKey     String?   @db.VarChar(120)
+  optionLabel   String?   @db.VarChar(160)
+  netWeightKg   Decimal?  @db.Decimal(18,3)
   active        Boolean   @default(false)
   createdAt     DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt     DateTime  @updatedAt @db.Timestamptz(3)
   category      Category  @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   brand         Brand?    @relation(fields: [brandId], references: [id], onDelete: Restrict)
+  family        ProductFamily? @relation(fields: [familyId], references: [id], onDelete: Restrict)
   images        MediaAsset[]
   listings      SupplierListing[]
   conversions   ProductUnitConversion[]
   rfqItems      RfqItem[]
+  @@unique([familyId, optionKey])
   @@index([categoryId, active])
   @@index([brandId, active])
 }
@@ -606,6 +622,7 @@ model CatalogImage {
   id        String   @id @default(uuid()) @db.Uuid
   mimeType  String   @db.VarChar(40)
   bytes     Bytes
+  categoryCovers Category[]
   createdAt DateTime @default(now()) @db.Timestamptz(3)
 }
 model ProductUnitConversion {
@@ -1489,4 +1506,47 @@ model OutboxEvent {
   deliveredAt    DateTime?    @db.Timestamptz(3)
   @@index([status, nextAttemptAt])
   @@index([aggregateType, aggregateId, createdAt])
+}
+
+// Splyzo v1.1 catalog master foundation. A Product remains one exact physical
+// option; its SupplierListing records remain distinct commercial offers.
+model CategoryAllowedUnit {
+  categoryId String @db.Uuid
+  unitCode String @db.VarChar(20)
+  active Boolean @default(true)
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  unit UnitOfMeasure @relation(fields: [unitCode], references: [code], onDelete: Restrict)
+  @@id([categoryId, unitCode])
+  @@index([unitCode, active])
+}
+
+model CategoryAttributeDefinition {
+  categoryId String @db.Uuid
+  key String @db.VarChar(80)
+  label String @db.VarChar(160)
+  valueType String @db.VarChar(16)
+  unitLabel String? @db.VarChar(40)
+  choices Json?
+  required Boolean @default(false)
+  active Boolean @default(true)
+  displayOrder Int @default(0)
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  @@id([categoryId, key])
+  @@index([categoryId, active, displayOrder])
+}
+
+model ProductFamily {
+  id String @id @default(uuid()) @db.Uuid
+  code String @unique @db.VarChar(80)
+  name String @db.VarChar(240)
+  categoryId String @db.Uuid
+  brandId String? @db.Uuid
+  active Boolean @default(false)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  brand Brand? @relation(fields: [brandId], references: [id], onDelete: Restrict)
+  products Product[]
+  @@index([categoryId, active])
+  @@index([brandId, active])
 }
