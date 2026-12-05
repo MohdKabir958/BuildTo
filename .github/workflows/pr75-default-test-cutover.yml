@@ -1,0 +1,64 @@
+name: PR75 default test database migration
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+    paths:
+      - '.github/workflows/pr75-default-test-cutover.yml'
+permissions:
+  contents: read
+concurrency:
+  group: pr75-default-test-cutover
+  cancel-in-progress: false
+jobs:
+  migrate:
+    if: github.event.pull_request.number == 75 && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'chore/v21-default-test-database-cutover'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: pr75-neon-default-cutover
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install and validate reviewed code without database credentials
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql://unused:unused@127.0.0.1:5432/neondb
+        run: |
+          npm ci
+          npm run db:v21:parity
+          npm run db:v21:validate
+          npm run build:v21
+      - name: Recover exact default development branch only
+        working-directory: backend
+        env:
+          MIGRATION_DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
+          BUILDTO_V21_BASELINE_CONFIRM: default-test:br-sweet-cake-b5lw07mn
+        run: |
+          set -euo pipefail
+          if [ -z "$MIGRATION_DATABASE_URL" ]; then
+            echo "::error::Missing environment secret MIGRATION_DATABASE_URL in pr75-neon-default-cutover."
+            exit 1
+          fi
+          node scripts/v21/recover-default-test.mjs
+          node <<'NODE'
+          const {PrismaClient}=require('./generated/buildto-v21');
+          const {verifyExistingSchema}=require('./scripts/v21/schema-contract.cjs');
+          const {assertV21ReleaseIntegrity}=require('./v21/dist/release-integrity.js');
+          const db=new PrismaClient({datasources:{db:{url:process.env.MIGRATION_DATABASE_URL}}});
+          (async()=>{
+            await verifyExistingSchema(db);
+            await assertV21ReleaseIntegrity(db);
+            const tables=await db.$queryRawUnsafe("SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename NOT IN ('spatial_ref_sys','_prisma_migrations')");
+            for(const {tablename} of tables){
+              if(!/^[A-Za-z][A-Za-z0-9]*$/.test(tablename))throw Error('Unexpected table');
+              const rows=await db.$queryRawUnsafe('SELECT EXISTS(SELECT 1 FROM public."'+tablename+'") AS populated');
+              if(rows[0].populated)throw Error('Unexpected business records');
+            }
+            console.log('PASS: default development schema, reviewed checksums, release integrity and zero application rows.');
+          })().catch(()=>{console.error('Default test database verification failed.');process.exitCode=1;}).finally(()=>db.$disconnect());
+          NODE
