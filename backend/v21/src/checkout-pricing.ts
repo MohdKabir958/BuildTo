@@ -6,6 +6,7 @@ import {splitOrderGst} from './checkout-tax';
 import {activeCategoryIds,visibleProductWhere} from './catalog-visibility';
 import {resolveReturnTerms} from './return-policy';
 import {selectedDeals,validateCheckoutDeal} from './checkout-deals';
+import {evaluateOfferAvailability} from './offer-availability';
 import {allocatePaise,checkedQuantity,MAX_ORDER,money,roundedPaise,taxFor} from './checkout-validation';
 
 type Tx=Prisma.TransactionClient;
@@ -24,6 +25,7 @@ export type PricedSupplier={
  totalPaise:string;
 };
 export type PricedCheckout={
+ deliveryConfirmationRequired:true;
  commissionPolicyVersion:number;commissionRateBps:number;
  cartVersion:number;addressId:string;siteId:string|null;addressSnapshot:Prisma.InputJsonObject;
  promotionCode:string|null;promotionType:string|null;promotionAmountPaise:string;
@@ -34,7 +36,7 @@ export type PricedCheckout={
 type Rate={
  areaId:string;rateId:string;minimumPaise:bigint;feePaise:bigint;freeAbovePaise:bigint|null
 };
-async function eligibleRate(tx:Tx,addressId:string,supplierId:string):Promise<Rate> {
+async function eligibleRate(tx:Tx,addressId:string,supplierId:string,now:Date):Promise<Rate> {
  const rows=await tx.$queryRaw<{
   areaId:string;rateId:string;minimumPaise:bigint;baseFeePaise:bigint;
   handlingFeePaise:bigint;freeAbovePaise:bigint|null;
@@ -50,8 +52,8 @@ async function eligibleRate(tx:Tx,addressId:string,supplierId:string):Promise<Ra
     AND supplier.approval='APPROVED' AND supplier."suspendedAt" IS NULL
    JOIN "SupplierDeliveryRate" rate ON rate."supplierId"=ssa."supplierId"
     AND rate."areaId"=sa.id AND rate.active=true
-    AND rate."effectiveFrom"<=NOW()
-    AND (rate."effectiveTo" IS NULL OR rate."effectiveTo">NOW())
+    AND rate."effectiveFrom"<=${now}
+    AND (rate."effectiveTo" IS NULL OR rate."effectiveTo">${now})
    WHERE addr.id=${addressId}::uuid AND addr."deletedAt" IS NULL
     AND addr."postalCode"=ANY(sa."postalCodes")
     AND (
@@ -146,9 +148,13 @@ export async function priceCheckout(tx:Tx,customerId:string,opts:{
   const selected=listing.priceTiers.find(t=>line.quantity.gte(t.minQty));
   const deal=deals.get(listing.id);
   let unitPrice=selected?.pricePerUnit??listing.unitPrice;
+  const availability=await evaluateOfferAvailability(tx,customerId,listing.id,addr.id,line.quantity,now);
+  if(availability.storeStatus==='CLOSED')throw new ApiError(409,'STORE_CLOSED','Store is closed. Review the cart after reopening.');
+  if(availability.storeStatus!=='OPEN')throw new ApiError(409,'HOURS_UNVERIFIED','Store opening hours are not verified.');
+  let rate=deliveryRates.get(listing.supplierId);
+  if(!rate){rate=await eligibleRate(tx,addr.id,listing.supplierId,now);deliveryRates.set(listing.supplierId,rate);}
+  if(availability.serviceability!=='SERVICEABLE'||availability.deliveryMode!=='FLAT'||availability.areaId!==rate.areaId||availability.rateId!==rate.rateId)throw new ApiError(422,'DELIVERY_UNAVAILABLE','A verified delivery rate is not available. Request a freight quote.');
   if(deal){
-   let rate=deliveryRates.get(listing.supplierId);
-   if(!rate){rate=await eligibleRate(tx,addr.id,listing.supplierId);deliveryRates.set(listing.supplierId,rate);}
    await validateCheckoutDeal(tx,deal,listing,line.quantity,customerId,addr.id,rate.areaId,now);
    unitPrice=deal.dealPrice;
   }
@@ -180,7 +186,7 @@ export async function priceCheckout(tx:Tx,customerId:string,opts:{
  for(const supplierId of supplierIds){
   const supplierLines=prices.filter(x=>x.item.supplierId===supplierId);
   const net=sum(supplierLines.map(x=>x.net)),gross=sum(supplierLines.map(x=>x.gross));
-  const rate=deliveryRates.get(supplierId)??await eligibleRate(tx,addr.id,supplierId);
+  const rate=deliveryRates.get(supplierId)??await eligibleRate(tx,addr.id,supplierId,now);
   if(gross<rate.minimumPaise)
    throw new ApiError(422,'SUPPLIER_MINIMUM_NOT_MET','Supplier minimum material order not met.');
   const fee=rate.freeAbovePaise!==null&&gross>=rate.freeAbovePaise?0n:rate.feePaise;
@@ -229,7 +235,7 @@ export async function priceCheckout(tx:Tx,customerId:string,opts:{
  });
  if(sum(supplierGroups.map(x=>BigInt(x.totalPaise)))!==total)
   throw new Error('CHECKOUT_ALLOCATION_MISMATCH');
- return {commissionPolicyVersion:commissionPolicy.version,commissionRateBps:commissionPolicy.rateBps,
+ return {deliveryConfirmationRequired:true,commissionPolicyVersion:commissionPolicy.version,commissionRateBps:commissionPolicy.rateBps,
   cartVersion:cart.version,addressId:addr.id,siteId:opts.siteId,
   addressSnapshot,promotionCode:opts.promotionCode,promotionType,
   promotionAmountPaise:promotionAmount.toString(),

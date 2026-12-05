@@ -30,11 +30,15 @@ export function checkoutInput(input:unknown){
   promotionCode,dailyDealIds};
 }
 export function placementInput(input:unknown){
- const o=record(input,['clientRequestId']);
+ const o=record(input,['clientRequestId','deliveryConfirmationIds']);
  const clientRequestId=requiredString(o.clientRequestId,'clientRequestId',120);
  if(!/^[A-Za-z0-9._:-]{8,120}$/.test(clientRequestId))
   throw new ApiError(400,'INVALID_CLIENT_REQUEST_ID','Use an 8–120 character request ID.');
- return {clientRequestId};
+ const raw=o.deliveryConfirmationIds??[];
+ if(!Array.isArray(raw)||raw.length>30)throw new ApiError(400,'INVALID_DELIVERY_CONFIRMATIONS','Choose at most 30 delivery confirmations.');
+ const deliveryConfirmationIds=raw.map(x=>uuid(x,'deliveryConfirmationId').toLowerCase()).sort();
+ if(new Set(deliveryConfirmationIds).size!==deliveryConfirmationIds.length)throw new ApiError(400,'INVALID_DELIVERY_CONFIRMATIONS','Duplicate delivery confirmations.');
+ return {clientRequestId,deliveryConfirmationIds};
 }
 export const MAX_ORDER=100000000000n;
 export function money(x:bigint){

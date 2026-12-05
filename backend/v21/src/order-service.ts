@@ -10,11 +10,12 @@ import {recordOrderPromotion} from './promotion-service';
 import {commissionPaise} from './commission-policy';
 import {holdOrderItemStock,releaseOrderItemStock} from './inventory-reservations';
 import {checkoutInput,placementInput,uuid} from './checkout-validation';
+import {confirmationDTO,requireAcceptedDelivery} from './checkout-delivery';
 
 type Tx=Prisma.TransactionClient;
 const quoteSelect={
  id:true,customerId:true,addressId:true,siteId:true,cartVersion:true,
- cartFingerprint:true,quoteSnapshot:true,subtotalPaise:true,discountPaise:true,
+ cartFingerprint:true,quoteSnapshot:true,deliveryConfirmations:true,subtotalPaise:true,discountPaise:true,
  taxPaise:true,deliveryPaise:true,totalPaise:true,status:true,expiresAt:true,createdAt:true
 } as const;
 function quoteDTO(quote:any){
@@ -24,7 +25,7 @@ function quoteDTO(quote:any){
   subtotalPaise:quote.subtotalPaise.toString(),
   discountPaise:quote.discountPaise.toString(),taxPaise:quote.taxPaise.toString(),
   deliveryPaise:quote.deliveryPaise.toString(),totalPaise:quote.totalPaise.toString(),
-  breakdown:quote.quoteSnapshot};
+  breakdown:quote.quoteSnapshot,deliveryConfirmations:quote.deliveryConfirmations.map(confirmationDTO)};
 }
 const orderSelect={
  id:true,publicNumber:true,customerId:true,checkoutQuoteId:true,status:true,
@@ -33,7 +34,7 @@ const orderSelect={
  payments:{select:{status:true,provider:true,paymentMethod:true,capturedPaise:true},orderBy:{createdAt:'desc' as const}},
  supplierOrders:{select:{
   id:true,supplierId:true,sourceQuoteId:true,status:true,codRecordedPaise:true,codVerifiedPaise:true,subtotalPaise:true,discountPaise:true,
-  taxPaise:true,deliveryPaise:true,totalPaise:true,freightSnapshot:true,
+  taxPaise:true,deliveryPaise:true,totalPaise:true,freightSnapshot:true,deliveryConfirmationSnapshot:true,
   items:{select:{id:true,listingId:true,skuSnapshot:true,nameSnapshot:true,
    unitCode:true,quantity:true,unitPrice:true,taxablePaise:true,
    discountPaise:true,taxPaise:true,lineTotalPaise:true,dailyDealId:true,returnPolicyVersionId:true,returnPolicySnapshot:true,
@@ -62,7 +63,7 @@ function orderDTO(o:any){
    id:s.id,supplierId:s.supplierId,sourceQuoteId:s.sourceQuoteId,status:s.status,
    codRecordedPaise:s.codRecordedPaise.toString(),codVerifiedPaise:s.codVerifiedPaise.toString(),
    subtotalPaise:s.subtotalPaise.toString(),discountPaise:s.discountPaise.toString(),
-   taxPaise:s.taxPaise.toString(),deliveryPaise:s.deliveryPaise.toString(),freightSnapshot:s.freightSnapshot,
+   taxPaise:s.taxPaise.toString(),deliveryPaise:s.deliveryPaise.toString(),freightSnapshot:s.freightSnapshot,deliveryConfirmationSnapshot:s.deliveryConfirmationSnapshot,
    totalPaise:s.totalPaise.toString(),
    items:s.items.map((i:any)=>({
     id:i.id,listingId:i.listingId,sku:i.skuSnapshot,name:i.nameSnapshot,
@@ -158,7 +159,7 @@ export async function placeCheckoutOrder(db:PrismaClient,userId:string,quoteId:s
  await recoverExpiredOrders(db,10);
  const saved=await executeIdempotently(db,{
   actorId:userId,scope:'checkout-place',requestKey:key,
-  requestPayload:{quoteId,clientRequestId:command.clientRequestId},
+  requestPayload:{quoteId,clientRequestId:command.clientRequestId,deliveryConfirmationIds:command.deliveryConfirmationIds},
   expiresAt:new Date(Date.now()+86400000),
   execute:async tx=>{
    const locks=await tx.$queryRaw<{id:string}[]>(Prisma.sql`
@@ -184,6 +185,7 @@ export async function placeCheckoutOrder(db:PrismaClient,userId:string,quoteId:s
       priced.deliveryPaise!==quote.deliveryPaise.toString()||
       priced.discountPaise!==quote.discountPaise.toString())
     throw new ApiError(409,'CHECKOUT_CHANGED','Order totals no longer match.');
+   const confirmations=await requireAcceptedDelivery(tx,quoteId,priced.suppliers.map(x=>x.supplierId),command.deliveryConfirmationIds,placedAt);
    const previous=await tx.purchaseOrder.findUnique({where:{
     customerId_clientRequestId:{customerId:userId,clientRequestId:command.clientRequestId}
    },select:{id:true}});
@@ -201,7 +203,7 @@ export async function placeCheckoutOrder(db:PrismaClient,userId:string,quoteId:s
    const expiresAt=new Date(Date.now()+20*60000);
    for(const supplier of [...priced.suppliers].sort((a,b)=>a.supplierId.localeCompare(b.supplierId))){
     const child=await tx.supplierOrder.create({data:{
-     purchaseOrderId:order.id,supplierId:supplier.supplierId,
+     purchaseOrderId:order.id,supplierId:supplier.supplierId,deliveryConfirmationId:confirmations.get(supplier.supplierId)!,
      platformFeePaise:commissionPaise(BigInt(supplier.subtotalPaise),BigInt(supplier.discountPaise),priced.commissionRateBps),
      status:'PENDING_ACCEPTANCE',subtotalPaise:BigInt(supplier.subtotalPaise),
      discountPaise:BigInt(supplier.discountPaise),taxPaise:BigInt(supplier.taxPaise),
