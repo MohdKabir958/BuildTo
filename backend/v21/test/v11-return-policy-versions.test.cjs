@@ -75,3 +75,50 @@ test('reject mismatched order policy and forged snapshot',async()=>{
  await tx.$executeRaw`INSERT INTO "SupplierOrderItem" (id,"supplierOrderId","listingId","skuSnapshot","nameSnapshot","unitCode","packSizeSnapshot",quantity,"unitPrice","taxRateBps","taxablePaise","taxPaise","lineTotalPaise","returnPolicyVersionId","returnPolicySnapshot") VALUES (${k()}::uuid,${child.id}::uuid,${f.listing.id}::uuid,${f.listing.sku},'Material',${f.unit.code},1,1,100,0,10000,0,10000,${mode==='mismatch'?root.id:override.id}::uuid,${mode==='forgery'?'{}':null}::jsonb)`;
  });
 });
+
+test('HTTP policy governance: draft privacy, independent review, current override, revocation and scoped visibility',()=>rollback(async tx=>{
+ const f=await fixture(tx);
+ await tx.supplierListing.update({where:{id:f.listing.id},data:{active:true,status:'APPROVED',publishedAt:new Date(Date.now()-1000)}});
+ const maker=await tx.user.create({data:{displayName:'Maker',clerkUserId:'user_'+k().replaceAll('-','')}}),reviewer=await tx.user.create({data:{displayName:'Reviewer',clerkUserId:'user_'+k().replaceAll('-','')}}),customer=await tx.user.create({data:{displayName:'Customer',clerkUserId:'user_'+k().replaceAll('-','')}});
+ await tx.adminMembership.create({data:{userId:maker.id,role:'OWNER',active:true}});
+ await tx.adminMembership.create({data:{userId:reviewer.id,role:'OPERATIONS',active:true}});
+ // The actual HTTP handlers operate on the same real PostgreSQL transaction;
+ // rollback avoids leaking approved fixture policy versions into other suites.
+ const scoped=new Proxy(tx,{get(target,key){if(key==='$transaction')return async work=>work(tx);const value=target[key];return typeof value==='function'?value.bind(target):value;}});
+ const {createV21App}=require('../dist/app'),{InMemoryTestLimiter}=require('../dist/rateLimit'),request=require('supertest');
+ const principals={maker,reviewer,customer};
+ const api=request(createV21App({db:scoped,allowedOrigins:[],proxyHops:0,limiter:new InMemoryTestLimiter(),log:()=>{},identityVerifier:{verify:async token=>({subject:principals[token].clerkUserId,sessionId:'sess_testpolicy'})}}));
+ const path='/api/v2/admin/return-policies',pub='/api/v2/catalog/listings/'+f.listing.id+'/return-policy';
+ const req=(method,url,who,body)=>{const r=api[method](url).set('Authorization','Bearer '+who);return body===undefined?r:r.send(body);};
+ const terms={title:'Fixture terms',returnsAllowed:true,exchangeAllowed:false,windowDays:7,conditions:'Fixture only',exclusions:'Fixture only',supportInstructions:'Contact fixture support'};
+ assert.equal((await api.get(pub)).body.data.status,'UNKNOWN');
+ assert.equal((await api.get(path)).status,401);assert.equal((await req('get',path,'customer')).status,403);
+ assert.equal((await req('post',path,'maker',{scope:'PLATFORM',...terms,windowDays:-1})).status,400);
+ const draft=await req('post',path,'maker',{scope:'PLATFORM',...terms});assert.equal(draft.status,201,JSON.stringify(draft.body));const root=draft.body.data;
+ assert.equal(root.reviewStatus,'DRAFT');assert.equal((await api.get(pub)).body.data.status,'UNKNOWN');
+ assert.equal((await req('patch',path+'/'+root.id,'maker',{decision:'APPROVED'})).status,403);
+ const approval=await req('patch',path+'/'+root.id,'reviewer',{decision:'APPROVED'});assert.equal(approval.status,200,JSON.stringify(approval.body));
+ const publicRoot=(await api.get(pub)).body.data;assert.equal(publicRoot.policy.id,root.id);assert.equal(publicRoot.policy.reviewedByUserId,undefined);
+ const child=await req('post',path,'maker',{scope:'LISTING',listingId:f.listing.id,platformVersionId:root.id,...terms,windowDays:10});assert.equal(child.status,201,JSON.stringify(child.body));
+ const childId=child.body.data.id;
+ const approved=await req('patch',path+'/'+childId,'reviewer',{decision:'APPROVED'});assert.equal(approved.status,200,JSON.stringify(approved.body));
+ assert.equal((await api.get(pub)).body.data.policy.id,childId);
+ assert.equal((await req('patch',path+'/'+childId,'reviewer',{decision:'REJECTED'})).status,409);
+ assert.equal((await req('patch',path+'/'+childId,'reviewer',{decision:'REVOKED'})).status,200);
+ assert.equal((await api.get(pub)).body.data.status,'UNKNOWN');
+ assert.equal((await req('get',path+'?status=REVOKED','reviewer')).body.data.items.some(x=>x.id===childId),true);
+ assert.equal(await tx.auditEvent.count({where:{entityId:childId}}),3);
+ await tx.category.update({where:{id:f.c.id},data:{active:false}});
+ assert.equal((await api.get(pub)).status,404);
+}));
+
+test('revoking newest effective platform or override never resurrects earlier terms; historical reads remain stable',()=>rollback(async tx=>{
+ const f=await fixture(tx);const root=await approve(tx,f,await draft(tx));
+ const next=await approve(tx,f,await draft(tx,{version:2,windowDays:10}),t2);
+ const old=await approve(tx,f,await listing(tx,f,next),t2);
+ const newer=await approve(tx,f,await listing(tx,f,next,{version:2,windowDays:14}),t3);
+ await tx.returnPolicyVersion.update({where:{id:newer.id},data:{reviewStatus:'REVOKED',revokedAt:t4,revokedByUserId:f.admin.id}});
+ assert.equal(await resolve(tx,f,t2),old.id);assert.equal(await resolve(tx,f,t3),newer.id);assert.equal(await resolve(tx,f,t4),null);
+ await tx.returnPolicyVersion.update({where:{id:next.id},data:{reviewStatus:'REVOKED',revokedAt:t4,revokedByUserId:f.admin.id}});
+ assert.equal(await resolve(tx,f,t1),root.id);assert.equal(await resolve(tx,f,t4),null);
+}));
