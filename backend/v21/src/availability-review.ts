@@ -110,8 +110,8 @@ export async function reviewAvailability(db:PrismaClient,userId:string,kind:stri
   const sla=await tx.supplierOfferDeliverySla.findUniqueOrThrow({where:{id}});
   // The database also prevents changing the historic listing/unit identity.
   const listing=await tx.supplierListing.findUniqueOrThrow({where:{id:sla.listingId}});
-  if(listing.unitCode!==sla.saleUnitCode||!listing.packSize.eq(sla.packSize))conflict('Listing unit or pack changed; submit a matching revision.');
   if(decision==='APPROVED'){
+   if(listing.unitCode!==sla.saleUnitCode||!listing.packSize.eq(sla.packSize))conflict('Listing unit or pack changed; reject this draft and submit a matching revision.');
    const {listing:current,rate}=await offerRate(tx,sla.supplierId,sla.listingId,sla.rateId,now);
    checkedQuantity(current,sla.maxQuantity);
    if(sla.validUntil<=now||rate.effectiveTo&&sla.validUntil>rate.effectiveTo)conflict('Delivery input is no longer valid.');

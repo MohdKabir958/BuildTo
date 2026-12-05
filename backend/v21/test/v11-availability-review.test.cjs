@@ -46,3 +46,17 @@ test('SLA exact offer/unit, invalid range, independent approval and overlapping 
  assert.equal((await req('patch',ad('slas',n.body.data.id),'admin',{decision:'REJECTED'})).status,200);
  assert.equal(await db.auditEvent.count({where:{entityId:sla.id}}),2);
 });
+
+test('stale SLA draft cannot be approved but can be rejected with original commercial terms intact',async()=>{
+ const body={listingId:f.listing.id,rateId:f.rate.id,maxQuantity:'3',dispatchMinMinutes:10,dispatchMaxMinutes:20,transitMinMinutes:15,transitMaxMinutes:30,validFrom:new Date(Date.now()-1000).toISOString(),validUntil:new Date(Date.now()+86400000).toISOString()};
+ const response=await req('post',sp('slas'),'supplier',body);assert.equal(response.status,201,JSON.stringify(response.body));const draft=response.body.data;
+ await db.supplierListing.update({where:{id:f.listing.id},data:{packSize:'4'}});
+ try {
+  assert.equal((await req('patch',ad('slas',draft.id),'admin',{decision:'APPROVED'})).status,409);
+  const denied=await req('patch',ad('slas',draft.id),'dual',{decision:'REJECTED'});assert.equal(denied.status,403);
+  const result=await req('patch',ad('slas',draft.id),'admin',{decision:'REJECTED'});assert.equal(result.status,200,JSON.stringify(result.body));assert.equal(result.body.data.reviewStatus,'REJECTED');assert.equal(result.body.data.packSize,draft.packSize);assert.equal(result.body.data.saleUnitCode,draft.saleUnitCode);assert.equal(result.body.data.maxQuantity,draft.maxQuantity);
+  const pending=await req('get',ad('slas'),'admin');assert.equal(pending.status,200);assert.equal(pending.body.data.items.some(x=>x.id===draft.id),false);
+  assert.equal((await req('patch',ad('slas',draft.id),'admin',{decision:'APPROVED'})).status,409);
+  assert.equal(await db.auditEvent.count({where:{entityId:draft.id}}),2);
+ } finally {await db.supplierListing.update({where:{id:f.listing.id},data:{packSize:'2'}});}
+});
