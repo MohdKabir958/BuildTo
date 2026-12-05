@@ -90,7 +90,8 @@ export async function reviewReturnPolicy(db:PrismaClient,userId:string,id:string
   if(decision==='APPROVED'){
    effectiveFrom=o.effectiveFrom===undefined?now:date(o.effectiveFrom);
    if(effectiveFrom<now)invalid('Effective time must not precede approval.');
-   const latest=await tx.returnPolicyVersion.findFirst({where:{scopeKey:row.scopeKey,effectiveFrom:{not:null}},orderBy:{effectiveFrom:'desc'},select:{effectiveFrom:true}});
+   const versions=await tx.$queryRaw<{effectiveFrom:Date}[]>`SELECT "effectiveFrom" FROM "ReturnPolicyVersion" WHERE "scopeKey"=${row.scopeKey} AND "effectiveFrom" IS NOT NULL AND ("reviewStatus"='APPROVED' OR ("reviewStatus"='REVOKED' AND "revokedAt">="effectiveFrom")) ORDER BY "effectiveFrom" DESC LIMIT 1`;
+   const latest=versions[0];
    if(latest?.effectiveFrom&&effectiveFrom<=latest.effectiveFrom)conflict('New effective time must follow previous effective versions.');
    if(row.scope!=='PLATFORM'){
     const root=await currentRoot(tx,effectiveFrom);
