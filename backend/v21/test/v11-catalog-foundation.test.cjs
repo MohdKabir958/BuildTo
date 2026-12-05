@@ -65,3 +65,54 @@ test('referenced family category/brand and a listed physical option key cannot b
  await invalid(async tx=>{const c=await category(tx);const other=await category(tx);const f=await family(tx,c);await tx.$executeRaw`UPDATE "ProductFamily" SET "categoryId"=${other.id}::uuid WHERE id=${f.id}::uuid`;});
  await invalid(async tx=>{const c=await category(tx);const f=await family(tx,c);const p=await product(tx,c,f);const supplier=await tx.supplier.create({data:{slug:key(),legalName:'Fixture',displayName:'Fixture',approval:'APPROVED'}});const unit=await tx.unitOfMeasure.create({data:{code:'CI'+key().slice(0,8),name:'Fixture',dimension:'COUNT',active:true}});await tx.supplierListing.create({data:{supplierId:supplier.id,productId:p.id,sku:key(),unitCode:unit.code,unitPrice:'12.50'}});await tx.$executeRaw`UPDATE "Product" SET "optionKey"='changed' WHERE id=${p.id}::uuid`;});
 });
+
+async function weightFixture(tx,{grouped=true,weight='50.000'}={}){
+ const c=await category(tx);
+ const f=grouped?await family(tx,c):null;
+ const p=await product(tx,c,f,null,{name:'Cement 50 kg',netWeightKg:weight,...(grouped?{optionKey:'50-kg',optionLabel:'50 kg'}:{})});
+ const supplier=await tx.supplier.create({data:{slug:key(),legalName:'Weight fixture',displayName:'Weight fixture',approval:'APPROVED'}});
+ const unit=await tx.unitOfMeasure.create({data:{code:'CI'+key().slice(0,8),name:'Bag',dimension:'COUNT',active:true}});
+ const listing=await tx.supplierListing.create({data:{supplierId:supplier.id,productId:p.id,sku:key(),unitCode:unit.code,unitPrice:'350.00'}});
+ return {c,f,p,listing};
+}
+test('a listed 50 kg product cannot be changed to 25 kg, grouped or standalone',async()=>{
+ for(const grouped of [true,false]){
+  await invalid(async tx=>{
+   const {p}=await weightFixture(tx,{grouped});
+   const persisted=await tx.product.findUniqueOrThrow({where:{id:p.id}});
+   assert.equal(persisted.netWeightKg.toFixed(3),'50.000');
+   assert.equal(persisted.physicalIdentityLocked,true);
+   await tx.$executeRaw`UPDATE "Product" SET "netWeightKg"=25 WHERE id=${p.id}::uuid`;
+  });
+ }
+});
+test('listed weight cannot be erased, set after unknown weight, or unlocked',async()=>{
+ await invalid(async tx=>{const {p}=await weightFixture(tx);await tx.$executeRaw`UPDATE "Product" SET "netWeightKg"=NULL WHERE id=${p.id}::uuid`;});
+ await invalid(async tx=>{const {p}=await weightFixture(tx,{weight:null});await tx.$executeRaw`UPDATE "Product" SET "netWeightKg"=25 WHERE id=${p.id}::uuid`;});
+ await invalid(async tx=>{const {p}=await weightFixture(tx);await tx.$executeRaw`UPDATE "Product" SET "physicalIdentityLocked"=false,"netWeightKg"=25 WHERE id=${p.id}::uuid`;});
+});
+test('a retired listing still locks weight and the option label cannot disguise a weight change',async()=>{
+ await invalid(async tx=>{const {p,listing}=await weightFixture(tx);await tx.supplierListing.update({where:{id:listing.id},data:{active:false,deletedAt:new Date()}});await tx.$executeRaw`UPDATE "Product" SET "netWeightKg"=25 WHERE id=${p.id}::uuid`;});
+ await invalid(async tx=>{const {p}=await weightFixture(tx);await tx.$executeRaw`UPDATE "Product" SET "optionLabel"='25 kg' WHERE id=${p.id}::uuid`;});
+});
+test('listing cannot be redirected from 50 kg to a distinct 25 kg product',async()=>{
+ await invalid(async tx=>{const {c,f,listing}=await weightFixture(tx);const replacement=await product(tx,c,f,null,{optionKey:'25-kg',optionLabel:'25 kg',netWeightKg:'25.000'});await tx.$executeRaw`UPDATE "SupplierListing" SET "productId"=${replacement.id}::uuid WHERE id=${listing.id}::uuid`;});
+});
+test('unlisted draft weight remains editable, a new 25 kg option is valid, and normal metadata and price edits survive',()=>rollback(async tx=>{
+ const {c,f,p,listing}=await weightFixture(tx);
+ const replacement=await product(tx,c,f,null,{optionKey:'25-kg',optionLabel:'25 kg',netWeightKg:'20.000'});
+ const corrected=await tx.product.update({where:{id:replacement.id},data:{netWeightKg:'25.000'}});
+ assert.equal(corrected.netWeightKg.toFixed(3),'25.000');
+ assert.equal(corrected.physicalIdentityLocked,false);
+ const unchanged=await tx.product.update({where:{id:p.id},data:{netWeightKg:'50.000',description:'Updated usage instructions'}});
+ assert.equal(unchanged.netWeightKg.toFixed(3),'50.000');
+ assert.equal(unchanged.physicalIdentityLocked,true);
+ const repriced=await tx.supplierListing.update({where:{id:listing.id},data:{unitPrice:'365.00'}});
+ assert.equal(repriced.unitPrice.toFixed(2),'365.00');assert.equal(repriced.productId,p.id);
+ const newListing=await tx.supplierListing.create({data:{supplierId:listing.supplierId,productId:replacement.id,sku:key(),unitCode:listing.unitCode,unitPrice:'190.00'}});
+ assert.equal(newListing.productId,replacement.id);
+ assert.equal((await tx.product.findUniqueOrThrow({where:{id:replacement.id}})).physicalIdentityLocked,true);
+}));
+test('the first listing locks physical identity even after the last unused listing is deleted',async()=>{
+ await invalid(async tx=>{const {p,listing}=await weightFixture(tx);await tx.supplierListing.delete({where:{id:listing.id}});await tx.$executeRaw`UPDATE "Product" SET "netWeightKg"=25 WHERE id=${p.id}::uuid`;});
+});
