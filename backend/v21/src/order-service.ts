@@ -36,7 +36,7 @@ const orderSelect={
   taxPaise:true,deliveryPaise:true,totalPaise:true,freightSnapshot:true,
   items:{select:{id:true,listingId:true,skuSnapshot:true,nameSnapshot:true,
    unitCode:true,quantity:true,unitPrice:true,taxablePaise:true,
-   discountPaise:true,taxPaise:true,lineTotalPaise:true,
+   discountPaise:true,taxPaise:true,lineTotalPaise:true,dailyDealId:true,returnPolicyVersionId:true,returnPolicySnapshot:true,
    reservations:{where:{state:'HELD' as const},select:{expiresAt:true}}
   },orderBy:{id:'asc' as const}}
  },orderBy:{supplierId:'asc' as const}}
@@ -68,7 +68,8 @@ function orderDTO(o:any){
     id:i.id,listingId:i.listingId,sku:i.skuSnapshot,name:i.nameSnapshot,
     unitCode:i.unitCode,quantity:i.quantity.toString(),unitPrice:i.unitPrice.toString(),
     taxablePaise:i.taxablePaise.toString(),discountPaise:i.discountPaise.toString(),
-    taxPaise:i.taxPaise.toString(),lineTotalPaise:i.lineTotalPaise.toString()
+    taxPaise:i.taxPaise.toString(),lineTotalPaise:i.lineTotalPaise.toString(),dailyDealId:i.dailyDealId,
+    returnPolicyVersionId:i.returnPolicyVersionId,returnPolicySnapshot:i.returnPolicySnapshot
    }))
   }))
  };
@@ -169,13 +170,14 @@ export async function placeCheckoutOrder(db:PrismaClient,userId:string,quoteId:s
    if(quote.status!=='OPEN'||quote.expiresAt<=new Date())
     throw new ApiError(409,'CHECKOUT_QUOTE_EXPIRED','Checkout quote is not active. Create a new one.');
    const savedPricing=quote.quoteSnapshot as unknown as PricedCheckout;
+   const placedAt=new Date();
    const priced=await priceCheckout(tx,userId,{
     addressId:quote.addressId,siteId:quote.siteId,
-    promotionCode:savedPricing.promotionCode
-   });
+    promotionCode:savedPricing.promotionCode,dailyDealIds:savedPricing.items.flatMap(x=>x.dailyDealId?[x.dailyDealId]:[])
+   },placedAt);
    if(priced.cartVersion!==quote.cartVersion||
       stableRequestHash(priced)!==stableRequestHash(savedPricing))
-    throw new ApiError(409,'CHECKOUT_CHANGED','Prices, address, freight or cart changed. Recheck checkout.');
+    throw new ApiError(409,'CHECKOUT_CHANGED','Prices, address, freight, return terms or cart changed. Recheck checkout.');
    if(priced.totalPaise!==quote.totalPaise.toString()||
       priced.subtotalPaise!==quote.subtotalPaise.toString()||
       priced.taxPaise!==quote.taxPaise.toString()||
@@ -189,7 +191,7 @@ export async function placeCheckoutOrder(db:PrismaClient,userId:string,quoteId:s
    const order=await tx.purchaseOrder.create({data:{
     customerId:userId,checkoutQuoteId:quoteId,clientRequestId:command.clientRequestId,
     publicNumber:'BT-'+randomUUID().replaceAll('-','').slice(0,26).toUpperCase(),
-    currency:'INR',status:'PLACED',addressSnapshot:priced.addressSnapshot,
+    currency:'INR',status:'PLACED',placedAt,addressSnapshot:priced.addressSnapshot,
     siteId:priced.siteId,subtotalPaise:BigInt(priced.subtotalPaise),
     discountPaise:BigInt(priced.discountPaise),taxPaise:BigInt(priced.taxPaise),
     deliveryPaise:BigInt(priced.deliveryPaise),totalPaise:BigInt(priced.totalPaise)
@@ -208,7 +210,8 @@ export async function placeCheckoutOrder(db:PrismaClient,userId:string,quoteId:s
     for(const item of priced.items.filter(x=>x.supplierId===supplier.supplierId)
      .sort((a,b)=>a.listingId.localeCompare(b.listingId))){
      const created=await tx.supplierOrderItem.create({data:{
-      supplierOrderId:child.id,listingId:item.listingId,
+      supplierOrderId:child.id,listingId:item.listingId,dailyDealId:item.dailyDealId,
+      returnPolicyVersionId:item.returnTerms.policy?.id??null,
       skuSnapshot:item.sku,nameSnapshot:item.productName,brandSnapshot:item.brandName,
       hsnSnapshot:item.hsnCode,unitCode:item.unitCode,
       packSizeSnapshot:new Prisma.Decimal(item.packSize),

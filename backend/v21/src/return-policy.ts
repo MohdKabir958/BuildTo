@@ -114,11 +114,14 @@ export async function publicReturnPolicy(db:PrismaClient,listingId:string){
     UNION ALL SELECT c.id,c."parentId",c.active FROM "Category" c JOIN ancestry a ON c.id=a.parent_id
    ) SELECT COALESCE(bool_and(active) AND bool_or(parent_id IS NULL),false) AS visible FROM ancestry`;
   if(!visible[0]?.visible)missing();
-  const resolved=await tx.$queryRaw<{id:string|null}[]>`SELECT buildto_v11_resolve_return_policy(${listingId}::uuid,${at}::timestamptz) AS id`;
+  return {listingId,...await resolveReturnTerms(tx,listingId,at)};
+ });
+}
+export async function resolveReturnTerms(tx:Tx,listingId:string,at:Date){
+ const resolved=await tx.$queryRaw<{id:string|null}[]>`SELECT buildto_v11_resolve_return_policy(${listingId}::uuid,${at}::timestamptz) AS id`;
   const id=resolved[0]?.id;
-  if(!id)return {listingId,status:'UNKNOWN',policy:null};
+  if(!id)return {status:'UNKNOWN' as const,policy:null};
   const policy=await tx.returnPolicyVersion.findUnique({where:{id},select:{id:true,scope:true,version:true,platformVersionId:true,title:true,returnsAllowed:true,exchangeAllowed:true,windowDays:true,conditions:true,exclusions:true,supportInstructions:true,effectiveFrom:true}});
   if(!policy)conflict('Effective policy unavailable.');
-  return {listingId,status:'REVIEWED',policy};
- });
+  return {status:'REVIEWED' as const,policy:{...policy,effectiveFrom:policy.effectiveFrom?.toISOString()??null}};
 }

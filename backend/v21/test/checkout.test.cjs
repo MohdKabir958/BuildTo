@@ -25,8 +25,8 @@ function send(method,url,token,body,k){
  return body===undefined?req:req.send(body);
 }
 const qty=(quantity,expectedVersion)=>({quantity,expectedVersion});
-const createQuote=async(token,version,promo=null,addressId=state.address.id)=>{
- const data={addressId,expectedCartVersion:version,...(promo?{promotionCode:promo}:{})};
+const createQuote=async(token,version,promo=null,addressId=state.address.id,dailyDealIds=[])=>{
+ const data={addressId,expectedCartVersion:version,...(promo?{promotionCode:promo}:{}),...(dailyDealIds.length?{dailyDealIds}:{})};
  return send('post','/api/v2/checkouts',token,data,key());
 };
 const place=async(token,quoteId,k=key())=>send('post','/api/v2/checkouts/'+quoteId+'/place',
@@ -352,4 +352,74 @@ test('opposite cart line order uses deterministic stock locks, no PostgreSQL dea
   assert.equal(balance.reservedQty.toString(),'4');
   assert(balance.reservedQty.lte(balance.onHandQty));
  }
+});
+
+test('daily deals enforce exact quote and order price, stock, scoped coverage, limits, concurrent placement and cancellation',async()=>{
+ for(const who of ['customer','otherCustomer']){
+  const pending=await db.purchaseOrder.findMany({where:{customerId:state[who].id,status:'PLACED'}});
+  for(const p of pending)assert.equal((await send('post','/api/v2/orders/'+p.id+'/cancel',who,{})).status,200);
+  await send('post','/api/v2/cart/clear',who,{expectedVersion:(await cart(who)).version});
+  assert.equal((await add(who,state.listingB.id,'2')).status,200);
+ }
+ const admin=await db.user.create({data:{displayName:'Deal reviewer'}});
+ await db.adminMembership.create({data:{userId:admin.id,role:'OPERATIONS',active:true}});
+ const now=Date.now(),day=86400000,offset=330*60000,start=Math.floor((now+offset)/day)*day-offset;
+ const schedule=await db.supplierOperatingSchedule.create({data:{supplierId:state.supplierB.id,revision:1,timezone:'Asia/Kolkata',weeklyHours:Array.from({length:7},()=>[[0,1440]]),exceptions:{}}});
+ await db.supplierOperatingSchedule.update({where:{id:schedule.id},data:{reviewStatus:'APPROVED',reviewedByUserId:admin.id,reviewedAt:new Date(now-1000),effectiveFrom:new Date(now-1000)}});
+ const rate=await db.supplierDeliveryRate.findFirstOrThrow({where:{supplierId:state.supplierB.id}});
+ const raw=await db.listingDailyDeal.create({data:{listingId:state.listingB.id,areaId:rate.areaId,saleUnitCode:'BAG',packSize:'1',taxRateBps:0,taxInclusive:false,referencePrice:'50',dealPrice:'40',maxOrderQty:'2',globalQtyLimit:'3',perCustomerQtyLimit:'2',startsAt:new Date(start),endsAt:new Date(start+day)}});
+ const deal=await db.listingDailyDeal.update({where:{id:raw.id},data:{reviewStatus:'APPROVED',reviewedByUserId:admin.id,reviewedAt:new Date(now-1000)}});
+ const quote=who=>cart(who).then(c=>createQuote(who,c.version,null,who==='customer'?state.address.id:state.otherAddress.id,[deal.id]));
+ assert.equal((await add('customer',state.listingB.id,'3')).status,200);
+ const over=await quote('customer');assert.equal(over.status,422);assert.equal(over.body.error.code,'DEAL_ORDER_LIMIT');
+ assert.equal((await add('customer',state.listingB.id,'2')).status,200);
+ const stacked=await createQuote('customer',(await cart('customer')).version,'ANYCOUPON',state.address.id,[deal.id]);assert.equal(stacked.status,422);
+ const qa=await quote('customer'),qb=await quote('otherCustomer');
+ for(const q of [qa,qb]){assert.equal(q.status,201,JSON.stringify(q.body));assert.equal(q.body.data.breakdown.items[0].dailyDealId,deal.id);assert.equal(q.body.data.breakdown.items[0].unitPrice,'40');assert.equal(q.body.data.totalPaise,'10500');}
+ const attempts=await Promise.all([place('customer',qa.body.data.id),place('otherCustomer',qb.body.data.id)]);
+ assert.equal(attempts.filter(x=>x.status===201).length,1,JSON.stringify(attempts.map(x=>x.body)));
+ const winner=attempts[0].status===201?'customer':'otherCustomer',loser=winner==='customer'?'otherCustomer':'customer';
+ const won=attempts.find(x=>x.status===201).body.data;assert.equal(won.suppliers[0].items[0].dailyDealId,deal.id);
+ const failed=attempts.find(x=>x.status!==201);assert.equal(failed.status,409);assert.equal(failed.body.error.code,'DEAL_GLOBAL_LIMIT');
+ assert.equal((await add(winner,state.listingB.id,'1')).status,200);
+ const per=await quote(winner);assert.equal(per.status,409);assert.equal(per.body.error.code,'DEAL_CUSTOMER_LIMIT');
+ assert.equal((await send('post','/api/v2/orders/'+won.id+'/cancel',winner,{})).status,200);
+ const released=await quote(loser);assert.equal(released.status,201,JSON.stringify(released.body));
+ await db.listingDailyDeal.update({where:{id:deal.id},data:{reviewStatus:'REVOKED',revokedByUserId:admin.id,revokedAt:new Date()}});
+ const stale=await place(loser,released.body.data.id);assert.equal(stale.status,409);assert.equal(stale.body.error.code,'DEAL_UNAVAILABLE');
+ const {checkDealWindow}=require('../dist/checkout-deals');
+ assert.doesNotThrow(()=>checkDealWindow({...deal,reviewedAt:new Date(start-1)},new Date(start)));
+ assert.throws(()=>checkDealWindow(deal,new Date(start+day)),e=>e.code==='DEAL_UNAVAILABLE');
+});
+test('checkout snapshots the reviewed return terms and invalidates a quote when the current policy is withdrawn',async()=>{
+ const stop=new Error('rollback return policy fixture');
+ await assert.rejects(db.$transaction(async tx=>{
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(541922,1107)::text AS locked`;
+  const admin=await tx.user.create({data:{displayName:'Return policy reviewer'}});
+  await tx.adminMembership.create({data:{userId:admin.id,role:'OPERATIONS',active:true}});
+  const current=await tx.returnPolicyVersion.findFirst({where:{scopeKey:'PLATFORM'},orderBy:{version:'desc'}});
+  const draft=await tx.returnPolicyVersion.create({data:{scope:'PLATFORM',scopeKey:'PLATFORM',version:(current?.version??0)+1,title:'Checkout fixture',returnsAllowed:true,exchangeAllowed:false,windowDays:7,conditions:'Fixture terms',exclusions:'Fixture exclusions',supportInstructions:'Fixture support'}});
+  const at=new Date(Date.now()-1000);
+  const policy=await tx.returnPolicyVersion.update({where:{id:draft.id},data:{reviewStatus:'APPROVED',reviewedByUserId:admin.id,reviewedAt:at,effectiveFrom:at}});
+  const scoped=new Proxy(tx,{get(target,prop){if(prop==='$transaction')return async work=>work(tx);const value=target[prop];return typeof value==='function'?value.bind(target):value;}});
+  const api=request(createV21App({db:scoped,allowedOrigins:[],proxyHops:0,limiter:new InMemoryTestLimiter(),log:()=>{},identityVerifier:{verify:async token=>({subject:tokens[token],sessionId:'sess_checkoutpolicy'})}}));
+  const who='customer',h=r=>r.set('Authorization','Bearer '+who);
+  const currentCart=await h(api.get('/api/v2/cart'));
+  assert.equal((await h(api.post('/api/v2/cart/clear')).send({expectedVersion:currentCart.body.data.version})).status,200);
+  const freshCart=await h(api.get('/api/v2/cart'));
+  const addLine=()=>h(api.get('/api/v2/cart')).then(c=>h(api.put('/api/v2/cart/lines/'+state.listingB.id)).send({quantity:'1',expectedVersion:c.body.data.version}));
+  assert.equal((await addLine()).status,200);
+  const preview=async()=>{const c=await h(api.get('/api/v2/cart'));return h(api.post('/api/v2/checkouts')).set('Idempotency-Key',key()).send({addressId:state.address.id,expectedCartVersion:c.body.data.version});};
+  const order=q=>h(api.post('/api/v2/checkouts/'+q.body.data.id+'/place')).set('Idempotency-Key',key()).send({clientRequestId:key()});
+  const q=await preview();assert.equal(q.status,201,JSON.stringify(q.body));assert.equal(q.body.data.breakdown.items[0].returnTerms.policy.id,policy.id);
+  const placed=await order(q);assert.equal(placed.status,201,JSON.stringify(placed.body));
+  const line=placed.body.data.suppliers[0].items[0];assert.equal(line.returnPolicyVersionId,policy.id);assert.equal(line.returnPolicySnapshot.windowDays,7);
+  assert.equal((await addLine()).status,200);
+  const before=await preview();assert.equal(before.status,201);
+  await tx.returnPolicyVersion.update({where:{id:policy.id},data:{reviewStatus:'REVOKED',revokedByUserId:admin.id,revokedAt:new Date()}});
+  const refused=await order(before);assert.equal(refused.status,409);assert.equal(refused.body.error.code,'CHECKOUT_CHANGED');
+  const historical=await h(api.get('/api/v2/orders/'+placed.body.data.id));assert.deepEqual(historical.body.data.suppliers[0].items[0].returnPolicySnapshot,line.returnPolicySnapshot);
+  const after=await preview();assert.equal(after.status,201);assert.equal(after.body.data.breakdown.items[0].returnTerms.status,'UNKNOWN');
+  throw stop;
+ },{timeout:20000}),e=>e===stop);
 });
