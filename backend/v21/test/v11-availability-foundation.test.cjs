@@ -85,3 +85,9 @@ test('reviewed SLA cannot be changed or removed; new revision remains separate',
  }
  await rollback(async tx=>{const f=await offerFixture(tx);const old=await sla(tx,f);const r=await reviewer(tx);await tx.supplierOfferDeliverySla.update({where:{id:old.id},data:{reviewStatus:'APPROVED',reviewedByUserId:r.id,reviewedAt:new Date('2026-12-02T00:00:00Z')}});const next=await sla(tx,f,{revision:2,transitMaxMinutes:90});assert.equal(next.reviewStatus,'DRAFT');assert.equal((await tx.supplierOfferDeliverySla.findUniqueOrThrow({where:{id:old.id}})).transitMaxMinutes,60);});
 });
+
+test('stale SLA rejection preserves original input and cannot rewrite it',async()=>{
+ await rollback(async tx=>{const f=await offerFixture(tx);const row=await sla(tx,f);const r=await reviewer(tx);await tx.supplierListing.update({where:{id:f.listing.id},data:{packSize:'4'}});const rejected=await tx.supplierOfferDeliverySla.update({where:{id:row.id},data:{reviewStatus:'REJECTED',reviewedByUserId:r.id,reviewedAt:new Date()}});assert.equal(rejected.packSize.toFixed(3),'2.000');assert.equal(rejected.reviewStatus,'REJECTED');});
+ await invalid(async tx=>{const f=await offerFixture(tx);const row=await sla(tx,f);const r=await reviewer(tx);await tx.supplierListing.update({where:{id:f.listing.id},data:{packSize:'4'}});await tx.$executeRaw`UPDATE "SupplierOfferDeliverySla" SET "reviewStatus"='APPROVED',"reviewedByUserId"=${r.id}::uuid,"reviewedAt"=now() WHERE id=${row.id}::uuid`;});
+ await invalid(async tx=>{const f=await offerFixture(tx);const row=await sla(tx,f);const r=await reviewer(tx);await tx.supplierListing.update({where:{id:f.listing.id},data:{packSize:'4'}});await tx.$executeRaw`UPDATE "SupplierOfferDeliverySla" SET "reviewStatus"='REJECTED',"reviewedByUserId"=${r.id}::uuid,"reviewedAt"=now(),"packSize"=4 WHERE id=${row.id}::uuid`;});
+});

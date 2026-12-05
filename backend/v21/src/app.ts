@@ -32,6 +32,7 @@ import {registerAdminOrders} from './admin-orders-routes';
 import {registerAdminAudit} from './admin-audit-routes';
 import {registerSourcing} from './sourcing-routes';
 import {registerOfferAvailability} from './offer-availability-routes';
+import {registerAvailabilityReview} from './availability-review-routes';
 import type {PayoutEvidenceGateway} from './payout-gateway';
 import {verifyRazorpayWebhook,receiveRazorpayEvent} from './payment-service';
 import type {PaymentGateway} from './payment-gateway';
@@ -176,6 +177,7 @@ export function createV21App(deps:AppDependencies) {
     registerCustomerExtras(app,deps.db,auth);
     registerSourcing(app,deps.db,auth,deps.limiter);
     registerOfferAvailability(app,deps.db,auth);
+    registerAvailabilityReview(app,deps.db,auth);
     registerCodAndInvoices(app,deps.db,auth);
     registerFulfillment(app,deps.db,auth,deps.deliveryOtpSecret);
     registerReturnsSupportReviews(app,deps.db,auth);
