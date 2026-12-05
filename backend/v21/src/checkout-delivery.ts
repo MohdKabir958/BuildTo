@@ -13,7 +13,7 @@ export function confirmationDTO(c:CheckoutDeliveryConfirmation){
 }
 function date(x:unknown){
  if(typeof x!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(x))throw new ApiError(400,'INVALID_DELIVERY_WINDOW','Use UTC ISO timestamps.');
- const d=new Date(x);if(!Number.isFinite(d.getTime())||d.toISOString()!==x.replace(/(\d{2})Z$/,'$1.000Z'))throw new ApiError(400,'INVALID_DELIVERY_WINDOW','Invalid delivery window.');
+ const d=new Date(x);if(!Number.isFinite(d.getTime())||d.toISOString()!==(x.includes('.')?x:x.replace(/Z$/,'.000Z')))throw new ApiError(400,'INVALID_DELIVERY_WINDOW','Invalid delivery window.');
  return d;
 }
 async function permission(tx:Tx,userId:string,supplierId:string){
