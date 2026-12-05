@@ -97,6 +97,7 @@ test('rejection and withdrawal remain private, and approval revocation removes p
  assert.equal((await H(api.get(state.bPhoto.previewUrl),'b')).status,200);
  assert.equal((await H(api.delete(state.photo.previewUrl),'a')).status,409);
  const rev=await review(state.photo,'admin','REJECTED');assert.equal(rev.status,200);
+ assert.equal(await db.productGalleryImage.count({where:{imageId:state.photo.id}}),0);
  assert.equal((await api.get(state.photo.imageUrl)).status,404);
  const product=await db.product.findUniqueOrThrow({where:{id:state.listing.productId}});assert.equal(product.imageUrl,null);
  const draft=await upload(state.aSupplier,'a');const withdrawn=await H(api.delete(draft.previewUrl),'a');assert.equal(withdrawn.status,200);assert.equal((await api.get(draft.imageUrl)).status,404);assert.equal((await review(draft,'admin','APPROVED')).status,409);
@@ -122,4 +123,82 @@ test('legacy media path only serves explicitly admin-approved catalog assets; de
  status='REJECTED';assert.equal((await request(app).get('/api/v2/catalog/images/'+id)).status,404);
  status='APPROVED';purpose='EVIDENCE';assert.equal((await request(app).get('/api/v2/catalog/images/'+id)).status,404);
  purpose='CATALOG_IMAGE';attached=false;assert.equal((await request(app).get('/api/v2/catalog/images/'+id)).status,404);
+});
+
+test('full 12-slot gallery: revoke one photo, preserve private review history, approve replacement in freed slot',async()=>{
+ const supplier=state.aSupplier;
+ const first=await upload(supplier,'a');
+ const created=await create(supplier,'a',first.imageUrl);
+ assert.equal(created.status,201,JSON.stringify(created.body));
+ let listing=created.body.data;
+ const productId=listing.productId;
+ const photos=[first];
+ for(let i=1;i<13;i++){
+  const next=await upload(supplier,'a');photos.push(next);
+  const proposed=await H(api.patch(l(supplier)+'/'+listing.id),'a').send({expectedVersion:listing.version,imageUrl:next.imageUrl});
+  assert.equal(proposed.status,200,JSON.stringify(proposed.body));listing=proposed.body.data;
+ }
+ for(const photo of photos.slice(0,12)){
+  const result=await review(photo,'admin','APPROVED');assert.equal(result.status,200,JSON.stringify(result.body));
+ }
+ const slots=()=>db.productGalleryImage.findMany({where:{productId},orderBy:{position:'asc'}});
+ const full=await slots();
+ assert.equal(full.length,12);assert.deepEqual(full.map(x=>x.position),Array.from({length:12},(_,i)=>i));
+ const replacement=photos[12];
+ const blocked=await review(replacement,'admin','APPROVED');
+ assert.equal(blocked.status,409);assert.equal(blocked.body.error.code,'GALLERY_FULL');
+ assert.equal((await db.catalogImage.findUniqueOrThrow({where:{id:replacement.id}})).reviewStatus,'DRAFT');
+ assert.equal((await api.get(replacement.imageUrl)).status,404);
+ // Revoke the original cover in a genuinely full gallery.
+ const revoked=photos[0];
+ const rejection=await review(revoked,'admin','REJECTED');assert.equal(rejection.status,200,JSON.stringify(rejection.body));
+ assert.equal((await slots()).length,11);
+ assert.equal(await db.productGalleryImage.count({where:{imageId:revoked.id}}),0);
+ assert.equal((await db.product.findUniqueOrThrow({where:{id:productId}})).imageUrl,photos[1].imageUrl);
+ const retained=await db.catalogImage.findUniqueOrThrow({where:{id:revoked.id}});
+ assert.equal(retained.reviewStatus,'REJECTED');assert.equal(retained.proposedProductId,productId);
+ assert.equal(retained.uploadedBySupplierId,supplier.id);assert.deepEqual(Buffer.from(retained.bytes),jpeg);
+ assert.equal((await api.get(revoked.imageUrl)).status,404);
+ assert.equal((await H(api.get(revoked.previewUrl),'a')).status,200);
+ assert.equal((await H(api.get(revoked.previewUrl),'b')).status,404);
+ assert.equal((await H(api.get(root+'/'+revoked.id),'admin')).status,200);
+ assert.equal((await review(revoked,'admin','APPROVED')).status,409);
+ const history=await db.auditEvent.findMany({where:{entityType:'CatalogImage',entityId:revoked.id},orderBy:{createdAt:'asc'}});
+ assert.deepEqual(history.map(e=>e.action),['CATALOG_PHOTO_APPROVED','CATALOG_PHOTO_REJECTED']);
+ assert.equal(history[1].actorUserId,state.admin.id);
+ assert.equal(history[1].beforeState.reviewStatus,'APPROVED');
+ assert.deepEqual(history[1].afterState.releasedSlots,[{productId,position:0}]);
+ const approved=await review(replacement,'admin','APPROVED');assert.equal(approved.status,200,JSON.stringify(approved.body));
+ const final=await slots();assert.equal(final.length,12);assert.equal(final[0].imageId,replacement.id);
+ assert.deepEqual(final.slice(1).map(x=>x.imageId),full.slice(1).map(x=>x.imageId));
+ assert.equal((await db.product.findUniqueOrThrow({where:{id:productId}})).imageUrl,replacement.imageUrl);
+ assert.equal((await api.get(replacement.imageUrl)).status,200);
+ assert.equal((await api.get(revoked.imageUrl)).status,404);
+});
+test('rejecting a legacy attached draft releases all its shared gallery positions and records them',async()=>{
+ const category=await db.category.create({data:{slug:key(),name:'Legacy photo fixture',active:true}});
+ const products=await Promise.all([1,2].map(i=>db.product.create({data:{code:key(),name:'Legacy gallery '+i,categoryId:category.id,active:true}})));
+ const draft=await db.catalogImage.create({data:{mimeType:'image/jpeg',bytes:jpeg}});
+ for(const product of products){
+  await db.productGalleryImage.create({data:{productId:product.id,imageId:draft.id,position:3}});
+  await db.product.update({where:{id:product.id},data:{imageUrl:'/api/v2/catalog/images/'+draft.id}});
+ }
+ assert.equal((await review(draft,'admin','REJECTED')).status,200);
+ assert.equal(await db.productGalleryImage.count({where:{imageId:draft.id}}),0);
+ assert.equal((await db.catalogImage.findUniqueOrThrow({where:{id:draft.id}})).reviewStatus,'REJECTED');
+ for(const product of products)assert.equal((await db.product.findUniqueOrThrow({where:{id:product.id}})).imageUrl,null);
+ const event=await db.auditEvent.findFirstOrThrow({where:{entityType:'CatalogImage',entityId:draft.id,action:'CATALOG_PHOTO_REJECTED'}});
+ assert.deepEqual(event.afterState.releasedSlots.map(x=>x.productId).sort(),products.map(x=>x.id).sort());
+ assert.equal((await api.get('/api/v2/catalog/images/'+draft.id)).status,404);
+});
+test('withdrawing an owned attached draft releases its slot without losing the photo or audit',async()=>{
+ const photo=await upload(state.aSupplier,'a');
+ const productId=state.listing.productId;
+ await db.productGalleryImage.create({data:{productId,imageId:photo.id,position:5}});
+ const response=await H(api.delete(photo.previewUrl),'a');assert.equal(response.status,200,JSON.stringify(response.body));
+ assert.equal(await db.productGalleryImage.count({where:{imageId:photo.id}}),0);
+ assert.equal((await db.catalogImage.findUniqueOrThrow({where:{id:photo.id}})).reviewStatus,'REJECTED');
+ const event=await db.auditEvent.findFirstOrThrow({where:{entityType:'CatalogImage',entityId:photo.id,action:'CATALOG_PHOTO_WITHDRAWN'}});
+ assert.deepEqual(event.afterState.releasedSlots,[{productId,position:5}]);
+ assert.equal((await api.get(photo.imageUrl)).status,404);
 });

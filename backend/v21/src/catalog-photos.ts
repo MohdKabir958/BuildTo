@@ -117,16 +117,33 @@ export async function proposeCatalogImage(tx:Tx,imageUrl:string,supplierId:strin
  const saved=await tx.catalogImage.updateMany({where:{id,uploadedBySupplierId:supplierId,reviewStatus:'DRAFT',OR:[{proposedProductId:null},{proposedProductId:productId}]},data:{proposedProductId:productId}});
  if(!saved.count)throw missing();
 }
+// Called inside the same serializable transaction as the photo status/audit
+// update. Retain the image row and proposal; only detach gallery slots.
+// Lock affected products in deterministic order before changing their gallery.
+async function refreshApprovedCover(tx:Tx,productId:string){
+ const cover=await tx.productGalleryImage.findFirst({where:{productId,image:{reviewStatus:'APPROVED'}},orderBy:{position:'asc'},select:{imageId:true}});
+ await tx.product.update({where:{id:productId},data:{imageUrl:cover?pathFor(cover.imageId):null}});
+}
+async function detachRejectedGallerySlots(tx:Tx,id:string,entries:{productId:string;position:number}[]){
+ const affected=[...new Set(entries.map(e=>e.productId))].sort();
+ for(const productId of affected){
+  await tx.$queryRaw`SELECT id FROM "Product" WHERE id=${productId}::uuid FOR UPDATE`;
+ }
+ await tx.productGalleryImage.deleteMany({where:{imageId:id}});
+ for(const productId of affected)await refreshApprovedCover(tx,productId);
+}
 export async function withdrawSupplierPhoto(db:PrismaClient,actorId:string,supplierId:string,id:string){
  if(!isUuid(id))throw missing();
  return serializable(db,async tx=>{
   await seller(tx,actorId,supplierId);
-  const row=await tx.catalogImage.findFirst({where:{id,uploadedBySupplierId:supplierId},select:{reviewStatus:true}});
+  await tx.$queryRaw`SELECT id FROM "CatalogImage" WHERE id=${id}::uuid AND "uploadedBySupplierId"=${supplierId}::uuid FOR UPDATE`;
+  const row=await tx.catalogImage.findFirst({where:{id,uploadedBySupplierId:supplierId},select:{reviewStatus:true,proposedProductId:true,galleryEntries:{select:{productId:true,position:true}}}});
   if(!row)throw missing();
   if(row.reviewStatus!=='DRAFT')throw new ApiError(409,'PHOTO_REVIEWED','Only an unreviewed draft can be withdrawn.');
   const saved=await tx.catalogImage.updateMany({where:{id,uploadedBySupplierId:supplierId,reviewStatus:'DRAFT'},data:{reviewStatus:'REJECTED'}});
   if(!saved.count)throw new ApiError(409,'PHOTO_REVIEWED','Photo already reviewed.');
-  await tx.auditEvent.create({data:{actorUserId:actorId,actorSupplierId:supplierId,actorRole:'SUPPLIER_CATALOG',action:'CATALOG_PHOTO_WITHDRAWN',entityType:'CatalogImage',entityId:id}});
+  await detachRejectedGallerySlots(tx,id,row.galleryEntries);
+  await tx.auditEvent.create({data:{actorUserId:actorId,actorSupplierId:supplierId,actorRole:'SUPPLIER_CATALOG',action:'CATALOG_PHOTO_WITHDRAWN',entityType:'CatalogImage',entityId:id,beforeState:{reviewStatus:row.reviewStatus,proposedProductId:row.proposedProductId,galleryEntries:row.galleryEntries},afterState:{reviewStatus:'REJECTED',releasedSlots:row.galleryEntries}}});
   return {id,reviewStatus:'REJECTED'};
  });
 }
@@ -138,7 +155,7 @@ export async function reviewCatalogPhoto(db:PrismaClient,actorId:string,id:strin
  return serializable(db,async tx=>{
   await reviewer(tx,actorId);
   await tx.$queryRaw`SELECT id FROM "CatalogImage" WHERE id=${id}::uuid FOR UPDATE`;
-  const row=await tx.catalogImage.findUnique({where:{id},select:{reviewStatus:true,uploadedByUserId:true,uploadedBySupplierId:true,proposedProductId:true,galleryEntries:{select:{productId:true}},categoryCovers:{select:{id:true}}}});
+  const row=await tx.catalogImage.findUnique({where:{id},select:{reviewStatus:true,uploadedByUserId:true,uploadedBySupplierId:true,proposedProductId:true,galleryEntries:{select:{productId:true,position:true}},categoryCovers:{select:{id:true}}}});
   if(!row)throw missing();
   if(decision==='APPROVED'&&row.uploadedBySupplierId){
    const ownMember=await tx.supplierMember.findUnique({where:{supplierId_userId:{supplierId:row.uploadedBySupplierId,userId:actorId}},select:{userId:true}});
@@ -163,12 +180,16 @@ export async function reviewCatalogPhoto(db:PrismaClient,actorId:string,id:strin
   await tx.catalogImage.update({where:{id},data:{reviewStatus:decision}});
   // Compatibility cover points only at an approved canonical image. Never
   // replace another supplier's shared image directly from a listing edit.
-  for(const productId of [...affected].sort()){
-   await tx.$queryRaw`SELECT id FROM "Product" WHERE id=${productId}::uuid FOR UPDATE`;
-   const cover=await tx.productGalleryImage.findFirst({where:{productId,image:{reviewStatus:'APPROVED'}},orderBy:{position:'asc'},select:{imageId:true}});
-   await tx.product.update({where:{id:productId},data:{imageUrl:cover?pathFor(cover.imageId):null}});
+  if(decision==='REJECTED'){
+   await detachRejectedGallerySlots(tx,id,row.galleryEntries);
+  }else{
+   for(const productId of [...affected].sort()){
+    await tx.$queryRaw`SELECT id FROM "Product" WHERE id=${productId}::uuid FOR UPDATE`;
+    await refreshApprovedCover(tx,productId);
+   }
   }
-  await tx.auditEvent.create({data:{actorUserId:actorId,actorRole:'ADMIN_CATALOG',action:'CATALOG_PHOTO_'+decision,entityType:'CatalogImage',entityId:id,beforeState:{reviewStatus:row.reviewStatus},afterState:{reviewStatus:decision}}});
+  const currentEntries=await tx.productGalleryImage.findMany({where:{imageId:id},select:{productId:true,position:true}});
+  await tx.auditEvent.create({data:{actorUserId:actorId,actorRole:'ADMIN_CATALOG',action:'CATALOG_PHOTO_'+decision,entityType:'CatalogImage',entityId:id,beforeState:{reviewStatus:row.reviewStatus,proposedProductId:row.proposedProductId,galleryEntries:row.galleryEntries},afterState:{reviewStatus:decision,galleryEntries:currentEntries,releasedSlots:decision==='REJECTED'?row.galleryEntries:[]}}});
   return {id,reviewStatus:decision};
  });
 }
