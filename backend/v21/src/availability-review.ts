@@ -4,6 +4,7 @@ import {record,uuid,integer,quantity} from './catalog-validation';
 import {checkedQuantity} from './checkout-validation';
 import {requireAdminPermission,requireSupplierPermission} from './permissions';
 import {serializable} from './transaction';
+import {activeCategoryIds,visibleProductWhere} from './catalog-visibility';
 type Tx=Prisma.TransactionClient;
 type Kind='schedules'|'slas';
 function invalid(message:string):never{throw new ApiError(400,'INVALID_AVAILABILITY_INPUT',message);}
@@ -37,7 +38,8 @@ async function validateHours(tx:Tx,weekly:unknown,exceptions:unknown){
  return {weeklyHours:weekly as Prisma.InputJsonValue,exceptions:exceptions as Prisma.InputJsonValue};
 }
 async function offerRate(tx:Tx,supplierId:string,listingId:string,rateId:string,now:Date){
- const listing=await tx.supplierListing.findFirst({where:{id:listingId,supplierId,active:true,status:'APPROVED',deletedAt:null,publishedAt:{not:null,lte:now},product:{active:true,category:{active:true}},unit:{active:true}}});
+ const ids=await activeCategoryIds(tx);
+ const listing=await tx.supplierListing.findFirst({where:{id:listingId,supplierId,active:true,status:'APPROVED',deletedAt:null,publishedAt:{not:null,lte:now},product:visibleProductWhere(ids),unit:{active:true}}});
  const rate=await tx.supplierDeliveryRate.findFirst({where:{id:rateId,supplierId,active:true,effectiveFrom:{lte:now},OR:[{effectiveTo:null},{effectiveTo:{gt:now}}],area:{active:true,city:{active:true}}}});
  if(!listing||!rate)missing();
  const coverage=await tx.supplierServiceArea.findUnique({where:{supplierId_areaId:{supplierId,areaId:rate.areaId}}});
@@ -101,8 +103,9 @@ export async function reviewAvailability(db:PrismaClient,userId:string,kind:stri
    if(decision==='APPROVED'){
     effectiveFrom=o.effectiveFrom===undefined?now:date(o.effectiveFrom);
     if(effectiveFrom<now)invalid('Effective time must not precede approval.');
-    const last=await tx.supplierOperatingSchedule.findFirst({where:{supplierId:row.supplierId,reviewStatus:'APPROVED'},orderBy:{effectiveFrom:'desc'}});
-    if(last?.effectiveFrom&&effectiveFrom<=last.effectiveFrom)conflict('New effective time must follow existing approved versions.');
+    // An approved future schedule must not block an urgent earlier change.
+    // Effective time determines precedence; existing future versions remain intact.
+    if(await tx.supplierOperatingSchedule.findFirst({where:{supplierId:row.supplierId,reviewStatus:'APPROVED',effectiveFrom}}))conflict('A reviewed schedule already starts at that exact time.');
    }
    const result=await tx.supplierOperatingSchedule.update({where:{id},data:{...data,effectiveFrom}});
    await audit(tx,userId,k,id,'AVAILABILITY_'+decision,'ADMIN_DELIVERY');return result;

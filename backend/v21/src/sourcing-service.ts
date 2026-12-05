@@ -6,6 +6,7 @@ import {isUuid,requireAdminPermission,requireSupplierPermission} from './permiss
 import {serializable} from './transaction';
 import {stableRequestHash} from './contracts';
 import {executeIdempotently} from './idempotency';
+import {activeCategoryIds,visibleProductWhere} from './catalog-visibility';
 
 type Tx=Prisma.TransactionClient;
 const statuses=['NEW','UNDER_REVIEW','SOURCED','DECLINED','DUPLICATE'] as const;
@@ -27,7 +28,7 @@ function parse(input:unknown){
   quantityText:optionalText(o.quantityText,'quantityText',100),notes:optionalText(o.notes,'notes',2000)};
 }
 const customerSelect={id:true,publicNumber:true,categoryId:true,searchContext:true,materialName:true,brandText:true,
- sizeText:true,quantityText:true,notes:true,status:true,createdAt:true,updatedAt:true,sourcedProduct:{select:{id:true,active:true,categoryId:true}}} as const;
+ sizeText:true,quantityText:true,notes:true,status:true,createdAt:true,updatedAt:true,sourcedProduct:{select:{id:true,active:true,categoryId:true,familyId:true,family:{select:{active:true}}}}} as const;
 const supplierSelect={id:true,publicNumber:true,categoryId:true,materialName:true,brandText:true,sizeText:true,quantityText:true,status:true,createdAt:true,updatedAt:true} as const;
 const adminSelect={...supplierSelect,customerId:true,searchContext:true,notes:true,assignedAdminId:true,assignedSupplierId:true,
  sourcedProductId:true,duplicateOfId:true,resolutionNote:true,version:true,lastActorId:true} as const;
@@ -42,7 +43,7 @@ async function categoryActive(tx:Tx,id:string){
 }
 async function customerDTO(tx:Tx,row:Prisma.ProductSourcingRequestGetPayload<{select:typeof customerSelect}>){
  const {sourcedProduct,...safe}=row;
- const sourcedProductId=sourcedProduct?.active&&await categoryActive(tx,sourcedProduct.categoryId)?sourcedProduct.id:null;
+ const sourcedProductId=sourcedProduct?.active&&(!sourcedProduct.familyId||sourcedProduct.family?.active===true)&&await categoryActive(tx,sourcedProduct.categoryId)?sourcedProduct.id:null;
  return {...safe,sourcedProductId};
 }
 async function liveCustomer(tx:Tx,actorId:string){
@@ -191,8 +192,9 @@ export async function reviewSuggestion(db:PrismaClient,actorId:string,id:string,
   const resolutionNote=optionalText(o.resolutionNote,'resolutionNote',1000);
   if(status==='SOURCED'){
    if(!sourcedProductId||duplicateOfId)throw new ApiError(400,'SOURCED_PRODUCT_REQUIRED','Choose an approved catalog product.');
-   const product=await tx.product.findFirst({where:{id:sourcedProductId,active:true},select:{categoryId:true}});
-   if(!product||!await categoryActive(tx,product.categoryId))throw new ApiError(422,'PRODUCT_UNAVAILABLE','Choose an active product.');
+   const ids=await activeCategoryIds(tx);
+   const product=await tx.product.findFirst({where:{...visibleProductWhere(ids),id:sourcedProductId},select:{id:true}});
+   if(!product)throw new ApiError(422,'PRODUCT_UNAVAILABLE','Choose an active product.');
   }else if(sourcedProductId)throw new ApiError(400,'UNEXPECTED_PRODUCT','Only sourced requests may link a product.');
   if(status==='DUPLICATE'){
    if(!duplicateOfId||duplicateOfId===id)throw new ApiError(400,'INVALID_DUPLICATE','Choose a resolved canonical request.');
