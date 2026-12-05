@@ -70,6 +70,8 @@ test('own photo proposal remains private despite auto-approved supplier listing;
  assert.equal((await api.get(photo.imageUrl)).status,404);
  const before=await api.get('/api/v2/catalog/products?search=Photo%20security');assert(!before.body.data.items.some(x=>x.images.some(y=>y.id===photo.id)));
  const queue=await H(api.get(root),'admin');assert.equal(queue.status,200);assert(queue.body.data.items.some(x=>x.id===photo.id));
+ await db.adminMembership.create({data:{userId:state.a.id,role:'CATALOG',active:true}});
+ try{const self=await review(photo,'a','APPROVED');assert.equal(self.status,403);assert.equal(self.body.error.code,'INDEPENDENT_PHOTO_REVIEW_REQUIRED');}finally{await db.adminMembership.delete({where:{userId:state.a.id}});}
  const approved=await review(photo,'admin','APPROVED');assert.equal(approved.status,200,JSON.stringify(approved.body));
  const publicFile=await api.get(photo.imageUrl);assert.equal(publicFile.status,200);assert.match(publicFile.headers['cache-control'],/no-store/);
  assert.equal(await db.productGalleryImage.count({where:{imageId:photo.id}}),1);

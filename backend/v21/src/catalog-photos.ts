@@ -138,8 +138,12 @@ export async function reviewCatalogPhoto(db:PrismaClient,actorId:string,id:strin
  return serializable(db,async tx=>{
   await reviewer(tx,actorId);
   await tx.$queryRaw`SELECT id FROM "CatalogImage" WHERE id=${id}::uuid FOR UPDATE`;
-  const row=await tx.catalogImage.findUnique({where:{id},select:{reviewStatus:true,proposedProductId:true,galleryEntries:{select:{productId:true}},categoryCovers:{select:{id:true}}}});
+  const row=await tx.catalogImage.findUnique({where:{id},select:{reviewStatus:true,uploadedByUserId:true,uploadedBySupplierId:true,proposedProductId:true,galleryEntries:{select:{productId:true}},categoryCovers:{select:{id:true}}}});
   if(!row)throw missing();
+  if(decision==='APPROVED'&&row.uploadedBySupplierId){
+   const ownMember=await tx.supplierMember.findUnique({where:{supplierId_userId:{supplierId:row.uploadedBySupplierId,userId:actorId}},select:{userId:true}});
+   if(row.uploadedByUserId===actorId||ownMember)throw new ApiError(403,'INDEPENDENT_PHOTO_REVIEW_REQUIRED','Independent catalog reviewer required.');
+  }
   // Rejected/withdrawn uploads never become public through an old proposal.
   if(row.reviewStatus==='REJECTED'&&decision==='APPROVED')throw new ApiError(409,'PHOTO_REJECTED','Upload a new photo for review.');
   const affected=new Set(row.galleryEntries.map(e=>e.productId));

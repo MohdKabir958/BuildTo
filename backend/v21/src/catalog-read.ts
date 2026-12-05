@@ -70,7 +70,7 @@ export async function publicProducts(db:PrismaClient,params:{categoryId?:string;
      ...(params.supplierId?{listings:{some:{...LISTING_DISCOVERED,supplierId:params.supplierId}}}:{}),
      ...(params.search?{name:{contains:params.search,mode:'insensitive' as const}}:{})
    },
-   select:{...productSelect,listings:{...productSelect.listings,orderBy:[...productSelect.listings.orderBy],where:{...LISTING_DISCOVERED,...(params.supplierId?{supplierId:params.supplierId}:{})}}},
+   select:{...productSelect,images:{...productSelect.images,orderBy:[...productSelect.images.orderBy]},listings:{...productSelect.listings,orderBy:[...productSelect.listings.orderBy],where:{...LISTING_DISCOVERED,...(params.supplierId?{supplierId:params.supplierId}:{})}}},
    orderBy:{id:'asc'},take:26,
    ...(params.cursor?{cursor:{id:params.cursor},skip:1}:{})
  });
