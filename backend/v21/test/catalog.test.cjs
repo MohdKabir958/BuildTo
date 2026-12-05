@@ -136,7 +136,7 @@ test('supplier names a warehouse product and customers can see it without an adm
  assert.equal(visible.status,200);
  assert(visible.body.data.items.some(item=>item.name==='Warehouse Cement 53'));
 });
-test('supplier photo is saved with the product and can be opened',async()=>{
+test('supplier photo stays private until independent catalog approval, then is served',async()=>{
  const jpeg=Buffer.from([0xff,0xd8,0xff,0xd9]);
  const uploaded=await http.post('/api/v2/suppliers/'+store.supplier.id+'/product-photos')
   .set(H('seller')).set('Content-Type','image/jpeg').send(jpeg);
@@ -147,7 +147,12 @@ test('supplier photo is saved with the product and can be opened',async()=>{
   taxRateBps:1800,taxInclusive:true,imageUrl,
  },{'Idempotency-Key':key()});
  assert.equal(created.status,201,JSON.stringify(created.body));
- assert.equal(created.body.data.imageUrl,imageUrl);
+ assert.equal(created.body.data.imageUrl,null);
+ assert.equal(uploaded.body.data.reviewStatus,'DRAFT');
+ assert.equal((await http.get(imageUrl)).status,404);
+ assert.equal((await send('get',uploaded.body.data.previewUrl,'seller')).status,200);
+ const approval=await send('post','/api/v2/admin/catalog/photos/'+uploaded.body.data.id+'/review','admin',{decision:'APPROVED'});
+ assert.equal(approval.status,200,JSON.stringify(approval.body));
  const file=await http.get(imageUrl);
  assert.equal(file.status,200);
  assert.equal(file.headers['content-type'],'image/jpeg');

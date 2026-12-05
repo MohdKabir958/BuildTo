@@ -30,5 +30,5 @@ test('media route falls through to supplier product photos without exposing priv
  app.get('/api/v2/catalog/images/:imageId',(_req,res)=>res.type('png').send('supplier-photo'));
  const res=await request(app).get('/api/v2/catalog/images/'+randomUUID());
  assert.equal(res.status,200);assert.equal(res.body.toString(),'supplier-photo');
- assert.equal(query.where.purpose,'CATALOG_IMAGE');assert.equal(query.where.product.active,true);
+ assert.equal(query.where.purpose,'CATALOG_IMAGE');assert.equal(query.where.catalogReviewStatus,'APPROVED');assert.equal(query.where.product.active,true);
 });
