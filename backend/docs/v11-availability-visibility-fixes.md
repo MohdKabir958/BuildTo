@@ -1,0 +1,2 @@
+# Release fixes
+Sourcing rejects inactive families and removes their customer-facing link without altering request history. Availability and SLA review share the catalog's active ancestor/family predicate. Schedule approval permits earlier effective versions without mutating future reviewed versions; exact effective timestamps remain unique. A future version still takes effect at its approved start. Regression covers urgent current closure, inactive-family sourcing and offer availability. No migration or deployment.

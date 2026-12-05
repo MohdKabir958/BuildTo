@@ -36,7 +36,8 @@ test('offer availability fixtures with independent customers, verified coverage 
  }
  f.s=await db.supplier.create({data:{slug:k(),legalName:'Supplier',displayName:'Supplier',approval:'APPROVED'}});
  f.category=await db.category.create({data:{slug:k(),name:'Availability',active:true}});
- f.product=await db.product.create({data:{code:k(),name:'Cement',categoryId:f.category.id,active:true}});
+ f.family=await db.productFamily.create({data:{code:k(),name:'Cement family',categoryId:f.category.id,active:true}});
+ f.product=await db.product.create({data:{code:k(),name:'Cement',categoryId:f.category.id,familyId:f.family.id,optionKey:'bag',optionLabel:'Bag',active:true}});
  const unit=await db.unitOfMeasure.create({data:{code:'CI'+k().slice(0,8),name:'Bag',dimension:'COUNT',active:true}});
  f.listing=await db.supplierListing.create({data:{supplierId:f.s.id,productId:f.product.id,sku:k(),unitCode:unit.code,unitPrice:'100',packSize:'2',status:'APPROVED',active:true,publishedAt:new Date(Date.now()-1000)}});
  f.city=await db.city.create({data:{code:'CI'+k().slice(0,8),name:'Availability city',stateCode:'TG',countryCode:'IN',active:true}});
@@ -77,6 +78,9 @@ test('inactive and suspended offers are hidden, not returned with false stock',a
  await db.supplier.update({where:{id:f.s.id},data:{suspendedAt:new Date()}});
  assert.equal((await get('customer')).status,404);
  await db.supplier.update({where:{id:f.s.id},data:{suspendedAt:null}});
+ await db.productFamily.update({where:{id:f.family.id},data:{active:false}});
+ assert.equal((await get('customer')).status,404);
+ await db.productFamily.update({where:{id:f.family.id},data:{active:true}});
  await db.category.update({where:{id:f.category.id},data:{active:false}});
  assert.equal((await get('customer')).status,404);
 });

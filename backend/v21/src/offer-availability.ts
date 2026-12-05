@@ -4,6 +4,7 @@ import {uuid,quantity} from './catalog-validation';
 import {checkedQuantity} from './checkout-validation';
 import {serializable} from './transaction';
 import {evaluateOperatingHours} from './operating-hours';
+import {activeCategoryIds,visibleProductWhere} from './catalog-visibility';
 
 type Tx=Prisma.TransactionClient;
 const HORIZON=31*86400000;
@@ -41,21 +42,15 @@ async function hours(tx:Tx,supplierId:string,now:Date){
  ]);
  return evaluateOperatingHours([...(current?[current]:[]),...future.slice(0,64)],now,future.length<=64);
 }
-async function categoryActive(tx:Tx,id:string){
- const r=await tx.$queryRaw<{valid:boolean}[]>`WITH RECURSIVE tree AS (
- SELECT id,"parentId",active FROM "Category" WHERE id=${id}::uuid
- UNION ALL SELECT c.id,c."parentId",c.active FROM "Category" c JOIN tree t ON c.id=t."parentId"
- ) SELECT COALESCE(bool_and(active),false) AS valid FROM tree`;
- return r[0]?.valid===true;
-}
 export async function evaluateOfferAvailability(tx:Tx,userId:string,listingId:string,addressId:string,qty:Prisma.Decimal,now:Date){
  const address=await tx.address.findFirst({where:{id:addressId,userId,deletedAt:null},select:{id:true,city:{select:{active:true}}}});
  if(!address)throw new ApiError(404,'NOT_FOUND','Delivery address not found.');
+ const ids=await activeCategoryIds(tx);
  const listing=await tx.supplierListing.findFirst({where:{id:listingId,status:'APPROVED',active:true,publishedAt:{not:null,lte:now},deletedAt:null,
-  supplier:{approval:'APPROVED',suspendedAt:null},product:{active:true,category:{active:true}},unit:{active:true}},
+  supplier:{approval:'APPROVED',suspendedAt:null},product:visibleProductWhere(ids),unit:{active:true}},
   select:{id:true,supplierId:true,productId:true,unitCode:true,packSize:true,minOrderQty:true,maxOrderQty:true,stepQty:true,version:true,
    product:{select:{categoryId:true}},balances:{where:{warehouse:{active:true}},select:{onHandQty:true,reservedQty:true,warehouse:{select:{supplierId:true}}}}}});
- if(!listing||!await categoryActive(tx,listing.product.categoryId))throw new ApiError(404,'NOT_FOUND','Offer not found.');
+ if(!listing)throw new ApiError(404,'NOT_FOUND','Offer not found.');
  checkedQuantity(listing,qty);
  const stockRows=listing.balances.filter(b=>b.warehouse.supplierId===listing.supplierId);
  const available=stockRows.reduce((sum,b)=>sum.plus(b.onHandQty.minus(b.reservedQty)),new Prisma.Decimal(0));

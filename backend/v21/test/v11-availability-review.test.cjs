@@ -60,3 +60,18 @@ test('stale SLA draft cannot be approved but can be rejected with original comme
   assert.equal(await db.auditEvent.count({where:{entityId:draft.id}}),2);
  } finally {await db.supplierListing.update({where:{id:f.listing.id},data:{packSize:'2'}});}
 });
+
+test('approved future schedule does not block an urgent earlier closure; future record remains intact',async()=>{
+ const future=new Date(Date.now()+86400000).toISOString();
+ const first=await req('post',sp('schedules'),'supplier',hours);
+ assert.equal(first.status,201,JSON.stringify(first.body));
+ const approved=await req('patch',ad('schedules',first.body.data.id),'admin',{decision:'APPROVED',effectiveFrom:future});assert.equal(approved.status,200,JSON.stringify(approved.body));
+ const today=new Date(Date.now()+330*60000).toISOString().slice(0,10);
+ const draft=await req('post',sp('schedules'),'supplier',{weeklyHours:Array.from({length:7},()=>[[0,1440]]),exceptions:{[today]:[]}});
+ assert.equal(draft.status,201,JSON.stringify(draft.body));
+ const closure=await req('patch',ad('schedules',draft.body.data.id),'admin',{decision:'APPROVED'});assert.equal(closure.status,200,JSON.stringify(closure.body));
+ const rows=await db.supplierOperatingSchedule.findMany({where:{id:{in:[first.body.data.id,draft.body.data.id]}}});
+ const {evaluateOperatingHours}=require('../dist/operating-hours');
+ assert.equal(evaluateOperatingHours(rows,new Date()).status,'CLOSED');
+ assert.equal(rows.find(x=>x.id===first.body.data.id).effectiveFrom.toISOString(),future);
+});

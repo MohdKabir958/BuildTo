@@ -31,7 +31,8 @@ test('sourcing API fixtures: isolated customers, catalog reviewers and independe
  await db.supplierMember.create({data:{userId:state[role].id,supplierId:supplier.id,role:'CATALOG',active:true}});state[role+'Supplier']=supplier;
  }
  state.category=await db.category.create({data:{slug:k(),name:'Sourcing category',active:true}});
- state.product=await db.product.create({data:{code:k(),name:'Approved AAC block',categoryId:state.category.id,active:true}});
+ state.family=await db.productFamily.create({data:{code:k(),name:'AAC',categoryId:state.category.id,active:true}});
+ state.product=await db.product.create({data:{code:k(),name:'Approved AAC block',categoryId:state.category.id,familyId:state.family.id,optionKey:'six',optionLabel:'6 inch',active:true}});
  state.payload={categoryId:state.category.id,searchContext:'AAC search',materialName:'AAC block',brandText:'Example',sizeText:'6 inch',quantityText:'100 pieces',notes:'PRIVATE CUSTOMER NOTE'};
 });
 test('authenticated submission preserves context and retry is idempotent, including after key expiry',async()=>{
@@ -82,6 +83,9 @@ test('sourced resolution links an active product, preserves history, revokes sup
  await db.product.update({where:{id:state.product.id},data:{active:false}});
  assert.equal((await patch('admin',state.id,{expectedVersion:2,status:'SOURCED',sourcedProductId:state.product.id})).status,422);
  await db.product.update({where:{id:state.product.id},data:{active:true}});
+ await db.productFamily.update({where:{id:state.family.id},data:{active:false}});
+ assert.equal((await patch('admin',state.id,{expectedVersion:2,status:'SOURCED',sourcedProductId:state.product.id})).status,422);
+ await db.productFamily.update({where:{id:state.family.id},data:{active:true}});
  const done=await patch('admin',state.id,{expectedVersion:2,status:'SOURCED',sourcedProductId:state.product.id});assert.equal(done.status,200,JSON.stringify(done.body));
  assert.deepEqual(done.body.data.history.map(h=>h.status),['NEW','UNDER_REVIEW','UNDER_REVIEW','SOURCED']);
  assert.equal((await patch('admin',state.id,{expectedVersion:2,status:'SOURCED',sourcedProductId:state.product.id})).status,409);
@@ -91,6 +95,10 @@ test('sourced resolution links an active product, preserves history, revokes sup
  for(const field of ['customerId','assignedAdminId','assignedSupplierId','duplicateOfId','requestHash','requestKey','lastActorId'])assert.equal(own.body.data[field],undefined);
  const n=await notices('customer');assert.equal(n.length,3);assert.equal(n[0].payload.status,'SOURCED');assert.equal((await notices('other')).length,0);
  assert.equal(await db.product.count({where:{categoryId:state.category.id}}),1);
+ await db.productFamily.update({where:{id:state.family.id},data:{active:false}});
+ assert.equal((await get('customer',c+'/'+state.id)).body.data.sourcedProductId,null);
+ assert.equal((await get('customer',c)).body.data.items.find(x=>x.id===state.id).sourcedProductId,null);
+ await db.productFamily.update({where:{id:state.family.id},data:{active:true}});
 });
 test('duplicate linking never reveals another customer request; decline requires note',async()=>{
  const made=await post('other',k(),state.payload);assert.equal(made.status,201);
