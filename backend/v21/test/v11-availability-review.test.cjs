@@ -10,7 +10,7 @@ const req=(method,path,actor,body)=>{let r=api[method](path).set('Authorization'
 const hours={weeklyHours:Array.from({length:7},()=>[[540,780],[840,1080]]),exceptions:{'2027-01-01':[]}};
 test('availability management fixtures',async()=>{
  for(const role of ['supplier','other','admin','dual','viewer']){const u=await db.user.create({data:{clerkUserId:'user_'+k().replaceAll('-',''),displayName:role}});tokens[role]=u.clerkUserId;f[role]=u;}
- f.s=await db.supplier.create({data:{slug:k(),displayName:'Supplier',approval:'APPROVED'}});
+ f.s=await db.supplier.create({data:{slug:k(),legalName:'Supplier',displayName:'Supplier',approval:'APPROVED'}});
  for(const [u,role] of [['supplier','OWNER'],['dual','OWNER'],['viewer','VIEWER']])await db.supplierMember.create({data:{supplierId:f.s.id,userId:f[u].id,role,active:true}});
  for(const u of ['admin','dual'])await db.adminMembership.create({data:{userId:f[u].id,role:'OPERATIONS',active:true}});
  const c=await db.category.create({data:{slug:k(),name:'Test',active:true}}),p=await db.product.create({data:{code:k(),name:'Test',categoryId:c.id,active:true}});
