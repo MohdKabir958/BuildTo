@@ -70,7 +70,9 @@ const V11_CATALOG={
     "ProductFamily",
     "ProductGalleryImage",
     "SupplierOperatingSchedule",
-    "SupplierOfferDeliverySla"
+    "SupplierOfferDeliverySla",
+    "ProductSourcingRequest",
+    "ProductSourcingHistory"
   ],
   "columns": [
     "Category.popularOrder",
@@ -139,7 +141,38 @@ const V11_CATALOG={
     "SupplierOfferDeliverySla.validFrom",
     "SupplierOfferDeliverySla.validUntil",
     "SupplierOfferDeliverySla.createdAt",
-    "SupplierOfferDeliverySla.updatedAt"
+    "SupplierOfferDeliverySla.updatedAt",
+    "ProductSourcingRequest.id",
+    "ProductSourcingRequest.publicNumber",
+    "ProductSourcingRequest.customerId",
+    "ProductSourcingRequest.requestKey",
+    "ProductSourcingRequest.requestHash",
+    "ProductSourcingRequest.categoryId",
+    "ProductSourcingRequest.searchContext",
+    "ProductSourcingRequest.materialName",
+    "ProductSourcingRequest.brandText",
+    "ProductSourcingRequest.sizeText",
+    "ProductSourcingRequest.quantityText",
+    "ProductSourcingRequest.notes",
+    "ProductSourcingRequest.status",
+    "ProductSourcingRequest.assignedAdminId",
+    "ProductSourcingRequest.assignedSupplierId",
+    "ProductSourcingRequest.sourcedProductId",
+    "ProductSourcingRequest.duplicateOfId",
+    "ProductSourcingRequest.resolutionNote",
+    "ProductSourcingRequest.lastActorId",
+    "ProductSourcingRequest.version",
+    "ProductSourcingRequest.createdAt",
+    "ProductSourcingRequest.updatedAt",
+    "ProductSourcingHistory.requestId",
+    "ProductSourcingHistory.version",
+    "ProductSourcingHistory.actorId",
+    "ProductSourcingHistory.status",
+    "ProductSourcingHistory.assignedAdminId",
+    "ProductSourcingHistory.assignedSupplierId",
+    "ProductSourcingHistory.sourcedProductId",
+    "ProductSourcingHistory.duplicateOfId",
+    "ProductSourcingHistory.createdAt"
   ],
   "constraints": [
     "Category_imageId_fkey",
@@ -177,7 +210,20 @@ const V11_CATALOG={
     "SupplierOfferDeliverySla_rateId_supplierId_fkey",
     "SupplierOfferDeliverySla_reviewedByUserId_fkey",
     "supplier_offer_sla_valid",
-    "supplier_offer_sla_review"
+    "supplier_offer_sla_review",
+    "ProductSourcingRequest_pkey",
+    "ProductSourcingRequest_customerId_fkey",
+    "ProductSourcingRequest_lastActorId_fkey",
+    "ProductSourcingRequest_assignedAdminId_fkey",
+    "ProductSourcingRequest_assignedSupplierId_fkey",
+    "ProductSourcingRequest_categoryId_fkey",
+    "ProductSourcingRequest_sourcedProductId_fkey",
+    "ProductSourcingRequest_duplicateOfId_fkey",
+    "sourcing_request_input_valid",
+    "sourcing_request_status_valid",
+    "ProductSourcingHistory_pkey",
+    "ProductSourcingHistory_requestId_fkey",
+    "ProductSourcingHistory_actorId_fkey"
   ],
   "indexes": [
     "Category_active_popularOrder_idx",
@@ -196,7 +242,13 @@ const V11_CATALOG={
     "SupplierListing_id_supplierId_key",
     "SupplierDeliveryRate_id_supplierId_key",
     "SupplierOfferDeliverySla_listingId_rateId_revision_key",
-    "supplier_offer_sla_review_valid_idx"
+    "supplier_offer_sla_review_valid_idx",
+    "ProductSourcingRequest_publicNumber_key",
+    "ProductSourcingRequest_customerId_requestKey_key",
+    "ProductSourcingRequest_customerId_createdAt_idx",
+    "ProductSourcingRequest_status_createdAt_idx",
+    "ProductSourcingRequest_assignedSupplierId_status_idx",
+    "ProductSourcingRequest_assignedAdminId_status_idx"
   ],
   "triggers": [
     "buildto_v11_category_acyclic",
@@ -208,7 +260,10 @@ const V11_CATALOG={
     "buildto_v11_catalog_photo_provenance_immutable",
     "buildto_v11_operating_schedule_review_lock",
     "buildto_v11_offer_sla_review_lock",
-    "buildto_v11_offer_sla_unit_guard"
+    "buildto_v11_offer_sla_unit_guard",
+    "buildto_v11_sourcing_guard",
+    "buildto_v11_sourcing_history_write",
+    "buildto_v11_sourcing_history_guard"
   ]
 };
 const PRE_V11={
