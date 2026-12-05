@@ -3,6 +3,7 @@ import {ApiError} from './errors';
 import {requireSupplierPermission,requireAdminPermission,isUuid} from './permissions';
 import {serializable} from './transaction';
 import {record,uuid} from './catalog-validation';
+import {activeCategoryIds,visibleProductWhere} from './catalog-visibility';
 
 type Tx=Prisma.TransactionClient;
 export const MAX_PHOTO_BYTES=8*1024*1024;
@@ -74,15 +75,16 @@ export async function storeProductPhoto(db:PrismaClient,actorId:string,supplierI
   return {id:row.id,reviewStatus:row.reviewStatus,imageUrl:pathFor(row.id),previewUrl:ownPath(supplierId,row.id)};
  });
 }
-const publicProduct={active:true,category:{active:true}} as const;
 export async function readProductPhoto(db:PrismaClient,id:string) {
  if(!isUuid(id))throw missing();
- const row=await db.catalogImage.findFirst({where:{id,reviewStatus:'APPROVED',OR:[
-  {galleryEntries:{some:{product:publicProduct}}},
-  {categoryCovers:{some:{active:true}}},
- ]},select:{mimeType:true,bytes:true}});
- if(!row)throw missing();
- return row;
+ return serializable(db,async tx=>{
+  const ids=await activeCategoryIds(tx);
+  const row=await tx.catalogImage.findFirst({where:{id,reviewStatus:'APPROVED',OR:[
+   {galleryEntries:{some:{product:visibleProductWhere(ids)}}},
+   {categoryCovers:{some:{id:{in:ids}}}},
+  ]},select:{mimeType:true,bytes:true}});
+  if(!row)throw missing();return row;
+ });
 }
 export async function supplierPhoto(db:PrismaClient,actorId:string,supplierId:string,id:string){
  if(!isUuid(id))throw missing();

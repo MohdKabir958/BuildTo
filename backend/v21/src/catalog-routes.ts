@@ -1,7 +1,7 @@
 import express, {type Express,type Request,type Response,type NextFunction,type RequestHandler} from 'express';
 import type {PrismaClient} from '../../generated/buildto-v21';
 import {ApiError} from './errors';
-import {publicCategories,publicBrands,publicProducts,publicUnits,publicListings,publicSuppliers} from './catalog-read';
+import {publicCategories,publicBrands,publicProducts,publicUnits,publicListings,publicSuppliers,publicCategoryPage,publicProductDetail,publicProductOptions,publicOfferPage,publicSimilarProducts} from './catalog-read';
 import {createCategory,updateCategory,createBrand,createProduct,updateProduct,addProductConversion} from './catalog-admin';
 import {adminCategories,adminBrands,adminProducts} from './catalog-admin-read';
 import {createListing,ownListings,updateListing,submitListing,replacePriceTiers,pendingListings,reviewListing} from './catalog-listings';
@@ -29,13 +29,18 @@ const created=(fn:(req:Request,res:Response)=>Promise<unknown>):RequestHandler=>
  };
 export function registerPublicCatalog(app:Express,db:PrismaClient) {
  app.get('/api/v2/catalog/categories',handlers(()=>publicCategories(db)));
+ app.get('/api/v2/catalog/category-tree',handlers(req=>publicCategoryPage(db,queryString(req.query.cursor,'cursor'))));
  app.get('/api/v2/catalog/brands',handlers(()=>publicBrands(db)));
  app.get('/api/v2/catalog/suppliers',handlers(req=>publicSuppliers(db,queryString(req.query.cursor,'cursor'))));
  app.get('/api/v2/catalog/units',handlers(()=>publicUnits(db)));
  app.get('/api/v2/catalog/products',handlers(req=>publicProducts(db,{
    categoryId:queryString(req.query.categoryId,'categoryId'),cursor:queryString(req.query.cursor,'cursor'),
-   search:queryString(req.query.search,'search'),supplierId:queryString(req.query.supplierId,'supplierId'),
+   search:queryString(req.query.search,'search'),supplierId:queryString(req.query.supplierId,'supplierId'),brandId:queryString(req.query.brandId,'brandId'),
  })));
+ app.get('/api/v2/catalog/products/:productId',handlers(req=>publicProductDetail(db,req.params.productId)));
+ app.get('/api/v2/catalog/products/:productId/options',handlers(req=>publicProductOptions(db,req.params.productId,queryString(req.query.cursor,'cursor'))));
+ app.get('/api/v2/catalog/products/:productId/offers',handlers(req=>publicOfferPage(db,req.params.productId,queryString(req.query.cursor,'cursor'))));
+ app.get('/api/v2/catalog/products/:productId/similar',handlers(req=>publicSimilarProducts(db,req.params.productId,queryString(req.query.cursor,'cursor'))));
  app.get('/api/v2/catalog/images/:imageId',async(req,res,next)=>{
   try{
    const photo=await readProductPhoto(db,req.params.imageId);
