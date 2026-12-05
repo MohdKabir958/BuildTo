@@ -117,7 +117,7 @@ test('legacy media path only serves explicitly admin-approved catalog assets; de
  const express=require('express');const app=express();
  const id=key();const bytes=Buffer.from('private test');let status='DRAFT';let purpose='CATALOG_IMAGE';let attached=true;
  const sha256=require('node:crypto').createHash('sha256').update(bytes).digest('hex');
- registerPublicImages(app,{mediaAsset:{findFirst:async({where})=>where.catalogReviewStatus===status&&where.purpose===purpose&&attached?{objectKey:id,sha256}:null}},{get:async()=>bytes});
+ registerPublicImages(app,{$transaction:async work=>work({$queryRaw:async()=>[],mediaAsset:{findFirst:async({where})=>where.catalogReviewStatus===status&&where.purpose===purpose&&attached?{objectKey:id,sha256}:null}})},{get:async()=>bytes});
  assert.equal((await request(app).get('/api/v2/catalog/images/'+id)).status,404);
  status='APPROVED';const ok=await request(app).get('/api/v2/catalog/images/'+id);assert.equal(ok.status,200);assert.match(ok.headers['cache-control'],/no-store/);
  status='REJECTED';assert.equal((await request(app).get('/api/v2/catalog/images/'+id)).status,404);

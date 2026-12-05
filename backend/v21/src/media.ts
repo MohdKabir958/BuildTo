@@ -6,6 +6,7 @@ import type {Express,RequestHandler} from 'express';
 import type {PrismaClient} from '../../generated/buildto-v21';
 import {ApiError} from './errors';
 import {record,uuid,integer} from './catalog-validation';
+import {activeCategoryIds,visibleProductWhere} from './catalog-visibility';
 import {requireAdminPermission} from './permissions';
 import {serializable} from './transaction';
 
@@ -89,7 +90,10 @@ export function registerMedia(app:Express,db:PrismaClient,auth:RequestHandler,st
 export function registerPublicImages(app:Express,db:PrismaClient,store?:MediaStore){
  app.get('/api/v2/catalog/images/:mediaId',async(req,res,next)=>{try{
   const id=uuid(req.params.mediaId,'mediaId');
-  const asset=await db.mediaAsset.findFirst({where:{id,purpose:'CATALOG_IMAGE',catalogReviewStatus:'APPROVED',product:{active:true,category:{active:true}}}});
+  const asset=await serializable(db,async tx=>{
+   const ids=await activeCategoryIds(tx);
+   return tx.mediaAsset.findFirst({where:{id,purpose:'CATALOG_IMAGE',catalogReviewStatus:'APPROVED',product:visibleProductWhere(ids)}});
+  });
   if(!asset){next();return;}
   if(!store)throw new ApiError(404,'NOT_FOUND','Image unavailable.');
   const bytes=await store.get(asset.objectKey);

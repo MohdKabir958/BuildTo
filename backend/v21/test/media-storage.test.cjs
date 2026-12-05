@@ -26,7 +26,7 @@ test('S3 configuration rejects partial credentials and insecure endpoints',()=>{
 });
 test('media route falls through to supplier product photos without exposing private evidence',async()=>{
  const app=express();let query;
- registerPublicImages(app,{mediaAsset:{findFirst:async input=>{query=input;return null;}}});
+ registerPublicImages(app,{$transaction:async work=>work({$queryRaw:async()=>[],mediaAsset:{findFirst:async input=>{query=input;return null;}}})});
  app.get('/api/v2/catalog/images/:imageId',(_req,res)=>res.type('png').send('supplier-photo'));
  const res=await request(app).get('/api/v2/catalog/images/'+randomUUID());
  assert.equal(res.status,200);assert.equal(res.body.toString(),'supplier-photo');
