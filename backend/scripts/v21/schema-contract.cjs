@@ -74,7 +74,8 @@ const V11_CATALOG={
     "ProductSourcingRequest",
     "ProductSourcingHistory",
     "HomeFeaturedPlacement",
-    "ListingDailyDeal"
+    "ListingDailyDeal",
+    "ReturnPolicyVersion"
   ],
   "columns": [
     "Category.popularOrder",
@@ -207,7 +208,31 @@ const V11_CATALOG={
     "ListingDailyDeal.revokedAt",
     "ListingDailyDeal.createdAt",
     "ListingDailyDeal.updatedAt",
-    "SupplierOrderItem.dailyDealId"
+    "SupplierOrderItem.dailyDealId",
+    "ReturnPolicyVersion.id",
+    "ReturnPolicyVersion.scopeKey",
+    "ReturnPolicyVersion.scope",
+    "ReturnPolicyVersion.categoryId",
+    "ReturnPolicyVersion.listingId",
+    "ReturnPolicyVersion.platformVersionId",
+    "ReturnPolicyVersion.version",
+    "ReturnPolicyVersion.title",
+    "ReturnPolicyVersion.returnsAllowed",
+    "ReturnPolicyVersion.exchangeAllowed",
+    "ReturnPolicyVersion.windowDays",
+    "ReturnPolicyVersion.conditions",
+    "ReturnPolicyVersion.exclusions",
+    "ReturnPolicyVersion.supportInstructions",
+    "ReturnPolicyVersion.reviewStatus",
+    "ReturnPolicyVersion.reviewedByUserId",
+    "ReturnPolicyVersion.reviewedAt",
+    "ReturnPolicyVersion.effectiveFrom",
+    "ReturnPolicyVersion.revokedByUserId",
+    "ReturnPolicyVersion.revokedAt",
+    "ReturnPolicyVersion.createdAt",
+    "ReturnPolicyVersion.updatedAt",
+    "SupplierOrderItem.returnPolicyVersionId",
+    "SupplierOrderItem.returnPolicySnapshot"
   ],
   "constraints": [
     "Category_imageId_fkey",
@@ -273,7 +298,18 @@ const V11_CATALOG={
     "listing_daily_deal_ist_window",
     "listing_daily_deal_review_valid",
     "SupplierOrderItem_dailyDealId_listingId_fkey",
-    "order_line_daily_deal_listing_required"
+    "order_line_daily_deal_listing_required",
+    "ReturnPolicyVersion_pkey",
+    "ReturnPolicyVersion_categoryId_fkey",
+    "ReturnPolicyVersion_listingId_fkey",
+    "ReturnPolicyVersion_platformVersionId_fkey",
+    "ReturnPolicyVersion_reviewedByUserId_fkey",
+    "ReturnPolicyVersion_revokedByUserId_fkey",
+    "return_policy_scope_valid",
+    "return_policy_terms_valid",
+    "return_policy_review_valid",
+    "SupplierOrderItem_returnPolicyVersionId_fkey",
+    "order_return_policy_snapshot_pair"
   ],
   "indexes": [
     "Category_active_popularOrder_idx",
@@ -304,7 +340,11 @@ const V11_CATALOG={
     "ListingDailyDeal_id_listingId_key",
     "ListingDailyDeal_reviewStatus_startsAt_endsAt_idx",
     "ListingDailyDeal_listingId_reviewStatus_idx",
-    "SupplierOrderItem_dailyDealId_idx"
+    "SupplierOrderItem_dailyDealId_idx",
+    "ReturnPolicyVersion_scopeKey_version_key",
+    "ReturnPolicyVersion_scopeKey_effectiveFrom_key",
+    "ReturnPolicyVersion_scopeKey_reviewStatus_effectiveFrom_idx",
+    "SupplierOrderItem_returnPolicyVersionId_idx"
   ],
   "triggers": [
     "buildto_v11_category_acyclic",
@@ -322,7 +362,9 @@ const V11_CATALOG={
     "buildto_v11_sourcing_history_guard",
     "buildto_v11_featured_placement_guard",
     "buildto_v11_daily_deal_guard",
-    "buildto_v11_order_deal_lock"
+    "buildto_v11_order_deal_lock",
+    "buildto_v11_return_policy_guard",
+    "buildto_v11_order_return_policy_snapshot"
   ]
 };
 const PRE_V11={

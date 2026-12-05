@@ -305,6 +305,8 @@ model User {
   featuredPlacements HomeFeaturedPlacement[] @relation("FeaturedReviewer")
   dailyDealsReviewed ListingDailyDeal[] @relation("DailyDealReviewer")
   dailyDealsRevoked ListingDailyDeal[] @relation("DailyDealRevoker")
+  returnPoliciesReviewed ReturnPolicyVersion[] @relation("ReturnPolicyReviewer")
+  returnPoliciesRevoked ReturnPolicyVersion[] @relation("ReturnPolicyRevoker")
   reviews       Review[]
   catalogUploads CatalogImage[] @relation("CatalogImageUploader")
   reviewedSchedules SupplierOperatingSchedule[] @relation("OperatingScheduleReviewer")
@@ -584,6 +586,7 @@ model Category {
   attributeDefinitions CategoryAttributeDefinition[]
   families ProductFamily[]
   sourcingRequests ProductSourcingRequest[]
+  returnPolicies ReturnPolicyVersion[]
   @@index([parentId, active, displayOrder])
   @@index([active, popularOrder])
   @@index([imageId])
@@ -700,6 +703,7 @@ model SupplierListing {
   orderLines      SupplierOrderItem[]
   deliverySlas    SupplierOfferDeliverySla[]
   dailyDeals ListingDailyDeal[]
+  returnPolicies ReturnPolicyVersion[]
   @@unique([supplierId, sku])
   @@unique([id, supplierId])
   @@index([productId, status, active])
@@ -1011,6 +1015,8 @@ model SupplierOrderItem {
   supplierOrderId  String          @db.Uuid
   listingId        String?         @db.Uuid
   dailyDealId      String?         @db.Uuid
+  returnPolicyVersionId String? @db.Uuid
+  returnPolicySnapshot Json? // immutable server-derived terms at order creation
   skuSnapshot      String          @db.VarChar(100)
   nameSnapshot     String          @db.VarChar(240)
   brandSnapshot    String?
@@ -1038,6 +1044,8 @@ model SupplierOrderItem {
   shipmentLines    ShipmentItem[]
   returnLines      ReturnItem[]
   dailyDeal ListingDailyDeal? @relation(fields:[dailyDealId,listingId],references:[id,listingId],onDelete:Restrict)
+  returnPolicyVersion ReturnPolicyVersion? @relation(fields:[returnPolicyVersionId],references:[id],onDelete:Restrict)
+  @@index([returnPolicyVersionId])
   @@index([dailyDealId])
   @@index([supplierOrderId])
   @@index([listingId])
@@ -1762,4 +1770,41 @@ model ListingDailyDeal {
   @@unique([id,listingId])
   @@index([reviewStatus,startsAt,endsAt])
   @@index([listingId,reviewStatus])
+}
+
+// Published versions retain their terms forever; override must be reviewed
+// against an explicit platform policy version. No default terms are seeded.
+model ReturnPolicyVersion {
+  id String @id @default(uuid()) @db.Uuid
+  scopeKey String @db.VarChar(80)
+  scope String @db.VarChar(16)
+  categoryId String? @db.Uuid
+  listingId String? @db.Uuid
+  platformVersionId String? @db.Uuid
+  version Int
+  title String @db.VarChar(160)
+  returnsAllowed Boolean
+  exchangeAllowed Boolean
+  windowDays Int?
+  conditions String @db.VarChar(4000)
+  exclusions String @db.VarChar(4000)
+  supportInstructions String @db.VarChar(1000)
+  reviewStatus String @default("DRAFT") @db.VarChar(16)
+  reviewedByUserId String? @db.Uuid
+  reviewedAt DateTime? @db.Timestamptz(3)
+  effectiveFrom DateTime? @db.Timestamptz(3)
+  revokedByUserId String? @db.Uuid
+  revokedAt DateTime? @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  category Category? @relation(fields:[categoryId],references:[id],onDelete:Restrict)
+  listing SupplierListing? @relation(fields:[listingId],references:[id],onDelete:Restrict)
+  platformVersion ReturnPolicyVersion? @relation("PolicyOverrides",fields:[platformVersionId],references:[id],onDelete:Restrict)
+  overrides ReturnPolicyVersion[] @relation("PolicyOverrides")
+  reviewedBy User? @relation("ReturnPolicyReviewer",fields:[reviewedByUserId],references:[id],onDelete:Restrict)
+  revokedBy User? @relation("ReturnPolicyRevoker",fields:[revokedByUserId],references:[id],onDelete:Restrict)
+  orderLines SupplierOrderItem[]
+  @@unique([scopeKey,version])
+  @@unique([scopeKey,effectiveFrom])
+  @@index([scopeKey,reviewStatus,effectiveFrom])
 }
