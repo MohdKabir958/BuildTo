@@ -61,7 +61,7 @@ test('other supplier cannot attach, withdraw, or enumerate private photo; suppli
  const list=await H(api.get(p(state.bSupplier)),'b');assert.equal(list.status,200);assert(!list.body.data.some(x=>x.id===photo.id));
  const owner=await H(api.get(p(state.aSupplier)),'a');assert(owner.body.data.some(x=>x.id===photo.id));
 });
-test('own photo proposal remains private despite auto-approved supplier listing; admin approves and publishes',async()=>{
+test('own photo proposal remains private until independent admin review and master publication',async()=>{
  const photo=state.photo;
  const listing=await create(state.aSupplier,'a',photo.imageUrl);assert.equal(listing.status,201,JSON.stringify(listing.body));state.listing=listing.body.data;
  assert.equal(state.listing.imageUrl,null);
@@ -73,6 +73,8 @@ test('own photo proposal remains private despite auto-approved supplier listing;
  await db.adminMembership.create({data:{userId:state.a.id,role:'CATALOG',active:true}});
  try{const self=await review(photo,'a','APPROVED');assert.equal(self.status,403);assert.equal(self.body.error.code,'INDEPENDENT_PHOTO_REVIEW_REQUIRED');}finally{await db.adminMembership.delete({where:{userId:state.a.id}});}
  const approved=await review(photo,'admin','APPROVED');assert.equal(approved.status,200,JSON.stringify(approved.body));
+ assert.equal((await api.get(photo.imageUrl)).status,404);
+ assert.equal((await H(api.patch('/api/v2/admin/catalog/products/'+state.listing.productId),'admin').send({active:true})).status,200);
  const publicFile=await api.get(photo.imageUrl);assert.equal(publicFile.status,200);assert.match(publicFile.headers['cache-control'],/no-store/);
  assert.equal(await db.productGalleryImage.count({where:{imageId:photo.id}}),1);
  const product=await db.product.findUniqueOrThrow({where:{id:state.listing.productId}});
@@ -132,6 +134,7 @@ test('full 12-slot gallery: revoke one photo, preserve private review history, a
  assert.equal(created.status,201,JSON.stringify(created.body));
  let listing=created.body.data;
  const productId=listing.productId;
+ assert.equal((await H(api.patch('/api/v2/admin/catalog/products/'+productId),'admin').send({active:true})).status,200);
  const photos=[first];
  for(let i=1;i<13;i++){
   const next=await upload(supplier,'a');photos.push(next);

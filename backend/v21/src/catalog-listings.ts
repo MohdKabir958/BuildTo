@@ -8,6 +8,7 @@ import {listingDTO} from './catalog-read';
 import {requireAdminPermission,requireSupplierPermission} from './permissions';
 import {publishOutbox} from './outbox';
 import {executeIdempotently} from './idempotency';
+import {activeCategoryIds,visibleProductWhere} from './catalog-visibility';
 
 type Tx=Prisma.TransactionClient;
 const serial=serializable;
@@ -39,22 +40,22 @@ async function ensureSellingUnit(tx:Tx,unitCode:string){
  const known=knownUnits[unitCode];
  const unit=await tx.unitOfMeasure.findUnique({where:{code:unitCode},select:{active:true}});
  if(unit?.active)return;
- if(!known)throw new ApiError(422,'UNIT_INACTIVE','Choose bag, kg, piece, or another unit.');
- if(unit)await tx.unitOfMeasure.update({where:{code:unitCode},data:{active:true}});
- else await tx.unitOfMeasure.create({data:{
+ if(unit||!known)throw new ApiError(422,'UNIT_INACTIVE','Choose an active selling unit.');
+ await tx.unitOfMeasure.create({data:{
   code:unitCode,name:known.name,dimension:known.dimension,scale:3,active:true,
  }});
 }
 async function supplierCategory(tx:Tx,categoryId?:string){
  if(categoryId){
-  const category=await tx.category.findUnique({where:{id:categoryId},select:{active:true}});
-  if(!category?.active)throw new ApiError(422,'CATEGORY_INACTIVE','Choose a category.');
+  const ids=await activeCategoryIds(tx,categoryId);
+  if(!ids.includes(categoryId.toLowerCase()))throw new ApiError(422,'CATEGORY_INACTIVE','Choose a category.');
   return categoryId;
  }
  const general=await tx.category.upsert({
-  where:{slug:'general'},update:{active:true},
+  where:{slug:'general'},update:{},
   create:{slug:'general',name:'General',active:true},select:{id:true},
  });
+ if(!(await activeCategoryIds(tx,general.id)).includes(general.id))throw new ApiError(422,'CATEGORY_INACTIVE','Choose an active category.');
  return general.id;
 }
 async function seller(tx:Tx,actorId:string,supplierId:string) {
@@ -73,11 +74,12 @@ async function audit(tx:Tx,actor:string,entityId:string,action:string) {
   aggregateId:entityId,eventType:action,payload:{listingId:entityId}});
 }
 async function assertCatalogReady(tx:Tx,productId:string,unitCode:string) {
+ const ids=await activeCategoryIds(tx);
  const [product,unit]=await Promise.all([
-  tx.product.findUnique({where:{id:productId},select:{active:true,category:{select:{active:true}}}}),
+  tx.product.findFirst({where:{...visibleProductWhere(ids),id:productId},select:{id:true}}),
   tx.unitOfMeasure.findUnique({where:{code:unitCode},select:{active:true}})
  ]);
- if(!product?.active || !product.category.active)throw new ApiError(422,'PRODUCT_NOT_PUBLISHED','Choose an active catalog product.');
+ if(!product)throw new ApiError(422,'PRODUCT_NOT_PUBLISHED','Choose an active catalog product.');
  if(!unit?.active)throw new ApiError(422,'UNIT_INACTIVE','Choose an active unit of measure.');
 }
 async function findListing(tx:Tx,supplierId:string,id:string) {
@@ -112,7 +114,7 @@ export async function createListing(db:PrismaClient,actorId:string,supplierId:st
   ...(data.maxOrderQty!==undefined?{maxOrderQty:data.maxOrderQty as Prisma.Decimal|null}:{}),
   ...(data.mrpPaise!==undefined?{mrpPaise:data.mrpPaise as bigint|null}:{}),
   taxRateBps:data.taxRateBps as number,taxInclusive:data.taxInclusive as boolean,
-  status:'APPROVED' as const,active:true,publishedAt:new Date(),
+  status:'PENDING' as const,active:false,publishedAt:null,
  };
   if(values.maxOrderQty!==undefined&&values.maxOrderQty!==null&&values.maxOrderQty.lt(values.minOrderQty))
   throw new ApiError(400,'INVALID_QUANTITY_RANGE','Maximum below minimum.');
@@ -131,7 +133,7 @@ export async function createListing(db:PrismaClient,actorId:string,supplierId:st
     const codes=warehouseCodes(data.productName as string,supplierId,unitCode);
     const product=await tx.product.create({data:{
      code:codes.productCode,name:data.productName as string,categoryId,
-     specification:{},active:true,
+     specification:{},active:false,
     },select:{id:true}});
     await tx.auditEvent.create({data:{
      actorUserId:actorId,actorSupplierId:supplierId,actorRole:'SUPPLIER_CATALOG',
@@ -142,7 +144,8 @@ export async function createListing(db:PrismaClient,actorId:string,supplierId:st
    }
    if(!resolvedSku)throw new ApiError(400,'SKU_REQUIRED','Enter a product code.');
    if(imageUrl)await proposeCatalogImage(tx,imageUrl,supplierId,resolvedProduct);
-   await assertCatalogReady(tx,resolvedProduct,unitCode);
+   // New master proposals remain inactive until a catalog admin activates them.
+   if(productId)await assertCatalogReady(tx,resolvedProduct,unitCode);
    const created=await tx.supplierListing.create({data:{
     ...values,productId:resolvedProduct,sku:resolvedSku,
    },select:{id:true}});

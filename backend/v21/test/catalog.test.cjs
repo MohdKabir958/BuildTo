@@ -100,9 +100,9 @@ test('pricing rejects floats, missing keys, unsupported fields, cross supplier a
  const idempotency=key();
  const created=await send('post',url,'seller',base,{'Idempotency-Key':idempotency});
  assert.equal(created.status,201,JSON.stringify(created.body));
- assert.equal(created.body.data.status,'APPROVED');
- assert.equal(created.body.data.active,true);
- assert.ok(created.body.data.publishedAt);
+ assert.equal(created.body.data.status,'PENDING');
+ assert.equal(created.body.data.active,false);
+ assert.equal(created.body.data.publishedAt,null);
  assert.equal(created.body.data.unitPrice,'315.25');
  assert.equal(created.body.data.mrpPaise,'39900');
  store.listingId=created.body.data.id;
@@ -119,19 +119,31 @@ test('pricing rejects floats, missing keys, unsupported fields, cross supplier a
    expectedVersion:0,unitPrice:'1.0000'
  });
  assert.equal(outsiderEdit.status,404);
- const listingPublic=await http.get('/api/v2/catalog/listings?productId='+store.productId);
+ const publicUrl='/api/v2/catalog/listings?productId='+store.productId;
+ assert.equal((await http.get(publicUrl)).body.data.length,0);
+ assert((await send('get','/api/v2/admin/catalog/listings/pending','admin')).body.data.some(x=>x.id===store.listingId));
+ const approved=await send('post','/api/v2/admin/catalog/listings/'+store.listingId+'/review','admin',{decision:'APPROVE',expectedVersion:created.body.data.version});
+ assert.equal(approved.status,200,JSON.stringify(approved.body));store.approvedVersion=approved.body.data.version;
+ const listingPublic=await http.get(publicUrl);
  assert.equal(listingPublic.status,200);assert.equal(listingPublic.body.data.length,1);
 });
-test('supplier names a warehouse product and customers can see it without an admin product',async()=>{
+test('supplier names a warehouse product but master and offer require admin publication',async()=>{
  const url='/api/v2/suppliers/'+store.supplier.id+'/listings';
  const created=await send('post',url,'seller',{
   productName:'Warehouse Cement 53',unitCode:'BAG',unitPrice:'250.0000',
   taxRateBps:1800,taxInclusive:true,
  },{'Idempotency-Key':key()});
  assert.equal(created.status,201,JSON.stringify(created.body));
- assert.equal(created.body.data.status,'APPROVED');
- assert.equal(created.body.data.active,true);
+ assert.equal(created.body.data.status,'PENDING');
+ assert.equal(created.body.data.active,false);
  assert.equal(created.body.data.productName,'Warehouse Cement 53');
+ const productId=created.body.data.productId,listingId=created.body.data.id;
+ const urlReview='/api/v2/admin/catalog/listings/'+listingId+'/review';
+ assert.equal((await http.get('/api/v2/catalog/products/'+productId)).status,404);
+ assert.equal((await send('post',urlReview,'admin',{decision:'APPROVE',expectedVersion:0})).status,422);
+ assert.equal((await send('patch','/api/v2/admin/catalog/products/'+productId,'admin',{active:true})).status,200);
+ assert.equal((await http.get('/api/v2/catalog/listings?productId='+productId)).body.data.length,0);
+ const approved=await send('post',urlReview,'admin',{decision:'APPROVE',expectedVersion:0});assert.equal(approved.status,200,JSON.stringify(approved.body));
  const visible=await http.get('/api/v2/catalog/products?search=Warehouse%20Cement');
  assert.equal(visible.status,200);
  assert(visible.body.data.items.some(item=>item.name==='Warehouse Cement 53'));
@@ -151,6 +163,7 @@ test('supplier photo stays private until independent catalog approval, then is s
  assert.equal(uploaded.body.data.reviewStatus,'DRAFT');
  assert.equal((await http.get(imageUrl)).status,404);
  assert.equal((await send('get',uploaded.body.data.previewUrl,'seller')).status,200);
+ assert.equal((await send('patch','/api/v2/admin/catalog/products/'+created.body.data.productId,'admin',{active:true})).status,200);
  const approval=await send('post','/api/v2/admin/catalog/photos/'+uploaded.body.data.id+'/review','admin',{decision:'APPROVED'});
  assert.equal(approval.status,200,JSON.stringify(approval.body));
  const file=await http.get(imageUrl);
@@ -179,14 +192,14 @@ test('supplier photo stays private until independent catalog approval, then is s
 test('verified supplier listings stay public through tier changes',async()=>{
  const url='/api/v2/suppliers/'+store.supplier.id+'/listings/'+store.listingId;
  let price=await send('put',url+'/price-tiers','seller',{
-  expectedVersion:0,
+  expectedVersion:store.approvedVersion,
   tiers:[{minQty:'5.000',pricePerUnit:'300.0000'},{minQty:'10.000',pricePerUnit:'290.0000'}]
  });
  assert.equal(price.status,200,JSON.stringify(price.body));
- assert.equal(price.body.data.version,1);
+ assert.equal(price.body.data.version,store.approvedVersion+1);
  assert.equal(price.body.data.status,'APPROVED');
  assert.equal(price.body.data.priceTiers.length,2);
- const submit=await send('post',url+'/submit','seller',{expectedVersion:1});
+ const submit=await send('post',url+'/submit','seller',{expectedVersion:store.approvedVersion+1});
  assert.equal(submit.status,409);
  const pending=await send('get','/api/v2/admin/catalog/listings/pending','admin');
  assert.equal(pending.status,200);
@@ -205,14 +218,14 @@ test('optimistic version conflict keeps an edited price public',async()=>{
  const url='/api/v2/suppliers/'+store.supplier.id+'/listings/'+store.listingId;
  const stale=await send('patch',url,'seller',{expectedVersion:0,unitPrice:'310.0000'});
  assert.equal(stale.status,409);assert.equal(stale.body.error.code,'LISTING_VERSION_CONFLICT');
- const change=await send('patch',url,'seller',{expectedVersion:1,unitPrice:'305.0000'});
+ const change=await send('patch',url,'seller',{expectedVersion:store.approvedVersion+1,unitPrice:'305.0000'});
  assert.equal(change.status,200,JSON.stringify(change.body));
  assert.equal(change.body.data.status,'APPROVED');assert.equal(change.body.data.active,true);
- assert.equal(change.body.data.version,2);
+ assert.equal(change.body.data.version,store.approvedVersion+2);
  const visible=await http.get('/api/v2/catalog/listings?productId='+store.productId);
  assert.equal(visible.body.data.length,1);
  assert.equal(visible.body.data[0].unitPrice,'305');
- const invalid=await send('post',url+'/submit','seller',{expectedVersion:2});
+ const invalid=await send('post',url+'/submit','seller',{expectedVersion:store.approvedVersion+2});
  assert.equal(invalid.status,409);
 });
 test('a selling price below existing quantity prices is rejected until those prices are lowered',async()=>{
