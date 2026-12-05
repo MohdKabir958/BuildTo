@@ -22,6 +22,9 @@ export interface V21Config {
   deliveryOtpHmacSecret:string|null;
 }
 const STAGING_HOST = 'ep-sparkling-sun-b5imzmjj.c-7.us-east-2.aws.neon.tech';
+// Explicitly approved development-only target. The Neon branch label "production"
+// does not change the API environment or enable any production features.
+const DEFAULT_TEST_HOST = 'ep-wispy-shadow-b552l4i6.c-7.us-east-2.aws.neon.tech';
 function isExactOrigin(value:string):boolean{
  try{
   const url=new URL(value);
@@ -42,8 +45,11 @@ export function readConfig(env: NodeJS.ProcessEnv): V21Config {
   } catch {
     throw new Error('V21_DATABASE_URL_INVALID: PostgreSQL connection required.');
   }
-  if (environment === 'staging' && database.hostname !== STAGING_HOST) {
-    throw new Error('V21_DATABASE_TARGET_DENIED: only the approved Buildto Neon staging host is allowed.');
+  if (environment === 'staging') {
+    const target=env.BUILDTO_V21_DATABASE_TARGET ?? 'legacy-staging';
+    const approved=target==='legacy-staging' ? database.hostname===STAGING_HOST :
+      target==='default-test' ? database.hostname===DEFAULT_TEST_HOST && database.pathname==='/neondb' : false;
+    if(!approved)throw new Error('V21_DATABASE_TARGET_DENIED: select the exact approved Buildto test database.');
   }
   if(environment==='staging'&&(
    database.searchParams.getAll('sslmode').length!==1||
