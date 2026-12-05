@@ -180,3 +180,30 @@ test('access logs never contain unknown URL segments, customer order IDs or quer
  assert(!logged.includes('Bearer'));
  assert(!logged.includes('token='));
 });
+
+test('default development branch is allowed only by explicit exact target selection',()=>{
+ const base={BUILDTO_V21_ENV:'staging',BUILDTO_V21_DATABASE_TARGET:'default-test',
+  DATABASE_URL:'postgresql://tester:placeholder@ep-wispy-shadow-b552l4i6.c-7.us-east-2.aws.neon.tech/neondb?sslmode=require',
+  BUILDTO_V21_CORS_ORIGINS:'https://staging.buildto.test',
+  CLERK_ISSUER:'https://clerk.example.test',CLERK_SECRET_KEY:'test-placeholder',
+  CLERK_WEBHOOK_SIGNING_SECRET:'whsec_placeholder',CLERK_AUTHORIZED_PARTIES:'https://staging.buildto.test'};
+ assert.equal(readConfig(base).environment,'staging');
+ for(const invalid of [
+  {...base,BUILDTO_V21_DATABASE_TARGET:undefined},
+  {...base,BUILDTO_V21_DATABASE_TARGET:'arbitrary'},
+  {...base,DATABASE_URL:base.DATABASE_URL.replace('/neondb?','/other?')},
+  {...base,DATABASE_URL:base.DATABASE_URL.replace('ep-wispy-shadow-b552l4i6','ep-sparkling-sun-b5imzmjj')},
+ ])assert.throws(()=>readConfig(invalid),/V21_DATABASE_TARGET_DENIED/);
+ assert.throws(()=>readConfig({...base,DATABASE_URL:base.DATABASE_URL.replace('sslmode=require','sslmode=disable')}),/V21_STAGING_TLS_REQUIRED/);
+ assert.throws(()=>readConfig({...base,BUILDTO_V21_ENV:'production'}),/V21_ENV_NOT_ALLOWED/);
+});
+test('official baseline recovery preserves exactly one historical rolled-back failed attempt',()=>{
+ const rows=safeRows();
+ const historical={...rows[0],finished_at:null,rolled_back_at:new Date()};
+ assert.doesNotThrow(()=>assertMigrationLedgerRecords([historical,...rows]));
+ assert.throws(()=>assertMigrationLedgerRecords([historical,historical,...rows]),/LEDGER_DUPLICATE/);
+ assert.throws(()=>assertMigrationLedgerRecords([{...historical,checksum:'0'.repeat(64)},...rows]),/LEDGER_INCOMPLETE/);
+ assert.throws(()=>assertMigrationLedgerRecords([{...historical,rolled_back_at:null},...rows]),/LEDGER_INCOMPLETE/);
+ assert.throws(()=>assertMigrationLedgerRecords([historical,...rows.slice(1)]),/LEDGER_INCOMPLETE/);
+ assert.throws(()=>assertMigrationLedgerRecords([{...rows[1],finished_at:null,rolled_back_at:new Date()},...rows]),/LEDGER_INCOMPLETE/);
+});

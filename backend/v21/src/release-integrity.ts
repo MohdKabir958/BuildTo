@@ -33,10 +33,18 @@ export function assertMigrationLedgerRecords(rows:readonly MigrationRecord[]):vo
  const expected=checksums.map(x=>x.name).sort();
  if(JSON.stringify(disk)!==JSON.stringify(expected))
   throw new Error('V21_UNREVIEWED_MIGRATION_FILE: filesystem migration set needs review.');
- if(rows.length!==checksums.length)
+ // Prisma's official resolve may retain a rolled-back failed initial attempt.
+ // Allow at most one exact, unfinished, rolled-back baseline record, and still
+ // require one completed, checksum-verified record for every reviewed migration.
+ const historical=rows.filter(row=>row.migration_name===checksums[0].name &&
+   row.checksum===checksums[0].checksum && !row.finished_at && row.rolled_back_at!==null);
+ if(historical.length>1)
+  throw new Error('V21_MIGRATION_LEDGER_DUPLICATE: repeated baseline recovery requires review.');
+ const active=rows.filter(row=>!historical.includes(row));
+ if(active.length!==checksums.length)
   throw new Error('V21_MIGRATION_LEDGER_INCOMPLETE: migration history differs from the reviewed release.');
  const actual=new Map<string,MigrationRecord>();
- for(const row of rows){
+ for(const row of active){
   if(actual.has(row.migration_name))
    throw new Error('V21_MIGRATION_LEDGER_DUPLICATE: migration history is not unambiguous.');
   actual.set(row.migration_name,row);
