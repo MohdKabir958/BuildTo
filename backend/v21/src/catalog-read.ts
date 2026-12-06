@@ -83,9 +83,9 @@ function card(row:ProductRow,counts:Map<string,number>){
   optionCount:row.familyId?counts.get(row.familyId)??0:row._count.listings>0?1:0,...summarize(row)};
 }
 function checkCursor(cursor?:string){if(cursor!==undefined)uuid(cursor,'cursor');}
-const categorySelect={id:true,parentId:true,slug:true,name:true,displayOrder:true,popularOrder:true,image:{select:{id:true,reviewStatus:true}}} as const;
+const categorySelect={id:true,parentId:true,slug:true,name:true,displayOrder:true,popularOrder:true,allowedUnits:{where:{active:true,unit:{active:true}},select:{unitCode:true},orderBy:{unitCode:'asc' as const}},image:{select:{id:true,reviewStatus:true}}} as const;
 function categoryDTO(row:Prisma.CategoryGetPayload<{select:typeof categorySelect}>){
- const {image,...rest}=row;return {...rest,imageUrl:image?.reviewStatus==='APPROVED'?'/api/v2/catalog/images/'+image.id:null};
+ const {image,allowedUnits,...rest}=row;return {...rest,allowedUnitCodes:allowedUnits.map(x=>x.unitCode),imageUrl:image?.reviewStatus==='APPROVED'?'/api/v2/catalog/images/'+image.id:null};
 }
 function listingDTO(listing:any) {
  // A strict allowlist: no supplier contacts, private business data, stock, or ORM rows.
