@@ -17,7 +17,7 @@ async function create(name,slug,parent=''){
 }
 const legacy=process.env.CATEGORY_BROWSER_BACKEND==='old';
 async function legacyCase(){
- const unsupported=[];page.on('request',r=>{const p=new URL(r.url()).pathname;if(/^\/api\/v2\/admin\/catalog\/categories\/[^/]+(?:\/.*)?$/.test(p)&&!(r.method()==='PATCH'&&p.split('/').length===7))unsupported.push(r.method()+' '+p);});
+ const unsupported=[];page.on('request',r=>{const p=new URL(r.url()).pathname;if(p.includes('/admin/catalog/families')||(r.method()==='GET'&&/^\/api\/v2\/admin\/catalog\/products\/[^/]+$/.test(p)))unsupported.push(r.method()+' '+p);if(/^\/api\/v2\/admin\/catalog\/categories\/[^/]+(?:\/.*)?$/.test(p)&&!(r.method()==='PATCH'&&p.split('/').length===7))unsupported.push(r.method()+' '+p);});
  const cap=await page.goto(url);assert(cap?.ok());
  await visible(page.getByText(/Advanced category setup is not enabled/));
  const name='CI Legacy Category',slug='ci-legacy-category';
@@ -41,7 +41,14 @@ async function legacyCase(){
  assert.equal(await page.getByLabel('Popular order (optional)').count(),0);
  assert.equal(await page.getByRole('button',{name:'Save selling units',exact:true}).count(),0);
  assert.equal(await page.getByRole('button',{name:'Save specification',exact:true}).count(),0);
- assert.deepEqual(unsupported,[]);
+ await page.getByRole('tab',{name:'Products',exact:true}).click();
+ await visible(page.getByText(/Advanced product setup is not enabled/));
+ const productRow=()=>page.getByRole('row').filter({hasText:'CI-LEGACY-REVIEW'});
+ await productRow().getByRole('button',{name:'Publish',exact:true}).click();await action('Confirm');await visible(productRow().getByText('Published',{exact:true}));
+ await page.reload();await page.getByRole('tab',{name:'Products',exact:true}).click();await visible(productRow().getByText('Published',{exact:true}));
+ await productRow().getByRole('button',{name:'Deactivate',exact:true}).click();await action('Confirm');await visible(productRow().getByText('Inactive',{exact:true}));
+ assert.equal(await page.getByLabel('Product setup').count(),0);assert.deepEqual(unsupported,[]);
+ await page.screenshot({path:out+'/07-legacy-product-review.png',fullPage:true});console.log('PASS legacy product review publish/deactivate/reload and no advanced product setup.');
  await page.goto(url+'?role=finance');await visible(page.getByRole('alert').filter({hasText:'catalog approval permission'}));assert.equal(await page.getByRole('button',{name:'Create category',exact:true}).count(),0);
  await page.screenshot({path:out+'/04-legacy-denied.png',fullPage:true});
  console.log('PASS exact old backend: list/create/activate/deactivate/reload; exact legacy payloads; no advanced endpoint requests; denied finance role.');
@@ -90,7 +97,30 @@ try{
  await page.screenshot({path:out+'/06-archived-specification-reloaded.png',fullPage:true});
  console.log('PASS specification create, reload, label edit, reload, archive, reload; exact allowed PUT fields and immutable type/unit preserved.');
  await action('New category');await page.getByLabel('Name',{exact:true}).fill('CI Concrete Materials');await page.getByLabel('Slug',{exact:true}).fill('ci-duplicate-root');await action('Create category');await visible(page.getByRole('alert').filter({hasText:'already exists'}));await page.screenshot({path:out+'/03-duplicate-validation.png',fullPage:true});console.log('PASS duplicate root validation shown.');
- await page.goto(url+'?role=finance');await visible(page.getByRole('alert').filter({hasText:'catalog approval permission'}));assert.equal(await page.getByRole('button',{name:'New category',exact:true}).count(),0);
+ // Create typed category definitions using the existing authorized category API.
+ const headers={Authorization:'Bearer category-fixture-catalog'};
+ const catList=await page.request.get('http://127.0.0.1:4174/api/v2/admin/catalog/categories?limit=50',{headers});const cat=(await catList.json()).data.items.find(x=>x.slug==='ci-cement-bags');
+ const definition=await page.request.put('http://127.0.0.1:4174/api/v2/admin/catalog/categories/'+cat.id+'/specifications/grade',{headers,data:{label:'Cement grade',valueType:'CHOICE',unitLabel:null,choices:['43','53'],required:true,active:true,displayOrder:0}});assert.equal(definition.status(),200);
+ await page.getByRole('tab',{name:'Products',exact:true}).click();await visible(page.getByRole('button',{name:'New family',exact:true}));
+ await action('New family');await page.getByLabel('Family name').fill('CI Cement family');await page.getByLabel('Family code').fill('CI-CEMENT-FAMILY');await page.getByLabel('Family category').selectOption(cat.id);await action('Save family');await notice('Family saved.');
+ await action('Activate family');await action('Confirm status');await notice('Master status saved.');
+ async function option(kg){
+  await action('New product option');await page.getByLabel('Product name').fill('CI Cement '+kg+' kg');await page.getByLabel('Product code').fill('CI-CEMENT-'+kg);await page.getByLabel('Product family').selectOption({label:'CI Cement family (CI-CEMENT-FAMILY)'});
+  await page.getByLabel('Net weight (kg)').fill(String(kg));await page.getByLabel('Option key').fill(kg+'-kg');await page.getByLabel('Option label').fill(kg+' kg');await page.getByLabel('Description',{exact:true}).fill('Cement usage '+kg);
+  await page.getByLabel('Cement grade *',{exact:true}).selectOption('53');await action('Save product option');await notice('Product saved.');
+  await action('Publish option');await action('Confirm status');await notice('Master status saved.');
+ }
+ await option(25);await option(50);
+ await page.reload();await page.getByRole('tab',{name:'Products',exact:true}).click();await visible(page.getByRole('button',{name:/CI Cement 25 kg · CI-CEMENT-25/}));
+ await page.getByRole('button',{name:/CI Cement 25 kg · CI-CEMENT-25/}).click();await notice('Product loaded.');assert.equal(await page.getByLabel('Net weight (kg)').inputValue(),'25');assert.equal(await page.getByLabel('Cement grade *',{exact:true}).inputValue(),'53');
+ await page.getByLabel('Description',{exact:true}).fill('Updated 25 kg description');await action('Save product option');await notice('Product saved.');
+ await page.getByRole('button',{name:/CI Cement 50 kg · CI-CEMENT-50/}).click();await notice('Product loaded.');assert.equal(await page.getByLabel('Net weight (kg)').inputValue(),'50');
+ await page.screenshot({path:out+'/08-distinct-product-options.png',fullPage:true});
+ await page.reload();await page.getByRole('tab',{name:'Products',exact:true}).click();await page.getByRole('button',{name:/CI Cement 25 kg · CI-CEMENT-25/}).click();await notice('Product loaded.');assert.equal(await page.getByLabel('Description',{exact:true}).inputValue(),'Updated 25 kg description');
+ await action('Archive option');await action('Confirm status');await notice('Master status saved.');
+ await page.reload();await page.getByRole('tab',{name:'Products',exact:true}).click();await visible(page.getByRole('button',{name:/CI Cement 25 kg · CI-CEMENT-25 · Inactive/}));await page.screenshot({path:out+'/09-option-archived-reloaded.png',fullPage:true});
+ console.log('PASS actual product family and distinct 25/50 kg options, typed choice, description save/reload, archive/reload.');
+ await page.goto(url+'?role=finance');await visible(page.getByRole('alert').filter({hasText:'catalog approval permission'}));assert.equal(await page.getByRole('button',{name:'New category',exact:true}).count(),0);assert.equal(await page.getByLabel('Product setup').count(),0);
  await page.screenshot({path:out+'/04-denied-finance.png',fullPage:true});console.log('PASS finance role denied by actual API.');
  }
 }catch(e){await page.screenshot({path:out+'/failure.png',fullPage:true}).catch(()=>{});throw e;}finally{await browser.close();}

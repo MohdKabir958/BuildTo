@@ -12,6 +12,8 @@ async function main(){
   const u=await db.user.create({data:{clerkUserId:'user_'+token.replaceAll('-','_'),displayName:role,status:'ACTIVE'}});
   await db.adminMembership.create({data:{userId:u.id,role,active:true}});identities[token]=u.clerkUserId;
  }
+ const legacyCategory=await db.category.create({data:{slug:'ci-product-review',name:'CI Product Review',active:true}});
+ await db.product.create({data:{code:'CI-LEGACY-REVIEW',name:'CI Legacy Review Product',categoryId:legacyCategory.id,active:false}});
  const app=createV21App({db,allowedOrigins:['http://127.0.0.1:4173'],proxyHops:0,limiter:new InMemoryTestLimiter(),log:()=>{},identityVerifier:{verify:async token=>{if(!identities[token])throw new ApiError(401,'INVALID_SESSION','Test identity required');return {subject:identities[token],sessionId:'sess_category_browser_fixture'};}}});
  app.listen(4174,'127.0.0.1',()=>console.log('Isolated category API ready'));
 }

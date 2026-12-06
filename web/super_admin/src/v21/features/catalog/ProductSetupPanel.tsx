@@ -1,0 +1,87 @@
+import {useCallback,useEffect,useState} from 'react';
+import type {FormEvent} from 'react';
+import {useV21Api} from '../../lib/ApiProvider';
+import {V21ApiError} from '../../lib/apiClient';
+type Page<T>={items:T[];nextCursor:string|null};
+type Category={id:string;name:string;active:boolean;parentId:string|null};
+type Brand={id:string;name:string};
+type Family={id:string;code:string;name:string;categoryId:string;brandId:string|null;active:boolean};
+type Product={id:string;name:string;code:string;categoryId:string;brandId:string|null;active:boolean};
+type Value=string|number|boolean;
+type Definition={key:string;label:string;valueType:string;unitLabel:string|null;choices:string[]|null;required:boolean;active:boolean};
+type Detail=Product&{familyId:string|null;optionKey:string|null;optionLabel:string|null;netWeightKg:string|null;physicalIdentityLocked:boolean;description:string|null;hsnCode:string|null;specification:Record<string,Value>};
+const root='/api/v2/admin/catalog/';
+const primary='rounded-lg bg-[#174C86] px-4 py-2 text-sm font-bold text-white disabled:opacity-50';
+const secondary='v21-outline-button disabled:opacity-50';
+const field='v21-input mt-1 w-full';
+const blank=():Detail=>({id:'',name:'',code:'',categoryId:'',brandId:null,active:false,familyId:null,optionKey:null,optionLabel:null,netWeightKg:null,physicalIdentityLocked:false,description:null,hsnCode:null,specification:{}});
+const blankFamily=():Family=>({id:'',code:'',name:'',categoryId:'',brandId:null,active:false});
+const errorText=(e:unknown)=>e instanceof V21ApiError?e.message:'Product setup request failed. Reload and retry.';
+export function ProductSetupPanel(){
+ const api=useV21Api();
+ const [families,setFamilies]=useState<Family[]>([]),[categories,setCategories]=useState<Category[]>([]),[brands,setBrands]=useState<Brand[]>([]),[products,setProducts]=useState<Product[]>([]);
+ const [family,setFamily]=useState<Family|null>(null),[draft,setDraft]=useState<Detail|null>(null),[defs,setDefs]=useState<Definition[]>([]),[specReady,setSpecReady]=useState(false);
+ const [busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState(''),[search,setSearch]=useState('');
+ const [confirm,setConfirm]=useState<'family'|'product'|null>(null);
+ const all=useCallback(async<T,>(kind:string,signal?:AbortSignal):Promise<T[]>=>{
+  let cursor:string|null=null;const rows:T[]=[];const seen=new Set<string>();
+  do{const r:{data:Page<T>}=await api.get<Page<T>>(root+kind+'?limit=50'+(cursor?'&cursor='+encodeURIComponent(cursor):''),signal);rows.push(...r.data.items);cursor=r.data.nextCursor;if(cursor&&seen.has(cursor))throw Error('Invalid cursor');if(cursor)seen.add(cursor);if(rows.length>10000)throw Error('Catalog too large');}while(cursor);
+  return rows;
+ },[api]);
+ const reload=useCallback(async(signal?:AbortSignal)=>{
+  const [f,c,b,p]=await Promise.all([all<Family>('families',signal),all<Category>('categories',signal),all<Brand>('brands',signal),all<Product>('products',signal)]);
+  if(!signal?.aborted){setFamilies(f);setCategories(c);setBrands(b);setProducts(p);}
+ },[all]);
+ useEffect(()=>{const c=new AbortController();setLoading(true);reload(c.signal).catch(e=>{if(!c.signal.aborted)setError(errorText(e));}).finally(()=>{if(!c.signal.aborted)setLoading(false);});return()=>c.abort();},[reload]);
+ const categoryId=draft?.categoryId??'';
+ useEffect(()=>{setDefs([]);setSpecReady(false);if(!categoryId)return;const c=new AbortController();api.get<{attributeDefinitions:Definition[]}>(root+'categories/'+categoryId,c.signal).then(r=>{if(!c.signal.aborted){setDefs(r.data.attributeDefinitions);setSpecReady(true);}}).catch(e=>{if(!c.signal.aborted)setError(errorText(e));});return()=>c.abort();},[api,categoryId]);
+ function activeCategory(c:Category){const seen=new Set<string>();let x:Category|undefined=c;while(x){if(!x.active||seen.has(x.id))return false;seen.add(x.id);if(!x.parentId)return true;const pid:string=x.parentId;x=categories.find(a=>a.id===pid);}return false;}
+ const eligibleCategories=categories.filter(activeCategory);
+ async function run(fn:()=>Promise<void>,message:string){setBusy(true);setError('');setNotice('');try{await fn();await reload();setNotice(message);}catch(e){setError(errorText(e));}finally{setBusy(false);}}
+ function saveFamily(e:FormEvent){e.preventDefault();if(!family)return;const f=family;void run(async()=>{const r=await api.write<Family>(f.id?'PATCH':'POST',root+'families'+(f.id?'/'+f.id:''),f.id?{name:f.name.trim()}:{name:f.name.trim(),code:f.code.trim(),categoryId:f.categoryId,brandId:f.brandId});setFamily(r.data);},'Family saved.');}
+ function openProduct(id:string){void run(async()=>{setDraft((await api.get<Detail>(root+'products/'+id)).data);},'Product loaded.');}
+ function saveProduct(e:FormEvent){e.preventDefault();if(!draft||!specReady)return;const d=draft;
+  const values:Record<string,Value>={};for(const def of defs.filter(x=>x.active)){const v=d.specification[def.key];if(v!==undefined&&v!=='')values[def.key]=v;}
+  const metadata={name:d.name.trim(),description:d.description?.trim()||null,hsnCode:d.hsnCode||null,specification:values};
+  const physical={optionKey:d.familyId?d.optionKey:null,optionLabel:d.familyId?d.optionLabel:null,netWeightKg:d.netWeightKg||null};
+  const body=d.id?{...metadata,...(d.physicalIdentityLocked?{}:physical)}:{...metadata,...physical,code:d.code.trim(),categoryId:d.categoryId,brandId:d.brandId,familyId:d.familyId};
+  void run(async()=>{setDraft((await api.write<Detail>(d.id?'PATCH':'POST',root+'products'+(d.id?'/'+d.id:''),body)).data);},'Product saved.');
+ }
+ const edit=(part:Partial<Detail>)=>setDraft(d=>d?{...d,...part}:d);
+ function changeFamily(id:string){const f=families.find(x=>x.id===id);edit(f?{familyId:f.id,categoryId:f.categoryId,brandId:f.brandId,specification:{}}:{familyId:null,optionKey:null,optionLabel:null,specification:{}});}
+ function specChange(key:string,value:Value|undefined){setDraft(d=>{if(!d)return d;const spec={...d.specification};if(value===undefined)delete spec[key];else spec[key]=value;return {...d,specification:spec};});}
+ const categoryOptions=(id:string)=>[...eligibleCategories,...categories.filter(c=>c.id===id&&!eligibleCategories.some(x=>x.id===id))];
+ return <section aria-label="Product setup" className="mt-5 space-y-4 rounded-xl border p-4">
+  <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="text-lg font-bold">Product families and physical options</h3><p className="text-sm text-slate-500">Master catalog only. Supplier offers, stock and pricing remain separate.</p></div><button type="button" className={secondary} disabled={busy||loading} onClick={()=>void run(async()=>{if(draft?.id)setDraft((await api.get<Detail>(root+'products/'+draft.id)).data);},'Product data reloaded.')}>Reload product setup</button></div>
+  {error&&<p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}{notice&&<p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</p>}
+  {loading?<p role="status">Loading product setup…</p>:<>
+  <div className="grid gap-4 lg:grid-cols-[minmax(240px,1fr)_minmax(0,2fr)]">
+   <div className="space-y-4 min-w-0"><div className="rounded-xl border p-3"><div className="flex flex-wrap justify-between gap-2"><h4 className="font-bold">Families</h4><button type="button" className={secondary} disabled={busy} onClick={()=>{setFamily(blankFamily());setNotice('');}}>New family</button></div>
+    <div className="max-h-64 overflow-auto">{families.map(f=><button type="button" key={f.id} disabled={busy} className="block w-full rounded-lg p-2 text-left text-sm hover:bg-slate-50" onClick={()=>setFamily(f)}>{f.name} · {f.code} · {f.active?'Active':'Inactive'}</button>)}</div>{!families.length&&<p className="text-sm text-slate-500">No families yet.</p>}</div>
+    <div className="rounded-xl border p-3"><div className="flex flex-wrap justify-between gap-2"><h4 className="font-bold">Products and options</h4><button type="button" className={secondary} disabled={busy} onClick={()=>{setDraft(blank());setNotice('');}}>New product option</button></div>
+    <label className="block text-xs font-bold mt-2">Search products<input className={field} value={search} onChange={e=>setSearch(e.target.value)}/></label>
+    <div className="max-h-96 overflow-auto">{products.filter(p=>(p.name+' '+p.code).toLowerCase().includes(search.toLowerCase())).map(p=><button type="button" disabled={busy} key={p.id} className="block w-full rounded-lg p-2 text-left text-sm hover:bg-slate-50" onClick={()=>openProduct(p.id)}>{p.name} · {p.code} · {p.active?'Published':'Inactive'}</button>)}</div></div>
+   </div>
+   <div className="min-w-0 space-y-4">
+    {family&&<form onSubmit={saveFamily} className="space-y-3 rounded-xl border p-4"><div className="flex flex-wrap justify-between gap-2"><h4 className="font-bold">{family.id?'Edit family':'New family'}</h4>{family.id&&<button type="button" className={secondary} disabled={busy} onClick={()=>setConfirm('family')}>{family.active?'Archive family':'Activate family'}</button>}</div><div className="grid gap-3 sm:grid-cols-2">
+    <label className="text-xs font-bold">Family name<input required maxLength={240} className={field} value={family.name} onChange={e=>setFamily({...family,name:e.target.value})}/></label><label className="text-xs font-bold">Family code<input required disabled={!!family.id} maxLength={80} className={field} value={family.code} onChange={e=>setFamily({...family,code:e.target.value})}/></label>
+    <label className="text-xs font-bold">Family category<select required disabled={!!family.id} className={field} value={family.categoryId} onChange={e=>setFamily({...family,categoryId:e.target.value})}><option value="">Select category</option>{categoryOptions(family.categoryId).map(c=><option value={c.id} key={c.id}>{c.name}</option>)}</select></label>
+    <label className="text-xs font-bold">Family brand<select disabled={!!family.id} className={field} value={family.brandId??''} onChange={e=>setFamily({...family,brandId:e.target.value||null})}><option value="">Unbranded</option>{brands.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label></div><button type="submit" className={primary} disabled={busy}>Save family</button></form>}
+    {draft&&<form onSubmit={saveProduct} className="space-y-3 rounded-xl border p-4"><div className="flex flex-wrap justify-between gap-2"><h4 className="font-bold">{draft.id?'Edit product option':'New product option'}</h4>{draft.id&&<button type="button" className={secondary} disabled={busy} onClick={()=>setConfirm('product')}>{draft.active?'Archive option':'Publish option'}</button>}</div>
+    {draft.physicalIdentityLocked&&<p className="rounded-lg bg-slate-100 p-3 text-sm">Physical identity locked by a supplier listing. Create a distinct option to change its weight, key, label or existing specifications.</p>}
+    <div className="grid gap-3 sm:grid-cols-2"><label className="text-xs font-bold">Product name<input required maxLength={240} className={field} value={draft.name} onChange={e=>edit({name:e.target.value})}/></label><label className="text-xs font-bold">Product code<input required disabled={!!draft.id} maxLength={80} className={field} value={draft.code} onChange={e=>edit({code:e.target.value})}/></label>
+    <label className="text-xs font-bold">Product family<select disabled={!!draft.id} className={field} value={draft.familyId??''} onChange={e=>changeFamily(e.target.value)}><option value="">Standalone product</option>{families.map(f=><option key={f.id} value={f.id}>{f.name} ({f.code})</option>)}</select></label>
+    <label className="text-xs font-bold">Product category<select required disabled={!!draft.id||!!draft.familyId} className={field} value={draft.categoryId} onChange={e=>edit({categoryId:e.target.value,specification:{}})}><option value="">Select category</option>{categoryOptions(draft.categoryId).map(c=><option value={c.id} key={c.id}>{c.name}</option>)}</select></label>
+    <label className="text-xs font-bold">Product brand<select disabled={!!draft.id||!!draft.familyId} className={field} value={draft.brandId??''} onChange={e=>edit({brandId:e.target.value||null})}><option value="">Unbranded</option>{brands.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
+    <label className="text-xs font-bold">Net weight (kg)<input disabled={draft.physicalIdentityLocked} className={field} inputMode="decimal" value={draft.netWeightKg??''} onChange={e=>edit({netWeightKg:e.target.value||null})}/></label>
+    {draft.familyId&&<><label className="text-xs font-bold">Option key<input required disabled={draft.physicalIdentityLocked} maxLength={120} className={field} value={draft.optionKey??''} onChange={e=>edit({optionKey:e.target.value})}/></label><label className="text-xs font-bold">Option label<input required disabled={draft.physicalIdentityLocked} maxLength={160} className={field} value={draft.optionLabel??''} onChange={e=>edit({optionLabel:e.target.value})}/></label></>}
+    <label className="text-xs font-bold">HSN code<input maxLength={12} className={field} value={draft.hsnCode??''} onChange={e=>edit({hsnCode:e.target.value||null})}/></label><label className="text-xs font-bold sm:col-span-2">Description<textarea maxLength={4000} className={field} rows={3} value={draft.description??''} onChange={e=>edit({description:e.target.value})}/></label></div>
+    <h5 className="font-bold">Category specifications</h5>{!specReady&&<p className="text-sm text-slate-500">Select a category and load its definitions.</p>}{specReady&&!defs.some(x=>x.active)&&<p className="text-sm text-slate-500">No active typed definitions. Existing legacy values are retained.</p>}
+    <div className="grid gap-3 sm:grid-cols-2">{defs.filter(x=>x.active).map(def=>{const v=draft.specification[def.key],locked=draft.physicalIdentityLocked&&v!==undefined;const label=def.label+(def.unitLabel?' ('+def.unitLabel+')':'')+(def.required?' *':'');return <label key={def.key} className="text-xs font-bold">{label}{def.valueType==='BOOLEAN'||def.valueType==='CHOICE'?<select className={field} disabled={locked} required={def.required} value={v===undefined?'':String(v)} onChange={e=>specChange(def.key,e.target.value===''?undefined:def.valueType==='BOOLEAN'?e.target.value==='true':e.target.value)}><option value="">Choose</option>{(def.valueType==='BOOLEAN'?['true','false']:def.choices??[]).map(x=><option key={x}>{x}</option>)}</select>:<input className={field} disabled={locked} required={def.required} type={def.valueType==='TEXT'?'text':'number'} step={def.valueType==='INTEGER'?'1':def.valueType==='DECIMAL'?'any':undefined} value={v===undefined?'':String(v)} onChange={e=>specChange(def.key,e.target.value===''?undefined:def.valueType==='TEXT'?e.target.value:Number(e.target.value))}/>}</label>;})}</div>
+    {Object.entries(draft.specification).filter(([key])=>!defs.some(d=>d.key===key&&d.active)).map(([key,v])=><p key={key} className="text-xs text-slate-500">{key}: {String(v)} (retained historical value)</p>)}
+    <button type="submit" className={primary} disabled={busy||!specReady}>Save product option</button></form>}
+   </div>
+  </div></>}
+  {confirm&&<div role="dialog" aria-modal="true" aria-label="Confirm master change" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4"><div className="w-full max-w-md rounded-xl bg-white p-5"><h4 className="font-bold">Confirm status change</h4><p className="my-3 text-sm">Existing product and supplier links will be retained.</p><div className="flex gap-2"><button type="button" className={primary} onClick={()=>{const target=confirm;setConfirm(null);void run(async()=>{if(target==='family'&&family)setFamily((await api.write<Family>('PATCH',root+'families/'+family.id,{active:!family.active})).data);if(target==='product'&&draft)setDraft((await api.write<Detail>('PATCH',root+'products/'+draft.id,{active:!draft.active})).data);},'Master status saved.');}}>Confirm status</button><button type="button" className={secondary} onClick={()=>setConfirm(null)}>Cancel</button></div></div></div>}
+ </section>;
+}
