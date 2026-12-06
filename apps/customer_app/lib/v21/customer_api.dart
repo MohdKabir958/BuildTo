@@ -319,6 +319,41 @@ class CustomerApi {
           query: {'productId': id},
         ),
       );
+  Future<bool> supports(String capability) async {
+    final system = object(await call('/api/v2/system', authenticated: false));
+    return system['apiVersion'] == 'v2' &&
+        system['capabilities'] is List &&
+        (system['capabilities'] as List).contains(capability);
+  }
+
+  Future<Data> productDetail(String productId) async {
+    final result = object(
+      await call('/api/v2/catalog/products/$productId', authenticated: false),
+    );
+    if (result['id'] != productId) {
+      throw const CustomerProblem('Material details could not be verified.');
+    }
+    return result;
+  }
+
+  Future<Data> productOptions(String productId, {String? cursor}) async =>
+      object(
+        await call(
+          '/api/v2/catalog/products/$productId/options',
+          authenticated: false,
+          query: {if (cursor != null) 'cursor': cursor},
+        ),
+      );
+
+  Future<Data> productOfferPage(String productId, {String? cursor}) async =>
+      object(
+        await call(
+          '/api/v2/catalog/products/$productId/offers',
+          authenticated: false,
+          query: {if (cursor != null) 'cursor': cursor},
+        ),
+      );
+
   Future<Data> nearbySuppliers(
     String addressId, {
     String? category,

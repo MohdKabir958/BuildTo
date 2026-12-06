@@ -154,6 +154,74 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('exact variant and supplier selection never substitutes an offer', (
+    tester,
+  ) async {
+    final fixture = CustomerFixture()
+      ..multipleOptions = true
+      ..multipleOffers = true;
+    addTearDown(fixture.dispose);
+    await pumpCustomer(tester, fixture, ProductPage(fixture.products.first));
+    expect(find.text('Photo 1 of 2'), findsOneWidget);
+    await tester.tap(find.byTooltip('Next photo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Photo 2 of 2'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(ValueKey('physical-option-${id(22)}')));
+    await tester.tap(find.byKey(ValueKey('physical-option-${id(22)}')));
+    await tester.pumpAndSettle();
+    expect(find.text('UltraTech Cement 25 kg'), findsOneWidget);
+    expect(find.text('Add to cart'), findsNothing);
+    final offer = find.byKey(ValueKey('select-offer-${id(26)}'));
+    await tester.scrollUntilVisible(
+      offer,
+      200,
+      scrollable: find.byWidgetPredicate(
+        (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+      ).first,
+    );
+    await tester.tap(offer);
+    await tester.pumpAndSettle();
+    expect(
+      fixture.requests.any(
+        (r) => r.url.path == '/api/v2/catalog/products/${id(22)}/offers',
+      ),
+      isTrue,
+    );
+    await tester.scrollUntilVisible(
+      find.text('Add to cart'),
+      200,
+      scrollable: find.byWidgetPredicate(
+        (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+      ).first,
+    );
+    await tester.tap(find.text('Add to cart'));
+    await tester.pumpAndSettle();
+    expect(
+      fixture.requests.any(
+        (r) => r.url.path == '/api/v2/cart/lines/${id(26)}',
+      ),
+      isTrue,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('old catalog still opens exact legacy supplier offers', (
+    tester,
+  ) async {
+    final fixture = CustomerFixture()..exactCatalog = false;
+    addTearDown(fixture.dispose);
+    await pumpCustomer(tester, fixture, ProductPage(fixture.products.first));
+    expect(
+      fixture.requests.any((r) => r.url.path == '/api/v2/catalog/listings'),
+      isTrue,
+    );
+    expect(
+      fixture.requests.any((r) => r.url.path.endsWith('/options')),
+      isFalse,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('auth entry switches to signup and requires accepted terms', (
     tester,
   ) async {
