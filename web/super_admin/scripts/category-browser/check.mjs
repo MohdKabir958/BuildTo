@@ -205,6 +205,9 @@ try{
  await page.getByRole('tab',{name:'Supplier offers',exact:true}).click();
  const offer=()=>page.getByRole('row').filter({hasText:'CI-MODERATION-PENDING'});
  await visible(offer());await visible(offer().getByText('INR 351.125 / BAG',{exact:true}));
+ await page.goto(url+'?role=linked');await page.getByRole('tab',{name:'Supplier offers',exact:true}).click();await visible(offer());
+ assert(await offer().getByRole('button',{name:'Approve offer'}).isDisabled());assert(await offer().getByRole('button',{name:'Reject offer'}).isDisabled());
+ await page.goto(url);await page.getByRole('tab',{name:'Supplier offers',exact:true}).click();await visible(offer());
  await offer().getByRole('button',{name:'Approve offer'}).click();await action('Cancel offer review');await visible(offer());
  await offer().getByRole('button',{name:'Approve offer'}).click();await action('Confirm offer review');await notice('Offer approved.');
  await page.getByLabel('Offer status filter').selectOption('APPROVED');await visible(offer());
@@ -213,9 +216,16 @@ try{
  await page.reload();await page.getByRole('tab',{name:'Supplier offers',exact:true}).click();await page.getByLabel('Offer status filter').selectOption('SUSPENDED');await visible(offer());
  await offer().getByRole('button',{name:'Approve offer'}).click();await action('Confirm offer review');await notice('Offer approved.');
  await page.getByLabel('Offer status filter').selectOption('APPROVED');await visible(offer());
+ await page.goto(url+'?role=linked');await page.getByRole('tab',{name:'Supplier offers',exact:true}).click();await page.getByLabel('Offer status filter').selectOption('APPROVED');await visible(offer());assert(await offer().getByRole('button',{name:'Suspend offer'}).isDisabled());
+ await page.screenshot({path:out+'/15-linked-offer.png',fullPage:true});await page.goto(url);
+ await page.getByRole('tab',{name:'Supplier offers',exact:true}).click();await page.getByLabel('Offer status filter').selectOption('APPROVED');await visible(offer());
  await page.screenshot({path:out+'/15-offer-moderation.png',fullPage:true});console.log('PASS supplier offer approval, suspension, reload and reapproval.');
  await page.goto(url+'?role=finance');await visible(page.getByRole('alert').filter({hasText:'catalog approval permission'}));assert.equal(await page.getByRole('button',{name:'New category',exact:true}).count(),0);assert.equal(await page.getByLabel('Product setup').count(),0);assert.equal(await page.getByRole('tab',{name:'Gallery and photos'}).count(),0);
  await page.screenshot({path:out+'/04-denied-finance.png',fullPage:true});console.log('PASS finance role denied by actual API.');
+ await page.goto(url+'?role=linked&panel=delivery');await page.getByRole('tab',{name:'Supplier availability',exact:true}).click();
+ const linkedAvailability=page.getByRole('region',{name:'Supplier availability review'});await visible(linkedAvailability.getByText('CI locked supplier',{exact:true}));assert(await linkedAvailability.getByRole('button',{name:'Approve availability'}).isDisabled());assert(await linkedAvailability.getByRole('button',{name:'Reject availability'}).isDisabled());
+ await page.getByLabel('Availability type').selectOption('slas');await visible(linkedAvailability.getByText(/CI-AVAILABILITY/));assert(await linkedAvailability.getByRole('button',{name:'Approve availability'}).isDisabled());assert(await linkedAvailability.getByRole('button',{name:'Reject availability'}).isDisabled());
+ await page.screenshot({path:out+'/16-linked-availability.png',fullPage:true});
  await page.goto(url+'?role=operations&panel=delivery');await page.getByRole('tab',{name:'Supplier availability',exact:true}).click();
  const availability=page.getByRole('region',{name:'Supplier availability review'});
  await visible(availability.getByText('CI locked supplier',{exact:true}));
