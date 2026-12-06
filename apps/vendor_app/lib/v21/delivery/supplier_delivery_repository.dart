@@ -18,6 +18,14 @@ class SupplierDeliveryRepository {
     return '/api/v2/suppliers/${catalogId(supplierId)}/availability/$kind';
   }
 
+  Future<bool> supportsAvailabilityRetry() async {
+    final data = (await client.get('/api/v2/system')).requireObject();
+    final capabilities = data['capabilities'];
+    return data['apiVersion'] == 'v2' &&
+        capabilities is List &&
+        capabilities.contains('availability.supplier-idempotency');
+  }
+
   Future<Map<String, dynamic>> availability(
       String supplierId, String kind, int page) async {
     final response = await client

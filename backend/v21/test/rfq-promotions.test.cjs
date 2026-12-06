@@ -252,10 +252,20 @@ test('bespoke quotation requires stocked revision before award and can proceed a
  await db.supplierQuote.update({where:{id:quoteId},data:{status:'ACCEPTED',acceptedAt:new Date(),acceptedById:store.customer.id}});
  await db.rfq.update({where:{id:rfqId},data:{status:'AWARDED'}});
  assert.equal((await send('post',base+'/quotes/'+quoteId+'/order','customer',{clientRequestId:'bespoke_'+id(),addressId:store.rfqAddress.id},hdr())).status,409);
+ // An old unpaid provisional order must be cancelled, not silently rewritten.
+ const parent=await db.purchaseOrder.create({data:{customerId:store.customer.id,publicNumber:'LEGACY-'+id(),clientRequestId:'legacy_'+id(),currency:'INR',status:'PLACED',addressSnapshot:{city:'Hyderabad'},subtotalPaise:9900n,deliveryPaise:500n,totalPaise:10400n}});
+ const child=await db.supplierOrder.create({data:{purchaseOrderId:parent.id,supplierId:store.second.id,sourceQuoteId:quoteId,subtotalPaise:9900n,deliveryPaise:500n,totalPaise:10400n}});
+ await db.supplierOrderItem.create({data:{supplierOrderId:child.id,skuSnapshot:'LEGACY-CUSTOM',nameSnapshot:'Custom graded aggregate',unitCode:'BAG',packSizeSnapshot:'1',quantity:'1',unitPrice:'99',taxRateBps:0,taxablePaise:9900n,taxPaise:0n,lineTotalPaise:9900n}});
  assert.equal((await send('post',base+'/open','otherCustomer',{})).status,404);
+ await db.purchaseOrder.update({where:{id:parent.id},data:{status:'CONFIRMED'}});
+ assert.equal((await send('post',base+'/open','customer',{})).status,409);
+ await db.purchaseOrder.update({where:{id:parent.id},data:{status:'PLACED'}});
  assert.equal((await send('post',base+'/open','customer',{})).status,200);
  assert.equal((await db.supplierQuote.findUniqueOrThrow({where:{id:quoteId}})).status,'REVISED');
- const listing=await db.supplierListing.create({data:{supplierId:store.second.id,productId:store.product.id,sku:'CUSTOM-'+id(),unitCode:'BAG',unitPrice:'99',status:'APPROVED',active:true,publishedAt:new Date()}});
+ assert.equal((await db.purchaseOrder.findUniqueOrThrow({where:{id:parent.id}})).status,'CANCELLED');
+ assert.equal((await db.supplierOrder.findUniqueOrThrow({where:{id:child.id}})).status,'CANCELLED');
+ const product=await db.product.create({data:{categoryId:store.product.categoryId,code:'CUSTOM-'+id(),name:'Custom graded aggregate',active:true}});
+ const listing=await db.supplierListing.create({data:{supplierId:store.second.id,productId:product.id,sku:'CUSTOM-'+id(),unitCode:'BAG',unitPrice:'99',status:'APPROVED',active:true,publishedAt:new Date()}});
  const warehouse=await db.warehouse.create({data:{supplierId:store.second.id,code:'CUSTOM-'+id().slice(0,10),name:'Custom procurement stock',active:true}});
  await db.inventoryBalance.create({data:{listingId:listing.id,warehouseId:warehouse.id,onHandQty:'10'}});
  const revised=await send('post','/api/v2/suppliers/'+store.second.id+'/rfqs/'+rfqId+'/quotes','secondSupplier',{deliveryPaise:'500',lines:[{rfqItemId,listingId:listing.id,quantity:'1.000',unitCode:'BAG',unitPrice:'99.0000',taxRateBps:0}]},hdr());
