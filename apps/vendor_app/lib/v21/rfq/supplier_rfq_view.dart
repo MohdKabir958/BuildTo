@@ -563,8 +563,9 @@ class _QuoteEditorState extends State<_QuoteEditor> {
   }
 
   Future<void> submit() async {
-    if (saving || outcomeUncertain || offersLoading || offersError != null)
+    if (saving || outcomeUncertain || offersLoading || offersError != null) {
       return;
+    }
     setState(() {
       saving = true;
       error = null;
