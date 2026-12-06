@@ -101,7 +101,11 @@ test('distinct purchase orders, duplicate lines, split suppliers, accepted parti
  await sale(f.e1,recent,{childStatus:'CANCELLED'});
  const cancelled=await sale(f.e1,recent);await db.purchaseOrder.update({where:{id:cancelled.p.id},data:{status:'CANCELLED'}});
  const rfq=await parent(),rc=await child(rfq,f.s1);await shipment(rc,await line(rc,null),recent);
+ const partialCancel=await sale(f.d1,older);
+ await child(partialCancel.p,f.s2,'CANCELLED');
+ assert.equal((await db.purchaseOrder.findUniqueOrThrow({where:{id:partialCancel.p.id}})).status,'PARTIALLY_CANCELLED');
  const data=await rank(Date.now());
+ assert.equal(data.items.find(x=>x.id===f.d.id).deliveredOrderCount,2);
  assert.equal(data.items.find(x=>x.id===f.a.id).deliveredOrderCount,2);
  assert.equal(data.items.find(x=>x.id===f.b.id).deliveredOrderCount,2);
  assert.equal(data.items.find(x=>x.id===f.a.id).latestDeliveryAt,at(recent).toISOString());
@@ -121,13 +125,13 @@ test('received returns subtract net quantity; pending approved rejected and canc
  const rec=await req('post','/api/v2/suppliers/'+full.c.supplierId+'/returns/'+pending+'/receive','seller',{});assert.equal(rec.status,200,JSON.stringify(rec.body));
  assert.equal((await read()).items.find(x=>x.id===f.c.id).deliveredOrderCount,1);
  await receive(part,'1');
- assert.equal((await read()).items.find(x=>x.id===f.d.id).deliveredOrderCount,2);
+ assert.equal((await read()).items.find(x=>x.id===f.d.id).deliveredOrderCount,3);
  const rejected=await receive(part,'1','REJECT',false);
- assert.equal((await read()).items.find(x=>x.id===f.d.id).deliveredOrderCount,2);
+ assert.equal((await read()).items.find(x=>x.id===f.d.id).deliveredOrderCount,3);
  const cancel=await receive(part,'1',null,false);
  assert.equal((await req('post','/api/v2/returns/'+cancel+'/cancel','customer',{})).status,200);
- assert.equal((await read()).items.find(x=>x.id===f.d.id).deliveredOrderCount,2);
- await receive(part,'1');assert.equal((await read()).items.find(x=>x.id===f.d.id).deliveredOrderCount,1);
+ assert.equal((await read()).items.find(x=>x.id===f.d.id).deliveredOrderCount,3);
+ await receive(part,'1');assert.equal((await read()).items.find(x=>x.id===f.d.id).deliveredOrderCount,2);
  const physicallyReturned=await sale(f.c1,recent,{returned:'2'});
  assert.equal((await read()).items.find(x=>x.id===f.c.id).deliveredOrderCount,1);
  // A return of one duplicate line cannot remove a different retained line.
@@ -137,12 +141,14 @@ test('received returns subtract net quantity; pending approved rejected and canc
 });
 test('rolling boundary, latest qualifying delivery, stable ties and keyset pagination',async()=>{
  // Fixed clock sufficiently after fixture rate/publication timestamps.
- const t=Date.now()+10000,cut=t-30*DAY;
+ const t=Date.now(),cut=t-30*DAY;
  await sale(f.e1,cut-1);const boundary=await sale(f.e1,cut);
  const r=await rank(t);
  assert.equal(r.items.find(x=>x.id===f.e.id).deliveredOrderCount,1);
  assert(!((await rank(t+1)).items.some(x=>x.id===f.e.id)));
  const recentFull=await sale(f.c1,t-1000);await receive(recentFull,'2');
+ const upper=await sale(f.e1,t);assert.equal((await rank(t)).items.find(x=>x.id===f.e.id).deliveredOrderCount,2);assert.equal((await rank(t-1)).items.find(x=>x.id===f.e.id).deliveredOrderCount,2); // cut and cut-1; upper excluded
+ await db.purchaseOrder.update({where:{id:upper.p.id},data:{status:'CANCELLED'}});
  const all=(await rank(t)).items;
  const expected=[...all].sort((a,b)=>b.deliveredOrderCount-a.deliveredOrderCount||b.latestDeliveryAt.localeCompare(a.latestDeliveryAt)||a.id.localeCompare(b.id));
  assert.deepEqual(all.map(x=>x.id),expected.map(x=>x.id));
