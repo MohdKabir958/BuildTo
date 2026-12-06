@@ -13806,6 +13806,53 @@
           }
         }
       }
+    },
+    "/api/v2/admin/catalog/listings": {
+      "get": {
+        "operationId": "adminListingPage",
+        "summary": "List supplier offers by review status with cursor pagination",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "DRAFT",
+                "PENDING",
+                "APPROVED",
+                "REJECTED",
+                "SUSPENDED",
+                "ARCHIVED"
+              ]
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Page of supplier offers"
+          },
+          "400": {
+            "description": "Invalid filter"
+          },
+          "403": {
+            "description": "Catalog approval permission required"
+          }
+        }
+      }
     }
   },
   "components": {

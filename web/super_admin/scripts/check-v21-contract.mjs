@@ -32,6 +32,7 @@ const expected={
  '/api/v2/admin/catalog/photos':["get"],
  '/api/v2/admin/catalog/photos/{imageId}/preview':["get"],
  '/api/v2/admin/catalog/photos/{imageId}/review':["post"],
+ '/api/v2/admin/catalog/listings':['get'],
  '/api/v2/admin/catalog/listings/pending':['get'],
  '/api/v2/admin/catalog/listings/{listingId}/review':['post'],
  '/api/v2/admin/delivery/cities':['get','post'],
