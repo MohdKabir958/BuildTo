@@ -107,6 +107,13 @@ try{
  async function option(kg){
   await action('New product option');await page.getByLabel('Product name').fill('CI Cement '+kg+' kg');await page.getByLabel('Product code').fill('CI-CEMENT-'+kg);await page.getByLabel('Product family').selectOption({label:'CI Cement family (CI-CEMENT-FAMILY)'});
   await page.getByLabel('Net weight (kg)').fill(String(kg));await page.getByLabel('Option key').fill(kg+'-kg');await page.getByLabel('Option label').fill(kg+' kg');await page.getByLabel('Description',{exact:true}).fill('Cement usage '+kg);
+  if(kg===25){
+   const grade=page.getByLabel('Cement grade *',{exact:true});await visible(grade);
+   assert.equal(await grade.evaluate(e=>e.validity.valueMissing),true);
+   const missing=await page.request.post('http://127.0.0.1:4174/api/v2/admin/catalog/products',{headers,data:{name:'Invalid fixture',code:'CI-INVALID-MASTER',categoryId:cat.id,specification:{}}});assert.equal(missing.status(),422);assert.equal((await missing.json()).error.code,'REQUIRED_SPECIFICATION');
+   const invalid=await page.request.post('http://127.0.0.1:4174/api/v2/admin/catalog/products',{headers,data:{name:'Invalid fixture',code:'CI-INVALID-MASTER',categoryId:cat.id,specification:{grade:'99'}}});assert.equal(invalid.status(),422);assert.equal((await invalid.json()).error.code,'INVALID_TYPED_SPECIFICATION');
+   await page.screenshot({path:out+'/10-required-product-spec.png',fullPage:true});
+  }
   await page.getByLabel('Cement grade *',{exact:true}).selectOption('53');await action('Save product option');await notice('Product saved.');
   await action('Publish option');await action('Confirm status');await notice('Master status saved.');
  }
@@ -120,6 +127,15 @@ try{
  await action('Archive option');await action('Confirm status');await notice('Master status saved.');
  await page.reload();await page.getByRole('tab',{name:'Products',exact:true}).click();await visible(page.getByRole('button',{name:/CI Cement 25 kg · CI-CEMENT-25 · Inactive/}));await page.screenshot({path:out+'/09-option-archived-reloaded.png',fullPage:true});
  console.log('PASS actual product family and distinct 25/50 kg options, typed choice, description save/reload, archive/reload.');
+ await page.getByRole('button',{name:/CI Listed cement 50 kg · CI-LOCKED-50/}).click();await notice('Product loaded.');
+ await visible(page.getByText(/Physical identity locked by a supplier listing/));
+ assert(await page.getByLabel('Net weight (kg)').isDisabled());assert(await page.getByLabel('Option key').isDisabled());assert(await page.getByLabel('Option label').isDisabled());assert(await page.getByLabel('Listed grade *',{exact:true}).isDisabled());
+ assert.equal(await page.getByLabel('Net weight (kg)').inputValue(),'50');
+ await page.getByLabel('Description',{exact:true}).fill('Reviewed instructions for listed 50 kg cement');await action('Save product option');await notice('Product saved.');
+ await page.reload();await page.getByRole('tab',{name:'Products',exact:true}).click();await page.getByRole('button',{name:/CI Listed cement 50 kg · CI-LOCKED-50/}).click();await notice('Product loaded.');
+ assert.equal(await page.getByLabel('Description',{exact:true}).inputValue(),'Reviewed instructions for listed 50 kg cement');assert(await page.getByLabel('Net weight (kg)').isDisabled());
+ await page.screenshot({path:out+'/11-listed-option-locked.png',fullPage:true});
+ console.log('PASS missing/invalid required specifications rejected by real API, listed physical fields disabled, listed description persists.');
  await page.goto(url+'?role=finance');await visible(page.getByRole('alert').filter({hasText:'catalog approval permission'}));assert.equal(await page.getByRole('button',{name:'New category',exact:true}).count(),0);assert.equal(await page.getByLabel('Product setup').count(),0);
  await page.screenshot({path:out+'/04-denied-finance.png',fullPage:true});console.log('PASS finance role denied by actual API.');
  }

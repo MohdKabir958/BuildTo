@@ -42,7 +42,7 @@ export async function validateTypedSpecs(tx:Tx,categoryId:string,input:Prisma.In
   if(!def?.active){
    if(Object.prototype.hasOwnProperty.call(old,key))continue;
    // Preserve legacy flat spec compatibility for categories without definitions.
-   if(defs.length)throw new ApiError(422,'UNKNOWN_SPECIFICATION','Specification '+key+' is not an active category definition.');
+   if(defs.length||identityLocked)throw new ApiError(422,'UNKNOWN_SPECIFICATION','Specification '+key+' is not an active category definition.');
    continue;
   }
   let valid=false;

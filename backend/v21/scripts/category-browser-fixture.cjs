@@ -14,6 +14,14 @@ async function main(){
  }
  const legacyCategory=await db.category.create({data:{slug:'ci-product-review',name:'CI Product Review',active:true}});
  await db.product.create({data:{code:'CI-LEGACY-REVIEW',name:'CI Legacy Review Product',categoryId:legacyCategory.id,active:false}});
+ // The older deployed schema intentionally has no family/definition delegates.
+ if(db.productFamily&&db.categoryAttributeDefinition&&db._runtimeDataModel?.models?.Product?.fields?.some(f=>f.name==='physicalIdentityLocked')){
+  const family=await db.productFamily.create({data:{code:'CI-LOCKED-FAMILY',name:'CI Listed cement family',categoryId:legacyCategory.id,active:true}});
+  await db.categoryAttributeDefinition.create({data:{categoryId:legacyCategory.id,key:'grade',label:'Listed grade',valueType:'CHOICE',choices:['43','53'],required:true}});
+  const product=await db.product.create({data:{code:'CI-LOCKED-50',name:'CI Listed cement 50 kg',categoryId:legacyCategory.id,familyId:family.id,optionKey:'50-kg',optionLabel:'50 kg',netWeightKg:'50',specification:{grade:'53'},active:true}});
+  const supplier=await db.supplier.create({data:{slug:'ci-locked-supplier',legalName:'CI locked supplier',displayName:'CI locked supplier',approval:'APPROVED'}});
+  await db.supplierListing.create({data:{supplierId:supplier.id,productId:product.id,sku:'CI-LOCKED-SKU',unitCode:'BAG',unitPrice:'350'}});
+ }
  const app=createV21App({db,allowedOrigins:['http://127.0.0.1:4173'],proxyHops:0,limiter:new InMemoryTestLimiter(),log:()=>{},identityVerifier:{verify:async token=>{if(!identities[token])throw new ApiError(401,'INVALID_SESSION','Test identity required');return {subject:identities[token],sessionId:'sess_category_browser_fixture'};}}});
  app.listen(4174,'127.0.0.1',()=>console.log('Isolated category API ready'));
 }
