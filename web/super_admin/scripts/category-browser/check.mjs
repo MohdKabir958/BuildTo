@@ -47,7 +47,7 @@ async function legacyCase(){
  await productRow().getByRole('button',{name:'Publish',exact:true}).click();await action('Confirm');await visible(productRow().getByText('Published',{exact:true}));
  await page.reload();await page.getByRole('tab',{name:'Products',exact:true}).click();await visible(productRow().getByText('Published',{exact:true}));
  await productRow().getByRole('button',{name:'Deactivate',exact:true}).click();await action('Confirm');await visible(productRow().getByText('Inactive',{exact:true}));
- assert.equal(await page.getByLabel('Product setup').count(),0);assert.equal(await page.getByRole('tab',{name:'Gallery and photos'}).count(),0);assert.deepEqual(unsupported,[]);
+ assert.equal(await page.getByLabel('Product setup').count(),0);assert.equal(await page.getByRole('tab',{name:'Gallery and photos'}).count(),0);assert.equal(await page.getByRole('tab',{name:'Supplier offers',exact:true}).count(),0);assert.deepEqual(unsupported,[]);
  await page.screenshot({path:out+'/07-legacy-product-review.png',fullPage:true});console.log('PASS legacy product review publish/deactivate/reload and no advanced product setup.');
  await page.goto(url+'?role=finance');await visible(page.getByRole('alert').filter({hasText:'catalog approval permission'}));assert.equal(await page.getByRole('button',{name:'Create category',exact:true}).count(),0);
  await page.screenshot({path:out+'/04-legacy-denied.png',fullPage:true});
@@ -195,6 +195,18 @@ try{
  await page.getByLabel('Gallery product').selectOption({label:'CI Shared photo B (CI-SHARED-B)'});await visible(gallery.getByText('No gallery photos.'));
  assert.equal((await publicPhoto(shared)).status(),404);
  await page.screenshot({path:out+'/14-gallery-revoked-shared.png',fullPage:true});console.log('PASS revoke approval across shared product galleries and category cover, public photo unavailable after reload.');
+ await page.getByRole('tab',{name:'Supplier offers',exact:true}).click();
+ const offer=()=>page.getByRole('row').filter({hasText:'CI-MODERATION-PENDING'});
+ await visible(offer());await visible(offer().getByText('INR 351.125 / BAG',{exact:true}));
+ await offer().getByRole('button',{name:'Approve offer'}).click();await action('Cancel offer review');await visible(offer());
+ await offer().getByRole('button',{name:'Approve offer'}).click();await action('Confirm offer review');await notice('Offer approved.');
+ await page.getByLabel('Offer status filter').selectOption('APPROVED');await visible(offer());
+ await offer().getByRole('button',{name:'Suspend offer'}).click();await action('Confirm offer review');await notice('Offer suspended.');
+ await page.getByLabel('Offer status filter').selectOption('SUSPENDED');await visible(offer());
+ await page.reload();await page.getByRole('tab',{name:'Supplier offers',exact:true}).click();await page.getByLabel('Offer status filter').selectOption('SUSPENDED');await visible(offer());
+ await offer().getByRole('button',{name:'Approve offer'}).click();await action('Confirm offer review');await notice('Offer approved.');
+ await page.getByLabel('Offer status filter').selectOption('APPROVED');await visible(offer());
+ await page.screenshot({path:out+'/15-offer-moderation.png',fullPage:true});console.log('PASS supplier offer approval, suspension, reload and reapproval.');
  await page.goto(url+'?role=finance');await visible(page.getByRole('alert').filter({hasText:'catalog approval permission'}));assert.equal(await page.getByRole('button',{name:'New category',exact:true}).count(),0);assert.equal(await page.getByLabel('Product setup').count(),0);assert.equal(await page.getByRole('tab',{name:'Gallery and photos'}).count(),0);
  await page.screenshot({path:out+'/04-denied-finance.png',fullPage:true});console.log('PASS finance role denied by actual API.');
  }

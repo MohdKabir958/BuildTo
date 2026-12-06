@@ -6,6 +6,7 @@ import {V21ApiError} from '../../lib/apiClient';
 import {CategorySetupPanel} from './CategorySetupPanel';
 import {ProductSetupPanel} from './ProductSetupPanel';
 import {GalleryAdminPanel} from './GalleryAdminPanel';
+import {OfferModerationPanel} from './OfferModerationPanel';
 
 type Page<T>={items:T[];nextCursor:string|null};
 type Category={id:string;name:string;slug:string;active:boolean;parentId:string|null;displayOrder:number};
@@ -28,6 +29,7 @@ export function CatalogAdminPanel(){
  const [setupSupported,setSetupSupported]=useState(false);
  const [productSetupSupported,setProductSetupSupported]=useState(false);
  const [gallerySupported,setGallerySupported]=useState(false);
+ const [offerModerationSupported,setOfferModerationSupported]=useState(false);
  const [brands,setBrands]=useState<Brand[]>([]);
  const [products,setProducts]=useState<Product[]>([]);
  const [listings,setListings]=useState<Listing[]>([]);
@@ -47,7 +49,7 @@ export function CatalogAdminPanel(){
  const [confirm,setConfirm]=useState<{kind:'category'|'product'|'listing';id:string;name:string;active?:boolean;version?:number;decision?:'APPROVE'|'REJECT'}|null>(null);
 
  const load=useCallback(async(signal?:AbortSignal)=>{
-  setLoading(true);setLoaded(false);setSetupSupported(false);setProductSetupSupported(false);setGallerySupported(false);setError('');
+  setLoading(true);setLoaded(false);setSetupSupported(false);setProductSetupSupported(false);setGallerySupported(false);setOfferModerationSupported(false);setError('');
   try{
    const [cat,brandsRes,productRes,list,unitRes,system]=await Promise.all([
     api.get<Page<Category>>('/api/v2/admin/catalog/categories?limit=50',signal),
@@ -64,6 +66,7 @@ export function CatalogAdminPanel(){
     setSetupSupported(system?.data?.apiVersion==='v2'&&Array.isArray(system.data.capabilities)&&system.data.capabilities.includes('catalog.category-setup'));
     setProductSetupSupported(system?.data?.apiVersion==='v2'&&Array.isArray(system.data.capabilities)&&system.data.capabilities.includes('catalog.product-setup'));
     setGallerySupported(system?.data?.apiVersion==='v2'&&Array.isArray(system.data.capabilities)&&system.data.capabilities.includes('catalog.gallery-admin'));
+    setOfferModerationSupported(system?.data?.apiVersion==='v2'&&Array.isArray(system.data.capabilities)&&system.data.capabilities.includes('catalog.offer-moderation'));
     setBrands(brandsRes.data.items);setProducts(productRes.data.items);
     setListings(list.data);setUnits(unitRes.data);
     setPage({categories:cat.data.nextCursor,brands:brandsRes.data.nextCursor,products:productRes.data.nextCursor});setLoaded(true);
@@ -125,7 +128,7 @@ export function CatalogAdminPanel(){
    <div className="mt-5 flex flex-wrap gap-2" role="tablist" aria-label="Catalog modules">
     {(Object.keys(LABELS) as Tab[]).filter(t=>t!=='gallery'||gallerySupported).map(t=><button type="button" key={t} role="tab" aria-selected={tab===t}
      className={'rounded-lg px-4 py-2 text-sm font-bold '+(tab===t?'bg-[#174C86] text-white':'border border-slate-200 text-slate-700')}
-     onClick={()=>{setTab(t);setConfirm(null);}}>{LABELS[t]}{t==='listings'?' ('+listings.length+')':''}</button>)}
+     onClick={()=>{setTab(t);setConfirm(null);}}>{t==='listings'&&offerModerationSupported?'Supplier offers':LABELS[t]}{t==='listings'&&!offerModerationSupported?' ('+listings.length+')':''}</button>)}
    </div>
    {error&&<p role="alert" className="mt-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
    {notice&&<p role="status" className="mt-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</p>}
@@ -146,9 +149,10 @@ export function CatalogAdminPanel(){
       {brands.map(b=><tr key={b.id} className="border-b border-slate-100"><td className="py-3 font-semibold">{b.name}</td><td>{b.slug}</td></tr>)}</tbody></table>}
      {tab==='products'&&<table className={table}><thead><tr className="border-b text-xs uppercase text-slate-500"><th className="pb-2">Product</th><th>Category / brand</th><th>Status</th><th className="text-right">Action</th></tr></thead><tbody>
       {products.map(p=><tr key={p.id} className="border-b border-slate-100"><td className="py-3"><b>{p.name}</b><span className="block text-xs text-slate-500">{p.code} · HSN {p.hsnCode||'not set'}</span></td><td>{p.categoryName} / {p.brandName||'Unbranded'}</td><td>{p.active?'Published':'Inactive'}</td><td className="text-right"><button type="button" onClick={()=>setConfirm({kind:'product',id:p.id,name:p.name,active:p.active})} className="rounded-lg border px-3 py-2 text-xs font-semibold">{p.active?'Deactivate':'Publish'}</button></td></tr>)}</tbody></table>}
-     {tab==='listings'&&<table className={table}><thead><tr className="border-b text-xs uppercase text-slate-500"><th className="pb-2">Listing</th><th>Exact unit price</th><th>Version</th><th className="text-right">Moderation</th></tr></thead><tbody>
+     {tab==='listings'&&offerModerationSupported&&<OfferModerationPanel/>}
+     {tab==='listings'&&!offerModerationSupported&&<table className={table}><thead><tr className="border-b text-xs uppercase text-slate-500"><th className="pb-2">Listing</th><th>Exact unit price</th><th>Version</th><th className="text-right">Moderation</th></tr></thead><tbody>
       {listings.map(l=><tr key={l.id} className="border-b border-slate-100"><td className="py-3"><b>{l.sku}</b><span className="block text-xs text-slate-500">Supplier {l.supplierId.slice(0,8)}… · {l.unitCode}</span></td><td>INR {l.unitPrice} / {l.unitCode}</td><td>{l.version}</td><td className="space-x-2 text-right">{(['APPROVE','REJECT'] as const).map(decision=><button type="button" key={decision} className="rounded-lg border px-3 py-2 text-xs font-bold" onClick={()=>setConfirm({kind:'listing',id:l.id,name:l.sku,version:l.version,decision})}>{decision==='APPROVE'?'Approve':'Reject'}</button>)}</td></tr>)}</tbody></table>}
-     {((tab==='brands'&&brands.length===0)||(tab==='products'&&products.length===0)||(tab==='listings'&&listings.length===0))&&
+     {((tab==='brands'&&brands.length===0)||(tab==='products'&&products.length===0)||(tab==='listings'&&!offerModerationSupported&&listings.length===0))&&
       <p className="py-6 text-sm text-slate-500">No entries in this section.</p>}
     </div>
     {tab!=='gallery'&&tab!=='listings'&&(tab!=='categories'||!setupSupported)&&page[tab]&&<button type="button" onClick={()=>void more(tab)} disabled={busy} className="mt-3 rounded-lg border px-4 py-2 text-sm font-semibold disabled:opacity-50">Load more {tab}</button>}

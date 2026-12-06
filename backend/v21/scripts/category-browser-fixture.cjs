@@ -31,6 +31,7 @@ async function main(){
    const item=await db.product.create({data:{code:'CI-SHARED-'+suffix,name:'CI Shared photo '+suffix,categoryId:sharedCategory.id,active:true,imageUrl:'/api/v2/catalog/images/'+shared.id}});
    await db.productGalleryImage.create({data:{productId:item.id,imageId:shared.id,position:0}});
   }
+  await db.supplierListing.create({data:{supplierId:supplier.id,productId:product.id,sku:'CI-MODERATION-PENDING',unitCode:'BAG',unitPrice:'351.125',status:'PENDING',active:false}});
   // Real legacy state: define valid rules first, list the option, then evolve the category.
   for(const kind of ['INVALID','MISSING']){
    const category=await db.category.create({data:{slug:'ci-legacy-'+kind.toLowerCase(),name:'CI Legacy '+kind,active:true}});

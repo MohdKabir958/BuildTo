@@ -306,3 +306,23 @@ export async function reviewListing(db:PrismaClient,actor:string,id:string,paylo
   return listingDTO((await tx.supplierListing.findUniqueOrThrow({where:{id},select})));
  });
 }
+
+// Admin-only paginated review, distinct from the legacy pending-only API.
+export async function adminListingPage(db:PrismaClient,actor:string,status?:string,cursor?:string){
+ await requireAdminPermission(db,actor,'CATALOG_APPROVE');
+ if(cursor)uuid(cursor,'cursor');
+ const allowed=['DRAFT','PENDING','APPROVED','REJECTED','SUSPENDED','ARCHIVED'] as const;
+ // Explicit status enum prevents unrestricted ORM filters.
+ if(status&&!allowed.includes(status as typeof allowed[number]))throw new ApiError(400,'INVALID_LISTING_STATUS','Invalid listing status.');
+ return serial(db,async tx=>{
+  await reviewer(tx,actor);
+  const ids=await activeCategoryIds(tx);
+  const rows=await tx.supplierListing.findMany({where:{deletedAt:null,...(status?{status:status as typeof allowed[number]}:{}),...(cursor?{id:{gt:cursor}}:{})},select:{...select,supplier:{select:{displayName:true,approval:true,suspendedAt:true,members:{where:{userId:actor},select:{userId:true}}}},unit:{select:{active:true}},product:{select:{name:true,code:true,imageUrl:true,active:true,categoryId:true,familyId:true,family:{select:{active:true}}}}},orderBy:{id:'asc'},take:51});
+  return {items:rows.slice(0,50).map(row=>{
+   const productActive=row.product.active&&ids.includes(row.product.categoryId)&&(!row.product.familyId||row.product.family?.active===true);
+   const tiers=row.priceTiers;const validTiers=tiers.every((t,i)=>t.minQty.gte(row.minOrderQty)&&t.pricePerUnit.gt(0)&&t.pricePerUnit.lte(row.unitPrice)&&(i===0||(t.minQty.gt(tiers[i-1].minQty)&&t.pricePerUnit.lte(tiers[i-1].pricePerUnit))));
+   const approvalBlockReason=row.supplier.members.length?'Independent reviewer required.':row.supplier.approval!=='APPROVED'||row.supplier.suspendedAt?'Supplier is not eligible.':!productActive?'Product is not published.':!row.unit.active?'Selling unit is inactive.':row.unitPrice.lte(0)||!validTiers?'Invalid price or quantity tiers.':null;
+   return {...listingDTO(row),productCode:row.product.code,productActive,supplierApproval:row.supplier.approval,supplierSuspended:!!row.supplier.suspendedAt,approvalBlockReason,canApprove:['PENDING','SUSPENDED'].includes(row.status)&&!approvalBlockReason};
+  }),nextCursor:rows.length>50?rows[49].id:null};
+ });
+}
