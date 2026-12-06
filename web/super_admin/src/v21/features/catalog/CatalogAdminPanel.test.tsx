@@ -12,6 +12,7 @@ const listing={id:'22222222-2222-4222-a222-222222222222',sku:'CEM-100',
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
 function setup(){
  const get=vi.fn(async(path:string)=>{
+  if(path.includes('/categories/'+category.id))return {data:{...category,popularOrder:null,imageId:null,allowedUnits:[],attributeDefinitions:[]},requestId:'detail'};
   if(path.includes('/categories'))return {data:{items:[category],nextCursor:null},requestId:'cats'};
   if(path.includes('/brands'))return {data:{items:[],nextCursor:null},requestId:'brands'};
   if(path.includes('/products'))return {data:{items:[],nextCursor:null},requestId:'products'};
@@ -27,7 +28,8 @@ describe('A07 master catalog UI',()=>{
  it('renders inactive category and requires confirmation to activate',async()=>{
   const {write}=setup();
   await screen.findByText('Cement');
-  fireEvent.click(screen.getByRole('button',{name:'Activate'}));
+  fireEvent.click(screen.getByRole('button',{name:/Cement/}));
+  fireEvent.click(await screen.findByRole('button',{name:'Activate'}));
   expect(screen.getByRole('dialog',{name:'Confirm catalog change'})).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'Confirm'}));
   await waitFor(()=>expect(write).toHaveBeenCalledWith('PATCH',

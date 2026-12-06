@@ -1,7 +1,7 @@
 {
   "openapi": "3.0.3",
   "info": {
-    "title": "Buildto V2 API \u2014 Foundation",
+    "title": "Buildto V2 API — Foundation",
     "version": "0.24.0",
     "description": "Buildto V2.1 staging candidate: full modular construction materials marketplace, controlled COD/capture, GST and full-return credit notes, supplier ledger and payout reconciliation. Migration, auth and finance release gates remain mandatory. No automatic merchant refunds, payout bank transfers, bank-statement API reconciliation or production cutover is enabled. Private uploads, product images, owned projects/sites, supplier RFQ freight, content and encrypted device registration are additive capabilities; external execution remains gated."
   },
@@ -754,6 +754,49 @@
                 }
               }
             }
+          }
+        }
+      },
+      "get": {
+        "operationId": "adminCategorySetup",
+        "summary": "Read category setup",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "categoryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Category setup saved or read"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "CATALOG_APPROVE required"
+          },
+          "404": {
+            "description": "Category not found"
+          },
+          "409": {
+            "description": "Conflicting category or specification"
+          },
+          "422": {
+            "description": "Invalid parent, cycle, image or unit"
           }
         }
       }
@@ -13093,6 +13136,235 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v2/admin/catalog/categories/{categoryId}/units": {
+      "put": {
+        "operationId": "saveCategoryAllowedUnits",
+        "summary": "Replace active allowed units, retain archived rules",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "categoryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Category setup saved or read"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "CATALOG_APPROVE required"
+          },
+          "404": {
+            "description": "Category not found"
+          },
+          "409": {
+            "description": "Conflicting category or specification"
+          },
+          "422": {
+            "description": "Invalid parent, cycle, image or unit"
+          }
+        }
+      }
+    },
+    "/api/v2/admin/catalog/categories/{categoryId}/specifications/{key}": {
+      "put": {
+        "operationId": "saveCategoryAttributeDefinition",
+        "summary": "Create or update typed category specification",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "categoryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Category setup saved or read"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "CATALOG_APPROVE required"
+          },
+          "404": {
+            "description": "Category not found"
+          },
+          "409": {
+            "description": "Conflicting category or specification"
+          },
+          "422": {
+            "description": "Invalid parent, cycle, image or unit"
+          }
+        }
+      }
+    },
+    "/api/v2/admin/catalog/categories/{categoryId}/image": {
+      "get": {
+        "operationId": "adminCategoryImagePreview",
+        "summary": "Read authorized image preview",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "categoryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Category setup saved or read"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "CATALOG_APPROVE required"
+          },
+          "404": {
+            "description": "Category not found"
+          },
+          "409": {
+            "description": "Conflicting category or specification"
+          },
+          "422": {
+            "description": "Invalid parent, cycle, image or unit"
+          }
+        }
+      },
+      "post": {
+        "operationId": "uploadAdminCategoryImage",
+        "summary": "Upload approved category cover",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "categoryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Category setup saved or read"
+          },
+          "201": {
+            "description": "Approved category image stored"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "CATALOG_APPROVE required"
+          },
+          "404": {
+            "description": "Category not found"
+          },
+          "409": {
+            "description": "Conflicting category or specification"
+          },
+          "415": {
+            "description": "Unsupported image"
+          },
+          "422": {
+            "description": "Invalid parent, cycle, image or unit"
           }
         }
       }
