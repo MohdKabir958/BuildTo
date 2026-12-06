@@ -47,7 +47,7 @@ async function legacyCase(){
  await productRow().getByRole('button',{name:'Publish',exact:true}).click();await action('Confirm');await visible(productRow().getByText('Published',{exact:true}));
  await page.reload();await page.getByRole('tab',{name:'Products',exact:true}).click();await visible(productRow().getByText('Published',{exact:true}));
  await productRow().getByRole('button',{name:'Deactivate',exact:true}).click();await action('Confirm');await visible(productRow().getByText('Inactive',{exact:true}));
- assert.equal(await page.getByLabel('Product setup').count(),0);assert.deepEqual(unsupported,[]);
+ assert.equal(await page.getByLabel('Product setup').count(),0);assert.equal(await page.getByRole('tab',{name:'Gallery and photos'}).count(),0);assert.deepEqual(unsupported,[]);
  await page.screenshot({path:out+'/07-legacy-product-review.png',fullPage:true});console.log('PASS legacy product review publish/deactivate/reload and no advanced product setup.');
  await page.goto(url+'?role=finance');await visible(page.getByRole('alert').filter({hasText:'catalog approval permission'}));assert.equal(await page.getByRole('button',{name:'Create category',exact:true}).count(),0);
  await page.screenshot({path:out+'/04-legacy-denied.png',fullPage:true});
@@ -154,7 +154,32 @@ try{
   await page.screenshot({path:out+'/12-legacy-'+kind.toLowerCase()+'-description.png',fullPage:true});
   console.log('PASS listed legacy '+kind+' description-only PATCH and reload; specifications unchanged.');
  }
- await page.goto(url+'?role=finance');await visible(page.getByRole('alert').filter({hasText:'catalog approval permission'}));assert.equal(await page.getByRole('button',{name:'New category',exact:true}).count(),0);assert.equal(await page.getByLabel('Product setup').count(),0);
+ await page.getByRole('tab',{name:'Gallery and photos'}).click();
+ const gallery=page.getByRole('region',{name:'Product gallery'}),queue=page.getByRole('region',{name:'Photo review queue'});
+ await page.getByLabel('Gallery product').selectOption({label:'CI Listed cement 50 kg (CI-LOCKED-50)'});
+ await visible(gallery.getByText('No gallery photos.'));
+ const pending=await page.request.get('http://127.0.0.1:4174/api/v2/admin/catalog/photos',{headers});
+ const pendingItems=(await pending.json()).data.items;assert.equal(pendingItems.length,2);
+ const first=pendingItems[0].id,second=pendingItems[1].id;
+ const publicPhoto=id=>page.request.get('http://127.0.0.1:4174/api/v2/catalog/images/'+id);
+ assert.equal((await publicPhoto(first)).status(),404);
+ await queue.getByRole('button',{name:'Preview photo '+first}).click();await visible(page.getByAltText('Selected catalog photo'));
+ await queue.getByRole('button',{name:'Approve photo '+first}).click();await action('Confirm photo decision');await notice('Photo approved.');
+ assert.equal((await publicPhoto(first)).status(),200);
+ await queue.getByRole('button',{name:'Reject photo '+second}).click();await action('Confirm photo decision');await notice('Photo rejected.');assert.equal((await publicPhoto(second)).status(),404);
+ for(let i=0;i<2;i++){await page.getByLabel('Gallery photo file').setInputFiles({name:'gallery.png',mimeType:'image/png',buffer:png});await action('Upload gallery photo');await notice('Gallery photo uploaded.');}
+ await visible(gallery.getByText('3 / 12 photos'));
+ const galleryPath='http://127.0.0.1:4174/api/v2/admin/catalog/products/'+pendingItems[0].proposedProductId+'/gallery';
+ const readGallery=async()=>{const r=await page.request.get(galleryPath,{headers});assert.equal(r.status(),200);return (await r.json()).data.items.map(x=>x.imageId);};
+ const before=await readGallery();assert.equal(before.length,3);assert.equal(before[0],first);
+ await gallery.getByRole('button',{name:'Set cover photo 3'}).click();await action('Save gallery order');await notice('Gallery saved.');
+ const order=[before[2],before[0],before[1]];assert.deepEqual(await readGallery(),order);
+ await page.reload();await page.getByRole('tab',{name:'Gallery and photos'}).click();await page.getByLabel('Gallery product').selectOption({label:'CI Listed cement 50 kg (CI-LOCKED-50)'});await visible(gallery.getByText('3 / 12 photos'));
+ assert.deepEqual(await readGallery(),order);
+ await gallery.getByRole('button',{name:'Remove photo 2'}).click();await action('Save gallery order');await action('Confirm gallery save');await notice('Gallery saved.');
+ assert.deepEqual(await readGallery(),[order[0],order[2]]);assert.equal((await publicPhoto(first)).status(),404);
+ await page.screenshot({path:out+'/13-gallery-reloaded.png',fullPage:true});console.log('PASS Admin private preview, independent approval/rejection, 3 ordered photos, cover reorder, reload and detach.');
+ await page.goto(url+'?role=finance');await visible(page.getByRole('alert').filter({hasText:'catalog approval permission'}));assert.equal(await page.getByRole('button',{name:'New category',exact:true}).count(),0);assert.equal(await page.getByLabel('Product setup').count(),0);assert.equal(await page.getByRole('tab',{name:'Gallery and photos'}).count(),0);
  await page.screenshot({path:out+'/04-denied-finance.png',fullPage:true});console.log('PASS finance role denied by actual API.');
  }
 }catch(e){await page.screenshot({path:out+'/failure.png',fullPage:true}).catch(()=>{});throw e;}finally{await browser.close();}

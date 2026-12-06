@@ -21,6 +21,9 @@ async function main(){
   const product=await db.product.create({data:{code:'CI-LOCKED-50',name:'CI Listed cement 50 kg',categoryId:legacyCategory.id,familyId:family.id,optionKey:'50-kg',optionLabel:'50 kg',netWeightKg:'50',specification:{grade:'53'},active:true}});
   const supplier=await db.supplier.create({data:{slug:'ci-locked-supplier',legalName:'CI locked supplier',displayName:'CI locked supplier',approval:'APPROVED'}});
   await db.supplierListing.create({data:{supplierId:supplier.id,productId:product.id,sku:'CI-LOCKED-SKU',unitCode:'BAG',unitPrice:'350'}});
+  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aW4sAAAAASUVORK5CYII=','base64');
+  const uploader=await db.user.create({data:{clerkUserId:'user_ci_gallery_supplier',displayName:'Gallery supplier',status:'ACTIVE'}});
+  for(let i=0;i<2;i++)await db.catalogImage.create({data:{mimeType:'image/png',bytes:png,uploadedByUserId:uploader.id,uploadedBySupplierId:supplier.id,proposedProductId:product.id,reviewStatus:'DRAFT'}});
   // Real legacy state: define valid rules first, list the option, then evolve the category.
   for(const kind of ['INVALID','MISSING']){
    const category=await db.category.create({data:{slug:'ci-legacy-'+kind.toLowerCase(),name:'CI Legacy '+kind,active:true}});

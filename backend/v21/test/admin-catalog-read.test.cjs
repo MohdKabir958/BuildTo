@@ -148,3 +148,36 @@ test('T04/T05 master families, typed specifications, distinct options, listing l
  assert.equal((await db.product.findUniqueOrThrow({where:{id:p50.id}})).familyId,family.id);
  assert.equal((await send('patch','products/'+p50.id,{active:true})).body.error.code,'FAMILY_INACTIVE');
 });
+
+test('Admin gallery preserves order, privacy, ownership and stale-write protection',async()=>{
+ const catalog=await user('gallery-catalog'),finance=await user('gallery-finance');
+ await db.adminMembership.createMany({data:[{userId:catalog.id,role:'CATALOG',active:true},{userId:finance.id,role:'FINANCE',active:true}]});
+ const api=request(app({catalog:catalog.clerkUserId,finance:finance.clerkUserId})),tag=randomUUID().slice(0,8);
+ const category=await db.category.create({data:{slug:'gallery-'+tag,name:'Gallery materials',active:true}});
+ const product=await db.product.create({data:{code:'GALLERY-'+tag.toUpperCase(),name:'Gallery cement',categoryId:category.id,active:true}});
+ const other=await db.product.create({data:{code:'OTHER-GALLERY-'+tag.toUpperCase(),name:'Other gallery cement',categoryId:category.id,active:true}});
+ const path='/api/v2/admin/catalog/products/'+product.id+'/gallery';
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aW4sAAAAASUVORK5CYII=','base64');
+ const upload=(p=path,who='catalog')=>api.post(p).set('Authorization','Bearer '+who).set('Content-Type','image/png').send(png);
+ const save=(expectedImageIds,imageIds,who='catalog')=>api.put(path).set('Authorization','Bearer '+who).send({expectedImageIds,imageIds});
+ assert.equal((await get(api,path,'finance')).status,403);assert.equal((await upload(path,'finance')).status,403);
+ const a=await upload();assert.equal(a.status,201,JSON.stringify(a.body));const first=a.body.data.items[0].imageId;
+ const b=await upload();assert.equal(b.status,201);const second=b.body.data.items[1].imageId;
+ const third=await upload();assert.equal(third.status,201);const last=third.body.data.items[2].imageId;
+ const otherUpload=await upload('/api/v2/admin/catalog/products/'+other.id+'/gallery');assert.equal(otherUpload.status,201);const foreign=otherUpload.body.data.items[0].imageId;
+ const before=[first,second,last],after=[last,first,second];
+ assert.equal((await save(before,[first,first])).status,400);assert.equal((await save(before,[foreign])).status,422);assert.equal((await save(before,after,'finance')).status,403);
+ assert.equal((await save(before,after)).status,200);assert.equal((await save(before,[first])).status,409);
+ assert.deepEqual((await get(api,path,'catalog')).body.data.items.map(x=>x.imageId),after);
+ assert.equal((await db.product.findUniqueOrThrow({where:{id:product.id}})).imageUrl,'/api/v2/catalog/images/'+last);
+ assert.equal((await get(api,'/api/v2/admin/catalog/photos/'+first+'/preview','finance')).status,403);
+ assert.equal((await get(api,'/api/v2/admin/catalog/photos/'+first+'/preview','catalog')).status,200);
+ assert.equal((await save(after,[last,second])).status,200);assert.equal((await db.catalogImage.findUniqueOrThrow({where:{id:first}})).reviewStatus,'APPROVED');
+ assert.equal((await api.get('/api/v2/catalog/images/'+first)).status,404);
+ for(let i=0;i<10;i++)assert.equal((await upload()).status,201);
+ assert.equal((await upload()).body.error.code,'GALLERY_FULL');
+ const current=(await get(api,path,'catalog')).body.data.items.map(x=>x.imageId);
+ assert.equal(current.length,12);assert.equal((await save(current,[])).status,200);
+ assert.equal((await db.product.findUniqueOrThrow({where:{id:product.id}})).imageUrl,null);
+ assert.equal((await api.get('/api/v2/catalog/images/'+foreign)).status,200);
+});
