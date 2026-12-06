@@ -11,6 +11,55 @@ class SupplierDeliveryRepository {
   String _scope(String supplierId) =>
       '/api/v2/suppliers/${catalogId(supplierId)}/delivery';
 
+  String _availability(String supplierId, String kind) {
+    if (!['schedules', 'slas'].contains(kind)) {
+      throw ArgumentError('Unknown availability kind');
+    }
+    return '/api/v2/suppliers/${catalogId(supplierId)}/availability/$kind';
+  }
+
+  Future<bool> supportsAvailabilityRetry() async {
+    final data = (await client.get('/api/v2/system')).requireObject();
+    final capabilities = data['capabilities'];
+    return data['apiVersion'] == 'v2' &&
+        capabilities is List &&
+        capabilities.contains('availability.supplier-idempotency');
+  }
+
+  Future<Map<String, dynamic>> availability(
+      String supplierId, String kind, int page) async {
+    final response = await client
+        .get(_availability(supplierId, kind), query: {'page': page.toString()});
+    final data = catalogObject(response.data);
+    final rows = catalogList(data['items'], catalogObject,
+        (Map<String, dynamic> row) => catalogId(row['id']),
+        max: 50);
+    for (final row in rows) {
+      if (row['supplierId'] != supplierId ||
+          !['DRAFT', 'APPROVED', 'REJECTED'].contains(row['reviewStatus'])) {
+        throw const FormatException('Invalid availability record');
+      }
+    }
+    final next = data['nextPage'];
+    if (next != null && next != page + 1) {
+      throw const FormatException('Invalid availability page');
+    }
+    return {'items': rows, 'nextPage': next};
+  }
+
+  Future<void> submitAvailability(String supplierId, String kind,
+      Map<String, Object?> body, String key) async {
+    final row = catalogObject((await client.request(
+            'POST', _availability(supplierId, kind),
+            body: body, idempotencyKey: key))
+        .data);
+    catalogId(row['id']);
+    if (row['supplierId'] != supplierId ||
+        !['DRAFT', 'APPROVED', 'REJECTED'].contains(row['reviewStatus'])) {
+      throw const FormatException('Availability submission not confirmed');
+    }
+  }
+
   Future<List<SupplierCity>> cities() async {
     final result = await client.get('/api/v2/delivery/cities');
     return deliveryRows(

@@ -4,6 +4,7 @@ import {record,uuid,integer,quantity} from './catalog-validation';
 import {checkedQuantity} from './checkout-validation';
 import {requireAdminPermission,requireSupplierPermission} from './permissions';
 import {serializable} from './transaction';
+import {executeIdempotently} from './idempotency';
 import {activeCategoryIds,visibleProductWhere} from './catalog-visibility';
 type Tx=Prisma.TransactionClient;
 type Kind='schedules'|'slas';
@@ -46,9 +47,9 @@ async function offerRate(tx:Tx,supplierId:string,listingId:string,rateId:string,
  if(!coverage?.active)conflict('Active delivery coverage is required.');
  return {listing,rate};
 }
-export async function submitAvailability(db:PrismaClient,userId:string,supplierId:string,kind:string,input:unknown){
+export async function submitAvailability(db:PrismaClient,userId:string,supplierId:string,kind:string,input:unknown,key?:string){
  const k=kindValue(kind);
- return serializable(db,async tx=>{
+ const create=async(tx:Tx)=>{
   await manager(tx,userId,supplierId);
   const now=new Date();
   if(k==='schedules'){
@@ -68,6 +69,16 @@ export async function submitAvailability(db:PrismaClient,userId:string,supplierI
   const last=await tx.supplierOfferDeliverySla.findFirst({where:{listingId,rateId},orderBy:{revision:'desc'},select:{revision:true}});
   const row=await tx.supplierOfferDeliverySla.create({data:{supplierId,listingId,rateId,revision:(last?.revision??0)+1,saleUnitCode:listing.unitCode,packSize:listing.packSize,maxQuantity,dispatchMinMinutes,dispatchMaxMinutes,transitMinMinutes,transitMaxMinutes,validFrom,validUntil}});
   await audit(tx,userId,k,row.id,'AVAILABILITY_SUBMITTED','SUPPLIER_DELIVERY');return row;
+ };
+ if(key===undefined)return serializable(db,create);
+ const saved=await executeIdempotently(db,{actorId:userId,scope:'availability:'+k+':'+supplierId,requestKey:key,requestPayload:input,expiresAt:new Date(Date.now()+7*86400000),execute:async tx=>{
+  const row=await create(tx);return {result:row.id,resultRef:row.id,responseCode:201};
+ }});
+ return serializable(db,async tx=>{
+  await requireSupplierPermission(tx,userId,supplierId,'DELIVERY_MANAGE');
+  const row=k==='schedules'?await tx.supplierOperatingSchedule.findFirst({where:{id:saved.resultRef,supplierId}}):await tx.supplierOfferDeliverySla.findFirst({where:{id:saved.resultRef,supplierId}});
+  if(!row)return missing();
+  return row;
  });
 }
 export async function listAvailability(db:PrismaClient,userId:string,kind:string,supplierId?:string,page=0){
