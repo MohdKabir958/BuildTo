@@ -523,7 +523,20 @@ class _SupplierDeliveryViewState extends State<SupplierDeliveryView> {
               icon: Icons.add_location_alt_outlined,
               onPressed: cities.isEmpty ? null : () => unawaited(chooseArea()),
             ),
-          if (widget.canWrite) OutlinedButton.icon(onPressed: () => showModalBottomSheet<void>(context: context, useSafeArea: true, isScrollControlled: true, builder: (_) => FractionallySizedBox(heightFactor: .94, child: SupplierAvailabilityView(repository: widget.repository, supplierId: widget.supplierId, coverage: coverage))), icon: const Icon(Icons.schedule_outlined), label: const Text('Opening hours and delivery estimates')),
+          if (widget.canWrite)
+            OutlinedButton.icon(
+                onPressed: () => showModalBottomSheet<void>(
+                    context: context,
+                    useSafeArea: true,
+                    isScrollControlled: true,
+                    builder: (_) => FractionallySizedBox(
+                        heightFactor: .94,
+                        child: SupplierAvailabilityView(
+                            repository: widget.repository,
+                            supplierId: widget.supplierId,
+                            coverage: coverage))),
+                icon: const Icon(Icons.schedule_outlined),
+                label: const Text('Opening hours and delivery estimates')),
           const SizedBox(height: 22),
           const BuildToSectionHeading(
             title: 'Configured service areas',

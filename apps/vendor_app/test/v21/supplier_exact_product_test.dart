@@ -11,8 +11,21 @@ void main() {
     expect(catalogCategoryLabel(a, [a, b]), 'B / A');
   });
   test('physical options remain distinct and retain typed specification', () {
-    const a = CatalogProduct(id: 'a', code: 'C25', name: 'Cement', categoryId: 'child', categoryName: 'OPC', netWeightKg: '25', specification: {'grade': 53});
-    const b = CatalogProduct(id: 'b', code: 'C50', name: 'Cement', categoryId: 'child', categoryName: 'OPC', netWeightKg: '50');
+    const a = CatalogProduct(
+        id: 'a',
+        code: 'C25',
+        name: 'Cement',
+        categoryId: 'child',
+        categoryName: 'OPC',
+        netWeightKg: '25',
+        specification: {'grade': 53});
+    const b = CatalogProduct(
+        id: 'b',
+        code: 'C50',
+        name: 'Cement',
+        categoryId: 'child',
+        categoryName: 'OPC',
+        netWeightKg: '50');
     expect(a.exactLabel, contains('25 kg'));
     expect(b.exactLabel, contains('50 kg'));
     expect(a.exactLabel, isNot(b.exactLabel));
