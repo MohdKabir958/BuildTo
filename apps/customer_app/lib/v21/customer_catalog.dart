@@ -1265,7 +1265,8 @@ class _ProductPageState extends State<ProductPage> {
   Widget build(BuildContext context) {
     final scope = CustomerScope.of(context);
     final api = scope.api;
-    final productId = field(selected, 'id');
+    final requestedProduct = selected;
+    final productId = field(requestedProduct, 'id');
     return Scaffold(
       appBar: AppBar(title: const Text('Material details')),
       body: SafeArea(
@@ -1277,8 +1278,10 @@ class _ProductPageState extends State<ProductPage> {
               load: () async {
                 if (!await api.supports('catalog.exact-product-detail')) {
                   return {
-                    'product': selected,
-                    'options': {'items': [selected]},
+                    'product': requestedProduct,
+                    'options': {
+                      'items': [requestedProduct]
+                    },
                     'offers': {'items': await api.offers(productId)},
                     'legacy': true,
                   };
@@ -1413,16 +1416,16 @@ class _ProductDetailBody extends StatefulWidget {
 class _ProductDetailBodyState extends State<_ProductDetailBody> {
   late List<Data> options = [
     widget.product,
-    ...rows(widget.optionsPage)
-        .where((p) => p['id'] != widget.product['id']),
+    ...rows(widget.optionsPage).where((p) => p['id'] != widget.product['id']),
   ];
   late List<Data> offers = rows(widget.offersPage)
       .where((o) => o['productId'] == widget.product['id'])
       .toList();
   late String? optionCursor = widget.optionsPage['nextCursor']?.toString();
   late String? offerCursor = widget.offersPage['nextCursor']?.toString();
-  late String? selectedOffer =
-      offers.length == 1 && offerCursor == null ? field(offers.single, 'id') : null;
+  late String? selectedOffer = offers.length == 1 && offerCursor == null
+      ? field(offers.single, 'id')
+      : null;
 
   Future<void> moreOptions() async {
     final api = CustomerScope.of(context).api;
@@ -1533,7 +1536,8 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
                           child: Text(
                             entry.value is bool
                                 ? (entry.value == true ? 'Yes' : 'No')
-                                : '${entry.value} ${field(definitions[entry.key] ?? {}, 'unitLabel')}'.trim(),
+                                : '${entry.value} ${field(definitions[entry.key] ?? {}, 'unitLabel')}'
+                                    .trim(),
                             textAlign: TextAlign.right,
                           ),
                         ),
