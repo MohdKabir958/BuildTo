@@ -45,6 +45,12 @@ class CustomerFixture {
   final requests = <http.Request>[];
   final bool commissionBlocked;
   int version = 3;
+  bool failCategories = false;
+  List<Data> categories = [
+    {'id': id(3), 'name': 'Cement & concrete', 'popularOrder': 2},
+    {'id': id(5), 'name': 'Steel & TMT', 'popularOrder': 1},
+    {'id': id(13), 'name': 'Bricks & blocks'},
+  ];
   List<Data> cartItems = [];
   Data? rfq;
   final auth = FixtureIdentity();
@@ -137,11 +143,10 @@ class CustomerFixture {
     if (path == '/api/v2/me') {
       data = {'id': id(1), 'displayName': 'Kabir'};
     } else if (path == '/api/v2/catalog/categories') {
-      data = [
-        {'id': id(3), 'name': 'Cement & concrete'},
-        {'id': id(5), 'name': 'Steel & TMT'},
-        {'id': id(13), 'name': 'Bricks & blocks'},
-      ];
+      if (failCategories) {
+        return http.Response('{"error":{"message":"Try again"}}', 503);
+      }
+      data = categories;
     } else if (path == '/api/v2/catalog/products') {
       data = {'items': products, 'nextCursor': null};
     } else if (path == '/api/v2/catalog/suppliers') {
