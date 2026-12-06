@@ -45,6 +45,7 @@ class _CustomerHomeState extends State<CustomerHome> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.categoriesOnly) return const CustomerCategoryBrowser();
     final s = CustomerScope.of(context);
     return Center(
       child: ConstrainedBox(
@@ -386,6 +387,168 @@ String categoryDepartment(Data category) {
     'ready-mix-concrete' => 'Ready-mix concrete',
     _ => name,
   };
+}
+
+
+class CustomerCategoryBrowser extends StatefulWidget {
+  const CustomerCategoryBrowser({super.key});
+
+  @override
+  State<CustomerCategoryBrowser> createState() => _CustomerCategoryBrowserState();
+}
+
+class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
+  String? category;
+  String search = '';
+  final query = TextEditingController();
+
+  @override
+  void dispose() {
+    query.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scope = CustomerScope.of(context);
+    final api = scope.api;
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: TextField(
+            controller: query,
+            textInputAction: TextInputAction.search,
+            onSubmitted: (value) => setState(() => search = value.trim()),
+            decoration: InputDecoration(
+              hintText: 'Search materials',
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: IconButton(
+                tooltip: 'Clear search',
+                onPressed: () {
+                  query.clear();
+                  setState(() => search = '');
+                },
+                icon: const Icon(Icons.close),
+              ),
+            ),
+          ),
+        ),
+        Expanded(
+          child: RemotePage<List<Data>>(
+            key: ValueKey(scope.epoch),
+            load: api.categories,
+            builder: (categories, reload) {
+              final active = categories.any((c) => c['id'] == category)
+                  ? category
+                  : null;
+              final valid = categories
+                  .where((c) => field(c, 'id').isNotEmpty)
+                  .toList();
+              final ordered = <Data>[];
+              final seen = <String>{};
+              void addChildren(String? parent) {
+                for (final c in valid.where((c) => c['parentId'] == parent)) {
+                  if (!seen.add(field(c, 'id'))) continue;
+                  ordered.add(c);
+                  addChildren(field(c, 'id'));
+                }
+              }
+
+              addChildren(null);
+              for (final c in valid) {
+                if (seen.add(field(c, 'id'))) ordered.add(c);
+              }
+
+              Widget categoryTile(String? id, String name, IconData icon) {
+                final selected = active == id;
+                return Semantics(
+                  selected: selected,
+                  button: true,
+                  child: Material(
+                    color: selected ? const Color(0xFFFFF3EA) : paper,
+                    child: InkWell(
+                      key: ValueKey('category-rail-${id ?? 'all'}'),
+                      onTap: () => setState(() => category = id),
+                      child: Padding(
+                        padding: const EdgeInsets.all(10),
+                        child: Column(
+                          children: [
+                            Icon(icon, color: selected ? accent : ink),
+                            const SizedBox(height: 5),
+                            Text(
+                              name,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: selected
+                                    ? FontWeight.w800
+                                    : FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              }
+
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    width: 104,
+                    child: ListView(
+                      key: const Key('customer-category-rail'),
+                      children: [
+                        categoryTile(null, 'All materials', Icons.category),
+                        for (final c in ordered)
+                          categoryTile(
+                            field(c, 'id'),
+                            field(c, 'name'),
+                            materialIcon(field(c, 'name')),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const VerticalDivider(width: 1),
+                  Expanded(
+                    child: RemotePage<Data>(
+                      key: ValueKey('${scope.epoch}|$active|$search'),
+                      load: () => api.products(
+                        category: active,
+                        search: search,
+                      ),
+                      builder: (page, reload) => ListView(
+                        key: const Key('customer-category-products'),
+                        padding: const EdgeInsets.all(12),
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        children: [
+                          ProductGrid(
+                            products: rows(page),
+                            empty: 'No materials match this search.',
+                          ),
+                          if (page['nextCursor'] != null)
+                            OutlinedButton(
+                              onPressed: () => push(
+                                context,
+                                CatalogPage(category: active, search: search),
+                              ),
+                              child: const Text('See more materials'),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 class CategoryGrid extends StatelessWidget {
