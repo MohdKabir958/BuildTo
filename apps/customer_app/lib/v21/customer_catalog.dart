@@ -1715,9 +1715,23 @@ class _OfferCardState extends State<OfferCard> {
                       ),
                       icon: const Icon(Icons.remove, size: 18),
                     ),
-                    Text(
-                      quantity,
-                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    TextButton(
+                      onPressed: () async {
+                        final value = await showModalBottomSheet<String>(
+                          context: context,
+                          showDragHandle: true,
+                          isScrollControlled: true,
+                          builder: (_) => QuantitySheet({
+                            ...o,
+                            'quantity': quantity,
+                            'displayName': field(o, 'productName', 'Material'),
+                          }),
+                        );
+                        if (mounted && value != null) {
+                          setState(() => quantity = value);
+                        }
+                      },
+                      child: Text(quantity),
                     ),
                     IconButton(
                       tooltip: 'Increase quantity',
@@ -1738,10 +1752,40 @@ class _OfferCardState extends State<OfferCard> {
               ActionButton('Add to cart', () async {
                 if (!s.signedIn) await s.signIn();
                 if (!s.signedIn) return;
+                final selectedQuantity = quantity;
                 final cart = await s.api.cart();
+                if (!context.mounted) return;
+                final listingId = field(o, 'id');
+                final existing = rows(cart).where(
+                  (item) => item['listingId'] == listingId,
+                );
+                if (existing.isNotEmpty) {
+                  final confirm = await showDialog<bool>(
+                    context: context,
+                    builder: (c) => AlertDialog(
+                      title: const Text('Update cart quantity?'),
+                      content: Text(
+                        'You already have ${field(existing.first, 'quantity')} '
+                        '${field(o, 'unitCode')} in your cart. Change the total '
+                        'to $selectedQuantity?',
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(c, false),
+                          child: const Text('Cancel'),
+                        ),
+                        FilledButton(
+                          onPressed: () => Navigator.pop(c, true),
+                          child: const Text('Update quantity'),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (confirm != true || !context.mounted) return;
+                }
                 await s.api.setLine(
-                  field(o, 'id'),
-                  quantity,
+                  listingId,
+                  selectedQuantity,
                   cart['version'] as int,
                 );
                 if (context.mounted) {

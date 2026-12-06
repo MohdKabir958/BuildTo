@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'customer_api.dart';
 import 'customer_design.dart';
@@ -92,7 +91,7 @@ class _CartContentsState extends State<_CartContents> {
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (_) => _QuantitySheet(item),
+      builder: (_) => QuantitySheet(item),
     );
     if (mounted &&
         quantity != null &&
@@ -415,15 +414,15 @@ class _CartItem extends StatelessWidget {
   }
 }
 
-class _QuantitySheet extends StatefulWidget {
-  const _QuantitySheet(this.item);
+class QuantitySheet extends StatefulWidget {
+  const QuantitySheet(this.item);
   final Data item;
 
   @override
-  State<_QuantitySheet> createState() => _QuantitySheetState();
+  State<QuantitySheet> createState() => _QuantitySheetState();
 }
 
-class _QuantitySheetState extends State<_QuantitySheet> {
+class _QuantitySheetState extends State<QuantitySheet> {
   final form = GlobalKey<FormState>();
   late final controller = TextEditingController(
     text: field(widget.item, 'quantity'),
@@ -741,17 +740,12 @@ class _CheckoutPageState extends State<CheckoutPage> {
                         if (!context.mounted || requestedKey != previewKey) {
                           return;
                         }
-                        if (!kReleaseMode &&
-                            s.api.origin.origin ==
-                                'https://buildto-v21-staging.onrender.com' &&
-                            problem.code ==
-                                'COMMISSION_POLICY_NOT_CONFIGURED') {
-                          await Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => const _DemoOrderPage(),
-                            ),
+                        if (problem.code ==
+                            'COMMISSION_POLICY_NOT_CONFIGURED') {
+                          setState(() => quote = null);
+                          throw const CustomerProblem(
+                            'Checkout is temporarily unavailable. Your cart is saved.',
                           );
-                          return;
                         }
                         rethrow;
                       }
@@ -840,58 +834,3 @@ class _CheckoutPageState extends State<CheckoutPage> {
   }
 }
 
-class _DemoOrderPage extends StatelessWidget {
-  const _DemoOrderPage();
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Order preview')),
-        body: SafeArea(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(22),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 460),
-                child: Panel(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const CircleAvatar(
-                        radius: 38,
-                        backgroundColor: Color(0xFFEAF2EE),
-                        child:
-                            Icon(Icons.check_rounded, color: green, size: 40),
-                      ),
-                      const SizedBox(height: 20),
-                      const Text(
-                        'STAGING PREVIEW',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                            color: green, fontWeight: FontWeight.w800),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Order placed',
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.headlineMedium,
-                      ),
-                      const SizedBox(height: 10),
-                      const Text(
-                        'This is a demo confirmation. Your cart is still saved. No real order or payment was created.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: muted),
-                      ),
-                      const SizedBox(height: 24),
-                      FilledButton(
-                        onPressed: () => Navigator.of(context).pop(),
-                        child: const Text('Back'),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-}
