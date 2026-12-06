@@ -1,0 +1,45 @@
+name: Splyzo exact Dart formatter diagnostic
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/splyzo-format-diagnostic.yml'
+permissions:
+  contents: read
+jobs:
+  formatter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.9'
+          channel: stable
+          cache: true
+      - name: Extract formatter-only changes from the two existing PR heads
+        shell: bash
+        run: |
+          set -euo pipefail
+          for sha in bfc6de83fee58d587ae7f34e2477c349e167b070 f22f2e580b7386a6fe69bdd05ad3ca17cd360b2e; do
+            checkout="$RUNNER_TEMP/splyzo-$sha"
+            git worktree add --detach "$checkout" "$sha"
+            (
+              cd "$checkout/apps/vendor_app"
+              flutter pub get --enforce-lockfile
+              dart format lib/v21 test/v21
+            )
+            if [ "$sha" = "f22f2e580b7386a6fe69bdd05ad3ca17cd360b2e" ]; then
+              (
+                cd "$checkout/apps/customer_app"
+                flutter pub get --enforce-lockfile
+                dart format lib/v21/customer_rfq.dart
+              )
+            fi
+            git -C "$checkout" diff --no-ext-diff -- apps/vendor_app/lib/v21 apps/vendor_app/test/v21 apps/customer_app/lib/v21/customer_rfq.dart > "$RUNNER_TEMP/formatter-$sha.patch"
+            echo "FORMAT_BEGIN $sha"
+            base64 -w 120 "$RUNNER_TEMP/formatter-$sha.patch" | sed 's/^/FORMAT_DATA /'
+            echo "FORMAT_END $sha"
+            git worktree remove --force "$checkout"
+          done
