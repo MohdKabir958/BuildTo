@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../api/supplier_v21_api.dart';
 import '../catalog/supplier_catalog_models.dart';
+import '../catalog/supplier_catalog_repository.dart';
 import '../design/buildto_components.dart';
 import '../design/buildto_theme.dart';
 import '../delivery/supplier_delivery_models.dart';
@@ -471,6 +472,47 @@ class _QuoteEditorState extends State<_QuoteEditor> {
     }
   }
 
+  List<CatalogListing> availableOffers = [];
+  final selectedOffers = <String, String?>{};
+  bool offersLoading = true;
+  String? offersError;
+
+  Future<void> loadOffers() async {
+    setState(() {
+      offersLoading = true;
+      offersError = null;
+    });
+    try {
+      final offers = await SupplierCatalogRepository(widget.repository.client)
+          .listings(widget.supplierId);
+      if (!mounted) return;
+      setState(() {
+        availableOffers = offers
+            .where((x) => x.active && x.status == CatalogListingStatus.approved)
+            .toList();
+        for (final item in widget.request.items) {
+          if (!matchingOffers(item)
+              .any((x) => x.id == selectedOffers[item.id])) {
+            selectedOffers[item.id] = null;
+          }
+        }
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() => offersError = 'Could not verify approved offers.');
+      }
+    } finally {
+      if (mounted) setState(() => offersLoading = false);
+    }
+  }
+
+  List<CatalogListing> matchingOffers(SupplierRfqItem item) =>
+      availableOffers
+          .where((x) =>
+              x.unitCode == item.unitCode &&
+              (item.productId == null || x.productId == item.productId))
+          .toList();
+
   late final String intent = supplierQuoteIntent();
   bool saving = false;
   bool outcomeUncertain = false;
@@ -484,6 +526,10 @@ class _QuoteEditorState extends State<_QuoteEditor> {
       for (final line in widget.latest?.lines ?? <SupplierQuoteLine>[])
         line.rfqItemId: line,
     };
+    for (final item in widget.request.items) {
+      selectedOffers[item.id] = last[item.id]?.listingId;
+    }
+    unawaited(loadOffers());
     prices = widget.request.items
         .map((item) => TextEditingController(
               text: last[item.id]?.unitPrice ?? '',
@@ -518,7 +564,7 @@ class _QuoteEditorState extends State<_QuoteEditor> {
   }
 
   Future<void> submit() async {
-    if (saving || outcomeUncertain) return;
+    if (saving || outcomeUncertain || offersLoading) return;
     setState(() {
       saving = true;
       error = null;
@@ -532,6 +578,7 @@ class _QuoteEditorState extends State<_QuoteEditor> {
         catalogPrice(price);
         lines.add(SupplierQuoteLineInput(
           rfqItemId: item.id,
+          listingId: selectedOffers[item.id],
           quantity: item.quantity,
           unitCode: item.unitCode,
           unitPrice: price,
@@ -606,6 +653,13 @@ class _QuoteEditorState extends State<_QuoteEditor> {
           const Divider(height: 24),
           Expanded(
               child: ListView(children: [
+            if (offersLoading) const LinearProgressIndicator(),
+            if (offersError != null)
+              TextButton(
+                  onPressed: saving ? null : () => unawaited(loadOffers()),
+                  child: Text('$offersError Retry')),
+            const Text(
+                'Link each material to an approved exact offer before customer checkout. Unlinked quotations remain provisional until revised.'),
             for (var i = 0; i < widget.request.items.length; i++)
               BuildToCard(
                   child: Column(
@@ -617,6 +671,25 @@ class _QuoteEditorState extends State<_QuoteEditor> {
                   Text(
                       '${widget.request.items[i].quantity} ${widget.request.items[i].unitCode}'),
                   const SizedBox(height: 12),
+                  DropdownButton<String>(
+                    isExpanded: true,
+                    value: selectedOffers[widget.request.items[i].id],
+                    hint: const Text('No approved offer linked (provisional)'),
+                    items: [
+                      const DropdownMenuItem<String>(
+                          value: null, child: Text('Provisional / not linked')),
+                      for (final offer in matchingOffers(widget.request.items[i]))
+                        DropdownMenuItem(
+                            value: offer.id,
+                            child: Text(
+                                '${offer.productName ?? offer.sku} · ${offer.sku} · ${offer.unitCode}',
+                                overflow: TextOverflow.ellipsis)),
+                    ],
+                    onChanged: saving || offersLoading || offersError != null
+                        ? null
+                        : (v) => setState(() =>
+                            selectedOffers[widget.request.items[i].id] = v),
+                  ),
                   TextField(
                     controller: prices[i],
                     keyboardType:

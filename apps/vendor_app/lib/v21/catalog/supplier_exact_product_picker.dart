@@ -51,8 +51,9 @@ class _SupplierExactProductPickerState
       final result = await widget.repository.products(
           search: search.text, categoryId: widget.categoryId, cursor: prior);
       if (!mounted || ticket != generation) return;
-      if (prior != null && result.nextCursor == prior)
+      if (prior != null && result.nextCursor == prior) {
         throw const FormatException('Repeated cursor');
+      }
       setState(() {
         rows = [
           ...rows,
@@ -61,8 +62,9 @@ class _SupplierExactProductPickerState
         cursor = result.nextCursor;
       });
     } catch (_) {
-      if (mounted && ticket == generation)
+      if (mounted && ticket == generation) {
         setState(() => error = 'Could not load approved products. Retry.');
+      }
     } finally {
       if (mounted && ticket == generation) setState(() => loading = false);
     }

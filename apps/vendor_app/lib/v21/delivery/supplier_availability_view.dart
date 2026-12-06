@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 import 'package:flutter/material.dart';
 import '../api/supplier_v21_api.dart';
 import '../catalog/supplier_catalog_models.dart';
@@ -13,8 +14,9 @@ List<List<int>> parseOpeningWindows(String input) {
     final match = RegExp(r'^(\d{2}):(\d{2})$').firstMatch(s.trim());
     if (match == null) throw const FormatException('Use HH:mm');
     final h = int.parse(match[1]!), m = int.parse(match[2]!);
-    if (m > 59 || h > 24 || h == 24 && (!end || m != 0))
+    if (m > 59 || h > 24 || h == 24 && (!end || m != 0)) {
       throw const FormatException('Invalid time');
+    }
     return h * 60 + m;
   }
 
@@ -24,8 +26,9 @@ List<List<int>> parseOpeningWindows(String input) {
     final a = time(pair[0]), b = time(pair[1], end: true);
     if (a >= b ||
         result.isNotEmpty && a < result.last[1] ||
-        result.length >= 12)
+        result.length >= 12) {
       throw const FormatException('Invalid or overlapping windows');
+    }
     result.add([a, b]);
   }
   return result;
@@ -41,8 +44,9 @@ Map<String, List<List<int>>> parseHolidayClosures(String input) {
         parsed == null ||
         parsed.toIso8601String().substring(0, 10) != date ||
         result.containsKey(date) ||
-        result.length >= 366)
+        result.length >= 366) {
       throw const FormatException('Use distinct YYYY-MM-DD closure dates');
+    }
     result[date] = [];
   }
   return result;
@@ -78,6 +82,9 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
   int? nextPage;
   int generation = 0;
   bool loading = true, busy = false, uncertain = false;
+  String? pendingKey;
+  Map<String, Object?>? pendingBody;
+
   @override
   void initState() {
     super.initState();
@@ -132,8 +139,9 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
             .toList();
       });
     } catch (_) {
-      if (mounted && ticket == generation)
+      if (mounted && ticket == generation) {
         setState(() => error = 'Could not verify availability revisions.');
+      }
     } finally {
       if (mounted && ticket == generation) setState(() => loading = false);
     }
@@ -142,8 +150,9 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
   String utc(DateTime value) => value.toUtc().toIso8601String();
   int minutes(TextEditingController c) {
     final value = int.tryParse(c.text.trim());
-    if (value == null || value < 0 || value > 43200)
+    if (value == null || value < 0 || value > 43200) {
       throw const FormatException('Invalid minutes');
+    }
     return value;
   }
 
@@ -189,7 +198,9 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
             !until!.isAfter(DateTime.now()) ||
             dx < dm ||
             tx < tm ||
-            dx + tx == 0) throw const FormatException('Invalid delivery range');
+            dx + tx == 0) {
+          throw const FormatException('Invalid delivery range');
+        }
         body = {
           'listingId': listing,
           'rateId': rate,
@@ -222,15 +233,29 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
                       child: const Text('Submit'))
                 ]));
     if (!mounted || ok != true || busy) return;
+    final random = Random.secure();
+    pendingKey = 'availability-${List.generate(24, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join()}';
+    pendingBody = body;
+    await submitPending();
+  }
+
+  Future<void> submitPending() async {
+    if (busy || pendingBody == null || pendingKey == null) return;
     setState(() {
       busy = true;
       error = null;
       notice = null;
     });
     try {
-      await widget.repository.submitAvailability(widget.supplierId, kind, body);
+      await widget.repository.submitAvailability(
+          widget.supplierId, kind, pendingBody!, pendingKey!);
       if (!mounted) return;
-      setState(() => notice = 'Revision submitted for approval.');
+      setState(() {
+        pendingBody = null;
+        pendingKey = null;
+        uncertain = false;
+        notice = 'Revision submitted for approval.';
+      });
       await load();
     } on SupplierV21Exception catch (e) {
       if (!mounted) return;
@@ -245,17 +270,22 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
       ].contains(e.problem);
       setState(() {
         uncertain = !rejected;
+        if (rejected) {
+          pendingBody = null;
+          pendingKey = null;
+        }
         error = rejected
             ? 'Revision rejected (${e.code ?? e.problem.name}). Correct the input or access and retry.'
-            : 'Submission not confirmed. Refresh review history before retrying.';
+            : 'Submission not confirmed. Retry the same revision safely.';
       });
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           uncertain = true;
           error =
-              'Submission not confirmed. Refresh review history before retrying.';
+              'Submission not confirmed. Retry the same revision safely.';
         });
+      }
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -320,7 +350,7 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
         ] else ...[
           DropdownButtonFormField<String>(
               isExpanded: true,
-              value: listings.any((x) => x.id == listing) ? listing : null,
+              initialValue: listings.any((x) => x.id == listing) ? listing : null,
               decoration: const InputDecoration(labelText: 'Approved offer'),
               items: [
                 for (final x in listings)
@@ -332,7 +362,7 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
               onChanged: busy ? null : (v) => setState(() => listing = v)),
           DropdownButtonFormField<String>(
               isExpanded: true,
-              value: widget.coverage
+              initialValue: widget.coverage
                       .where((x) => x.active)
                       .expand((x) => x.rates)
                       .any((x) => x.id == rate)
@@ -373,29 +403,10 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
           onPressed: busy || loading ? null : () => unawaited(load()),
           child: const Text('Refresh review history'),
         ),
-        if (uncertain && !loading && !busy && error == null)
+        if (uncertain)
           OutlinedButton(
-            onPressed: () async {
-              final confirmed = await showDialog<bool>(
-                context: context,
-                builder: (d) => AlertDialog(
-                  title: const Text('Retry revision?'),
-                  content: const Text(
-                      'Check the refreshed history first. Continue only if your previous revision was not submitted.'),
-                  actions: [
-                    TextButton(
-                        onPressed: () => Navigator.pop(d, false),
-                        child: const Text('Cancel')),
-                    FilledButton(
-                        onPressed: () => Navigator.pop(d, true),
-                        child: const Text('I checked the history')),
-                  ],
-                ),
-              );
-              if (mounted && confirmed == true)
-                setState(() => uncertain = false);
-            },
-            child: const Text('Confirm previous revision absent'),
+            onPressed: busy || loading ? null : () => unawaited(submitPending()),
+            child: const Text('Retry same revision'),
           ),
         if (loading || busy) const LinearProgressIndicator(),
         if (!loading && rows.isEmpty) const Text('No revisions recorded.'),

@@ -84,3 +84,12 @@ test('admin availability pages expose names, status history and exact delivery t
  const slas=await req('get',root+'slas?status=APPROVED','admin');assert.equal(slas.status,200);const row=slas.body.data.items.find(x=>x.listingId===f.listing.id);assert(row);assert.equal(row.listing.sku,f.listing.sku);assert.equal(row.rate.area.name,'Area');assert.equal(row.maxQuantity,'3');
  assert.equal((await req('get',root+'schedules?status=BAD','admin')).status,400);assert.equal((await req('get',root+'schedules?cursor=bad','admin')).status,400);assert.equal((await req('get',root+'slas','supplier')).status,403);
 });
+
+test('availability timeout retry reuses the exact revision and rejects changed payload',async()=>{
+ const key=k(),path=sp('schedules');
+ const first=await req('post',path,'supplier',hours).set('Idempotency-Key',key);assert.equal(first.status,201,JSON.stringify(first.body));
+ const again=await req('post',path,'supplier',hours).set('Idempotency-Key',key);assert.equal(again.status,201,JSON.stringify(again.body));assert.equal(again.body.data.id,first.body.data.id);
+ const changed=await req('post',path,'supplier',{...hours,exceptions:{}}).set('Idempotency-Key',key);assert.equal(changed.status,409);
+ const reviewed=await req('patch',ad('schedules',first.body.data.id),'admin',{decision:'REJECTED'});assert.equal(reviewed.status,200);
+ const replay=await req('post',path,'supplier',hours).set('Idempotency-Key',key);assert.equal(replay.status,201);assert.equal(replay.body.data.id,first.body.data.id);assert.equal(replay.body.data.reviewStatus,'REJECTED');
+});

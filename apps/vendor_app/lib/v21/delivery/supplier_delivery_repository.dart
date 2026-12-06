@@ -12,8 +12,9 @@ class SupplierDeliveryRepository {
       '/api/v2/suppliers/${catalogId(supplierId)}/delivery';
 
   String _availability(String supplierId, String kind) {
-    if (!['schedules', 'slas'].contains(kind))
+    if (!['schedules', 'slas'].contains(kind)) {
       throw ArgumentError('Unknown availability kind');
+    }
     return '/api/v2/suppliers/${catalogId(supplierId)}/availability/$kind';
   }
 
@@ -27,23 +28,28 @@ class SupplierDeliveryRepository {
         max: 50);
     for (final row in rows) {
       if (row['supplierId'] != supplierId ||
-          !['DRAFT', 'APPROVED', 'REJECTED'].contains(row['reviewStatus']))
+          !['DRAFT', 'APPROVED', 'REJECTED'].contains(row['reviewStatus'])) {
         throw const FormatException('Invalid availability record');
+      }
     }
     final next = data['nextPage'];
-    if (next != null && next != page + 1)
+    if (next != null && next != page + 1) {
       throw const FormatException('Invalid availability page');
+    }
     return {'items': rows, 'nextPage': next};
   }
 
-  Future<void> submitAvailability(
-      String supplierId, String kind, Map<String, Object?> body) async {
-    final row = catalogObject((await client
-            .request('POST', _availability(supplierId, kind), body: body))
+  Future<void> submitAvailability(String supplierId, String kind,
+      Map<String, Object?> body, String key) async {
+    final row = catalogObject((await client.request(
+            'POST', _availability(supplierId, kind),
+            body: body, idempotencyKey: key))
         .data);
     catalogId(row['id']);
-    if (row['supplierId'] != supplierId || row['reviewStatus'] != 'DRAFT')
+    if (row['supplierId'] != supplierId ||
+        !['DRAFT', 'APPROVED', 'REJECTED'].contains(row['reviewStatus'])) {
       throw const FormatException('Availability submission not confirmed');
+    }
   }
 
   Future<List<SupplierCity>> cities() async {

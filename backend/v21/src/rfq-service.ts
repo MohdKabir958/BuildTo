@@ -1,4 +1,5 @@
 import {rfqFreightSnapshot} from './freight';
+import {cancelUnpaid} from './order-service';
 import {randomUUID} from 'node:crypto';
 import {Prisma,PrismaClient} from '../../generated/buildto-v21';
 import {ApiError} from './errors';
@@ -114,6 +115,22 @@ export async function openCustomerRfq(db:PrismaClient,userId:string,rfqId:string
  uuid(rfqId,'rfqId');
  return serializable(db,async tx=>{
   const r=await lockedRfq(tx,rfqId,userId);
+  if(r.status==='AWARDED'){
+   const accepted=await tx.supplierQuote.findFirst({where:{rfqId,status:'ACCEPTED',lines:{some:{listingId:null}}},select:{id:true}});
+   if(!accepted)throw new ApiError(409,'INVALID_RFQ_STATE','Only an unlinked awarded quotation can be reopened.');
+   await tx.$queryRaw`SELECT id FROM "SupplierQuote" WHERE id=${accepted.id}::uuid FOR UPDATE`;
+   const orders=await tx.supplierOrder.findMany({where:{sourceQuoteId:accepted.id},select:{purchaseOrder:{select:{id:true,status:true,payments:{select:{status:true}}}}}});
+   for(const {purchaseOrder:o} of orders){
+    if(o.payments.some(p=>!['FAILED','CANCELLED'].includes(p.status))||!['PLACED','CANCELLED'].includes(o.status))
+     throw new ApiError(409,'PAYMENT_IN_PROGRESS','A funded or active payment must be reconciled before reopening this quotation.');
+    if(o.status==='PLACED')await cancelUnpaid(tx,o.id,userId,false);
+   }
+   await tx.supplierQuote.update({where:{id:accepted.id},data:{status:'REVISED'}});
+   // Preserve original awarded terms and payment history; a new quote must be awarded explicitly.
+   await tx.rfq.update({where:{id:rfqId},data:{status:'OPEN',responseDueAt:null}});
+   await event(tx,rfqId,userId,'RFQ_REOPENED_FOR_STOCKED_REVISION');
+   return {id:rfqId,status:'OPEN'};
+  }
   if(r.status!=='DRAFT')throw new ApiError(409,'INVALID_RFQ_STATE','Only drafts can be opened.');
   if(r.responseDueAt&&r.responseDueAt.getTime()<=Date.now())
    throw new ApiError(409,'RFQ_DEADLINE_PASSED','Select a future response deadline.');
@@ -210,7 +227,7 @@ export async function submitSupplierQuote(db:PrismaClient,userId:string,supplier
   const total=boundedPaise(subtotal+taxes+deliveryPaise);
   const previous=await tx.supplierQuote.findFirst({where:{rfqId,supplierId},
    orderBy:{version:'desc'},select:{id:true,quoteNumber:true,version:true,status:true}});
-  if(previous&&!['SUBMITTED','REVISED','WITHDRAWN'].includes(previous.status))
+  if(previous&&!['SUBMITTED','REVISED','WITHDRAWN','REJECTED'].includes(previous.status))
    throw new ApiError(409,'QUOTE_LOCKED','Quote can no longer be revised.');
   const version=previous?previous.version+1:1;
   if(version>50)throw new ApiError(409,'QUOTE_VERSION_LIMIT','Too many quote revisions.');
@@ -260,8 +277,9 @@ export async function acceptCustomerQuote(db:PrismaClient,userId:string,rfqId:st
   const r=await lockedRfq(tx,rfqId,userId);
   if(r.status!=='OPEN')throw new ApiError(409,'RFQ_NOT_OPEN','RFQ is not open for award.');
   const quote=await tx.supplierQuote.findFirst({where:{id:quoteId,rfqId,status:'SUBMITTED'},
-   select:{id:true,supplierId:true,validUntil:true}});
+   select:{id:true,supplierId:true,validUntil:true,lines:{select:{listingId:true}}}});
   if(!quote)throw new ApiError(404,'NOT_FOUND','Submitted quote not found.');
+  if(!quote.lines.length||quote.lines.some(line=>!line.listingId))throw new ApiError(409,'QUOTE_NEEDS_STOCKED_OFFER','Ask the supplier to link every material to an approved offer before accepting the quotation.');
   if(quote.validUntil&&quote.validUntil.getTime()<=Date.now())
    throw new ApiError(409,'QUOTE_EXPIRED','Quote validity has passed.');
   const supplier=await tx.supplier.findUnique({where:{id:quote.supplierId},

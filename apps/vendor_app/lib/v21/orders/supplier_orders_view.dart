@@ -103,7 +103,9 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
     if (deciding ||
         !widget.canFulfill ||
         !order.pending ||
-        order.canAccept == false) return;
+        order.canAccept == false) {
+      return;
+    }
     setState(() => deciding = true);
     try {
       final yes = await showDialog<bool>(
@@ -141,7 +143,9 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
     if (deciding ||
         !widget.canFulfill ||
         !order.pending ||
-        order.canRejectUnpaid == false) return;
+        order.canRejectUnpaid == false) {
+      return;
+    }
     setState(() => deciding = true);
     try {
       final reason = TextEditingController();

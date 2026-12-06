@@ -233,7 +233,7 @@ test('accepted listing-backed RFQ converts its negotiated price into one unpaid 
  assert.equal((await send('post','/api/v2/orders/'+store.rfqOrderId+'/cancel','customer',{})).status,200);
  assert.equal((await db.inventoryReservation.findUniqueOrThrow({where:{id:holds[0].id}})).state,'RELEASED');
 });
-test('accepted bespoke RFQ is provisional and never invents warehouse stock',async()=>{
+test('bespoke quotation requires stocked revision before award and can proceed after linking',async()=>{
  const created=await send('post','/api/v2/rfqs','customer',{
   siteSnapshot:{city:'Hyderabad',postalCode:'500001'},
   items:[{description:'Custom graded aggregate',quantity:'1.000',unitCode:'BAG'}]
@@ -246,17 +246,25 @@ test('accepted bespoke RFQ is provisional and never invents warehouse stock',asy
   'secondSupplier',{deliveryPaise:'500',
    lines:[{rfqItemId,quantity:'1.000',unitCode:'BAG',unitPrice:'99.0000',taxRateBps:0}]},hdr());
  assert.equal(submitted.status,201,JSON.stringify(submitted.body));
- assert.equal((await send('post','/api/v2/rfqs/'+rfqId+'/quotes/'+submitted.body.data.id+'/award','customer',{})).status,200);
- const order=await send('post','/api/v2/rfqs/'+rfqId+'/quotes/'+submitted.body.data.id+'/order',
-  'customer',{clientRequestId:'bespoke_'+id(),addressId:store.rfqAddress.id},hdr());
- assert.equal(order.status,201,JSON.stringify(order.body));
- assert.equal(order.body.data.totalPaise,'10400');
- assert.equal(order.body.data.reservationExpiresAt,null);
- const item=await db.supplierOrderItem.findFirstOrThrow({where:{
-  supplierOrder:{purchaseOrderId:order.body.data.id}
- }});
- assert.equal(item.listingId,null);
- assert.equal(await db.inventoryReservation.count({where:{orderItemId:item.id}}),0);
+ const quoteId=submitted.body.data.id,base='/api/v2/rfqs/'+rfqId,award=base+'/quotes/'+quoteId+'/award';
+ const blocked=await send('post',award,'customer',{});assert.equal(blocked.status,409,JSON.stringify(blocked.body));assert.equal(blocked.body.error.code,'QUOTE_NEEDS_STOCKED_OFFER');
+ // Reproduce a legacy award created before the new protection, without changing its quote lines.
+ await db.supplierQuote.update({where:{id:quoteId},data:{status:'ACCEPTED',acceptedAt:new Date(),acceptedById:store.customer.id}});
+ await db.rfq.update({where:{id:rfqId},data:{status:'AWARDED'}});
+ assert.equal((await send('post',base+'/quotes/'+quoteId+'/order','customer',{clientRequestId:'bespoke_'+id(),addressId:store.rfqAddress.id},hdr())).status,409);
+ assert.equal((await send('post',base+'/open','otherCustomer',{})).status,404);
+ assert.equal((await send('post',base+'/open','customer',{})).status,200);
+ assert.equal((await db.supplierQuote.findUniqueOrThrow({where:{id:quoteId}})).status,'REVISED');
+ const listing=await db.supplierListing.create({data:{supplierId:store.second.id,productId:store.product.id,sku:'CUSTOM-'+id(),unitCode:'BAG',unitPrice:'99',status:'APPROVED',active:true,publishedAt:new Date()}});
+ const warehouse=await db.warehouse.create({data:{supplierId:store.second.id,code:'CUSTOM-'+id().slice(0,10),name:'Custom procurement stock',active:true}});
+ await db.inventoryBalance.create({data:{listingId:listing.id,warehouseId:warehouse.id,onHandQty:'10'}});
+ const revised=await send('post','/api/v2/suppliers/'+store.second.id+'/rfqs/'+rfqId+'/quotes','secondSupplier',{deliveryPaise:'500',lines:[{rfqItemId,listingId:listing.id,quantity:'1.000',unitCode:'BAG',unitPrice:'99.0000',taxRateBps:0}]},hdr());
+ assert.equal(revised.status,201,JSON.stringify(revised.body));assert.equal(revised.body.data.version,2);
+ assert.equal((await send('post',base+'/quotes/'+revised.body.data.id+'/award','customer',{})).status,200);
+ const order=await send('post',base+'/quotes/'+revised.body.data.id+'/order','customer',{clientRequestId:'bespoke_'+id(),addressId:store.rfqAddress.id},hdr());
+ assert.equal(order.status,201,JSON.stringify(order.body));assert.equal(order.body.data.totalPaise,'10400');
+ const item=await db.supplierOrderItem.findFirstOrThrow({where:{supplierOrder:{purchaseOrderId:order.body.data.id}}});
+ assert.equal(item.listingId,listing.id);assert.equal(await db.inventoryReservation.count({where:{orderItemId:item.id,state:'HELD'}}),1);
  assert.equal((await send('post','/api/v2/orders/'+order.body.data.id+'/cancel','customer',{})).status,200);
 });
 

@@ -70,18 +70,21 @@ class SupplierOrderReturnTerms {
     final key = catalogId(id);
     if (catalogId(row['id']) != key ||
         row['returnsAllowed'] is! bool ||
-        row['exchangeAllowed'] is! bool)
+        row['exchangeAllowed'] is! bool) {
       throw const FormatException('Invalid order return policy snapshot');
+    }
     final returns = row['returnsAllowed'] as bool,
         exchange = row['exchangeAllowed'] as bool;
     final window =
         row['windowDays'] == null ? null : catalogInt(row['windowDays']);
-    if ((returns || exchange) != (window != null))
+    if ((returns || exchange) != (window != null)) {
       throw const FormatException('Invalid return window');
+    }
     String terms(String field, int max) {
       final value = row[field];
-      if (value is! String || value.trim().isEmpty || value.length > max)
+      if (value is! String || value.trim().isEmpty || value.length > max) {
         throw const FormatException('Invalid return terms');
+      }
       return value;
     }
 
@@ -127,8 +130,9 @@ class SupplierOrder {
       throw const FormatException('Invalid supplier order date');
     }
     for (final field in ['canAccept', 'canRejectUnpaid']) {
-      if (json[field] != null && json[field] is! bool)
+      if (json[field] != null && json[field] is! bool) {
         throw const FormatException('Invalid order eligibility');
+      }
     }
     final items = deliveryRows(
       json['items'],
