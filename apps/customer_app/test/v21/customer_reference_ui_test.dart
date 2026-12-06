@@ -46,10 +46,12 @@ void main() {
     await tester.scrollUntilVisible(
       find.text('Shree Shyam Enterprises'),
       150,
-      scrollable: find.descendant(
-        of: find.byKey(const Key('reference-home-scroll')),
-        matching: find.byType(Scrollable),
-      ).first,
+      scrollable: find
+          .descendant(
+            of: find.byKey(const Key('reference-home-scroll')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
     );
     expect(find.text('Shree Shyam Enterprises'), findsOneWidget);
     expect(find.text('Open now'), findsOneWidget);

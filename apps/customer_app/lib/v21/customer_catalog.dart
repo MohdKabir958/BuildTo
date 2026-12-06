@@ -439,8 +439,10 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
             index: showNearby ? 1 : 0,
             children: [
               _categories(context),
-              if (openedNearby) const NearbySupplierBrowser()
-              else const SizedBox.shrink(),
+              if (openedNearby)
+                const NearbySupplierBrowser()
+              else
+                const SizedBox.shrink(),
             ],
           ),
         ),
@@ -642,7 +644,8 @@ class NearbySupplierCard extends StatelessWidget {
                     Text(
                       store,
                       style: TextStyle(
-                        color: supplier['storeStatus'] == 'OPEN' ? green : muted,
+                        color:
+                            supplier['storeStatus'] == 'OPEN' ? green : muted,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -723,9 +726,8 @@ class _NearbySupplierBrowserState extends State<NearbySupplierBrowser> {
       key: ValueKey(locationKey),
       load: api.categories,
       builder: (categories, reload) {
-        final active = categories.any((c) => c['id'] == category)
-            ? category
-            : null;
+        final active =
+            categories.any((c) => c['id'] == category) ? category : null;
         return Column(
           children: [
             Padding(
