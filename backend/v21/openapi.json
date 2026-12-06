@@ -14593,6 +14593,304 @@
           }
         }
       }
+    },
+    "/api/v2/admin/home/best-selling": {
+      "get": {
+        "operationId": "getAdminBestSelling",
+        "summary": "Admin best-selling preview using own saved address",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "addressId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "areaId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "403": {
+            "description": "Operations permission required"
+          },
+          "409": {
+            "description": "Invalid review transition"
+          }
+        }
+      }
+    },
+    "/api/v2/admin/home/best-selling/addresses": {
+      "get": {
+        "operationId": "getAdminBestSellingAddresses",
+        "summary": "Admin best-selling preview using own saved address",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Result"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "403": {
+            "description": "Operations permission required"
+          },
+          "409": {
+            "description": "Invalid review transition"
+          }
+        }
+      }
+    },
+    "/api/v2/admin/return-policies": {
+      "get": {
+        "operationId": "getAdminReturnPolicies",
+        "summary": "Admin reviewed return policy versions",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "403": {
+            "description": "Operations permission required"
+          },
+          "409": {
+            "description": "Invalid review transition"
+          }
+        }
+      },
+      "post": {
+        "operationId": "postAdminReturnPolicies",
+        "summary": "Admin reviewed return policy versions",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "scope": {
+                    "type": "string",
+                    "enum": [
+                      "PLATFORM",
+                      "CATEGORY",
+                      "LISTING"
+                    ]
+                  },
+                  "categoryId": {
+                    "type": "string"
+                  },
+                  "listingId": {
+                    "type": "string"
+                  },
+                  "platformVersionId": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "returnsAllowed": {
+                    "type": "boolean"
+                  },
+                  "exchangeAllowed": {
+                    "type": "boolean"
+                  },
+                  "windowDays": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "conditions": {
+                    "type": "string"
+                  },
+                  "exclusions": {
+                    "type": "string"
+                  },
+                  "supportInstructions": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Result"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "403": {
+            "description": "Operations permission required"
+          },
+          "409": {
+            "description": "Invalid review transition"
+          }
+        }
+      }
+    },
+    "/api/v2/admin/return-policies/{id}": {
+      "patch": {
+        "operationId": "patchAdminReturnPoliciesDetail",
+        "summary": "Admin reviewed return policy versions",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "decision": {
+                    "type": "string",
+                    "enum": [
+                      "APPROVED",
+                      "REJECTED",
+                      "REVOKED"
+                    ]
+                  },
+                  "effectiveFrom": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "403": {
+            "description": "Operations permission required"
+          },
+          "409": {
+            "description": "Invalid review transition"
+          }
+        }
+      }
+    },
+    "/api/v2/admin/return-policies/choices/{kind}": {
+      "get": {
+        "operationId": "getAdminReturnPoliciesChoices",
+        "summary": "Admin reviewed return policy versions",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "403": {
+            "description": "Operations permission required"
+          },
+          "409": {
+            "description": "Invalid review transition"
+          }
+        }
+      }
     }
   },
   "components": {
