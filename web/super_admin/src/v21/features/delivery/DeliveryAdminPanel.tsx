@@ -5,6 +5,7 @@ import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
 import {AvailabilityReviewPanel} from './AvailabilityReviewPanel';
 import {MerchandisingPanel} from './MerchandisingPanel';
+import {BestSellingPanel,ReturnPolicyPanel} from './BestSellingReturnPolicyPanel';
 
 type City={id:string;code:string;name:string;stateCode:string;active:boolean};
 type Zone={id:string;cityId:string;name:string;postalCodes:string[];active:boolean;centerLat:string|null;centerLng:string|null;radiusKm:string|null};
@@ -15,9 +16,10 @@ const msg=(e:unknown)=>e instanceof V21ApiError?
  'Could not load delivery configuration.';
 export function DeliveryAdminPanel(){
  const api=useV21Api();
- const [tab,setTab]=useState<'cities'|'zones'|'promotions'|'availability'|'merchandising'>('cities');
+ const [tab,setTab]=useState<'cities'|'zones'|'promotions'|'availability'|'merchandising'|'bestSelling'|'returnPolicies'>('cities');
  const [availabilitySupported,setAvailabilitySupported]=useState(false);
  const [merchandisingSupported,setMerchandisingSupported]=useState(false);
+ const [rankingSupported,setRankingSupported]=useState(false),[policySupported,setPolicySupported]=useState(false);
  const [cities,setCities]=useState<City[]>([]);
  const [areas,setAreas]=useState<Zone[]>([]);
  const [promos,setPromos]=useState<Promo[]>([]);
@@ -44,7 +46,7 @@ export function DeliveryAdminPanel(){
     api.get<{apiVersion?:unknown;capabilities?:unknown}>('/api/v2/system',signal).catch(()=>null)
    ]);
    if(!Array.isArray(c.data)||!Array.isArray(p.data))throw new Error('Invalid delivery config response');
-   if(!signal?.aborted){setCities(c.data);setPromos(p.data);setAvailabilitySupported(system?.data?.apiVersion==='v2'&&Array.isArray(system.data.capabilities)&&system.data.capabilities.includes('availability.admin-review'));setMerchandisingSupported(system?.data?.apiVersion==='v2'&&Array.isArray(system.data.capabilities)&&system.data.capabilities.includes('home.merchandising-admin'));}
+   if(!signal?.aborted){setCities(c.data);setPromos(p.data);setAvailabilitySupported(system?.data?.apiVersion==='v2'&&Array.isArray(system.data.capabilities)&&system.data.capabilities.includes('availability.admin-review'));setMerchandisingSupported(system?.data?.apiVersion==='v2'&&Array.isArray(system.data.capabilities)&&system.data.capabilities.includes('home.merchandising-admin'));setRankingSupported(system?.data?.apiVersion==='v2'&&Array.isArray(system.data.capabilities)&&system.data.capabilities.includes('home.best-selling-admin'));setPolicySupported(system?.data?.apiVersion==='v2'&&Array.isArray(system.data.capabilities)&&system.data.capabilities.includes('returns.policy-admin'));}
   }catch(e){if(!signal?.aborted)setError(msg(e));}
   finally{if(!signal?.aborted)setLoading(false);}
  },[api]);
@@ -93,7 +95,7 @@ export function DeliveryAdminPanel(){
  return <div className="space-y-5 v21-surface rounded-[24px] border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
   <div className="flex gap-3"><MapPin size={22} className="text-[#174C86]"/><div><h2 className="text-xl font-extrabold tracking-tight text-[#173251]">Delivery areas and promotions</h2><p className="text-sm text-slate-500">Only configured active cities and PIN zones are eligible for supplier delivery. Supplier-specific fees stay with suppliers.</p></div></div>
   <div className="flex flex-wrap gap-2" role="tablist" aria-label="Delivery configuration">
-   {(['cities','zones','promotions','availability','merchandising'] as const).filter(t=>(t!=='availability'||availabilitySupported)&&(t!=='merchandising'||merchandisingSupported)).map(t=><button type="button" role="tab" aria-selected={tab===t} key={t} onClick={()=>{setTab(t);setName('');setCode('');setError('');}} className={'rounded-lg px-4 py-2 text-sm font-bold '+(tab===t?'bg-[#174C86] text-white':'border')}>{t==='cities'?'Cities':t==='zones'?'PIN zones':t==='availability'?'Supplier availability':t==='merchandising'?'Featured and deals':'Promotions'}</button>)}
+   {(['cities','zones','promotions','availability','merchandising','bestSelling','returnPolicies'] as const).filter(t=>(t!=='availability'||availabilitySupported)&&(t!=='merchandising'||merchandisingSupported)&&(t!=='bestSelling'||rankingSupported)&&(t!=='returnPolicies'||policySupported)).map(t=><button type="button" role="tab" aria-selected={tab===t} key={t} onClick={()=>{setTab(t);setName('');setCode('');setError('');}} className={'rounded-lg px-4 py-2 text-sm font-bold '+(tab===t?'bg-[#174C86] text-white':'border')}>{t==='cities'?'Cities':t==='zones'?'PIN zones':t==='availability'?'Supplier availability':t==='merchandising'?'Featured and deals':t==='bestSelling'?'Best selling':t==='returnPolicies'?'Return policies':'Promotions'}</button>)}
   </div>
   {error&&<p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
   {notice&&<p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</p>}
@@ -119,6 +121,8 @@ export function DeliveryAdminPanel(){
    </>}
    {tab==='availability'&&availabilitySupported&&<AvailabilityReviewPanel/>}
    {tab==='merchandising'&&merchandisingSupported&&<MerchandisingPanel/>}
+   {tab==='bestSelling'&&rankingSupported&&<BestSellingPanel/>}
+   {tab==='returnPolicies'&&policySupported&&<ReturnPolicyPanel/>}
    {tab==='promotions'&&<>
     <div className="flex items-center gap-2"><TicketPercent size={18}/><p className="text-sm">Promotions remain inactive until explicitly approved. Money amounts are exact paise strings.</p></div>
     <form onSubmit={addPromo} className="grid gap-3 rounded-xl bg-slate-50 p-4 sm:grid-cols-3">

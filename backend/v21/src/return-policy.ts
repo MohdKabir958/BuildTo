@@ -63,8 +63,13 @@ export async function listReturnPolicies(db:PrismaClient,userId:string,page:numb
  if(status!==undefined&&!['DRAFT','APPROVED','REJECTED','REVOKED'].includes(status))invalid('Invalid review status.');
  return serializable(db,async tx=>{
   await manager(tx,userId);
-  const rows=await tx.returnPolicyVersion.findMany({where:status?{reviewStatus:status}:{},orderBy:[{createdAt:'desc'},{id:'desc'}],skip,take:51});
-  return {items:rows.slice(0,50),nextPage:rows.length>50?page+1:null};
+  const rows=await tx.returnPolicyVersion.findMany({where:status?{reviewStatus:status}:{},include:{category:{select:{name:true}},listing:{select:{sku:true,product:{select:{name:true}},supplier:{select:{displayName:true}}}},platformVersion:{select:{title:true,version:true}}},orderBy:[{createdAt:'desc'},{id:'desc'}],skip,take:51});
+  const items=await Promise.all(rows.slice(0,50).map(async r=>{
+   const creator=r.reviewStatus==='DRAFT'?await tx.auditEvent.findFirst({where:{entityType:'ReturnPolicyVersion',entityId:r.id,action:'RETURN_POLICY_DRAFT_CREATED'},select:{actorUserId:true}}):null;
+   const canReview=r.reviewStatus==='DRAFT'&&!!creator?.actorUserId&&creator.actorUserId!==userId;
+   return {...r,canReview,reviewBlockReason:r.reviewStatus==='DRAFT'&&!canReview?(creator?.actorUserId===userId?'Needs another reviewer':'Draft provenance unavailable'):null};
+  }));
+  return {items,nextPage:rows.length>50?page+1:null};
  });
 }
 export async function reviewReturnPolicy(db:PrismaClient,userId:string,id:string,input:unknown){
@@ -126,4 +131,24 @@ export async function resolveReturnTerms(tx:Tx,listingId:string,at:Date){
   const policy=await tx.returnPolicyVersion.findUnique({where:{id},select:{id:true,scope:true,version:true,platformVersionId:true,title:true,returnsAllowed:true,exchangeAllowed:true,windowDays:true,conditions:true,exclusions:true,supportInstructions:true,effectiveFrom:true}});
   if(!policy)conflict('Effective policy unavailable.');
   return {status:'REVIEWED' as const,policy:{...policy,effectiveFrom:policy.effectiveFrom?.toISOString()??null}};
+}
+
+export async function returnPolicyChoices(db:PrismaClient,userId:string,kind:string,search:string){
+ if(search.length>100)invalid('Search must be at most 100 characters.');
+ return serializable(db,async tx=>{
+  await manager(tx,userId);const contains={contains:search,mode:'insensitive' as const};
+  if(kind==='categories'){
+   const rows=await tx.category.findMany({where:{name:contains},select:{id:true,name:true,slug:true},orderBy:[{name:'asc'},{id:'asc'}],take:50});
+   return rows.map(x=>({id:x.id,label:x.name+' · '+x.slug}));
+  }
+  if(kind==='listings'){
+   const rows=await tx.supplierListing.findMany({where:{deletedAt:null,OR:[{sku:contains},{product:{name:contains}},{supplier:{displayName:contains}}]},select:{id:true,sku:true,product:{select:{name:true}},supplier:{select:{displayName:true}}},orderBy:{id:'asc'},take:50});
+   return rows.map(x=>({id:x.id,label:x.product.name+' · '+x.supplier.displayName+' · '+x.sku}));
+  }
+  if(kind==='platform'){
+   const rows=await tx.returnPolicyVersion.findMany({where:{scope:'PLATFORM',reviewStatus:'APPROVED',title:contains},select:{id:true,title:true,version:true,effectiveFrom:true},orderBy:{version:'desc'},take:50});
+   return rows.map(x=>({id:x.id,label:x.title+' · Version '+x.version+' · '+(x.effectiveFrom?.toISOString()??'Not effective')}));
+  }
+  return invalid('Unknown policy choice.');
+ });
 }

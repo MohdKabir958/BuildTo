@@ -254,5 +254,13 @@ try{
  await page.getByLabel('Start (IST)').fill(tomorrow+'T09:00');await page.getByLabel('End (IST)').fill(tomorrow+'T18:00');await page.getByLabel('Deal price').fill('300');await page.getByLabel('Maximum per order').fill('2');await action('Create deal draft');await notice('Deal draft created.');
  await action('Approve deal');await action('Confirm merchandising change');await notice('Deal reviewed.');await action('Revoke deal');await action('Confirm merchandising change');await notice('Deal reviewed.');
  await page.screenshot({path:out+'/18-merchandising.png',fullPage:true});console.log('PASS featured placement and exact-offer deal lifecycle.');
+ await page.getByRole('tab',{name:'Best selling',exact:true}).click();await visible(page.getByText('No saved delivery addresses for this administrator.',{exact:true}));
+ await page.getByRole('tab',{name:'Return policies',exact:true}).click();await page.getByLabel('Policy title').fill('CI Platform policy');
+ await page.getByLabel('Returns allowed').check();await page.getByLabel('Return window days').fill('7');await page.getByLabel('Conditions').fill('Unopened material');await page.getByLabel('Exclusions').fill('Custom mixed material');await page.getByLabel('Support instructions').fill('Contact support with order ID');await action('Create policy draft');await notice('Return policy draft created.');
+ await visible(page.getByText('Needs another reviewer',{exact:true}));assert.equal(await page.getByRole('button',{name:'Approve policy',exact:true}).count(),0);assert.equal(await page.getByRole('button',{name:'Reject policy',exact:true}).count(),0);
+ await page.goto(url+'?role=reviewer&panel=delivery');await page.getByRole('tab',{name:'Return policies',exact:true}).click();await visible(page.getByText('CI Platform policy',{exact:true}));
+ await action('Approve policy');await action('Confirm policy review');await notice('Return policy reviewed.');
+ await page.reload();await page.getByRole('tab',{name:'Return policies',exact:true}).click();await visible(page.getByRole('button',{name:'Revoke policy'}));await action('Revoke policy');await action('Confirm policy review');await notice('Return policy reviewed.');
+ await page.screenshot({path:out+'/19-return-policy.png',fullPage:true});console.log('PASS independent return policy review, persisted version and revocation; best selling clean empty address state.');
  }
 }catch(e){await page.screenshot({path:out+'/failure.png',fullPage:true}).catch(()=>{});throw e;}finally{await browser.close();}
