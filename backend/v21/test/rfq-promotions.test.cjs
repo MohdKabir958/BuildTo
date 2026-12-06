@@ -253,7 +253,7 @@ test('bespoke quotation requires stocked revision before award and can proceed a
  await db.rfq.update({where:{id:rfqId},data:{status:'AWARDED'}});
  assert.equal((await send('post',base+'/quotes/'+quoteId+'/order','customer',{clientRequestId:'bespoke_'+id(),addressId:store.rfqAddress.id},hdr())).status,409);
  // An old unpaid provisional order must be cancelled, not silently rewritten.
- const parent=await db.purchaseOrder.create({data:{customerId:store.customer.id,publicNumber:'LEGACY-'+id(),clientRequestId:'legacy_'+id(),currency:'INR',status:'PLACED',addressSnapshot:{city:'Hyderabad'},subtotalPaise:9900n,deliveryPaise:500n,totalPaise:10400n}});
+ const parent=await db.purchaseOrder.create({data:{customerId:store.customer.id,publicNumber:'LEGACY-'+id().replaceAll('-','').slice(0,24),clientRequestId:'legacy_'+id(),currency:'INR',status:'PLACED',addressSnapshot:{city:'Hyderabad'},subtotalPaise:9900n,deliveryPaise:500n,totalPaise:10400n}});
  const child=await db.supplierOrder.create({data:{purchaseOrderId:parent.id,supplierId:store.second.id,sourceQuoteId:quoteId,subtotalPaise:9900n,deliveryPaise:500n,totalPaise:10400n}});
  await db.supplierOrderItem.create({data:{supplierOrderId:child.id,skuSnapshot:'LEGACY-CUSTOM',nameSnapshot:'Custom graded aggregate',unitCode:'BAG',packSizeSnapshot:'1',quantity:'1',unitPrice:'99',taxRateBps:0,taxablePaise:9900n,taxPaise:0n,lineTotalPaise:9900n}});
  assert.equal((await send('post',base+'/open','otherCustomer',{})).status,404);
