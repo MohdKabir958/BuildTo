@@ -156,7 +156,8 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('exact variant and supplier selection never substitutes an offer', (
+  testWidgets('exact variant and supplier selection never substitutes an offer',
+      (
     tester,
   ) async {
     final fixture = CustomerFixture()
@@ -168,7 +169,8 @@ void main() {
     await tester.tap(find.byTooltip('Next photo'));
     await tester.pumpAndSettle();
     expect(find.text('Photo 2 of 2'), findsOneWidget);
-    await tester.ensureVisible(find.byKey(ValueKey('physical-option-${id(22)}')));
+    await tester
+        .ensureVisible(find.byKey(ValueKey('physical-option-${id(22)}')));
     await tester.tap(find.byKey(ValueKey('physical-option-${id(22)}')));
     await tester.pumpAndSettle();
     expect(find.text('UltraTech Cement 25 kg'), findsOneWidget);
@@ -177,9 +179,11 @@ void main() {
     await tester.scrollUntilVisible(
       offer,
       200,
-      scrollable: find.byWidgetPredicate(
-        (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
-      ).first,
+      scrollable: find
+          .byWidgetPredicate(
+            (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+          )
+          .first,
     );
     await tester.tap(offer);
     await tester.pumpAndSettle();
@@ -192,10 +196,14 @@ void main() {
     await tester.scrollUntilVisible(
       find.text('Add to cart'),
       200,
-      scrollable: find.byWidgetPredicate(
-        (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
-      ).first,
+      scrollable: find
+          .byWidgetPredicate(
+            (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+          )
+          .first,
     );
+    await tester.ensureVisible(find.text('Add to cart'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Add to cart'));
     await tester.pumpAndSettle();
     expect(
