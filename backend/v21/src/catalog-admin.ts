@@ -52,7 +52,7 @@ export async function updateCategory(db:PrismaClient,actor:string,id:string,inpu
  if(o.imageId!==undefined)data.imageId=o.imageId===null?null:uuid(o.imageId,'imageId');
  return serial(db,async tx=>{
    await admin(tx,actor);
-   await tx.$queryRaw`SELECT pg_advisory_xact_lock(541922,1101)`;
+   await tx.$executeRaw`SELECT pg_advisory_xact_lock(541922,1101)`;
    const cat=await tx.category.findUnique({where:{id},select:categorySetupSelect});
    if(!cat)throw new ApiError(404,'NOT_FOUND','Resource not found.');
    const parent=data.parentId===undefined?cat.parentId:data.parentId;

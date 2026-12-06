@@ -17,7 +17,7 @@ async function lockCategory(tx:Tx,id:string){
  const row=await tx.category.findUnique({where:{id},select:categorySetupSelect});if(!row)throw missing();return row;
 }
 export async function validateCategoryGraph(tx:Tx,id:string|null,parentId:string|null,name:string,slug:string,checkParent:boolean){
- await tx.$queryRaw`SELECT pg_advisory_xact_lock(541922,1101)`;
+ await tx.$executeRaw`SELECT pg_advisory_xact_lock(541922,1101)`;
  const duplicates=await tx.$queryRaw<{id:string}[]>`SELECT id FROM "Category" WHERE (${id}::uuid IS NULL OR id<>${id}::uuid)
  AND (slug=${slug} OR ("parentId" IS NOT DISTINCT FROM ${parentId}::uuid AND lower(regexp_replace(trim(name),'\\s+',' ','g'))=lower(regexp_replace(trim(${name}),'\\s+',' ','g')))) LIMIT 1`;
  if(duplicates.length)throw new ApiError(409,'DUPLICATE_CATEGORY','A category with this slug or sibling name already exists (including archived categories).');
