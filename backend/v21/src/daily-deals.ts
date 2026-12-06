@@ -147,7 +147,7 @@ export async function dailyDealFeed(db:PrismaClient,userId:string,addressInput:u
      WHERE (w->>0)::int<=EXTRACT(HOUR FROM clock.t)*60+EXTRACT(MINUTE FROM clock.t) AND (w->>1)::int>EXTRACT(HOUR FROM clock.t)*60+EXTRACT(MINUTE FROM clock.t))
   ), candidates AS (
    SELECT d.id,d."listingId",l."productId",r."areaId",r."rateId",r."minimumPaise",d."endsAt",l."minOrderQty",l."stepQty",l."maxOrderQty",d."maxOrderQty" AS "dealMax",d."dealPrice",d."taxInclusive",d."taxRateBps",
-    stock.qty AS stock,GREATEST(d."globalQtyLimit"-used.total,0) AS "globalRaw",GREATEST(d."perCustomerQtyLimit"-used.own,0) AS "customerRaw",
+    stock.qty AS stock,
     CASE WHEN d."globalQtyLimit" IS NULL THEN NULL ELSE GREATEST(d."globalQtyLimit"-used.total,0) END AS "globalRemaining",
     CASE WHEN d."perCustomerQtyLimit" IS NULL THEN NULL ELSE GREATEST(d."perCustomerQtyLimit"-used.own,0) END AS "customerRemaining"
    FROM "ListingDailyDeal" d JOIN "SupplierListing" l ON l.id=d."listingId" JOIN open_rates r ON r."supplierId"=l."supplierId"

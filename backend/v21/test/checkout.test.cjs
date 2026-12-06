@@ -439,6 +439,12 @@ test('daily deals enforce exact quote and order price, stock, scoped coverage, l
  const failed=attempts.find(x=>x.status!==201);assert.equal(failed.status,409);assert.equal(failed.body.error.code,'DEAL_GLOBAL_LIMIT');
  assert.equal((await add(winner,state.listingB.id,'1')).status,200);
  const per=await quote(winner);assert.equal(per.status,409);assert.equal(per.body.error.code,'DEAL_CUSTOMER_LIMIT');
+ assert.equal((await add(loser,state.listingB.id,'1')).status,200);
+ const lastQuote=await quote(loser);assert.equal(lastQuote.status,201,JSON.stringify(lastQuote.body));
+ const lastOrder=await place(loser,lastQuote.body.data.id);assert.equal(lastOrder.status,201,JSON.stringify(lastOrder.body));
+ assert.deepEqual(await feed(loser),[]);assert.deepEqual(await feed(winner),[]);
+ assert.equal((await send('post','/api/v2/orders/'+lastOrder.body.data.id+'/cancel',loser,{})).status,200);
+ assert.equal((await add(loser,state.listingB.id,'2')).status,200);
  assert.equal((await send('post','/api/v2/orders/'+won.id+'/cancel',winner,{})).status,200);
  const released=await quote(loser);assert.equal(released.status,201,JSON.stringify(released.body));assert.equal((await feed(loser))[0].globalRemaining,'3');
  const revoked=await send('patch',route+'/'+deal.id,'dealAdmin',{decision:'REVOKED',expectedUpdatedAt:approved.body.data.updatedAt});assert.equal(revoked.status,200,JSON.stringify(revoked.body));assert.deepEqual(await feed(loser),[]);
@@ -508,4 +514,55 @@ test('ordinary checkout: requires accepted delivery, rejects store closing after
  const fresh=await createQuote('customer',(await cart('customer')).version);assert.equal(fresh.status,201);
  const placed=await place('customer',fresh.body.data.id);assert.equal(placed.status,201,JSON.stringify(placed.body));assert(placed.body.data.suppliers[0].deliveryConfirmationSnapshot.deliveryUntil);
  assert.equal((await cart('customer')).items.length,0);
+});
+
+test('daily deal feed uses exact future IST start/end, scoped rate, pagination and immutable reviewed economics',async()=>{
+ const {dailyDealFeed}=require('../dist/daily-deals');
+ const route='/api/v2/admin/home/deals',day=86400000,offset=330*60000;
+ const start=(Math.floor((Date.now()+offset)/day)+1)*day-offset+3600000,endB=start+3600000,endA=start+7200000;
+ const rate=await db.supplierDeliveryRate.findFirstOrThrow({where:{supplierId:state.supplierB.id}});
+ const base={areaId:rate.areaId,dealPrice:'40',maxOrderQty:'2',startsAt:new Date(start).toISOString(),endsAt:new Date(endB).toISOString()};
+ const create=async(body)=>{const d=await send('post',route,'dealAdmin',body);assert.equal(d.status,201,JSON.stringify(d.body));return d.body.data;};
+ const review=(row,decision='APPROVED',who='dealAdmin')=>send('patch',route+'/'+row.id,who,{expectedUpdatedAt:row.updatedAt,decision});
+ const stale=await create({...base,listingId:state.listingB.id});
+ await db.supplierListing.update({where:{id:state.listingB.id},data:{packSize:'2'}});
+ assert.equal((await review(stale)).status,409);
+ assert.equal((await review(stale,'REJECTED')).status,200);
+ await db.supplierListing.update({where:{id:state.listingB.id},data:{packSize:'1'}});
+ const b=await create({...base,listingId:state.listingB.id});
+ const a=await create({...base,listingId:state.listingA.id,dealPrice:'100',endsAt:new Date(endA).toISOString()});
+ for(const row of [a,b]){const r=await review(row);assert.equal(r.status,200,JSON.stringify(r.body));assert.equal((await review(row)).status,409);}
+ const duplicate=await create({...base,listingId:state.listingB.id});
+ assert.equal((await review(duplicate)).status,409);
+ const read=async(ms,limit=50,cursor,area=rate.areaId,address=state.address.id)=>dailyDealFeed(db,state.customer.id,address,area,cursor,limit,new Date(ms));
+ assert.deepEqual((await read(start-1)).items,[]);
+ assert.deepEqual((await read(start)).items.map(x=>x.dailyDealId),[b.id,a.id]);
+ assert.deepEqual((await read(endB-1)).items.map(x=>x.dailyDealId),[b.id,a.id]);
+ assert.deepEqual((await read(endB)).items.map(x=>x.dailyDealId),[a.id]);
+ assert.deepEqual((await read(endA)).items,[]);
+ const first=await read(start,1);assert.equal(first.items[0].dailyDealId,b.id);assert(first.nextCursor);
+ const second=await read(start,1,first.nextCursor);assert.equal(second.items[0].dailyDealId,a.id);assert.equal(second.nextCursor,null);
+ const addr=await db.address.findUniqueOrThrow({where:{id:state.address.id}});
+ const outside=await db.address.create({data:{userId:state.customer.id,cityId:addr.cityId,label:'Outside',recipientName:'Customer',phoneE164:'+919876543210',line1:'Outside',locality:'Outside',postalCode:'500009'}});
+ assert.deepEqual((await read(start,50,undefined,rate.areaId,outside.id)).items,[]);
+ const elsewhere=await db.serviceArea.create({data:{cityId:addr.cityId,name:'Overlapping rate area',postalCodes:[addr.postalCode],active:true}});
+ await db.supplierServiceArea.create({data:{supplierId:state.supplierB.id,areaId:elsewhere.id,active:true}});
+ const alternate=await db.supplierDeliveryRate.create({data:{supplierId:state.supplierB.id,areaId:elsewhere.id,active:true,baseFeePaise:0n,effectiveFrom:new Date(Date.now()-60000)}});
+ // Checkout prefers the cheaper matched rate. Scoped deal must not be shown
+ // even though its original area still covers the address.
+ const changed=await read(start,1);assert.equal(changed.items[0].dailyDealId,a.id);assert.equal(changed.nextCursor,null);
+ assert.deepEqual((await read(start,50,undefined,elsewhere.id)).items,[]);
+ await db.supplierDeliveryRate.update({where:{id:alternate.id},data:{active:false}});
+ await db.supplierListing.update({where:{id:state.listingB.id},data:{taxInclusive:true}});
+ const wrongTax=await read(start,1);assert.equal(wrongTax.items[0].dailyDealId,a.id);assert.equal(wrongTax.nextCursor,null);
+ await db.supplierListing.update({where:{id:state.listingB.id},data:{taxInclusive:false}});
+ await db.supplierDeliveryRate.update({where:{id:rate.id},data:{perKmPaise:100n}});
+ const flat=await read(start,1);assert.equal(flat.items[0].dailyDealId,a.id);assert.equal(flat.nextCursor,null);
+ await db.supplierDeliveryRate.update({where:{id:rate.id},data:{perKmPaise:0n}});
+ await db.supplier.update({where:{id:state.supplierB.id},data:{suspendedAt:new Date()}});
+ assert.deepEqual((await read(start)).items.map(x=>x.dailyDealId),[a.id]);
+ await db.supplier.update({where:{id:state.supplierB.id},data:{suspendedAt:null}});
+ assert.deepEqual((await read(start)).items.map(x=>x.dailyDealId),[b.id,a.id]);
+ assert.equal(await db.auditEvent.count({where:{entityType:'ListingDailyDeal',entityId:b.id}}),2);
+ const rejected=await review(duplicate,'REJECTED');assert.equal(rejected.status,200,JSON.stringify(rejected.body));
 });
