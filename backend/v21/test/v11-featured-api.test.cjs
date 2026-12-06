@@ -111,6 +111,33 @@ test('global/scoped placement deduplication, exact schedule start inclusive and 
  assert.deepEqual((await featuredFeed(db,f.customer.id,f.geo.id,f.far.id,undefined,50,new Date(start))).items,[]);
  assert((await featuredFeed(db,f.customer.id,f.geo.id,f.near.id,undefined,50,new Date(start))).items.some(x=>x.id===f.c.id));
 });
+test('quote-only freight excluded before pagination, price, Add and all eligible counts',async()=>{
+ const freight=await supplier('Freight quote only',f.area);
+ await db.supplierDeliveryRate.update({where:{id:freight.rate.id},data:{perKmPaise:100n}});
+ const product=await db.product.create({data:{code:k(),name:'Quote-only gravel',categoryId:f.category.id,active:true}});
+ const variant=await db.product.create({data:{code:k(),name:'Quote-only block 8',categoryId:f.category.id,brandId:f.brand.id,familyId:f.family.id,optionKey:'8',optionLabel:'8 inch',active:true}});
+ const quote=await listing(freight,product,'5'),cheap=await listing(freight,f.b,'1'),cheapFamily=await listing(freight,f.a,'2');
+ await listing(freight,variant,'3');
+ let placement=await draft(product,0);placement=await patch(placement,{active:true});
+ let variantPlacement=await draft(variant,0);variantPlacement=await patch(variantPlacement,{active:true});
+ const data=await read();assert.deepEqual(data.items.map(x=>x.id),[f.a.id,f.b.id]);
+ const b=data.items.find(x=>x.id===f.b.id),a=data.items.find(x=>x.id===f.a.id);
+ assert.equal(b.fromPrice,'100');assert.equal(b.fromListingId,f.b1.l.id);assert.equal(b.offerCount,1);assert.equal(b.supplierCount,1);assert.equal(b.optionCount,1);assert.equal(b.canAdd,true);assert.equal(b.requiresOfferSelection,false);
+ assert.deepEqual(b.eligibleOffers.map(x=>x.listingId),[f.b1.l.id]);assert.equal(b.eligibleOffers[0].deliveryMode,'FLAT');assert.equal(b.eligibleOffers[0].unitPrice,'100');
+ assert.equal(a.fromPrice,'50');assert.equal(a.fromListingId,f.a1.l.id);assert.equal(a.offerCount,1);assert.equal(a.supplierCount,1);assert.equal(a.optionCount,2);
+ assert.deepEqual(a.eligibleOffers.map(x=>x.listingId),[f.a1.l.id]);
+ assert(!data.items.some(x=>[product.id,variant.id].includes(x.id)));
+ const first=await read(path()+'&limit=1');assert.equal(first.items.length,1);assert.equal(first.items[0].id,f.a.id);assert(first.nextCursor);
+ const next=await read(path()+'&limit=1&cursor='+first.nextCursor);assert.equal(next.items.length,1);assert.equal(next.items[0].id,f.b.id);assert.equal(next.nextCursor,null);
+ // If the only direct-order rate disappears, an otherwise stocked quote
+ // offer must not keep a placement visible or leak into the count.
+ await db.supplierDeliveryRate.update({where:{id:f.s1.rate.id},data:{perKmPaise:100n}});
+ assert.deepEqual((await read()).items,[]);
+ await db.supplierDeliveryRate.update({where:{id:f.s1.rate.id},data:{perKmPaise:0n}});
+ assert.deepEqual((await read()).items.map(x=>x.id),[f.a.id,f.b.id]);
+ // Restore fixture state without deleting placement history.
+ await patch(placement,{active:false});await patch(variantPlacement,{active:false});
+});
 test('feed rechecks stock/reservations, supplier approval and suspension, coverage/rate/hours and catalog visibility',async()=>{
  const a=async()=>(await read()).items.find(x=>x.id===f.a.id);
  await db.inventoryBalance.update({where:{id:f.a1.b.id},data:{reservedQty:'19'}});assert.equal(await a(),undefined);

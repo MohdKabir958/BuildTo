@@ -211,7 +211,7 @@ export async function publicSuppliers(db:PrismaClient,cursor?:string){
  });
 }
 
-export type FeaturedSelection={placementId:string;productId:string;displayOrder:number;offerIds:string[];flatIds:string[];offerCount:number;supplierCount:number;optionCount:number};
+export type FeaturedSelection={placementId:string;productId:string;displayOrder:number;offerIds:string[];offerCount:number;supplierCount:number;optionCount:number};
 // Use exactly the area-filtered offers, never the ordinary global catalog price.
 export async function featuredProductCards(tx:Tx,selection:FeaturedSelection[],now:Date){
  if(!selection.length)return [];
@@ -226,12 +226,12 @@ export async function featuredProductCards(tx:Tx,selection:FeaturedSelection[],n
    listingId:l.id,supplierId:l.supplierId,listingVersion:l.version,unitCode:l.unitCode,packSize:l.packSize.toString(),
    minOrderQty:l.minOrderQty.toString(),maxOrderQty:l.maxOrderQty?.toString()??null,stepQty:l.stepQty.toString(),
    unitPrice:comparablePrice(l)?.toString()??null,taxInclusive:l.taxInclusive,taxRateBps:l.taxRateBps,
-   deliveryMode:s.flatIds.includes(l.id)?'FLAT':'FREIGHT_QUOTE',stockStatus:'SUFFICIENT' as const
+   deliveryMode:'FLAT' as const,stockStatus:'SUFFICIENT' as const
   }));
   return {...summary,placementId:s.placementId,displayOrder:s.displayOrder,availabilityScope:'DELIVERY_AREA' as const,
    supplierCount:s.supplierCount,optionCount:s.optionCount,eligibleOffers:offers,offersTruncated:s.offerCount>MAX_OFFERS,
    requiresOfferSelection:s.optionCount>1||s.offerCount>1,
-   canAdd:s.optionCount===1&&s.offerCount===1&&offers[0].deliveryMode==='FLAT'&&offers[0].unitPrice!==null,
+   canAdd:s.optionCount===1&&s.offerCount===1&&offers[0].unitPrice!==null,
    storeStatus:'OPEN' as const,serviceability:'SERVICEABLE' as const,eta:null,requiresDeliveryConfirmation:true};
  });
 }

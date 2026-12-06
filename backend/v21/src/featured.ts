@@ -120,19 +120,22 @@ export async function featuredFeed(db:PrismaClient,userId:string,areaInput:unkno
      WHEN sa."geoBoundary" IS NULL AND sa."geoCenter" IS NULL AND sa."radiusKm" IS NULL THEN true ELSE false END
   ), local_clock AS (SELECT ${now}::timestamptz AT TIME ZONE 'Asia/Kolkata' AS t),
   eligible_suppliers AS (
-   SELECT s.id, bool_or(rate."weightCapacityKg" IS NULL AND rate."volumeCapacityM3" IS NULL AND rate."perKmPaise"=0 AND rate."perTonneKmPaise"=0 AND rate."perCubicMetreKmPaise"=0
-    AND NOT EXISTS(SELECT 1 FROM "SupplierFreightBracket" b WHERE b."deliveryRateId"=rate.id AND b.active)) AS flat
+   SELECT DISTINCT s.id
    FROM location loc JOIN "SupplierServiceArea" ssa ON ssa."areaId"=loc.id AND ssa.active
    JOIN "Supplier" s ON s.id=ssa."supplierId" AND s.approval='APPROVED' AND s."suspendedAt" IS NULL
    JOIN "SupplierDeliveryRate" rate ON rate."supplierId"=s.id AND rate."areaId"=loc.id AND rate.active
     AND rate."effectiveFrom"<=${now} AND (rate."effectiveTo" IS NULL OR rate."effectiveTo">${now})
+    -- Only direct-order flat rates qualify for Featured. Quote-only freight
+    -- belongs to the separate RFQ flow, not any price, count or feed page.
+    AND rate."weightCapacityKg" IS NULL AND rate."volumeCapacityM3" IS NULL AND rate."perKmPaise"=0
+    AND rate."perTonneKmPaise"=0 AND rate."perCubicMetreKmPaise"=0
+    AND NOT EXISTS(SELECT 1 FROM "SupplierFreightBracket" b WHERE b."deliveryRateId"=rate.id AND b.active)
    JOIN LATERAL (SELECT os."weeklyHours",os.exceptions FROM "SupplierOperatingSchedule" os WHERE os."supplierId"=s.id
      AND os."reviewStatus"='APPROVED' AND os."effectiveFrom"<=${now} ORDER BY os."effectiveFrom" DESC LIMIT 1) hours ON true
    CROSS JOIN local_clock clock
    WHERE EXISTS(SELECT 1 FROM jsonb_array_elements(COALESCE(hours.exceptions->to_char(clock.t,'YYYY-MM-DD'),hours."weeklyHours"->(EXTRACT(ISODOW FROM clock.t)::int-1))) w
     WHERE (w->>0)::int<=EXTRACT(HOUR FROM clock.t)*60+EXTRACT(MINUTE FROM clock.t)
       AND (w->>1)::int>EXTRACT(HOUR FROM clock.t)*60+EXTRACT(MINUTE FROM clock.t))
-   GROUP BY s.id
   ), placements AS (
    SELECT DISTINCT ON (h."productId") h.id,h."productId",h."displayOrder"
    FROM "HomeFeaturedPlacement" h JOIN location loc ON h."areaId" IS NULL OR h."areaId"=loc.id
@@ -144,7 +147,7 @@ export async function featuredFeed(db:PrismaClient,userId:string,areaInput:unkno
    WHERE p.active AND p."categoryId" IN (${Prisma.join(ids.map(id=>Prisma.sql`${id}::uuid`))}) AND (p."familyId" IS NULL OR family.active)
     AND (p.id IN (SELECT "productId" FROM placements) OR p."familyId" IN (SELECT pp."familyId" FROM "Product" pp JOIN placements pl ON pl."productId"=pp.id WHERE pp."familyId" IS NOT NULL))
   ), eligible_offers AS (
-   SELECT l.id,l."productId",l."supplierId",s.flat FROM "SupplierListing" l
+   SELECT l.id,l."productId",l."supplierId" FROM "SupplierListing" l
    JOIN relevant_products p ON p.id=l."productId" JOIN eligible_suppliers s ON s.id=l."supplierId"
    JOIN "UnitOfMeasure" u ON u.code=l."unitCode" AND u.active
    WHERE l.active AND l.status='APPROVED' AND l."publishedAt"<=${now} AND l."deletedAt" IS NULL
@@ -160,7 +163,6 @@ export async function featuredFeed(db:PrismaClient,userId:string,areaInput:unkno
   )
   SELECT page.id AS "placementId",page."productId",page."displayOrder",
    ARRAY(SELECT e.id::text FROM eligible_offers e WHERE e."productId"=page."productId" ORDER BY e.id LIMIT 101) AS "offerIds",
-   ARRAY(SELECT e.id::text FROM eligible_offers e WHERE e."productId"=page."productId" AND e.flat ORDER BY e.id LIMIT 101) AS "flatIds",
    (SELECT count(*)::int FROM eligible_offers e WHERE e."productId"=page."productId") AS "offerCount",
    (SELECT count(DISTINCT e."supplierId")::int FROM eligible_offers e WHERE e."productId"=page."productId") AS "supplierCount",
    CASE WHEN page."familyId" IS NULL THEN 1 ELSE (SELECT count(DISTINCT p.id)::int FROM relevant_products p JOIN eligible_offers e ON e."productId"=p.id WHERE p."familyId"=page."familyId") END AS "optionCount"
