@@ -220,6 +220,13 @@ try{
  await page.screenshot({path:out+'/15-linked-offer.png',fullPage:true});await page.goto(url);
  await page.getByRole('tab',{name:'Supplier offers',exact:true}).click();await page.getByLabel('Offer status filter').selectOption('APPROVED');await visible(offer());
  await page.screenshot({path:out+'/15-offer-moderation.png',fullPage:true});console.log('PASS supplier offer approval, suspension, reload and reapproval.');
+ await page.getByRole('tab',{name:'Product suggestions',exact:true}).click();
+ await page.getByRole('button',{name:/CI Unavailable cement/}).click();await visible(page.getByLabel('Sourcing status'));
+ await page.getByLabel('Sourcing status').selectOption('UNDER_REVIEW');await action('Save sourcing review');await notice('Sourcing review saved.');
+ await page.getByLabel('Sourcing queue status').selectOption('UNDER_REVIEW');await page.getByRole('button',{name:/CI Unavailable cement/}).click();await visible(page.getByLabel('Sourcing status'));
+ await page.getByLabel('Sourcing status').selectOption('DECLINED');await page.getByLabel('Resolution note').fill('Material unavailable in service area');await action('Save sourcing review');await notice('Sourcing review saved.');
+ await reloadAndOpen('Product suggestions');const [savedQueue]=await Promise.all([page.waitForResponse(r=>r.url().includes('/admin/catalog/sourcing?status=DECLINED')&&r.request().method()==='GET'),page.getByLabel('Sourcing queue status').selectOption('DECLINED')]);assert.equal(savedQueue.status(),200,await savedQueue.text());assert((await savedQueue.json()).data.items.some(x=>x.materialName==='CI Unavailable cement'),'Declined request absent from server queue');await page.getByRole('button',{name:/CI Unavailable cement/}).click();await visible(page.getByText('Material unavailable in service area',{exact:true}));
+ await page.screenshot({path:out+'/17-sourcing.png',fullPage:true});console.log('PASS sourcing review and terminal resolution persisted after reload.');
  await page.goto(url+'?role=finance');await visible(page.getByRole('alert').filter({hasText:'catalog approval permission'}));assert.equal(await page.getByRole('button',{name:'New category',exact:true}).count(),0);assert.equal(await page.getByLabel('Product setup').count(),0);assert.equal(await page.getByRole('tab',{name:'Gallery and photos'}).count(),0);
  await page.screenshot({path:out+'/04-denied-finance.png',fullPage:true});console.log('PASS finance role denied by actual API.');
  await page.goto(url+'?role=linked&panel=delivery');await page.getByRole('tab',{name:'Supplier availability',exact:true}).click();

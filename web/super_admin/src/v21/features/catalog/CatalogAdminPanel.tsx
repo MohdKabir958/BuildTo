@@ -7,6 +7,7 @@ import {CategorySetupPanel} from './CategorySetupPanel';
 import {ProductSetupPanel} from './ProductSetupPanel';
 import {GalleryAdminPanel} from './GalleryAdminPanel';
 import {OfferModerationPanel} from './OfferModerationPanel';
+import {SourcingPanel} from './SourcingPanel';
 
 type Page<T>={items:T[];nextCursor:string|null};
 type Category={id:string;name:string;slug:string;active:boolean;parentId:string|null;displayOrder:number};
@@ -14,8 +15,8 @@ type Brand={id:string;name:string;slug:string};
 type Product={id:string;code:string;name:string;categoryId:string;categoryName:string;categoryActive:boolean;brandId:string|null;brandName:string|null;active:boolean;hsnCode:string|null};
 type Listing={id:string;supplierId:string;productId:string;sku:string;unitCode:string;unitPrice:string;taxRateBps:number;status:string;active:boolean;version:number;minOrderQty:string};
 type Unit={code:string;name:string};
-type Tab='categories'|'brands'|'products'|'listings'|'gallery';
-const LABELS:Record<Tab,string>={categories:'Categories',brands:'Brands',products:'Products',listings:'Pending listings',gallery:'Gallery and photos'};
+type Tab='categories'|'brands'|'products'|'listings'|'gallery'|'sourcing';
+const LABELS:Record<Tab,string>={categories:'Categories',brands:'Brands',products:'Products',listings:'Pending listings',gallery:'Gallery and photos',sourcing:'Product suggestions'};
 const err=(e:unknown)=>e instanceof V21ApiError?
  e.status===409?e.message:
  e.status===403?'You do not have catalog approval permission.':e.message:
@@ -30,6 +31,7 @@ export function CatalogAdminPanel(){
  const [productSetupSupported,setProductSetupSupported]=useState(false);
  const [gallerySupported,setGallerySupported]=useState(false);
  const [offerModerationSupported,setOfferModerationSupported]=useState(false);
+ const [sourcingSupported,setSourcingSupported]=useState(false);
  const [brands,setBrands]=useState<Brand[]>([]);
  const [products,setProducts]=useState<Product[]>([]);
  const [listings,setListings]=useState<Listing[]>([]);
@@ -49,7 +51,7 @@ export function CatalogAdminPanel(){
  const [confirm,setConfirm]=useState<{kind:'category'|'product'|'listing';id:string;name:string;active?:boolean;version?:number;decision?:'APPROVE'|'REJECT'}|null>(null);
 
  const load=useCallback(async(signal?:AbortSignal)=>{
-  setLoading(true);setLoaded(false);setSetupSupported(false);setProductSetupSupported(false);setGallerySupported(false);setOfferModerationSupported(false);setError('');
+  setLoading(true);setLoaded(false);setSetupSupported(false);setProductSetupSupported(false);setGallerySupported(false);setOfferModerationSupported(false);setSourcingSupported(false);setError('');
   try{
    const [cat,brandsRes,productRes,list,unitRes,system]=await Promise.all([
     api.get<Page<Category>>('/api/v2/admin/catalog/categories?limit=50',signal),
@@ -67,6 +69,7 @@ export function CatalogAdminPanel(){
     setProductSetupSupported(system?.data?.apiVersion==='v2'&&Array.isArray(system.data.capabilities)&&system.data.capabilities.includes('catalog.product-setup'));
     setGallerySupported(system?.data?.apiVersion==='v2'&&Array.isArray(system.data.capabilities)&&system.data.capabilities.includes('catalog.gallery-admin'));
     setOfferModerationSupported(system?.data?.apiVersion==='v2'&&Array.isArray(system.data.capabilities)&&system.data.capabilities.includes('catalog.offer-moderation'));
+    setSourcingSupported(system?.data?.apiVersion==='v2'&&Array.isArray(system.data.capabilities)&&system.data.capabilities.includes('catalog.sourcing-admin'));
     setBrands(brandsRes.data.items);setProducts(productRes.data.items);
     setListings(list.data);setUnits(unitRes.data);
     setPage({categories:cat.data.nextCursor,brands:brandsRes.data.nextCursor,products:productRes.data.nextCursor});setLoaded(true);
@@ -126,7 +129,7 @@ export function CatalogAdminPanel(){
      <p className="text-sm text-slate-500">Suppliers add their own products. Categories and brands are managed here.</p></div>
    </div><button type="button" disabled={loading} onClick={()=>void load()} className="v21-outline-button disabled:opacity-50"><RefreshCw size={16} className="mr-2 inline"/>Refresh</button></div>
    <div className="mt-5 flex flex-wrap gap-2" role="tablist" aria-label="Catalog modules">
-    {(Object.keys(LABELS) as Tab[]).filter(t=>t!=='gallery'||gallerySupported).map(t=><button type="button" key={t} role="tab" aria-selected={tab===t}
+    {(Object.keys(LABELS) as Tab[]).filter(t=>(t!=='gallery'||gallerySupported)&&(t!=='sourcing'||sourcingSupported)).map(t=><button type="button" key={t} role="tab" aria-selected={tab===t}
      className={'rounded-lg px-4 py-2 text-sm font-bold '+(tab===t?'bg-[#174C86] text-white':'border border-slate-200 text-slate-700')}
      onClick={()=>{setTab(t);setConfirm(null);}}>{t==='listings'&&offerModerationSupported?'Supplier offers':LABELS[t]}{t==='listings'&&!offerModerationSupported?' ('+listings.length+')':''}</button>)}
    </div>
@@ -141,6 +144,7 @@ export function CatalogAdminPanel(){
     </form>}
     {tab==='products'&&<p className="mt-5 rounded-xl bg-slate-50 p-4 text-sm text-slate-600">{productSetupSupported?'Manage master product options separately from supplier offers. Existing product review remains below.':'Advanced product setup is not enabled by the connected API. Existing product review remains available.'}</p>}
     {tab==='products'&&productSetupSupported&&<ProductSetupPanel/>}
+    {tab==='sourcing'&&sourcingSupported&&<SourcingPanel/>}
     {tab==='gallery'&&gallerySupported&&<GalleryAdminPanel products={products} moreProducts={page.products?()=>void more('products'):undefined} loadingProducts={busy}/>}
     <div className={'mt-5 '+(tab==='categories'?'':'overflow-x-auto')}>
      {tab==='categories'&&setupSupported&&<CategorySetupPanel units={units}/>}
@@ -155,7 +159,7 @@ export function CatalogAdminPanel(){
      {((tab==='brands'&&brands.length===0)||(tab==='products'&&products.length===0)||(tab==='listings'&&!offerModerationSupported&&listings.length===0))&&
       <p className="py-6 text-sm text-slate-500">No entries in this section.</p>}
     </div>
-    {tab!=='gallery'&&tab!=='listings'&&(tab!=='categories'||!setupSupported)&&page[tab]&&<button type="button" onClick={()=>void more(tab)} disabled={busy} className="mt-3 rounded-lg border px-4 py-2 text-sm font-semibold disabled:opacity-50">Load more {tab}</button>}
+    {tab!=='sourcing'&&tab!=='gallery'&&tab!=='listings'&&(tab!=='categories'||!setupSupported)&&page[tab]&&<button type="button" onClick={()=>void more(tab)} disabled={busy} className="mt-3 rounded-lg border px-4 py-2 text-sm font-semibold disabled:opacity-50">Load more {tab}</button>}
    </>}
   </section>
   {tab==='products'&&<form onSubmit={conversion} className="v21-surface rounded-[24px] border border-slate-200 bg-white p-6 shadow-sm sm:p-8">

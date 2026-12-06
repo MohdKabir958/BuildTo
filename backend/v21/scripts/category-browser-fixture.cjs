@@ -44,6 +44,11 @@ async function main(){
    await db.supplierOperatingSchedule.create({data:{supplierId:supplier.id,revision:1,timezone:'Asia/Kolkata',weeklyHours:Array.from({length:7},()=>[[540,1080]]),exceptions:{[today]:[]}}});
    await db.supplierOfferDeliverySla.create({data:{supplierId:supplier.id,listingId:listing.id,rateId:rate.id,revision:1,saleUnitCode:'BAG',packSize:'1',maxQuantity:'5',dispatchMinMinutes:15,dispatchMaxMinutes:30,transitMinMinutes:20,transitMaxMinutes:60,validFrom:new Date(Date.now()-1000),validUntil:new Date(Date.now()+86400000)}});
   }
+  if(db.productSourcingRequest){
+   const customer=await db.user.create({data:{clerkUserId:'user_ci_sourcing_customer',displayName:'CI sourcing customer',status:'ACTIVE'}});
+   // Use the real service so version-zero history and notifications follow the production contract.
+   await require('../dist/sourcing-service').submitSuggestion(db,customer.id,'ci-sourcing-request-001',{materialName:'CI Unavailable cement',brandText:'CI brand',sizeText:'50 kg',quantityText:'10 bags',notes:'CI sourcing request'});
+  }
   // Real legacy state: define valid rules first, list the option, then evolve the category.
   for(const kind of ['INVALID','MISSING']){
    const category=await db.category.create({data:{slug:'ci-legacy-'+kind.toLowerCase(),name:'CI Legacy '+kind,active:true}});
