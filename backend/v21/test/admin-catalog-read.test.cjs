@@ -94,3 +94,57 @@ test('T01/T02 category setup: authorized graph, images, typed rules, archive and
  assert.equal((await db.categoryAttributeDefinition.findUniqueOrThrow({where:{categoryId_key:{categoryId:child.id,key:'grade'}}})).active,false);
  assert(await db.auditEvent.count({where:{entityId:child.id,entityType:'Category'}})>5);
 });
+
+test('T04/T05 master families, typed specifications, distinct options, listing lock and archive',async()=>{
+ const catalog=await user('master-catalog'),denied=await user('master-finance');
+ await db.adminMembership.createMany({data:[{userId:catalog.id,role:'CATALOG',active:true},{userId:denied.id,role:'FINANCE',active:true}]});
+ const api=request(app({catalog:catalog.clerkUserId,denied:denied.clerkUserId})),root='/api/v2/admin/catalog/',tag=randomUUID().slice(0,8).toUpperCase();
+ const send=(m,path,body,who='catalog')=>api[m](root+path).set('Authorization','Bearer '+who).send(body);
+ const category=await db.category.create({data:{slug:'master-'+tag.toLowerCase(),name:'Master cement',active:true}});
+ const other=await db.category.create({data:{slug:'other-'+tag.toLowerCase(),name:'Other cement',active:true}});
+ for(const d of [{key:'grade',label:'Grade',valueType:'CHOICE',choices:['43','53']},{key:'strength',label:'Strength',valueType:'DECIMAL'},{key:'layers',label:'Layers',valueType:'INTEGER'},{key:'certified',label:'Certified',valueType:'BOOLEAN'},{key:'material',label:'Material',valueType:'TEXT'}])await db.categoryAttributeDefinition.create({data:{...d,categoryId:category.id,required:true}});
+ const familyBody={name:'Cement options',code:'F-'+tag,categoryId:category.id};
+ const f=await send('post','families',familyBody);assert.equal(f.status,201,JSON.stringify(f.body));const family=f.body.data;
+ assert.equal(family.active,false);assert.equal((await send('patch','families/'+family.id,{active:true})).status,200);
+ const base={name:'Cement 25 kg',code:'P25-'+tag,categoryId:category.id,familyId:family.id,optionKey:'25-kg',optionLabel:'25 kg',netWeightKg:'25',description:'Usage instructions',specification:{grade:'53',strength:53.5,layers:2,certified:false,material:'Cement'}};
+ for(const [spec,code] of [[{},'REQUIRED_SPECIFICATION'],[{...base.specification,grade:'99'},'INVALID_TYPED_SPECIFICATION'],[{...base.specification,strength:'53.5'},'INVALID_TYPED_SPECIFICATION'],[{...base.specification,layers:1.5},'INVALID_TYPED_SPECIFICATION'],[{...base.specification,certified:'false'},'INVALID_TYPED_SPECIFICATION'],[{...base.specification,material:2},'INVALID_TYPED_SPECIFICATION'],[{...base.specification,extra:'x'},'UNKNOWN_SPECIFICATION']]){
+  const r=await send('post','products',{...base,specification:spec});assert.equal(r.status,422,JSON.stringify(r.body));assert.equal(r.body.error.code,code);
+ }
+ assert.equal((await send('post','products',{...base,categoryId:other.id})).body.error.code,'FAMILY_MISMATCH');
+ const p=await send('post','products',base);assert.equal(p.status,201,JSON.stringify(p.body));const p25=p.body.data;
+ const q=await send('post','products',{...base,code:'P50-'+tag,name:'Cement 50 kg',optionKey:'50-kg',optionLabel:'50 kg',netWeightKg:'50'});assert.equal(q.status,201,JSON.stringify(q.body));const p50=q.body.data;
+ assert.notEqual(p25.id,p50.id);assert.equal(p25.netWeightKg,'25');assert.equal(p50.netWeightKg,'50');
+ assert.equal((await send('post','products',{...base,code:'DUP-'+tag})).body.error.code,'DUPLICATE_OPTION');
+ assert.equal((await send('patch','products/'+p25.id,{netWeightKg:'25.5'})).status,200);
+ assert.equal((await send('patch','products/'+p25.id,{netWeightKg:'25'})).status,200);
+ for(const p of [p25,p50])assert.equal((await send('patch','products/'+p.id,{active:true})).status,200);
+ assert.equal((await send('patch','families/'+family.id,{active:false})).body.error.code,'FAMILY_IN_USE');
+ const supplier=await db.supplier.create({data:{slug:'master-'+tag.toLowerCase(),legalName:'Master supplier',displayName:'Master supplier',approval:'APPROVED'}});
+ const unit=await db.unitOfMeasure.create({data:{code:'MS'+tag,name:'Bag',dimension:'COUNT',active:true}});
+ const listing=await db.supplierListing.create({data:{supplierId:supplier.id,productId:p50.id,sku:'SKU-'+tag,unitCode:unit.code,unitPrice:'350'}});
+ for(const field of [{netWeightKg:'25'},{optionKey:'25-kg'},{optionLabel:'25 kg'},{specification:{...base.specification,grade:'43'}}]){
+  const r=await send('patch','products/'+p50.id,field);assert.equal(r.status,409,JSON.stringify(r.body));
+ }
+ const edit=await send('patch','products/'+p50.id,{description:'Updated usage instructions'});assert.equal(edit.status,200);
+ const loaded=await get(api,root+'products/'+p50.id,'catalog');assert.equal(loaded.body.data.physicalIdentityLocked,true);assert.equal(loaded.body.data.description,'Updated usage instructions');assert.deepEqual(loaded.body.data.specification,base.specification);
+ assert.equal((await send('patch','products/'+p25.id,{specification:{grade:'53'}})).body.error.code,'REQUIRED_SPECIFICATION');
+ // Existing listed products may edit metadata even when category rules evolve.
+ const gradeWhere={categoryId_key:{categoryId:category.id,key:'grade'}};
+ async function legacyDescription(description,errorCode){
+  const update=await send('patch','products/'+p50.id,{description});assert.equal(update.status,200,JSON.stringify(update.body));
+  const read=await get(api,root+'products/'+p50.id,'catalog');assert.equal(read.status,200);assert.equal(read.body.data.description,description);assert.deepEqual(read.body.data.specification,base.specification);assert.equal(read.body.data.physicalIdentityLocked,true);
+  const specEdit=await send('patch','products/'+p50.id,{specification:base.specification});assert.equal(specEdit.status,422,JSON.stringify(specEdit.body));assert.equal(specEdit.body.error.code,errorCode);
+  const publish=await send('patch','products/'+p50.id,{active:true});assert.equal(publish.status,422,JSON.stringify(publish.body));assert.equal(publish.body.error.code,errorCode);
+ }
+ await db.categoryAttributeDefinition.update({where:gradeWhere,data:{choices:['43']}});
+ await legacyDescription('Legacy invalid grade description','INVALID_TYPED_SPECIFICATION');
+ await db.categoryAttributeDefinition.update({where:gradeWhere,data:{choices:['43','53']}});
+ await db.categoryAttributeDefinition.create({data:{categoryId:category.id,key:'newrequired',label:'New required spec',valueType:'TEXT',required:true}});
+ await legacyDescription('Legacy missing required description','REQUIRED_SPECIFICATION');
+ for(const [m,path,body] of [['get','families',undefined],['post','families',familyBody],['patch','families/'+family.id,{active:false}],['get','products/'+p50.id,undefined],['patch','products/'+p50.id,{description:'Denied'}],['post','products',base]])assert.equal((await send(m,path,body,'denied')).status,403);
+ for(const p of [p25,p50])assert.equal((await send('patch','products/'+p.id,{active:false})).status,200);
+ assert.equal((await send('patch','families/'+family.id,{active:false})).status,200);
+ assert.equal((await db.supplierListing.findUniqueOrThrow({where:{id:listing.id}})).productId,p50.id);
+ assert.equal((await db.product.findUniqueOrThrow({where:{id:p50.id}})).familyId,family.id);
+ assert.equal((await send('patch','products/'+p50.id,{active:true})).body.error.code,'FAMILY_INACTIVE');
+});

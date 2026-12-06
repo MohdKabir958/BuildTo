@@ -1219,6 +1219,43 @@
             }
           }
         }
+      },
+      "get": {
+        "operationId": "adminProductSetup",
+        "summary": "Read exact option and specifications",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Catalog master record"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "403": {
+            "description": "CATALOG_APPROVE required"
+          },
+          "409": {
+            "description": "Identity or lifecycle conflict"
+          },
+          "422": {
+            "description": "Invalid required specification or family"
+          }
+        }
       }
     },
     "/api/v2/admin/catalog/products/{productId}/conversions": {
@@ -13365,6 +13402,122 @@
           },
           "422": {
             "description": "Invalid parent, cycle, image or unit"
+          }
+        }
+      }
+    },
+    "/api/v2/admin/catalog/families": {
+      "get": {
+        "operationId": "adminProductFamilies",
+        "summary": "List product families",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Catalog master record"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "403": {
+            "description": "CATALOG_APPROVE required"
+          },
+          "409": {
+            "description": "Identity or lifecycle conflict"
+          },
+          "422": {
+            "description": "Invalid required specification or family"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createProductFamily",
+        "summary": "Create inactive product family",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Catalog master record"
+          },
+          "201": {
+            "description": "Draft created"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "403": {
+            "description": "CATALOG_APPROVE required"
+          },
+          "409": {
+            "description": "Identity or lifecycle conflict"
+          },
+          "422": {
+            "description": "Invalid required specification or family"
+          }
+        }
+      }
+    },
+    "/api/v2/admin/catalog/families/{familyId}": {
+      "patch": {
+        "operationId": "updateProductFamily",
+        "summary": "Rename or archive family",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "familyId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Catalog master record"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "403": {
+            "description": "CATALOG_APPROVE required"
+          },
+          "409": {
+            "description": "Identity or lifecycle conflict"
+          },
+          "422": {
+            "description": "Invalid required specification or family"
           }
         }
       }

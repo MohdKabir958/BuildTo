@@ -12,6 +12,25 @@ async function main(){
   const u=await db.user.create({data:{clerkUserId:'user_'+token.replaceAll('-','_'),displayName:role,status:'ACTIVE'}});
   await db.adminMembership.create({data:{userId:u.id,role,active:true}});identities[token]=u.clerkUserId;
  }
+ const legacyCategory=await db.category.create({data:{slug:'ci-product-review',name:'CI Product Review',active:true}});
+ await db.product.create({data:{code:'CI-LEGACY-REVIEW',name:'CI Legacy Review Product',categoryId:legacyCategory.id,active:false}});
+ // The older deployed schema intentionally has no family/definition delegates.
+ if(db.productFamily&&db.categoryAttributeDefinition&&db._runtimeDataModel?.models?.Product?.fields?.some(f=>f.name==='physicalIdentityLocked')){
+  const family=await db.productFamily.create({data:{code:'CI-LOCKED-FAMILY',name:'CI Listed cement family',categoryId:legacyCategory.id,active:true}});
+  await db.categoryAttributeDefinition.create({data:{categoryId:legacyCategory.id,key:'grade',label:'Listed grade',valueType:'CHOICE',choices:['43','53'],required:true}});
+  const product=await db.product.create({data:{code:'CI-LOCKED-50',name:'CI Listed cement 50 kg',categoryId:legacyCategory.id,familyId:family.id,optionKey:'50-kg',optionLabel:'50 kg',netWeightKg:'50',specification:{grade:'53'},active:true}});
+  const supplier=await db.supplier.create({data:{slug:'ci-locked-supplier',legalName:'CI locked supplier',displayName:'CI locked supplier',approval:'APPROVED'}});
+  await db.supplierListing.create({data:{supplierId:supplier.id,productId:product.id,sku:'CI-LOCKED-SKU',unitCode:'BAG',unitPrice:'350'}});
+  // Real legacy state: define valid rules first, list the option, then evolve the category.
+  for(const kind of ['INVALID','MISSING']){
+   const category=await db.category.create({data:{slug:'ci-legacy-'+kind.toLowerCase(),name:'CI Legacy '+kind,active:true}});
+   const grade=await db.categoryAttributeDefinition.create({data:{categoryId:category.id,key:'grade',label:'Legacy grade',valueType:'CHOICE',choices:['43','53'],required:true}});
+   const item=await db.product.create({data:{code:'CI-LEGACY-'+kind,name:'CI Listed legacy '+kind,categoryId:category.id,netWeightKg:'50',specification:{grade:'53'},active:true}});
+   await db.supplierListing.create({data:{supplierId:supplier.id,productId:item.id,sku:'CI-LEGACY-SKU-'+kind,unitCode:'BAG',unitPrice:'350'}});
+   if(kind==='INVALID')await db.categoryAttributeDefinition.update({where:{categoryId_key:{categoryId:category.id,key:grade.key}},data:{choices:['43']}});
+   else await db.categoryAttributeDefinition.create({data:{categoryId:category.id,key:'strength',label:'Legacy strength',valueType:'DECIMAL',required:true}});
+  }
+ }
  const app=createV21App({db,allowedOrigins:['http://127.0.0.1:4173'],proxyHops:0,limiter:new InMemoryTestLimiter(),log:()=>{},identityVerifier:{verify:async token=>{if(!identities[token])throw new ApiError(401,'INVALID_SESSION','Test identity required');return {subject:identities[token],sessionId:'sess_category_browser_fixture'};}}});
  app.listen(4174,'127.0.0.1',()=>console.log('Isolated category API ready'));
 }

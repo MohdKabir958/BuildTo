@@ -4,6 +4,7 @@ import {ApiError} from './errors';
 import {publicCategories,publicBrands,publicProducts,publicUnits,publicListings,publicSuppliers,publicCategoryPage,publicProductDetail,publicProductOptions,publicOfferPage,publicSimilarProducts} from './catalog-read';
 import {createCategory,updateCategory,createBrand,createProduct,updateProduct,addProductConversion} from './catalog-admin';
 import {adminCategories,adminBrands,adminProducts} from './catalog-admin-read';
+import {families,createFamily,updateFamily,productSetupDetail} from './product-setup';
 import {categoryDetail,saveCategoryUnits,saveCategoryDefinition,uploadCategoryImage,categoryImagePreview} from './category-setup';
 import {createListing,ownListings,updateListing,submitListing,replacePriceTiers,pendingListings,reviewListing} from './catalog-listings';
 import {productPhotoContentType,readProductPhoto,storeProductPhoto,supplierPhoto,adminPhoto,supplierPhotos,adminPhotos,withdrawSupplierPhoto,reviewCatalogPhoto} from './catalog-photos';
@@ -77,6 +78,10 @@ export function registerProtectedCatalog(app:Express,db:PrismaClient,auth:Reques
  app.post(a+'/categories/:categoryId/image',auth,express.raw({limit:'8mb',type:req=>productPhotoContentType(String(req.headers['content-type']||''))!==null}),created((req,res)=>uploadCategoryImage(db,owned(res),req.params.categoryId,req.body,String(req.header('content-type')||''))));
  app.get(a+'/categories/:categoryId/image',auth,handlers((req,res)=>categoryImagePreview(db,owned(res),req.params.categoryId)));
  app.post(a+'/brands',auth,created((req,res)=>createBrand(db,owned(res),req.body)));
+ app.get(a+'/families',auth,handlers((req,res)=>families(db,owned(res),listQuery(req))));
+ app.post(a+'/families',auth,created((req,res)=>createFamily(db,owned(res),req.body)));
+ app.patch(a+'/families/:familyId',auth,handlers((req,res)=>updateFamily(db,owned(res),req.params.familyId,req.body)));
+ app.get(a+'/products/:productId',auth,handlers((req,res)=>productSetupDetail(db,owned(res),req.params.productId)));
  app.post(a+'/products',auth,created((req,res)=>createProduct(db,owned(res),req.body)));
  app.patch(a+'/products/:productId',auth,handlers((req,res)=>
    updateProduct(db,owned(res),req.params.productId,req.body)));
