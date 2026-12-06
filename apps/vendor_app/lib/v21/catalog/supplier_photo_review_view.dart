@@ -44,7 +44,7 @@ class _SupplierPhotoReviewViewState extends State<SupplierPhotoReviewView> {
     try {
       final page =
           await widget.repository.photoPage(widget.listing, cursor: cursor);
-      if (mounted)
+      if (mounted) {
         setState(() {
           rows = [
             ...rows,
@@ -52,9 +52,11 @@ class _SupplierPhotoReviewViewState extends State<SupplierPhotoReviewView> {
           ];
           nextCursor = page.nextCursor;
         });
+      }
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(() => error = 'Unable to verify your photo submissions.');
+      }
     } finally {
       if (mounted) setState(() => loading = false);
     }
@@ -70,9 +72,10 @@ class _SupplierPhotoReviewViewState extends State<SupplierPhotoReviewView> {
       await operation();
       if (mounted) await load();
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(
             () => error = 'Action not confirmed. Refresh before retrying.');
+      }
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -91,8 +94,9 @@ class _SupplierPhotoReviewViewState extends State<SupplierPhotoReviewView> {
         if (file == null || !mounted) return;
         final bytes = await file.readAsBytes();
         if (!mounted) return;
-        if (bytes.isEmpty || bytes.length > 8 * 1024 * 1024)
+        if (bytes.isEmpty || bytes.length > 8 * 1024 * 1024) {
           throw const FormatException('Invalid photo size');
+        }
         final type = file.mimeType ??
             (bytes.length >= 8 && bytes[0] == 137 && bytes[1] == 80
                 ? 'image/png'
@@ -210,9 +214,10 @@ class _SupplierPhotoReviewViewState extends State<SupplierPhotoReviewView> {
                                                           child: const Text(
                                                               'Withdraw'))
                                                     ]));
-                                        if (mounted && yes == true)
+                                        if (mounted && yes == true) {
                                           await run(() => widget.repository
                                               .withdrawPhoto(supplier, row.id));
+                                        }
                                       },
                                 child: const Text('Withdraw')),
                         ]),
