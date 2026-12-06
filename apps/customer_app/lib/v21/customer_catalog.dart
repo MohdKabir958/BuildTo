@@ -400,6 +400,7 @@ class CustomerCategoryBrowser extends StatefulWidget {
 class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
   String? category;
   String search = '';
+  bool showNearby = false, openedNearby = false;
   final query = TextEditingController();
 
   @override
@@ -410,6 +411,46 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
 
   @override
   Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+          child: Wrap(
+            spacing: 8,
+            children: [
+              ChoiceChip(
+                label: const Text('All Categories'),
+                selected: !showNearby,
+                onSelected: (_) => setState(() => showNearby = false),
+              ),
+              ChoiceChip(
+                label: const Text('Nearby Suppliers'),
+                selected: showNearby,
+                onSelected: (_) => setState(() {
+                  showNearby = true;
+                  openedNearby = true;
+                }),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: IndexedStack(
+            index: showNearby ? 1 : 0,
+            children: [
+              _categories(context),
+              if (openedNearby)
+                const NearbySupplierBrowser()
+              else
+                const SizedBox.shrink(),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _categories(BuildContext context) {
     final scope = CustomerScope.of(context);
     final api = scope.api;
     return Column(
@@ -545,6 +586,258 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class NearbySupplierCard extends StatelessWidget {
+  const NearbySupplierCard(this.supplier, {super.key});
+  final Data supplier;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = field(supplier, 'displayName', 'Supplier');
+    final store = switch (supplier['storeStatus']) {
+      'OPEN' => 'Open now',
+      'CLOSED' => 'Closed now',
+      _ => 'Opening hours not confirmed',
+    };
+    final stock = switch (supplier['stockStatus']) {
+      'SUFFICIENT' => 'Some materials in stock',
+      'OUT_OF_STOCK' => 'Materials currently out of stock',
+      _ => 'Stock not confirmed',
+    };
+    final opening = DateTime.tryParse(field(supplier, 'nextOpening'));
+    final ist = opening?.toUtc().add(const Duration(hours: 5, minutes: 30));
+    final localizations = MaterialLocalizations.of(context);
+    final opens = ist == null
+        ? null
+        : '${localizations.formatMediumDate(ist)}, ${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(ist))} IST';
+    return Card(
+      color: paper,
+      shape: RoundedRectangleBorder(
+        side: const BorderSide(color: line),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => push(
+          context,
+          CatalogPage(supplier: field(supplier, 'id'), supplierName: name),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const CircleAvatar(
+                backgroundColor: Color(0xFFECF3FD),
+                child: Icon(Icons.storefront_outlined, color: ink),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(name, style: Theme.of(context).textTheme.titleMedium),
+                    const SizedBox(height: 4),
+                    Text(
+                      store,
+                      style: TextStyle(
+                        color:
+                            supplier['storeStatus'] == 'OPEN' ? green : muted,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    if (opens != null && supplier['storeStatus'] == 'CLOSED')
+                      Text('Opens $opens'),
+                    Text(stock),
+                    Text(
+                      supplier['deliveryMode'] == 'FREIGHT_QUOTE'
+                          ? 'Delivery price needs a quote'
+                          : 'Delivers to your area',
+                      style: const TextStyle(color: muted, fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right_rounded, color: ink),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class NearbySupplierBrowser extends StatefulWidget {
+  const NearbySupplierBrowser({super.key});
+
+  @override
+  State<NearbySupplierBrowser> createState() => _NearbySupplierBrowserState();
+}
+
+class _NearbySupplierBrowserState extends State<NearbySupplierBrowser> {
+  final query = TextEditingController();
+  String search = '';
+  String? category, cursor;
+  final previous = <String?>[];
+  String? locationKey;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final scope = CustomerScope.of(context);
+    final key = '${scope.epoch}:${scope.address?['id']}';
+    if (locationKey != key) {
+      locationKey = key;
+      cursor = null;
+      previous.clear();
+    }
+  }
+
+  @override
+  void dispose() {
+    query.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scope = CustomerScope.of(context);
+    final addressId = scope.address?['id']?.toString();
+    if (addressId == null || !scope.signedIn) {
+      return ListView(
+        children: [
+          EmptyState(
+            'Choose your delivery address',
+            'We can only show nearby suppliers after checking your area.',
+            icon: Icons.location_on_outlined,
+            action: ActionButton(
+              'Choose address',
+              () async => push(context, const AddressesPage()),
+            ),
+          ),
+        ],
+      );
+    }
+    final api = scope.api;
+    return RemotePage<List<Data>>(
+      key: ValueKey(locationKey),
+      load: api.categories,
+      builder: (categories, reload) {
+        final active =
+            categories.any((c) => c['id'] == category) ? category : null;
+        return Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                children: [
+                  TextField(
+                    controller: query,
+                    textInputAction: TextInputAction.search,
+                    onSubmitted: (value) => setState(() {
+                      search = value.trim();
+                      cursor = null;
+                      previous.clear();
+                    }),
+                    decoration: InputDecoration(
+                      hintText: 'Search supplier name',
+                      prefixIcon: const Icon(Icons.search),
+                      suffixIcon: IconButton(
+                        tooltip: 'Clear supplier search',
+                        onPressed: () => setState(() {
+                          query.clear();
+                          search = '';
+                          cursor = null;
+                          previous.clear();
+                        }),
+                        icon: const Icon(Icons.close),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButton<String>(
+                    isExpanded: true,
+                    value: active ?? '',
+                    items: [
+                      const DropdownMenuItem(
+                        value: '',
+                        child: Text('All materials'),
+                      ),
+                      for (final c in categories)
+                        DropdownMenuItem(
+                          value: field(c, 'id'),
+                          child: Text(
+                            field(c, 'name'),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (value) => setState(() {
+                      category = value == '' ? null : value;
+                      cursor = null;
+                      previous.clear();
+                    }),
+                  ),
+                  Text(
+                    'Delivering to ${field(scope.address!, 'locality', 'your site')}',
+                    style: const TextStyle(color: muted),
+                  ),
+                  TextButton(
+                    onPressed: () => push(context, const AddressesPage()),
+                    child: const Text('Change address'),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: RemotePage<Data>(
+                key: ValueKey('$locationKey|$active|$search|$cursor'),
+                load: () => api.nearbySuppliers(
+                  addressId,
+                  category: active,
+                  search: search,
+                  cursor: cursor,
+                ),
+                builder: (page, refresh) {
+                  final suppliers = rows(page);
+                  return ListView(
+                    padding: const EdgeInsets.all(12),
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    children: [
+                      if (suppliers.isEmpty)
+                        const EmptyState(
+                          'No matching suppliers',
+                          'Try another material, supplier name or delivery address.',
+                          icon: Icons.storefront_outlined,
+                        ),
+                      for (final supplier in suppliers)
+                        NearbySupplierCard(supplier),
+                      if (previous.isNotEmpty)
+                        OutlinedButton(
+                          onPressed: () => setState(() {
+                            cursor = previous.removeLast();
+                          }),
+                          child: const Text('Previous page'),
+                        ),
+                      if (page['nextCursor'] != null)
+                        OutlinedButton(
+                          onPressed: () => setState(() {
+                            previous.add(cursor);
+                            cursor = field(page, 'nextCursor');
+                          }),
+                          child: const Text('More suppliers'),
+                        ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

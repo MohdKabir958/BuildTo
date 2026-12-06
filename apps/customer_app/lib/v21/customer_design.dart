@@ -353,12 +353,21 @@ class _RemotePageState<T> extends State<RemotePage<T>> {
     future = widget.load();
   }
 
-  void reload() => setState(() => future = widget.load());
+  void reload() {
+    final next = widget.load();
+    setState(() {
+      future = next;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final content = FutureBuilder<T>(
       future: future,
       builder: (c, s) {
+        if (s.connectionState != ConnectionState.done) {
+          return const Center(child: CircularProgressIndicator());
+        }
         if (s.hasError) {
           return ListView(
             children: [

@@ -149,6 +149,24 @@ class CustomerFixture {
       data = categories;
     } else if (path == '/api/v2/catalog/products') {
       data = {'items': products, 'nextCursor': null};
+    } else if (path == '/api/v2/me/catalog/nearby-suppliers') {
+      data = {
+        'items': r.url.queryParameters['addressId'] == address['id']
+            ? [
+                {
+                  'id': id(6),
+                  'displayName': 'Shree Shyam Enterprises',
+                  'serviceability': 'SERVICEABLE',
+                  'storeStatus': 'OPEN',
+                  'stockStatus': 'SUFFICIENT',
+                  'deliveryMode': 'FLAT',
+                  'distanceKm': null,
+                  'eta': null,
+                },
+              ]
+            : [],
+        'nextCursor': null,
+      };
     } else if (path == '/api/v2/catalog/suppliers') {
       data = {
         'items': [

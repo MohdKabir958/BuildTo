@@ -33,7 +33,7 @@ async function coverage(tx:Tx,userId:string,addressId:string,supplierId:string,n
  if(matched)return {status:'SERVICEABLE' as const,rateMode:matched.flatSupported?'FLAT' as const:'FREIGHT_QUOTE' as const,rateId:matched.rateId,areaId:matched.areaId};
  return {status:rows.some(r=>r.matches===null)?'UNVERIFIED' as const:'NOT_SERVICEABLE' as const,rateMode:'NONE' as const,rateId:null,areaId:null};
 }
-async function hours(tx:Tx,supplierId:string,now:Date){
+export async function supplierOperatingHours(tx:Tx,supplierId:string,now:Date){
  const where={supplierId,reviewStatus:'APPROVED'};
  const select={id:true,effectiveFrom:true,timezone:true,weeklyHours:true,exceptions:true} as const;
  const [current,future]=await Promise.all([
@@ -55,7 +55,7 @@ export async function evaluateOfferAvailability(tx:Tx,userId:string,listingId:st
  const stockRows=listing.balances.filter(b=>b.warehouse.supplierId===listing.supplierId);
  const available=stockRows.reduce((sum,b)=>sum.plus(b.onHandQty.minus(b.reservedQty)),new Prisma.Decimal(0));
  const stockStatus=stockRows.length===0?'UNVERIFIED':available.gte(qty)?'SUFFICIENT':'OUT_OF_STOCK';
- const [serviceability,store]=await Promise.all([coverage(tx,userId,addressId,listing.supplierId,now),hours(tx,listing.supplierId,now)]);
+ const [serviceability,store]=await Promise.all([coverage(tx,userId,addressId,listing.supplierId,now),supplierOperatingHours(tx,listing.supplierId,now)]);
  const reasons:string[]=[];
  if(serviceability.status==='NOT_SERVICEABLE')reasons.push('NOT_SERVICEABLE');
  if(stockStatus==='OUT_OF_STOCK')reasons.push('OUT_OF_STOCK');

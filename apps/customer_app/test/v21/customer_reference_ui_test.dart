@@ -36,17 +36,29 @@ void main() {
     tester,
   ) async {
     final fixture = CustomerFixture();
+    fixture.session.chooseAddress(fixture.address);
     addTearDown(fixture.dispose);
     await pumpCustomer(tester, fixture, const SplyzoReferenceHome());
     expect(find.text('Splyzo'), findsOneWidget);
-    expect(find.text('Supplier Directory'), findsOneWidget);
+    expect(find.text('Nearby Suppliers'), findsOneWidget);
     expect(find.text('Shop by Category'), findsOneWidget);
-    expect(find.text('Explore Materials'), findsOneWidget);
-    expect(find.text('Shree Shyam Enterprises'), findsOneWidget);
     expect(find.byKey(Key('reference-category-${id(3)}')), findsOneWidget);
-    expect(find.textContaining('₹390'), findsWidgets);
+    await tester.scrollUntilVisible(
+      find.text('Shree Shyam Enterprises'),
+      150,
+      scrollable: find
+          .descendant(
+            of: find.byKey(const Key('reference-home-scroll')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    expect(find.text('Shree Shyam Enterprises'), findsOneWidget);
+    expect(find.text('Open now'), findsOneWidget);
     expect(
-      fixture.requests.any((r) => r.url.path == '/api/v2/catalog/suppliers'),
+      fixture.requests.any((r) =>
+          r.url.path == '/api/v2/me/catalog/nearby-suppliers' &&
+          r.url.queryParameters['addressId'] == fixture.address['id']),
       isTrue,
     );
     expect(tester.takeException(), isNull);
@@ -63,7 +75,28 @@ void main() {
       const SplyzoReferenceHome(),
       size: const Size(320, 680),
     );
-    expect(find.text('Supplier Directory'), findsOneWidget);
+    expect(find.text('Nearby Suppliers'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('nearby suppliers are scoped to the selected delivery address', (
+    tester,
+  ) async {
+    final fixture = CustomerFixture();
+    addTearDown(fixture.dispose);
+    await pumpCustomer(tester, fixture, const NearbySupplierBrowser());
+    expect(find.text('Choose your delivery address'), findsOneWidget);
+    expect(
+      fixture.requests.any((r) => r.url.path.contains('nearby-suppliers')),
+      isFalse,
+    );
+    fixture.session.chooseAddress(fixture.address);
+    await tester.pumpAndSettle();
+    expect(find.text('Shree Shyam Enterprises'), findsOneWidget);
+    fixture.session.chooseAddress({...fixture.address, 'id': id(77)});
+    await tester.pumpAndSettle();
+    expect(find.text('No matching suppliers'), findsOneWidget);
+    expect(find.text('Shree Shyam Enterprises'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

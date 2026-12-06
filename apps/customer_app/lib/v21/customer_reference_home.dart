@@ -280,7 +280,10 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
   }
 
   Future<_HomeContent> _fetch() async {
-    final api = CustomerScope.of(context).api;
+    final scope = CustomerScope.of(context);
+    final api = scope.api;
+    final addressId = scope.address?['id']?.toString();
+    final signedIn = scope.signedIn;
     Future<List<Data>?> safeCategories() async {
       try {
         return await api.categories();
@@ -298,10 +301,9 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
     }
 
     Future<List<Data>?> safeSuppliers() async {
+      if (addressId == null || !signedIn) return [];
       try {
-        return rows(
-          await api.call('/api/v2/catalog/suppliers', authenticated: false),
-        );
+        return rows(await api.nearbySuppliers(addressId));
       } catch (_) {
         return null;
       }
@@ -478,37 +480,6 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                         const SplyzoReferenceBanner(),
                         const SizedBox(height: 8),
                         _SectionTitle(
-                          title: 'Supplier Directory',
-                          action: 'See All',
-                          onTap: () =>
-                              push(context, const _SupplierDirectory()),
-                        ),
-                        if (data == null &&
-                            snapshot.connectionState != ConnectionState.done)
-                          const SizedBox(
-                            height: 115,
-                            child: Center(child: CircularProgressIndicator()),
-                          )
-                        else if (data?.suppliers == null)
-                          _HomeRetry('Could not load suppliers.', _reload)
-                        else if (data!.suppliers!.isEmpty)
-                          const _EmptyRow(
-                            'Approved suppliers will appear here when available.',
-                            icon: Icons.storefront_outlined,
-                          )
-                        else
-                          SizedBox(
-                            height: 137,
-                            child: ListView.separated(
-                              scrollDirection: Axis.horizontal,
-                              itemCount: math.min(6, data.suppliers!.length),
-                              separatorBuilder: (_, __) =>
-                                  const SizedBox(width: 9),
-                              itemBuilder: (context, index) =>
-                                  _SupplierCard(data.suppliers![index]),
-                            ),
-                          ),
-                        _SectionTitle(
                           title: 'Shop by Category',
                           action: 'View All',
                           onTap: () => push(
@@ -528,6 +499,51 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                             categories: data?.categories ?? [],
                             loading: loading,
                           ),
+                        _SectionTitle(
+                          title: 'Nearby Suppliers',
+                          action: 'See All',
+                          onTap: () => push(
+                            context,
+                            Scaffold(
+                              appBar: AppBar(
+                                title: const Text('Nearby Suppliers'),
+                              ),
+                              body: const SafeArea(
+                                child: NearbySupplierBrowser(),
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (scope.address == null || !scope.signedIn)
+                          Column(
+                            children: [
+                              const _EmptyRow(
+                                'Choose your delivery address to see nearby suppliers.',
+                                icon: Icons.location_on_outlined,
+                              ),
+                              TextButton(
+                                onPressed: () =>
+                                    push(context, const AddressesPage()),
+                                child: const Text('Choose address'),
+                              ),
+                            ],
+                          )
+                        else if (loading)
+                          const SizedBox(
+                            height: 80,
+                            child: Center(child: CircularProgressIndicator()),
+                          )
+                        else if (data?.suppliers == null)
+                          _HomeRetry(
+                              'Could not load nearby suppliers.', _reload)
+                        else if (data!.suppliers!.isEmpty)
+                          const _EmptyRow(
+                            'No suppliers deliver to this address yet.',
+                            icon: Icons.storefront_outlined,
+                          )
+                        else
+                          for (final supplier in data.suppliers!.take(3))
+                            NearbySupplierCard(supplier),
                         _SectionTitle(
                           title: 'Explore Materials',
                           action: 'See All',
@@ -659,142 +675,6 @@ class _EmptyRow extends StatelessWidget {
                 ),
               ),
             ),
-          ],
-        ),
-      );
-}
-
-class _SupplierCard extends StatelessWidget {
-  const _SupplierCard(this.supplier);
-  final Data supplier;
-
-  @override
-  Widget build(BuildContext context) {
-    final name = field(supplier, 'displayName', 'Approved supplier');
-    return SizedBox(
-      width: 176,
-      child: Material(
-        color: Colors.white,
-        clipBehavior: Clip.antiAlias,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: const BorderSide(color: SplyzoReferenceColors.border),
-        ),
-        child: InkWell(
-          onTap: () => push(
-            context,
-            CatalogPage(supplier: field(supplier, 'id'), supplierName: name),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Stack(
-                children: [
-                  SizedBox(
-                    height: 78,
-                    width: double.infinity,
-                    child: Image.asset(
-                      'assets/images/construction_engineer.jpg',
-                      fit: BoxFit.cover,
-                      alignment: Alignment.center,
-                    ),
-                  ),
-                  Positioned(
-                    right: 6,
-                    top: 5,
-                    child: Material(
-                      color: Colors.white,
-                      shape: const CircleBorder(),
-                      child: InkWell(
-                        customBorder: const CircleBorder(),
-                        onTap: () => push(context, const WishlistPage()),
-                        child: const Padding(
-                          padding: EdgeInsets.all(5),
-                          child: Icon(
-                            Icons.favorite_border_rounded,
-                            size: 19,
-                            color: SplyzoReferenceColors.navy,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
-                child: Text(
-                  name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w800,
-                    color: SplyzoReferenceColors.navy,
-                    fontSize: 13,
-                  ),
-                ),
-              ),
-              const Spacer(),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 0, 8, 7),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'Verified supplier',
-                        overflow: TextOverflow.ellipsis,
-                        maxLines: 1,
-                        style: TextStyle(
-                          color: SplyzoReferenceColors.secondary,
-                          fontSize: 9,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF079D62),
-                        borderRadius: BorderRadius.circular(15),
-                      ),
-                      child: const Text(
-                        'View',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 10,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SupplierDirectory extends StatelessWidget {
-  const _SupplierDirectory();
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Supplier Directory')),
-        body: ListView(
-          padding: const EdgeInsets.all(18),
-          children: const [
-            Text(
-              'Browse verified supplier storefronts and available materials.',
-              style: TextStyle(color: SplyzoReferenceColors.secondary),
-            ),
-            SizedBox(height: 16),
-            SupplierStrip(),
           ],
         ),
       );
