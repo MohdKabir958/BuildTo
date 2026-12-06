@@ -78,18 +78,51 @@ void main() {
             .having((e) => e.problem, 'status', SupplierV21Problem.conflict)));
   });
 
-  test('order terms preserve actual deal and policy snapshots; unknown remains unknown', () {
+  test(
+      'order terms preserve actual deal and policy snapshots; unknown remains unknown',
+      () {
     final raw = orderDto();
-    final terms = {'id': parent, 'title': 'Reviewed return terms', 'version': 2, 'returnsAllowed': true, 'exchangeAllowed': false, 'windowDays': 7, 'conditions': 'Unopened', 'exclusions': 'Custom material', 'supportInstructions': 'Contact support'};
-    final item = {'id': line, 'sku': 'CEMENT-43', 'quantity': '25', 'unitCode': 'BAG', 'dailyDealId': supplier, 'unitPrice': '300.125', 'returnPolicyVersionId': parent, 'returnPolicySnapshot': terms};
-    final parsed = SupplierOrder.parse({...raw, 'items': [item], 'canAccept': false, 'canRejectUnpaid': true});
+    final terms = {
+      'id': parent,
+      'title': 'Reviewed return terms',
+      'version': 2,
+      'returnsAllowed': true,
+      'exchangeAllowed': false,
+      'windowDays': 7,
+      'conditions': 'Unopened',
+      'exclusions': 'Custom material',
+      'supportInstructions': 'Contact support'
+    };
+    final item = {
+      'id': line,
+      'sku': 'CEMENT-43',
+      'quantity': '25',
+      'unitCode': 'BAG',
+      'dailyDealId': supplier,
+      'unitPrice': '300.125',
+      'returnPolicyVersionId': parent,
+      'returnPolicySnapshot': terms
+    };
+    final parsed = SupplierOrder.parse({
+      ...raw,
+      'items': [item],
+      'canAccept': false,
+      'canRejectUnpaid': true
+    });
     expect(parsed.canAccept, false);
     expect(parsed.canRejectUnpaid, true);
     expect(parsed.items.single.dailyDealId, supplier);
     expect(parsed.items.single.unitPrice, '300.125');
     expect(parsed.items.single.returnTerms!.windowDays, 7);
     expect(SupplierOrder.parse(raw).items.single.returnTerms, isNull);
-    expect(() => SupplierOrder.parse({...raw, 'items': [{...item, 'returnPolicyVersionId': line}]}), throwsFormatException);
+    expect(
+        () => SupplierOrder.parse({
+              ...raw,
+              'items': [
+                {...item, 'returnPolicyVersionId': line}
+              ]
+            }),
+        throwsFormatException);
   });
 
   test('invalid order payloads never appear in UI', () {
