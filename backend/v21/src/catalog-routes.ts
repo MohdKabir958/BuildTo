@@ -7,7 +7,7 @@ import {adminCategories,adminBrands,adminProducts} from './catalog-admin-read';
 import {families,createFamily,updateFamily,productSetupDetail} from './product-setup';
 import {categoryDetail,saveCategoryUnits,saveCategoryDefinition,uploadCategoryImage,categoryImagePreview} from './category-setup';
 import {createListing,ownListings,updateListing,submitListing,replacePriceTiers,pendingListings,reviewListing,adminListingPage} from './catalog-listings';
-import {productPhotoContentType,readProductPhoto,storeProductPhoto,supplierPhoto,adminPhoto,supplierPhotos,adminPhotos,withdrawSupplierPhoto,reviewCatalogPhoto,adminProductGallery,adminPhotoPreview,saveAdminGallery,uploadAdminGalleryPhoto} from './catalog-photos';
+import {productPhotoContentType,readProductPhoto,storeProductPhoto,supplierPhoto,adminPhoto,supplierPhotos,adminPhotos,withdrawSupplierPhoto,reviewCatalogPhoto,adminProductGallery,adminPhotoPreview,saveAdminGallery,uploadAdminGalleryPhoto,supplierPhotoPreview,submitSupplierGalleryPhoto} from './catalog-photos';
 
 const queryString=(x:unknown,name:string):string|undefined=>{
  if(x===undefined)return undefined;
@@ -106,6 +106,8 @@ export function registerProtectedCatalog(app:Express,db:PrismaClient,auth:Reques
   try{const photo=await read(req,res);res.setHeader('Cache-Control','private, no-store');res.setHeader('X-Content-Type-Options','nosniff');res.type(photo.mimeType).send(Buffer.from(photo.bytes));}catch(e){next(e);}
  };
  app.get(photos,auth,handlers((req,res)=>supplierPhotos(db,owned(res),req.params.supplierId)));
+ app.get(photos+'/:imageId/preview',auth,handlers((req,res)=>supplierPhotoPreview(db,owned(res),req.params.supplierId,req.params.imageId)));
+ app.post(photos+'/:imageId/submit',auth,handlers((req,res)=>submitSupplierGalleryPhoto(db,owned(res),req.params.supplierId,req.params.imageId,req.body)));
  app.get(photos+'/:imageId',auth,sendPhoto((req,res)=>supplierPhoto(db,owned(res),req.params.supplierId,req.params.imageId)));
  app.delete(photos+'/:imageId',auth,handlers((req,res)=>withdrawSupplierPhoto(db,owned(res),req.params.supplierId,req.params.imageId)));
  app.get(a+'/products/:productId/gallery',auth,handlers((req,res)=>adminProductGallery(db,owned(res),req.params.productId)));

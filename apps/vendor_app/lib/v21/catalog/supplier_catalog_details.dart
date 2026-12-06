@@ -6,6 +6,7 @@ import '../design/buildto_theme.dart';
 import 'supplier_catalog_editor.dart';
 import 'supplier_catalog_models.dart';
 import 'supplier_catalog_repository.dart';
+import 'supplier_photo_review_view.dart';
 
 /// Read-only listing details plus explicitly permissioned actions. Supplier
 /// cannot approve its own listing: only admin catalog review changes approval.
@@ -71,16 +72,16 @@ class _SupplierListingDetailsState extends State<SupplierListingDetails> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Show this product to customers?'),
+        title: const Text('Submit this listing for review?'),
         content: const Text(
-            'Customers will see it right away. You can still change the price later.'),
+            'The catalog administrator must approve this listing before it becomes public.'),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(context, false),
               child: const Text('Back')),
           FilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('Show to customers')),
+              child: const Text('Submit for approval')),
         ],
       ),
     );
@@ -231,11 +232,12 @@ class _SupplierListingDetailsState extends State<SupplierListingDetails> {
         if (listing.status == CatalogListingStatus.pending)
           const BuildToStatePanel(
               title: 'Not visible to customers yet',
-              message: 'This product was saved before suppliers could publish '
-                  'on their own. Show it to customers when the price looks right.',
+              message: 'This product is awaiting independent catalog approval.',
               icon: Icons.fact_check_outlined),
         if (widget.canWrite) ...[
           const SizedBox(height: 16),
+          if (listing.status != CatalogListingStatus.archived) OutlinedButton.icon(onPressed: busy ? null : () => showModalBottomSheet<void>(context: context, isScrollControlled: true, useSafeArea: true, builder: (_) => FractionallySizedBox(heightFactor: .9, child: SupplierPhotoReviewView(repository: widget.repository, listing: listing))), icon: const Icon(Icons.photo_library_outlined), label: const Text('Manage photo submissions')),
+          const SizedBox(height: 10),
           if (listing.status.canEdit)
             BuildToPrimaryButton(
                 label: 'Change price',
@@ -254,7 +256,7 @@ class _SupplierListingDetailsState extends State<SupplierListingDetails> {
             FilledButton.icon(
               onPressed: busy ? null : () => unawaited(submit()),
               icon: const Icon(Icons.send_outlined),
-              label: const Text('Show to customers'),
+              label: const Text('Submit for approval'),
             ),
           ],
         ],

@@ -117,7 +117,7 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
     );
     if (mounted && result != null) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Customers can see this product now.'),
+        content: Text('Listing saved. Check its approval status.'),
       ));
       await refresh();
     }

@@ -416,15 +416,18 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
           return;
         }
         setState(() => busy = true);
-        uploadedImageUrl = await widget.repository.uploadProductPhoto(
+        final savedImage = await widget.repository.uploadProductPhoto(
           supplierId: widget.supplierId,
           bytes: photoBytes!,
           contentType: contentType,
         );
+        if (!mounted) return;
+        uploadedImageUrl = savedImage;
       }
       input = _input();
       input.validate();
     } on SupplierV21Exception catch (e) {
+      if (!mounted) return;
       setState(() {
         busy = false;
         error = e.problem == SupplierV21Problem.authentication
@@ -441,6 +444,7 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
       });
       return;
     } catch (_) {
+      if (!mounted) return;
       setState(() {
         busy = false;
         error = 'Check the price, GST, and order quantities.';
@@ -514,7 +518,7 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                   title: widget.original == null
                       ? 'Add a product'
                       : 'Update this product',
-                  subtitle: 'Customers can see it as soon as you save.',
+                  subtitle: 'Listing changes may require catalog approval before customers see them.',
                 ),
                 const SizedBox(height: 12),
                 Text(
@@ -733,7 +737,7 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                 const SizedBox(height: 16),
                 BuildToPrimaryButton(
                   label: widget.original == null
-                      ? 'Show to customers'
+                      ? 'Submit for approval'
                       : 'Save changes',
                   icon: Icons.check_rounded,
                   busy: busy,
