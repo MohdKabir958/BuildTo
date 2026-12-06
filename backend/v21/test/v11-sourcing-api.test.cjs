@@ -117,3 +117,12 @@ test('submission rate limiting is per authenticated customer and invalid categor
  assert.equal((await post('rate',k(),state.payload)).status,429);
  assert.equal((await post('other',k(),state.payload)).status,201);
 });
+
+test('admin queue cursor remains usable when anchor changes status',async()=>{
+ const made=await post('other',k(),{materialName:'Cursor anchor material'});assert.equal(made.status,201);
+ const id=made.body.data.id;
+ assert.equal((await patch('reviewer',id,{expectedVersion:0,status:'UNDER_REVIEW'})).status,200);
+ const next=await get('admin',a+'?status=NEW&cursor='+id);assert.equal(next.status,200,JSON.stringify(next.body));
+ assert(!next.body.data.items.some(x=>x.id===id));
+ assert.equal((await get('viewer',a+'?status=NEW&cursor='+id)).status,403);
+});
