@@ -82,6 +82,7 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
   int? nextPage;
   int generation = 0;
   bool loading = true, busy = false, uncertain = false;
+  bool retrySupported = false;
   String? pendingKey;
   Map<String, Object?>? pendingBody;
 
@@ -120,6 +121,7 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
       }
     });
     try {
+      final supported = await widget.repository.supportsAvailabilityRetry();
       final data =
           await widget.repository.availability(widget.supplierId, kind, page);
       final offers = kind == 'slas'
@@ -133,6 +135,7 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
           ...(data['items'] as List<Map<String, dynamic>>)
               .where((r) => !rows.any((x) => x['id'] == r['id']))
         ];
+        retrySupported = supported;
         nextPage = data['nextPage'] as int?;
         listings = offers
             .where((x) => x.active && x.status == CatalogListingStatus.approved)
@@ -241,6 +244,8 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
 
   Future<void> submitPending() async {
     if (busy || pendingBody == null || pendingKey == null) return;
+    final wasUncertain = uncertain;
+    if (wasUncertain && !retrySupported) return;
     setState(() {
       busy = true;
       error = null;
@@ -259,7 +264,7 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
       await load();
     } on SupplierV21Exception catch (e) {
       if (!mounted) return;
-      final rejected = [
+      final rejected = !wasUncertain && [
         SupplierV21Problem.validation,
         SupplierV21Problem.conflict,
         SupplierV21Problem.precondition,
@@ -276,14 +281,17 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
         }
         error = rejected
             ? 'Revision rejected (${e.code ?? e.problem.name}). Correct the input or access and retry.'
-            : 'Submission not confirmed. Retry the same revision safely.';
+            : retrySupported
+                ? 'Submission not confirmed. Retry the same revision safely.'
+                : 'Submission not confirmed. Refresh history before leaving this screen.';
       });
     } catch (_) {
       if (mounted) {
         setState(() {
           uncertain = true;
-          error =
-              'Submission not confirmed. Retry the same revision safely.';
+          error = retrySupported
+              ? 'Submission not confirmed. Retry the same revision safely.'
+              : 'Submission not confirmed. Refresh history before leaving this screen.';
         });
       }
     } finally {
@@ -296,7 +304,7 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
           padding: const EdgeInsets.only(bottom: 8),
           child: TextField(
               controller: c,
-              enabled: !busy,
+              enabled: !busy && !uncertain,
               keyboardType: numeric ? TextInputType.number : TextInputType.text,
               decoration: InputDecoration(labelText: label)));
   String displayDate(DateTime? d) => d == null
@@ -403,7 +411,7 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
           onPressed: busy || loading ? null : () => unawaited(load()),
           child: const Text('Refresh review history'),
         ),
-        if (uncertain)
+        if (uncertain && retrySupported)
           OutlinedButton(
             onPressed: busy || loading ? null : () => unawaited(submitPending()),
             child: const Text('Retry same revision'),
