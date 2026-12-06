@@ -389,12 +389,12 @@ String categoryDepartment(Data category) {
   };
 }
 
-
 class CustomerCategoryBrowser extends StatefulWidget {
   const CustomerCategoryBrowser({super.key});
 
   @override
-  State<CustomerCategoryBrowser> createState() => _CustomerCategoryBrowserState();
+  State<CustomerCategoryBrowser> createState() =>
+      _CustomerCategoryBrowserState();
 }
 
 class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
@@ -439,12 +439,10 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
             key: ValueKey(scope.epoch),
             load: api.categories,
             builder: (categories, reload) {
-              final active = categories.any((c) => c['id'] == category)
-                  ? category
-                  : null;
-              final valid = categories
-                  .where((c) => field(c, 'id').isNotEmpty)
-                  .toList();
+              final active =
+                  categories.any((c) => c['id'] == category) ? category : null;
+              final valid =
+                  categories.where((c) => field(c, 'id').isNotEmpty).toList();
               final ordered = <Data>[];
               final seen = <String>{};
               void addChildren(String? parent) {
