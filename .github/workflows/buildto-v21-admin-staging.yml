@@ -64,3 +64,116 @@ jobs:
           node-version: '22'
       - name: Only public read-only staging checks
         run: node web/super_admin/scripts/smoke-v21-staging.mjs
+
+  category-browser:
+    if: github.event_name == 'pull_request'
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [new, old]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: buildto_v21_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d buildto_v21_test"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/buildto_v21_test
+      PGPASSWORD: postgres
+      NODE_ENV: test
+      BUILDTO_V21_ENV: local
+      BUILDTO_V21_BASELINE_CONFIRM: ci-test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Checkout exact older deployed backend (read-only source)
+        if: matrix.backend == 'old'
+        uses: actions/checkout@v4
+        with:
+          ref: d740de3ced2a33f211769cc43805c6b9db93f697
+          path: old-backend
+          persist-credentials: false
+      - name: Prepare isolated database and API
+        working-directory: backend
+        if: matrix.backend == 'new'
+        run: |
+          npm ci
+          npm run db:v21:deploy-empty
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../architecture/buildto-schema-v2.1/sql/reference-seed.sql
+          npm run build:v21
+          node v21/scripts/category-browser-fixture.cjs > /tmp/category-api.log 2>&1 &
+      - name: Prepare exact old backend with its own disposable database
+        if: matrix.backend == 'old'
+        working-directory: old-backend/backend
+        run: |
+          test "$(git rev-parse HEAD)" = d740de3ced2a33f211769cc43805c6b9db93f697
+          npm ci
+          npm run db:v21:deploy-empty
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../architecture/buildto-schema-v2.1/sql/reference-seed.sql
+          npm run build:v21
+          cp ../../backend/v21/scripts/category-browser-fixture.cjs v21/scripts/category-browser-fixture.cjs
+          node v21/scripts/category-browser-fixture.cjs > /tmp/category-api.log 2>&1 &
+      - name: Install Admin and browser dependencies
+        working-directory: web/super_admin
+        run: |
+          npm ci
+          npm install --no-save --package-lock=false playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Browser acceptance against real isolated backend
+        working-directory: web/super_admin
+        env:
+          CATEGORY_BROWSER_BACKEND: ${{ matrix.backend }}
+        run: |
+          npx vite --host 127.0.0.1 --port 4173 --strictPort > /tmp/category-vite.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:4174/health && curl -fsS http://127.0.0.1:4173/scripts/category-browser/index.html >/dev/null; then break; fi
+            sleep 1
+          done
+          node scripts/category-browser/check.mjs
+      - name: Upload isolated Admin UI screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: category-setup-browser-evidence-${{ matrix.backend }}
+          path: web/super_admin/category-browser-evidence/
+          if-no-files-found: warn
+
+  supplier-base-format-diagnostic:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.9'
+          channel: stable
+          cache: true
+      - name: Resolve exact base locked dependencies
+        working-directory: apps/vendor_app
+        run: flutter pub get --enforce-lockfile
+      - name: Record exact base formatting result without modifying files
+        working-directory: apps/vendor_app
+        run: |
+          echo "BASE_SHA=$(git rev-parse HEAD)"
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.base.sha }}"
+          set +e
+          dart format --output=none --set-exit-if-changed lib/v21 test/v21 > /tmp/base-dart-format.log 2>&1
+          result=$?
+          set -e
+          cat /tmp/base-dart-format.log
+          echo "BASE_DART_FORMAT_EXIT=$result"
+          git diff --exit-code -- lib/v21 test/v21
+          test "$result" -eq 0 -o "$result" -eq 1

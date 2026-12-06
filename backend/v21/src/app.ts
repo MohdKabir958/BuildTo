@@ -129,6 +129,7 @@ export function createV21App(deps:AppDependencies) {
   app.use((req,res,next)=>{
     if(['POST','PUT','PATCH'].includes(req.method) && req.path.startsWith('/api/v2/') &&
        !req.path.endsWith('/product-photos') &&
+       !(req.method==='POST'&&/^\/api\/v2\/admin\/catalog\/categories\/[0-9a-f-]+\/image$/i.test(req.path)) &&
        !req.is('application/json'))return next(new ApiError(415,'JSON_REQUIRED','Content-Type must be application/json.'));
     next();
   });
@@ -155,7 +156,7 @@ export function createV21App(deps:AppDependencies) {
         automaticPayoutExecution:false,
         bankStatementAPIReconciled:false,
         partialGstCreditSupported:false,
-        capabilities:['projects.customer','sites.customer','content.published','delivery.rfq-freight','devices.metadata',...(deps.mediaStore?['media.private','catalog.images']:[]),...(deps.deviceEncryptionKey?['devices.registration']:[]),'catalog.discovery','catalog.supplier','catalog.review','delivery.areas','delivery.flat-fees','inventory.warehouses','inventory.adjustments','inventory.transfers','rfq.requests','rfq.quotes','promotions.admin','cart.customer','checkout.pricing','orders.customer','wishlist.customer','notifications.inbox',...(deps.identityVerifier?['sourcing.requests','home.featured','home.daily-deals','home.best-selling']:[]),'cod.customer','cod.supplier','cod.finance-review','invoices.supplier','fulfillment.supplier','shipments.tracking','returns.customer','support.cases','reviews.moderated','finance.reconciliation','finance.commission-policy','finance.settlement-proposals','finance.cod-commissions','returns.credit-notes','finance.refund-requests','finance.refund-evidence','finance.payout-beneficiaries','finance.payout-reconciliation',
+        capabilities:['projects.customer','sites.customer','content.published','delivery.rfq-freight','devices.metadata',...(deps.mediaStore?['media.private','catalog.images']:[]),...(deps.deviceEncryptionKey?['devices.registration']:[]),'catalog.discovery','catalog.supplier','catalog.review','delivery.areas','delivery.flat-fees','inventory.warehouses','inventory.adjustments','inventory.transfers','rfq.requests','rfq.quotes','promotions.admin','cart.customer','checkout.pricing','orders.customer','wishlist.customer','notifications.inbox',...(deps.identityVerifier?['sourcing.requests','home.featured','home.daily-deals','home.best-selling','catalog.category-setup']:[]),'cod.customer','cod.supplier','cod.finance-review','invoices.supplier','fulfillment.supplier','shipments.tracking','returns.customer','support.cases','reviews.moderated','finance.reconciliation','finance.commission-policy','finance.settlement-proposals','finance.cod-commissions','returns.credit-notes','finance.refund-requests','finance.refund-evidence','finance.payout-beneficiaries','finance.payout-reconciliation',
           ...(deps.deliveryOtpSecret?['shipments.otp']:[]),...(deps.paymentGateway && deps.razorpayWebhookSecret?['payments.razorpay']:[])] as string[],
       },
       requestId:res.locals.requestId,

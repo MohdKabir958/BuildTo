@@ -4,6 +4,7 @@ import {ApiError} from './errors';
 import {publicCategories,publicBrands,publicProducts,publicUnits,publicListings,publicSuppliers,publicCategoryPage,publicProductDetail,publicProductOptions,publicOfferPage,publicSimilarProducts} from './catalog-read';
 import {createCategory,updateCategory,createBrand,createProduct,updateProduct,addProductConversion} from './catalog-admin';
 import {adminCategories,adminBrands,adminProducts} from './catalog-admin-read';
+import {categoryDetail,saveCategoryUnits,saveCategoryDefinition,uploadCategoryImage,categoryImagePreview} from './category-setup';
 import {createListing,ownListings,updateListing,submitListing,replacePriceTiers,pendingListings,reviewListing} from './catalog-listings';
 import {productPhotoContentType,readProductPhoto,storeProductPhoto,supplierPhoto,adminPhoto,supplierPhotos,adminPhotos,withdrawSupplierPhoto,reviewCatalogPhoto} from './catalog-photos';
 
@@ -70,6 +71,11 @@ export function registerProtectedCatalog(app:Express,db:PrismaClient,auth:Reques
  app.post(a+'/categories',auth,created((req,res)=>createCategory(db,owned(res),req.body)));
  app.patch(a+'/categories/:categoryId',auth,handlers((req,res)=>
    updateCategory(db,owned(res),req.params.categoryId,req.body)));
+ app.get(a+'/categories/:categoryId',auth,handlers((req,res)=>categoryDetail(db,owned(res),req.params.categoryId)));
+ app.put(a+'/categories/:categoryId/units',auth,handlers((req,res)=>saveCategoryUnits(db,owned(res),req.params.categoryId,req.body)));
+ app.put(a+'/categories/:categoryId/specifications/:key',auth,handlers((req,res)=>saveCategoryDefinition(db,owned(res),req.params.categoryId,req.params.key,req.body)));
+ app.post(a+'/categories/:categoryId/image',auth,express.raw({limit:'8mb',type:req=>productPhotoContentType(String(req.headers['content-type']||''))!==null}),created((req,res)=>uploadCategoryImage(db,owned(res),req.params.categoryId,req.body,String(req.header('content-type')||''))));
+ app.get(a+'/categories/:categoryId/image',auth,handlers((req,res)=>categoryImagePreview(db,owned(res),req.params.categoryId)));
  app.post(a+'/brands',auth,created((req,res)=>createBrand(db,owned(res),req.body)));
  app.post(a+'/products',auth,created((req,res)=>createProduct(db,owned(res),req.body)));
  app.patch(a+'/products/:productId',auth,handlers((req,res)=>

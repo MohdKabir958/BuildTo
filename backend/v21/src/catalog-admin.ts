@@ -6,6 +6,7 @@ import {record,slug,requiredString,code,uuid,integer,boolean,
  exactDecimal,specification,requireNonemptyPatch} from './catalog-validation';
 import {requireAdminPermission} from './permissions';
 import {publishOutbox} from './outbox';
+import {categorySetupSelect,categorySetupDTO,validateCategoryGraph} from './category-setup';
 
 type Tx=Prisma.TransactionClient;
 async function admin(tx:Tx,userId:string) {
@@ -30,31 +31,33 @@ export async function createCategory(db:PrismaClient,actor:string,input:unknown)
  };
  return serial(db,async tx=>{
    await admin(tx,actor);
-   if(values.parentId){
-     const parent=await tx.category.findUnique({where:{id:values.parentId},select:{id:true,active:true}});
-     if(!parent||!parent.active)throw new ApiError(422,'PARENT_CATEGORY_UNAVAILABLE','Parent category must be active.');
-   }
-   const created=await tx.category.create({data:{...values,active:false},select:{
-     id:true,parentId:true,name:true,slug:true,displayOrder:true,active:true
-   }});
+   await validateCategoryGraph(tx,null,values.parentId,values.name,values.slug,true);
+   const created=await tx.category.create({data:{...values,active:false},select:categorySetupSelect});
    await audit(tx,actor,'Category',created.id,'CATALOG_CATEGORY_CREATED');
-   return created;
+   return categorySetupDTO(created);
  });
 }
 export async function updateCategory(db:PrismaClient,actor:string,id:string,input:unknown) {
  uuid(id,'categoryId');
- const o=record(input,['name','displayOrder','active']);
+ const o=record(input,['name','displayOrder','active','parentId','popularOrder','imageId']);
  requireNonemptyPatch(o);
  const data:{
-   name?:string;displayOrder?:number;active?:boolean
+   name?:string;displayOrder?:number;active?:boolean;parentId?:string|null;popularOrder?:number|null;imageId?:string|null
  }={};
  if(o.name!==undefined)data.name=requiredString(o.name,'name',160);
  if(o.displayOrder!==undefined)data.displayOrder=integer(o.displayOrder,'displayOrder',0,1000000);
  if(o.active!==undefined)data.active=boolean(o.active,'active');
+ if(o.parentId!==undefined)data.parentId=o.parentId===null?null:uuid(o.parentId,'parentId');
+ if(o.popularOrder!==undefined)data.popularOrder=o.popularOrder===null?null:integer(o.popularOrder,'popularOrder',0,1000000);
+ if(o.imageId!==undefined)data.imageId=o.imageId===null?null:uuid(o.imageId,'imageId');
  return serial(db,async tx=>{
    await admin(tx,actor);
-   const cat=await tx.category.findUnique({where:{id},select:{id:true,active:true,parentId:true}});
+   await tx.$executeRaw`SELECT pg_advisory_xact_lock(541922,1101)`;
+   const cat=await tx.category.findUnique({where:{id},select:categorySetupSelect});
    if(!cat)throw new ApiError(404,'NOT_FOUND','Resource not found.');
+   const parent=data.parentId===undefined?cat.parentId:data.parentId;
+   if(data.name!==undefined||data.parentId!==undefined||data.active===true)await validateCategoryGraph(tx,id,parent,data.name??cat.name,cat.slug,data.parentId!==undefined||data.active===true);
+   if(data.imageId&&!await tx.catalogImage.findFirst({where:{id:data.imageId,reviewStatus:'APPROVED',uploadedBySupplierId:null,proposedProductId:null},select:{id:true}}))throw new ApiError(422,'CATEGORY_IMAGE_UNAVAILABLE','Choose an approved admin category image.');
    if(data.active===false && cat.active){
      const [products,children]=await Promise.all([
        tx.product.count({where:{categoryId:id,active:true}}),
@@ -62,15 +65,10 @@ export async function updateCategory(db:PrismaClient,actor:string,id:string,inpu
      ]);
      if(products||children)throw new ApiError(409,'CATEGORY_IN_USE','Deactivate products and child categories first.');
    }
-   if(data.active===true && cat.parentId) {
-     const parent=await tx.category.findUnique({where:{id:cat.parentId},select:{active:true}});
-     if(!parent?.active)throw new ApiError(409,'PARENT_CATEGORY_INACTIVE','Activate the parent category first.');
-   }
-   const updated=await tx.category.update({where:{id},data,select:{
-     id:true,name:true,slug:true,parentId:true,active:true,displayOrder:true
-   }});
-   await audit(tx,actor,'Category',id,'CATALOG_CATEGORY_UPDATED');
-   return updated;
+   const updated=await tx.category.update({where:{id},data,select:categorySetupSelect});
+   await tx.auditEvent.create({data:{actorUserId:actor,actorRole:'ADMIN_CATALOG',action:'CATALOG_CATEGORY_UPDATED',entityType:'Category',entityId:id,beforeState:categorySetupDTO(cat),afterState:categorySetupDTO(updated)}});
+   await publishOutbox(tx,{eventKey:'catalog:'+randomUUID(),aggregateType:'Category',aggregateId:id,eventType:'CATALOG_CATEGORY_UPDATED',payload:{entityId:id,entityType:'Category'}});
+   return categorySetupDTO(updated);
  });
 }
 export async function createBrand(db:PrismaClient,actor:string,input:unknown) {
