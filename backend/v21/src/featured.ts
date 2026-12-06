@@ -84,8 +84,8 @@ export async function listFeatured(db:PrismaClient,userId:string,cursor:unknown,
  const after=cursor===undefined?null:uuid(cursor,'cursor');
  return serializable(db,async tx=>{
   await manager(tx,userId);
-  const rows=await tx.homeFeaturedPlacement.findMany({where:after?{id:{gt:after}}:{},orderBy:{id:'asc'},take:limit+1});
-  return {items:rows.slice(0,limit).map(dto),nextCursor:rows.length>limit?rows[limit-1].id:null};
+  const rows=await tx.homeFeaturedPlacement.findMany({where:after?{id:{gt:after}}:{},include:{product:{select:{name:true,code:true}},area:{select:{name:true,city:{select:{name:true}}}}},orderBy:{id:'asc'},take:limit+1});
+  return {items:rows.slice(0,limit).map(r=>({...dto(r),productLabel:r.product.name+' · '+r.product.code,areaLabel:r.area?r.area.city.name+' / '+r.area.name:null})),nextCursor:rows.length>limit?rows[limit-1].id:null};
  });
 }
 type Cursor={order:number;id:string;areaId:string;addressId:string};
@@ -169,5 +169,26 @@ export async function featuredFeed(db:PrismaClient,userId:string,areaInput:unkno
   FROM page ORDER BY page."displayOrder",page.id`;
   const selected=rows.slice(0,limit),last=selected[selected.length-1];
   return {areaId,items:await featuredProductCards(tx,selected,now),nextCursor:rows.length>limit&&last?Buffer.from(JSON.stringify({order:last.displayOrder,id:last.placementId,areaId,addressId})).toString('base64url'):null};
+ });
+}
+
+export async function merchandisingChoices(db:PrismaClient,userId:string,kind:string,search:string){
+ if(search.length>100)throw invalid('Search must be at most 100 characters.');
+ return serializable(db,async tx=>{
+  await manager(tx,userId);
+  const contains={contains:search,mode:'insensitive' as const},ids=await activeCategoryIds(tx);
+  if(kind==='products'){
+   const rows=await tx.product.findMany({where:{AND:[visibleProductWhere(ids),{OR:[{name:contains},{code:contains}]}]},select:{id:true,name:true,code:true},orderBy:[{name:'asc'},{id:'asc'}],take:50});
+   return rows.map(x=>({id:x.id,label:x.name+' · '+x.code}));
+  }
+  if(kind==='areas'){
+   const rows=await tx.serviceArea.findMany({where:{active:true,city:{active:true},OR:[{name:contains},{city:{name:contains}}]},select:{id:true,name:true,city:{select:{name:true}}},orderBy:{id:'asc'},take:50});
+   return rows.map(x=>({id:x.id,label:x.city.name+' / '+x.name}));
+  }
+  if(kind==='listings'){
+   const rows=await tx.supplierListing.findMany({where:{active:true,status:'APPROVED',deletedAt:null,publishedAt:{not:null,lte:new Date()},supplier:{approval:'APPROVED',suspendedAt:null},unit:{active:true},product:visibleProductWhere(ids),OR:[{sku:contains},{supplier:{displayName:contains}},{product:{name:contains}}]},select:{id:true,sku:true,unitPrice:true,unitCode:true,product:{select:{name:true}},supplier:{select:{displayName:true}}},orderBy:{id:'asc'},take:50});
+   return rows.map(x=>({id:x.id,label:x.product.name+' · '+x.supplier.displayName+' · '+x.sku+' · INR '+x.unitPrice.toString()+'/'+x.unitCode}));
+  }
+  throw invalid('Unknown merchandising choice.');
  });
 }

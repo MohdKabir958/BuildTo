@@ -230,5 +230,16 @@ try{
  await visible(availability.getByText(/CI-AVAILABILITY/));await visible(availability.getByText(/15–30 minutes/));await action('Approve availability');await action('Confirm availability review');await notice('Availability approved.');
  await page.getByLabel('Availability status filter').selectOption('APPROVED');await visible(availability.getByText(/CI-AVAILABILITY/));await page.screenshot({path:out+'/16-availability-review.png',fullPage:true});
  console.log('PASS operations schedule and delivery SLA approval, actual persisted history, closure and exact terms.');
+ await page.getByRole('tab',{name:'Featured and deals',exact:true}).click();await visible(page.getByLabel('Featured product'));
+ await page.getByLabel('Search Featured product').fill('CI-LOCKED-50');await visible(page.getByRole('option',{name:/CI Listed cement 50 kg · CI-LOCKED-50/}));
+ await page.getByLabel('Featured product').selectOption({label:'CI Listed cement 50 kg · CI-LOCKED-50'});await page.getByLabel('Display order').fill('7');await action('Save featured draft');await notice('Featured placement saved.');
+ await visible(page.getByText('CI Listed cement 50 kg · CI-LOCKED-50',{exact:true}));await action('Activate featured');await action('Confirm merchandising change');await notice('Featured placement updated.');
+ await page.reload();await page.getByRole('tab',{name:'Featured and deals',exact:true}).click();await visible(page.getByRole('button',{name:'Disable featured'}));
+ await action('Disable featured');await action('Confirm merchandising change');await notice('Featured placement updated.');
+ await page.getByLabel('Merchandising type').selectOption('deals');await page.getByLabel('Search Deal offer').fill('CI-AVAILABILITY');await visible(page.getByRole('option',{name:/CI-AVAILABILITY/}));await page.getByLabel('Deal offer').selectOption({label:await page.getByRole('option',{name:/CI-AVAILABILITY/}).textContent()});
+ const tomorrow=new Date(Date.now()+330*60000+86400000).toISOString().slice(0,10);
+ await page.getByLabel('Start (IST)').fill(tomorrow+'T09:00');await page.getByLabel('End (IST)').fill(tomorrow+'T18:00');await page.getByLabel('Deal price').fill('300');await page.getByLabel('Maximum per order').fill('2');await action('Create deal draft');await notice('Deal draft created.');
+ await action('Approve deal');await action('Confirm merchandising change');await notice('Deal reviewed.');await action('Revoke deal');await action('Confirm merchandising change');await notice('Deal reviewed.');
+ await page.screenshot({path:out+'/18-merchandising.png',fullPage:true});console.log('PASS featured placement and exact-offer deal lifecycle.');
  }
 }catch(e){await page.screenshot({path:out+'/failure.png',fullPage:true}).catch(()=>{});throw e;}finally{await browser.close();}

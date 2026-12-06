@@ -99,8 +99,8 @@ export async function listDailyDeals(db:PrismaClient,userId:string,cursor:unknow
  if(status!==undefined&&(typeof status!=='string'||!['DRAFT','APPROVED','REJECTED','REVOKED'].includes(status)))throw invalid('Invalid review status.');
  return serializable(db,async tx=>{
   await manager(tx,userId);
-  const rows=await tx.listingDailyDeal.findMany({where:{...(after?{id:{gt:after}}:{}),...(typeof status==='string'?{reviewStatus:status}:{})},orderBy:{id:'asc'},take:limit+1});
-  return {items:rows.slice(0,limit).map(dto),nextCursor:rows.length>limit?rows[limit-1].id:null};
+  const rows=await tx.listingDailyDeal.findMany({where:{...(after?{id:{gt:after}}:{}),...(typeof status==='string'?{reviewStatus:status}:{})},include:{listing:{select:{sku:true,product:{select:{name:true}},supplier:{select:{displayName:true}}}},area:{select:{name:true,city:{select:{name:true}}}}},orderBy:{id:'asc'},take:limit+1});
+  return {items:rows.slice(0,limit).map(r=>({...dto(r),listingLabel:r.listing.product.name+' · '+r.listing.supplier.displayName+' · '+r.listing.sku,areaLabel:r.area?r.area.city.name+' / '+r.area.name:null})),nextCursor:rows.length>limit?rows[limit-1].id:null};
  });
 }
 type Cursor={end:Date;id:string};
