@@ -211,15 +211,16 @@ export async function publicSuppliers(db:PrismaClient,cursor?:string){
  });
 }
 
-export type FeaturedSelection={placementId:string;productId:string;displayOrder:number;offerIds:string[];offerCount:number;supplierCount:number;optionCount:number};
+export type AreaProductSelection={productId:string;offerIds:string[];offerCount:number;supplierCount:number;optionCount:number};
+export type FeaturedSelection=AreaProductSelection&{placementId:string;displayOrder:number};
 // Use exactly the area-filtered offers, never the ordinary global catalog price.
-export async function featuredProductCards(tx:Tx,selection:FeaturedSelection[],now:Date){
+export async function areaProductCards(tx:Tx,selection:AreaProductSelection[],now:Date){
  if(!selection.length)return [];
  const rows=await tx.product.findMany({where:{id:{in:selection.map(x=>x.productId)}},select:productSelect(now,undefined,selection.flatMap(x=>x.offerIds))});
  const byId=new Map(rows.map(row=>[row.id,row]));
  return selection.map(s=>{
   const row=byId.get(s.productId);
-  if(!row||row.listings.length===0)throw new ApiError(503,'FEATURED_UNAVAILABLE','Featured catalog changed. Retry.');
+  if(!row||row.listings.length===0)throw new ApiError(503,'HOME_CATALOG_UNAVAILABLE','Home catalog changed. Retry.');
   const counts=new Map<string,number>();if(row.familyId)counts.set(row.familyId,s.optionCount);
   const summary=card({...row,_count:{listings:s.offerCount}},counts);
   const offers=row.listings.slice(0,MAX_OFFERS).map(l=>({
@@ -228,10 +229,15 @@ export async function featuredProductCards(tx:Tx,selection:FeaturedSelection[],n
    unitPrice:comparablePrice(l)?.toString()??null,taxInclusive:l.taxInclusive,taxRateBps:l.taxRateBps,
    deliveryMode:'FLAT' as const,stockStatus:'SUFFICIENT' as const
   }));
-  return {...summary,placementId:s.placementId,displayOrder:s.displayOrder,availabilityScope:'DELIVERY_AREA' as const,
+  return {...summary,availabilityScope:'DELIVERY_AREA' as const,
    supplierCount:s.supplierCount,optionCount:s.optionCount,eligibleOffers:offers,offersTruncated:s.offerCount>MAX_OFFERS,
    requiresOfferSelection:s.optionCount>1||s.offerCount>1,
    canAdd:s.optionCount===1&&s.offerCount===1&&offers[0].unitPrice!==null,
    storeStatus:'OPEN' as const,serviceability:'SERVICEABLE' as const,eta:null,requiresDeliveryConfirmation:true};
  });
+}
+
+export async function featuredProductCards(tx:Tx,selection:FeaturedSelection[],now:Date){
+ try{return (await areaProductCards(tx,selection,now)).map((card,i)=>({...card,placementId:selection[i].placementId,displayOrder:selection[i].displayOrder}));}
+ catch(e){if(e instanceof ApiError&&e.code==='HOME_CATALOG_UNAVAILABLE')throw new ApiError(503,'FEATURED_UNAVAILABLE','Featured catalog changed. Retry.');throw e;}
 }
