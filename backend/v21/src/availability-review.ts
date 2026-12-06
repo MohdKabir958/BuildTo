@@ -124,3 +124,18 @@ export async function reviewAvailability(db:PrismaClient,userId:string,kind:stri
   await audit(tx,userId,k,id,'AVAILABILITY_'+decision,'ADMIN_DELIVERY');return result;
  });
 }
+
+export async function adminAvailabilityPage(db:PrismaClient,userId:string,kind:string,status:string,cursor?:string){
+ const k=kindValue(kind);if(!['DRAFT','APPROVED','REJECTED','ALL'].includes(status))invalid('Invalid availability status.');
+ if(cursor)uuid(cursor,'cursor');
+ return serializable(db,async tx=>{
+  await admin(tx,userId);
+  const where={...(status==='ALL'?{}:{reviewStatus:status}),...(cursor?{id:{gt:cursor}}:{})};
+  if(k==='schedules'){
+   const rows=await tx.supplierOperatingSchedule.findMany({where,include:{supplier:{select:{displayName:true,approval:true,suspendedAt:true}}},orderBy:{id:'asc'},take:51});
+   return {items:rows.slice(0,50),nextCursor:rows.length>50?rows[49].id:null};
+  }
+  const rows=await tx.supplierOfferDeliverySla.findMany({where,include:{listing:{select:{sku:true,product:{select:{name:true}},supplier:{select:{displayName:true,approval:true,suspendedAt:true}}}},rate:{select:{area:{select:{name:true,city:{select:{name:true}}}}}}},orderBy:{id:'asc'},take:51});
+  return {items:rows.slice(0,50),nextCursor:rows.length>50?rows[49].id:null};
+ });
+}

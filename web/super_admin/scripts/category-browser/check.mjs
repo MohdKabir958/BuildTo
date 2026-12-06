@@ -51,6 +51,7 @@ async function legacyCase(){
  await page.screenshot({path:out+'/07-legacy-product-review.png',fullPage:true});console.log('PASS legacy product review publish/deactivate/reload and no advanced product setup.');
  await page.goto(url+'?role=finance');await visible(page.getByRole('alert').filter({hasText:'catalog approval permission'}));assert.equal(await page.getByRole('button',{name:'Create category',exact:true}).count(),0);
  await page.screenshot({path:out+'/04-legacy-denied.png',fullPage:true});
+ await page.goto(url+'?role=operations&panel=delivery');await visible(page.getByRole('tab',{name:'Cities',exact:true}));assert.equal(await page.getByRole('tab',{name:'Supplier availability'}).count(),0);
  console.log('PASS exact old backend: list/create/activate/deactivate/reload; exact legacy payloads; no advanced endpoint requests; denied finance role.');
 }
 try{
@@ -209,5 +210,18 @@ try{
  await page.screenshot({path:out+'/15-offer-moderation.png',fullPage:true});console.log('PASS supplier offer approval, suspension, reload and reapproval.');
  await page.goto(url+'?role=finance');await visible(page.getByRole('alert').filter({hasText:'catalog approval permission'}));assert.equal(await page.getByRole('button',{name:'New category',exact:true}).count(),0);assert.equal(await page.getByLabel('Product setup').count(),0);assert.equal(await page.getByRole('tab',{name:'Gallery and photos'}).count(),0);
  await page.screenshot({path:out+'/04-denied-finance.png',fullPage:true});console.log('PASS finance role denied by actual API.');
+ await page.goto(url+'?role=operations&panel=delivery');await page.getByRole('tab',{name:'Supplier availability',exact:true}).click();
+ const availability=page.getByRole('region',{name:'Supplier availability review'});
+ await visible(availability.getByText('CI locked supplier',{exact:true}));
+ await visible(availability.getByText('09:00–18:00',{exact:true}).first());
+ await visible(availability.getByText('Closed',{exact:true}));
+ await action('Approve availability');await action('Cancel availability review');
+ await action('Approve availability');await action('Confirm availability review');await notice('Availability approved.');
+ await page.getByLabel('Availability status filter').selectOption('APPROVED');await visible(availability.getByText('CI locked supplier',{exact:true}));
+ await page.reload();await page.getByRole('tab',{name:'Supplier availability',exact:true}).click();await page.getByLabel('Availability status filter').selectOption('APPROVED');await visible(availability.getByText('CI locked supplier',{exact:true}));
+ await page.getByLabel('Availability type').selectOption('slas');await page.getByLabel('Availability status filter').selectOption('DRAFT');
+ await visible(availability.getByText(/CI-AVAILABILITY/));await visible(availability.getByText(/15–30 minutes/));await action('Approve availability');await action('Confirm availability review');await notice('Availability approved.');
+ await page.getByLabel('Availability status filter').selectOption('APPROVED');await visible(availability.getByText(/CI-AVAILABILITY/));await page.screenshot({path:out+'/16-availability-review.png',fullPage:true});
+ console.log('PASS operations schedule and delivery SLA approval, actual persisted history, closure and exact terms.');
  }
 }catch(e){await page.screenshot({path:out+'/failure.png',fullPage:true}).catch(()=>{});throw e;}finally{await browser.close();}
