@@ -152,7 +152,7 @@ export async function withdrawSupplierPhoto(db:PrismaClient,actorId:string,suppl
 export async function reviewCatalogPhoto(db:PrismaClient,actorId:string,id:string,input:unknown){
  if(!isUuid(id))throw missing();
  const o=record(input,['decision','expectedReviewStatus']);
- if(o.expectedReviewStatus!==undefined&&o.expectedReviewStatus!=='DRAFT')throw new ApiError(400,'INVALID_PHOTO_STATUS','Expected status must be DRAFT.');
+ if(o.expectedReviewStatus!==undefined&&o.expectedReviewStatus!=='DRAFT'&&!(o.expectedReviewStatus==='APPROVED'&&o.decision==='REJECTED'))throw new ApiError(400,'INVALID_PHOTO_STATUS','Invalid expected review status for this decision.');
  const decision=o.decision;
  if(decision!=='APPROVED'&&decision!=='REJECTED')throw new ApiError(400,'INVALID_PHOTO_DECISION','Approve or reject the photo.');
  return serializable(db,async tx=>{
@@ -160,7 +160,7 @@ export async function reviewCatalogPhoto(db:PrismaClient,actorId:string,id:strin
   await tx.$queryRaw`SELECT id FROM "CatalogImage" WHERE id=${id}::uuid FOR UPDATE`;
   const row=await tx.catalogImage.findUnique({where:{id},select:{reviewStatus:true,uploadedByUserId:true,uploadedBySupplierId:true,proposedProductId:true,galleryEntries:{select:{productId:true,position:true}},categoryCovers:{select:{id:true}}}});
   if(!row)throw missing();
-  if(o.expectedReviewStatus==='DRAFT'&&row.reviewStatus!=='DRAFT')throw new ApiError(409,'PHOTO_REVIEWED','Photo already reviewed. Reload the queue.');
+  if(o.expectedReviewStatus!==undefined&&row.reviewStatus!==o.expectedReviewStatus)throw new ApiError(409,'PHOTO_REVIEWED','Photo status changed. Reload the gallery or queue.');
   if(decision==='APPROVED'&&row.uploadedBySupplierId){
    const ownMember=await tx.supplierMember.findUnique({where:{supplierId_userId:{supplierId:row.uploadedBySupplierId,userId:actorId}},select:{userId:true}});
    if(row.uploadedByUserId===actorId||ownMember)throw new ApiError(403,'INDEPENDENT_PHOTO_REVIEW_REQUIRED','Independent catalog reviewer required.');
@@ -186,6 +186,7 @@ export async function reviewCatalogPhoto(db:PrismaClient,actorId:string,id:strin
   // replace another supplier's shared image directly from a listing edit.
   if(decision==='REJECTED'){
    await detachRejectedGallerySlots(tx,id,row.galleryEntries);
+   if(row.categoryCovers.length)await tx.category.updateMany({where:{imageId:id},data:{imageId:null}});
   }else{
    for(const productId of [...affected].sort()){
     await tx.$queryRaw`SELECT id FROM "Product" WHERE id=${productId}::uuid FOR UPDATE`;
@@ -193,7 +194,7 @@ export async function reviewCatalogPhoto(db:PrismaClient,actorId:string,id:strin
    }
   }
   const currentEntries=await tx.productGalleryImage.findMany({where:{imageId:id},select:{productId:true,position:true}});
-  await tx.auditEvent.create({data:{actorUserId:actorId,actorRole:'ADMIN_CATALOG',action:'CATALOG_PHOTO_'+decision,entityType:'CatalogImage',entityId:id,beforeState:{reviewStatus:row.reviewStatus,proposedProductId:row.proposedProductId,galleryEntries:row.galleryEntries},afterState:{reviewStatus:decision,galleryEntries:currentEntries,releasedSlots:decision==='REJECTED'?row.galleryEntries:[]}}});
+  await tx.auditEvent.create({data:{actorUserId:actorId,actorRole:'ADMIN_CATALOG',action:row.reviewStatus==='APPROVED'&&decision==='REJECTED'?'CATALOG_PHOTO_APPROVAL_REVOKED':'CATALOG_PHOTO_'+decision,entityType:'CatalogImage',entityId:id,beforeState:{reviewStatus:row.reviewStatus,proposedProductId:row.proposedProductId,galleryEntries:row.galleryEntries},afterState:{reviewStatus:decision,galleryEntries:currentEntries,releasedSlots:decision==='REJECTED'?row.galleryEntries:[]}}});
   return {id,reviewStatus:decision};
  });
 }

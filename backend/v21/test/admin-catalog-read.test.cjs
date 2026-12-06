@@ -180,4 +180,22 @@ test('Admin gallery preserves order, privacy, ownership and stale-write protecti
  assert.equal(current.length,12);assert.equal((await save(current,[])).status,200);
  assert.equal((await db.product.findUniqueOrThrow({where:{id:product.id}})).imageUrl,null);
  assert.equal((await api.get('/api/v2/catalog/images/'+foreign)).status,200);
+ // One approved photo can be shared by multiple products (historical backfill).
+ const sharedUpload=await upload();assert.equal(sharedUpload.status,201);const shared=sharedUpload.body.data.items[0].imageId;
+ await db.productGalleryImage.create({data:{productId:other.id,imageId:shared,position:1}});
+ await db.category.update({where:{id:category.id},data:{imageId:shared}});
+ const publicPath='/api/v2/catalog/images/'+shared,reviewPath='/api/v2/admin/catalog/photos/'+shared+'/review';
+ assert.equal((await api.get(publicPath)).status,200);
+ const revoke=(who='catalog',expectedReviewStatus='APPROVED')=>api.post(reviewPath).set('Authorization','Bearer '+who).send({decision:'REJECTED',expectedReviewStatus});
+ assert.equal((await revoke('finance')).status,403);assert.equal((await revoke('catalog','DRAFT')).status,409);
+ assert.equal((await save([shared],[])).status,200);assert.equal((await api.get(publicPath)).status,200);
+ assert.equal((await revoke()).status,200);assert.equal((await api.get(publicPath)).status,404);
+ assert.equal(await db.productGalleryImage.count({where:{imageId:shared}}),0);
+ assert.equal((await db.category.findUniqueOrThrow({where:{id:category.id}})).imageId,null);
+ assert.equal((await db.catalogImage.findUniqueOrThrow({where:{id:shared}})).reviewStatus,'REJECTED');
+ assert.equal((await get(api,'/api/v2/admin/catalog/photos/'+shared+'/preview','catalog')).status,200);
+ assert.equal((await revoke()).status,409);
+ assert.equal((await api.post(reviewPath).set('Authorization','Bearer catalog').send({decision:'APPROVED'})).status,409);
+ assert.equal((await api.get('/api/v2/catalog/images/'+foreign)).status,200);
+ assert.equal(await db.auditEvent.count({where:{entityId:shared,action:'CATALOG_PHOTO_APPROVAL_REVOKED'}}),1);
 });

@@ -24,6 +24,13 @@ async function main(){
   const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aW4sAAAAASUVORK5CYII=','base64');
   const uploader=await db.user.create({data:{clerkUserId:'user_ci_gallery_supplier',displayName:'Gallery supplier',status:'ACTIVE'}});
   for(let i=0;i<2;i++)await db.catalogImage.create({data:{mimeType:'image/png',bytes:png,uploadedByUserId:uploader.id,uploadedBySupplierId:supplier.id,proposedProductId:product.id,reviewStatus:'DRAFT'}});
+  // Approved historical shared image, on two products and a category cover.
+  const shared=await db.catalogImage.create({data:{mimeType:'image/png',bytes:png,reviewStatus:'APPROVED'}});
+  const sharedCategory=await db.category.create({data:{slug:'ci-shared-gallery',name:'CI Shared gallery',active:true,imageId:shared.id}});
+  for(const suffix of ['A','B']){
+   const item=await db.product.create({data:{code:'CI-SHARED-'+suffix,name:'CI Shared photo '+suffix,categoryId:sharedCategory.id,active:true,imageUrl:'/api/v2/catalog/images/'+shared.id}});
+   await db.productGalleryImage.create({data:{productId:item.id,imageId:shared.id,position:0}});
+  }
   // Real legacy state: define valid rules first, list the option, then evolve the category.
   for(const kind of ['INVALID','MISSING']){
    const category=await db.category.create({data:{slug:'ci-legacy-'+kind.toLowerCase(),name:'CI Legacy '+kind,active:true}});

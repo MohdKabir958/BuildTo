@@ -16,7 +16,7 @@ export function GalleryAdminPanel({products,moreProducts,loadingProducts}:{produ
  const [galleryLoading,setGalleryLoading]=useState(false),[galleryReady,setGalleryReady]=useState(false),[queueLoading,setQueueLoading]=useState(true);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [file,setFile]=useState<File|null>(null),[previewId,setPreviewId]=useState(''),[preview,setPreview]=useState<string|null>(null),[previewError,setPreviewError]=useState('');
- const [confirm,setConfirm]=useState<{id:string;decision:'APPROVED'|'REJECTED'}|'save'|null>(null);
+ const [confirm,setConfirm]=useState<{id:string;decision:'APPROVED'|'REJECTED';revoke?:boolean}|'save'|null>(null);
  const lock=useRef(false),fileInput=useRef<HTMLInputElement>(null);
  const galleryPath=root+'products/'+encodeURIComponent(productId)+'/gallery';
  const initial=entries.map(x=>x.imageId);
@@ -39,8 +39,8 @@ export function GalleryAdminPanel({products,moreProducts,loadingProducts}:{produ
  }
  function move(index:number,target:number){setIds(old=>{const next=[...old];const [id]=next.splice(index,1);next.splice(target,0,id);return next;});}
  function save(){void run(async()=>{const r=await api.write<{items:Entry[]}>('PUT',galleryPath,{expectedImageIds:initial,imageIds:ids});applyGallery(r.data.items);setPreviewId('');},'Gallery saved.');}
- function review(id:string,decision:'APPROVED'|'REJECTED'){
-  void run(async()=>{await api.write('POST',root+'photos/'+encodeURIComponent(id)+'/review',{decision,expectedReviewStatus:'DRAFT'});setPreviewId('');await readQueue();if(productId)await readGallery();},decision==='APPROVED'?'Photo approved.':'Photo rejected.');
+ function review(id:string,decision:'APPROVED'|'REJECTED',revoke=false){
+  void run(async()=>{await api.write('POST',root+'photos/'+encodeURIComponent(id)+'/review',{decision,expectedReviewStatus:revoke?'APPROVED':'DRAFT'});setPreviewId('');await readQueue();if(productId)await readGallery();},revoke?'Photo approval revoked.':decision==='APPROVED'?'Photo approved.':'Photo rejected.');
  }
  function upload(){
   if(!file||dirty)return;
@@ -63,6 +63,7 @@ export function GalleryAdminPanel({products,moreProducts,loadingProducts}:{produ
       <button type="button" className={button} disabled={busy||i===0||entry.image.reviewStatus!=='APPROVED'} onClick={()=>move(i,0)}>Set cover photo {i+1}</button>
       <button type="button" className={button} disabled={busy||i===0} onClick={()=>move(i,i-1)}>Move photo {i+1} up</button>
       <button type="button" className={button} disabled={busy||i===ids.length-1} onClick={()=>move(i,i+1)}>Move photo {i+1} down</button>
+      {entry.image.reviewStatus==='APPROVED'&&<button type="button" className={button} disabled={busy||dirty} onClick={()=>setConfirm({id,decision:'REJECTED',revoke:true})}>Revoke approval for photo {i+1}</button>}
       <button type="button" className={button} disabled={busy||entry.image.reviewStatus==='DRAFT'} onClick={()=>setIds(old=>old.filter(x=>x!==id))}>Remove photo {i+1}</button></li>;})}</ol>
     {dirty&&<div className="flex flex-wrap gap-2"><button type="button" className={primary} disabled={busy} onClick={()=>ids.length<initial.length?setConfirm('save'):save()}>Save gallery order</button><button type="button" className={button} disabled={busy} onClick={()=>setIds(initial)}>Cancel gallery edits</button></div>}
     <label className="block text-sm font-semibold">Gallery photo file<input ref={fileInput} aria-label="Gallery photo file" className="v21-input mt-1 w-full" type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/bmp,image/heic,image/heif,image/avif" disabled={busy||dirty||ids.length>=12} onChange={e=>setFile(e.target.files?.[0]??null)}/></label>
@@ -76,6 +77,6 @@ export function GalleryAdminPanel({products,moreProducts,loadingProducts}:{produ
    {cursor&&<button type="button" className={button} disabled={busy||dirty} onClick={()=>void run(async()=>{const r=await api.get<Page>(root+'photos?cursor='+encodeURIComponent(cursor));if(r.data.nextCursor===cursor)throw Error('Invalid cursor');setQueue(old=>[...old,...r.data.items.filter(p=>!old.some(x=>x.id===p.id))]);setCursor(r.data.nextCursor);},'More photos loaded.')}>Load more pending photos</button>}
   </section>
   {previewId&&<section aria-label="Private photo preview" className="rounded-xl border p-4"><div className="flex justify-between gap-2"><h3 className="font-bold">Private photo preview</h3><button type="button" className={button} onClick={()=>setPreviewId('')}>Close photo preview</button></div>{previewError?<p role="alert">{previewError}</p>:preview?<img alt="Selected catalog photo" src={preview} className="mx-auto max-h-80 max-w-full object-contain"/>:<p role="status">Loading private preview…</p>}</section>}
-  {confirm&&<div role="dialog" aria-modal="true" aria-label="Confirm gallery change" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4"><div className="w-full max-w-md rounded-xl bg-white p-5"><h3 className="font-bold">Confirm gallery change</h3><p className="my-3 text-sm">{confirm==='save'?'Removed photos will be detached from this product, not deleted from storage.':confirm.decision==='APPROVED'?'Approve this photo for its attached product?':'Reject this photo and release its gallery slots?'}</p><div className="flex flex-wrap gap-2"><button type="button" className={primary} disabled={busy} onClick={()=>{const target=confirm;setConfirm(null);if(target==='save')save();else review(target.id,target.decision);}}>{confirm==='save'?'Confirm gallery save':'Confirm photo decision'}</button><button type="button" className={button} onClick={()=>setConfirm(null)}>Cancel</button></div></div></div>}
+  {confirm&&<div role="dialog" aria-modal="true" aria-label="Confirm gallery change" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4"><div className="w-full max-w-md rounded-xl bg-white p-5"><h3 className="font-bold">Confirm gallery change</h3><p className="my-3 text-sm">{confirm==='save'?'Removed photos will be detached from this product, not deleted from storage.':confirm.revoke?'Revoke approval everywhere? The photo will become private and be removed from every product gallery and category cover.':confirm.decision==='APPROVED'?'Approve this photo for its attached product?':'Reject this photo and release its gallery slots?'}</p><div className="flex flex-wrap gap-2"><button type="button" className={primary} disabled={busy} onClick={()=>{const target=confirm;setConfirm(null);if(target==='save')save();else review(target.id,target.decision,target.revoke);}}>{confirm==='save'?'Confirm gallery save':'Confirm photo decision'}</button><button type="button" className={button} onClick={()=>setConfirm(null)}>Cancel</button></div></div></div>}
  </div>;
 }

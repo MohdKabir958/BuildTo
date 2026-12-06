@@ -179,6 +179,22 @@ try{
  await gallery.getByRole('button',{name:'Remove photo 2'}).click();await action('Save gallery order');await action('Confirm gallery save');await notice('Gallery saved.');
  assert.deepEqual(await readGallery(),[order[0],order[2]]);assert.equal((await publicPhoto(first)).status(),404);
  await page.screenshot({path:out+'/13-gallery-reloaded.png',fullPage:true});console.log('PASS Admin private preview, independent approval/rejection, 3 ordered photos, cover reorder, reload and detach.');
+ await page.getByLabel('Gallery product').selectOption({label:'CI Shared photo A (CI-SHARED-A)'});
+ await visible(gallery.getByText('1 / 12 photos'));
+ const sharedProductId=await page.getByLabel('Gallery product').inputValue();
+ const sharedPath='http://127.0.0.1:4174/api/v2/admin/catalog/products/'+sharedProductId+'/gallery';
+ const shared=(await (await page.request.get(sharedPath,{headers})).json()).data.items[0].imageId;
+ assert.equal((await publicPhoto(shared)).status(),200);
+ await gallery.getByRole('button',{name:'Revoke approval for photo 1'}).click();await action('Cancel');assert.equal((await publicPhoto(shared)).status(),200);
+ await gallery.getByRole('button',{name:'Revoke approval for photo 1'}).click();
+ const [revoked]=await Promise.all([page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/photos/'+shared+'/review')),action('Confirm photo decision')]);
+ assert.equal(revoked.status(),200,await revoked.text());assert.deepEqual(revoked.request().postDataJSON(),{decision:'REJECTED',expectedReviewStatus:'APPROVED'});
+ await notice('Photo approval revoked.');await visible(gallery.getByText('No gallery photos.'));
+ assert.equal((await publicPhoto(shared)).status(),404);
+ await page.reload();await page.getByRole('tab',{name:'Gallery and photos'}).click();
+ await page.getByLabel('Gallery product').selectOption({label:'CI Shared photo B (CI-SHARED-B)'});await visible(gallery.getByText('No gallery photos.'));
+ assert.equal((await publicPhoto(shared)).status(),404);
+ await page.screenshot({path:out+'/14-gallery-revoked-shared.png',fullPage:true});console.log('PASS revoke approval across shared product galleries and category cover, public photo unavailable after reload.');
  await page.goto(url+'?role=finance');await visible(page.getByRole('alert').filter({hasText:'catalog approval permission'}));assert.equal(await page.getByRole('button',{name:'New category',exact:true}).count(),0);assert.equal(await page.getByLabel('Product setup').count(),0);assert.equal(await page.getByRole('tab',{name:'Gallery and photos'}).count(),0);
  await page.screenshot({path:out+'/04-denied-finance.png',fullPage:true});console.log('PASS finance role denied by actual API.');
  }
