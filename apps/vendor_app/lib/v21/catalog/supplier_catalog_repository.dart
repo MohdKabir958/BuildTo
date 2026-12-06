@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'dart:convert';
 import '../api/supplier_v21_api.dart';
 import 'supplier_catalog_models.dart';
 
@@ -101,6 +102,28 @@ class CatalogListingInput {
   }
 }
 
+class SupplierPhotoSubmission {
+  const SupplierPhotoSubmission(this.id, this.status, this.productId);
+  final String id, status;
+  final String? productId;
+  factory SupplierPhotoSubmission.parse(Object? value, String supplierId) {
+    final row = catalogObject(value);
+    if (catalogId(row['uploadedBySupplierId']) != supplierId) {
+      throw const FormatException('Foreign photo');
+    }
+    final status = catalogString(row['reviewStatus']);
+    if (!['DRAFT', 'APPROVED', 'REJECTED'].contains(status)) {
+      throw const FormatException('Unknown photo status');
+    }
+    return SupplierPhotoSubmission(
+        catalogId(row['id']),
+        status,
+        row['proposedProductId'] == null
+            ? null
+            : catalogId(row['proposedProductId']));
+  }
+}
+
 class SupplierCatalogRepository {
   const SupplierCatalogRepository(this.client);
   final SupplierV21Api client;
@@ -166,6 +189,84 @@ class SupplierCatalogRepository {
       throw const FormatException('Photo was not stored.');
     }
     return url;
+  }
+
+  String _photos(String supplierId) =>
+      '/api/v2/suppliers/${catalogId(supplierId)}/product-photos';
+  Future<bool> supportsPhotoReview() async {
+    final data = (await client.get('/api/v2/system')).requireObject();
+    final capabilities = data['capabilities'];
+    return data['apiVersion'] == 'v2' &&
+        capabilities is List &&
+        capabilities.contains('catalog.supplier-photo-review');
+  }
+
+  Future<({List<SupplierPhotoSubmission> items, String? nextCursor})> photoPage(
+      CatalogListing listing,
+      {String? cursor}) async {
+    final result = await client.get(
+      '${_photos(listing.supplierId)}/page',
+      query: {
+        'listingId': catalogId(listing.id),
+        if (cursor != null) 'cursor': catalogId(cursor),
+      },
+    );
+    final data = result.requireObject();
+    final items = catalogList(
+      data['items'],
+      (x) => SupplierPhotoSubmission.parse(x, listing.supplierId),
+      (SupplierPhotoSubmission x) => x.id,
+      max: 50,
+    );
+    if (items.any((x) =>
+        x.productId != listing.productId &&
+        (x.productId != null || x.status != 'DRAFT'))) {
+      throw const FormatException('Unexpected photo scope');
+    }
+    final next = data['nextCursor'];
+    if (next != null && next == cursor) {
+      throw const FormatException('Repeated photo cursor');
+    }
+    return (items: items, nextCursor: next == null ? null : catalogId(next));
+  }
+
+  Future<Uint8List> photoPreview(String supplierId, String imageId) async {
+    final row = (await client
+            .get('${_photos(supplierId)}/${catalogId(imageId)}/preview'))
+        .requireObject();
+    final url = row['dataUrl'];
+    if (url is! String ||
+        !RegExp(r'^data:image/(jpeg|png|webp|gif|bmp|heic|heif|avif);base64,')
+            .hasMatch(url) ||
+        url.length > 11200000) {
+      throw const FormatException('Invalid preview');
+    }
+    final bytes = base64Decode(url.substring(url.indexOf(',') + 1));
+    if (bytes.isEmpty || bytes.length > 8 * 1024 * 1024) {
+      throw const FormatException('Invalid preview size');
+    }
+    return bytes;
+  }
+
+  Future<void> submitPhoto(CatalogListing listing, String id) async {
+    final row = (await client.request(
+            'POST', '${_photos(listing.supplierId)}/${catalogId(id)}/submit',
+            body: {'listingId': listing.id}))
+        .requireObject();
+    if (row['id'] != id ||
+        row['proposedProductId'] != listing.productId ||
+        row['reviewStatus'] != 'DRAFT') {
+      throw const FormatException('Photo submission not confirmed');
+    }
+  }
+
+  Future<void> withdrawPhoto(String supplierId, String id) async {
+    final row = (await client.request(
+            'DELETE', '${_photos(supplierId)}/${catalogId(id)}'))
+        .requireObject();
+    if (row['id'] != id || row['reviewStatus'] != 'REJECTED') {
+      throw const FormatException('Withdrawal not confirmed');
+    }
   }
 
   Future<CatalogListing> create({

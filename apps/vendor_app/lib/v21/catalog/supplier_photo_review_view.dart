@@ -1,0 +1,226 @@
+import 'dart:async';
+import 'dart:typed_data';
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'supplier_catalog_models.dart';
+import 'supplier_catalog_repository.dart';
+import 'supplier_photo_picker_activity.dart';
+
+class SupplierPhotoReviewView extends StatefulWidget {
+  const SupplierPhotoReviewView(
+      {super.key, required this.repository, required this.listing});
+  final SupplierCatalogRepository repository;
+  final CatalogListing listing;
+  @override
+  State<SupplierPhotoReviewView> createState() =>
+      _SupplierPhotoReviewViewState();
+}
+
+class _SupplierPhotoReviewViewState extends State<SupplierPhotoReviewView> {
+  List<SupplierPhotoSubmission> rows = [];
+  bool busy = false, loading = true;
+  String? error;
+  Uint8List? preview;
+  String? nextCursor;
+  String get supplier => widget.listing.supplierId;
+  @override
+  void initState() {
+    super.initState();
+    unawaited(load());
+  }
+
+  Future<void> load({bool more = false}) async {
+    if (!mounted || (more && (loading || nextCursor == null))) return;
+    final cursor = more ? nextCursor : null;
+    setState(() {
+      loading = true;
+      error = null;
+      if (!more) {
+        rows = [];
+        nextCursor = null;
+        preview = null;
+      }
+    });
+    try {
+      final page =
+          await widget.repository.photoPage(widget.listing, cursor: cursor);
+      if (mounted) {
+        setState(() {
+          rows = [
+            ...rows,
+            ...page.items.where((x) => !rows.any((r) => r.id == x.id))
+          ];
+          nextCursor = page.nextCursor;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => error = 'Unable to verify your photo submissions.');
+      }
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  Future<void> run(Future<void> Function() operation) async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      await operation();
+      if (mounted) await load();
+    } catch (_) {
+      if (mounted) {
+        setState(
+            () => error = 'Action not confirmed. Refresh before retrying.');
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> upload() async {
+    if (busy) return;
+    await run(() async {
+      SupplierPhotoPickerActivity.begin();
+      try {
+        final file = await ImagePicker().pickImage(
+            source: ImageSource.gallery,
+            maxWidth: 1600,
+            maxHeight: 1600,
+            imageQuality: 85);
+        if (file == null || !mounted) return;
+        final bytes = await file.readAsBytes();
+        if (!mounted) return;
+        if (bytes.isEmpty || bytes.length > 8 * 1024 * 1024) {
+          throw const FormatException('Invalid photo size');
+        }
+        final type = file.mimeType ??
+            (bytes.length >= 8 && bytes[0] == 137 && bytes[1] == 80
+                ? 'image/png'
+                : 'image/jpeg');
+        final url = await widget.repository.uploadProductPhoto(
+            supplierId: supplier, bytes: bytes, contentType: type);
+        if (!mounted) return;
+        await widget.repository
+            .submitPhoto(widget.listing, catalogId(url.split('/').last));
+      } finally {
+        SupplierPhotoPickerActivity.end();
+      }
+    });
+  }
+
+  Future<void> showPreview(String id) async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      preview = null;
+      error = null;
+    });
+    try {
+      final bytes = await widget.repository.photoPreview(supplier, id);
+      if (mounted) setState(() => preview = bytes);
+    } catch (_) {
+      if (mounted) setState(() => error = 'Private preview unavailable.');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+          child: ListView(padding: const EdgeInsets.all(20), children: [
+        Text('Photo submissions',
+            style: Theme.of(context).textTheme.titleLarge),
+        const Text(
+            'Only approved photos appear in the shared catalog. You cannot reorder or remove another supplier’s photos.'),
+        const SizedBox(height: 12),
+        FilledButton.icon(
+            onPressed: busy || loading ? null : () => unawaited(upload()),
+            icon: const Icon(Icons.add_a_photo_outlined),
+            label: const Text('Upload photo for review')),
+        OutlinedButton(
+            onPressed: busy || loading ? null : () => unawaited(load()),
+            child: const Text('Refresh photo status')),
+        if (loading || busy) const LinearProgressIndicator(),
+        if (error != null)
+          Text(error!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error)),
+        if (preview != null)
+          Image.memory(preview!,
+              height: 200,
+              fit: BoxFit.contain,
+              errorBuilder: (_, __, ___) => const Text(
+                  'This format cannot be displayed on this device.')),
+        if (!loading && rows.isEmpty) const Text('No photo submissions yet.'),
+        if (nextCursor != null)
+          OutlinedButton(
+              onPressed:
+                  busy || loading ? null : () => unawaited(load(more: true)),
+              child: const Text('Load more photo submissions')),
+        for (final row in rows)
+          Card(
+              child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(row.status == 'DRAFT'
+                            ? (row.productId == null
+                                ? 'Uploaded, not submitted'
+                                : 'Awaiting approval')
+                            : row.status),
+                        Text(row.id,
+                            style: Theme.of(context).textTheme.bodySmall),
+                        Wrap(spacing: 8, children: [
+                          TextButton(
+                              onPressed: busy
+                                  ? null
+                                  : () => unawaited(showPreview(row.id)),
+                              child: const Text('Private preview')),
+                          if (row.status == 'DRAFT' && row.productId == null)
+                            TextButton(
+                                onPressed: busy
+                                    ? null
+                                    : () => unawaited(run(() => widget
+                                        .repository
+                                        .submitPhoto(widget.listing, row.id))),
+                                child: const Text('Submit for this product')),
+                          if (row.status == 'DRAFT')
+                            TextButton(
+                                onPressed: busy
+                                    ? null
+                                    : () async {
+                                        final yes = await showDialog<bool>(
+                                            context: context,
+                                            builder: (d) => AlertDialog(
+                                                    title: const Text(
+                                                        'Withdraw photo?'),
+                                                    content: const Text(
+                                                        'This submission will no longer be reviewed.'),
+                                                    actions: [
+                                                      TextButton(
+                                                          onPressed: () =>
+                                                              Navigator.pop(
+                                                                  d, false),
+                                                          child: const Text(
+                                                              'Cancel')),
+                                                      TextButton(
+                                                          onPressed: () =>
+                                                              Navigator.pop(
+                                                                  d, true),
+                                                          child: const Text(
+                                                              'Withdraw'))
+                                                    ]));
+                                        if (mounted && yes == true) {
+                                          await run(() => widget.repository
+                                              .withdrawPhoto(supplier, row.id));
+                                        }
+                                      },
+                                child: const Text('Withdraw')),
+                        ]),
+                      ]))),
+      ]));
+}

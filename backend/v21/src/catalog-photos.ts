@@ -256,3 +256,38 @@ export async function uploadAdminGalleryPhoto(db:PrismaClient,actor:string,id:st
   return {items:await galleryRows(tx,id)};
  });
 }
+
+export async function supplierPhotoPreview(db:PrismaClient,actorId:string,supplierId:string,id:string){
+ const row=await supplierPhoto(db,actorId,supplierId,id);
+ const mime=productPhotoContentType(row.mimeType);
+ if(!mime||row.bytes.length>MAX_PHOTO_BYTES)throw new ApiError(415,'UNSUPPORTED_IMAGE','Photo cannot be previewed.');
+ return {dataUrl:'data:'+mime+';base64,'+Buffer.from(row.bytes).toString('base64')};
+}
+export async function submitSupplierGalleryPhoto(db:PrismaClient,actorId:string,supplierId:string,id:string,input:unknown){
+ uuid(id,'imageId');const body=record(input,['listingId']);const listingId=uuid(body.listingId,'listingId');
+ return serializable(db,async tx=>{
+  await seller(tx,actorId,supplierId);
+  const listing=await tx.supplierListing.findFirst({where:{id:listingId,supplierId,deletedAt:null,status:{not:'ARCHIVED'}},select:{productId:true}});
+  if(!listing)throw missing();
+  await tx.$queryRaw`SELECT id FROM "Product" WHERE id=${listing.productId}::uuid FOR UPDATE`;
+  const row=await tx.catalogImage.findFirst({where:{id,uploadedBySupplierId:supplierId,reviewStatus:'DRAFT'},select:{proposedProductId:true}});
+  if(!row||row.proposedProductId&&row.proposedProductId!==listing.productId)throw missing();
+  if(row.proposedProductId===listing.productId)return {id,reviewStatus:'DRAFT',proposedProductId:listing.productId};
+  const used=await tx.productGalleryImage.count({where:{productId:listing.productId}});
+  const queued=await tx.catalogImage.count({where:{proposedProductId:listing.productId,reviewStatus:'DRAFT',galleryEntries:{none:{productId:listing.productId}}}});
+  if(used+queued>=12)throw new ApiError(409,'GALLERY_FULL','All 12 gallery slots are occupied or awaiting review.');
+  await proposeCatalogImage(tx,pathFor(id),supplierId,listing.productId);
+  return {id,reviewStatus:'DRAFT',proposedProductId:listing.productId};
+ });
+}
+
+export async function supplierPhotoPage(db:PrismaClient,actorId:string,supplierId:string,listingId:string,cursor?:string){
+ uuid(listingId,'listingId');if(cursor)uuid(cursor,'cursor');
+ return serializable(db,async tx=>{
+  await requireSupplierPermission(tx,actorId,supplierId,'CATALOG_WRITE');
+  const listing=await tx.supplierListing.findFirst({where:{id:listingId,supplierId,deletedAt:null},select:{productId:true}});
+  if(!listing)throw missing();
+  const rows=await tx.catalogImage.findMany({where:{uploadedBySupplierId:supplierId,OR:[{proposedProductId:listing.productId},{proposedProductId:null,reviewStatus:'DRAFT'}],...(cursor?{id:{gt:cursor}}:{})},select:meta,orderBy:{id:'asc'},take:51});
+  return {items:rows.slice(0,50).map(row=>({...row,previewUrl:ownPath(supplierId,row.id)})),nextCursor:rows.length>50?rows[49].id:null};
+ });
+}
