@@ -534,7 +534,8 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                             child: Center(child: CircularProgressIndicator()),
                           )
                         else if (data?.suppliers == null)
-                          _HomeRetry('Could not load nearby suppliers.', _reload)
+                          _HomeRetry(
+                              'Could not load nearby suppliers.', _reload)
                         else if (data!.suppliers!.isEmpty)
                           const _EmptyRow(
                             'No suppliers deliver to this address yet.',

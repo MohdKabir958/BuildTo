@@ -359,6 +359,7 @@ class _RemotePageState<T> extends State<RemotePage<T>> {
       future = next;
     });
   }
+
   @override
   Widget build(BuildContext context) {
     final content = FutureBuilder<T>(
