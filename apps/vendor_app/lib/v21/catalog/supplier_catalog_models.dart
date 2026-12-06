@@ -167,12 +167,35 @@ enum CatalogListingStatus {
 }
 
 class CatalogCategory {
-  const CatalogCategory(this.id, this.name);
+  const CatalogCategory(this.id, this.name,
+      {this.parentId, this.allowedUnitCodes = const []});
   final String id, name;
+  final String? parentId;
+  final List<String> allowedUnitCodes;
   factory CatalogCategory.fromJson(Object? input) {
     final data = catalogObject(input);
-    return CatalogCategory(catalogId(data['id']), catalogString(data['name']));
+    return CatalogCategory(catalogId(data['id']), catalogString(data['name']),
+        parentId: data['parentId'] == null ? null : catalogId(data['parentId']),
+        allowedUnitCodes: data['allowedUnitCodes'] == null
+            ? const []
+            : catalogList(data['allowedUnitCodes'],
+                (v) => catalogString(v, max: 20), (String v) => v));
   }
+}
+
+String catalogCategoryLabel(
+    CatalogCategory item, List<CatalogCategory> categories) {
+  final labels = <String>[item.name];
+  final seen = <String>{item.id};
+  final byId = {for (final category in categories) category.id: category};
+  var parent = item.parentId;
+  while (parent != null && seen.add(parent)) {
+    final category = byId[parent];
+    if (category == null) break;
+    labels.insert(0, category.name);
+    parent = category.parentId;
+  }
+  return labels.join(' / ');
 }
 
 class CatalogUnit {
@@ -194,9 +217,19 @@ class CatalogProduct {
       required this.categoryId,
       required this.categoryName,
       this.brandName,
-      this.description});
+      this.description,
+      this.optionLabel,
+      this.netWeightKg,
+      this.specification = const {}});
   final String id, code, name, categoryId, categoryName;
-  final String? brandName, description;
+  final String? brandName, description, optionLabel, netWeightKg;
+  final Map<String, dynamic> specification;
+  String get exactLabel => [
+        name,
+        if (optionLabel != null) optionLabel!,
+        if (netWeightKg != null) '${netWeightKg!} kg',
+        code
+      ].join(' · ');
   factory CatalogProduct.fromJson(Object? input) {
     final data = catalogObject(input);
     final cat = catalogObject(data['category']);
@@ -209,6 +242,14 @@ class CatalogProduct {
       categoryName: catalogString(cat['name']),
       brandName:
           brand == null ? null : catalogString(catalogObject(brand)['name']),
+      optionLabel: data['optionLabel'] == null
+          ? null
+          : catalogString(data['optionLabel']),
+      netWeightKg:
+          data['netWeightKg'] == null ? null : catalogQty(data['netWeightKg']),
+      specification: data['specification'] == null
+          ? const {}
+          : Map.unmodifiable(catalogObject(data['specification'])),
       description: data['description'] == null
           ? null
           : catalogString(data['description'], max: 3000),

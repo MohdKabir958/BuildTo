@@ -329,3 +329,20 @@ test('rejected and pending offers cannot self-publish through supplier edits, ti
  assert.equal((await http.get(publicUrl)).body.data.length,1);
  assert.equal(await db.supplierPriceTier.count({where:{listingId:offer.id,active:true}}),1);
 });
+
+test('configured category units are enforced for existing products and proposals',async()=>{
+ const url='/api/v2/suppliers/'+store.supplier.id+'/listings';
+ const category=await db.category.create({data:{slug:slug(),name:'Allowed unit test category',active:true}});
+ const product=await db.product.create({data:{code:'UNIT-'+id().toUpperCase(),name:'Published unit test material',categoryId:category.id,active:true}});
+ const visible=await http.get('/api/v2/catalog/products?categoryId='+category.id);assert.equal(visible.status,200);assert(visible.body.data.items.some(p=>p.id===product.id));
+ const base={unitCode:'BAG',packSize:'1',minOrderQty:'1',stepQty:'1',unitPrice:'100',taxRateBps:0,taxInclusive:true};
+ await db.unitOfMeasure.upsert({where:{code:'KG'},create:{code:'KG',name:'Kilogram',dimension:'MASS',scale:3,active:true},update:{active:true}});
+ await db.categoryAllowedUnit.create({data:{categoryId:category.id,unitCode:'KG',active:true}});
+ try {
+ const existing=await send('post',url,'seller',{...base,productId:product.id,sku:'UNIT-'+id().toUpperCase()},{'Idempotency-Key':key()});
+ assert.equal(existing.status,422,JSON.stringify(existing.body));assert.equal(existing.body.error.code,'CATEGORY_UNIT_NOT_ALLOWED');
+ const proposal=await send('post',url,'seller',{...base,categoryId:category.id,productName:'Unit test material'},{'Idempotency-Key':key()});
+ assert.equal(proposal.status,422,JSON.stringify(proposal.body));assert.equal(proposal.body.error.code,'CATEGORY_UNIT_NOT_ALLOWED');
+ const valid=await send('post',url,'seller',{...base,unitCode:'KG',productId:product.id,sku:'UNIT-'+id().toUpperCase()},{'Idempotency-Key':key()});assert.equal(valid.status,201,JSON.stringify(valid.body));
+ }finally{await db.categoryAllowedUnit.deleteMany({where:{categoryId:category.id,unitCode:'KG'}});}
+});
