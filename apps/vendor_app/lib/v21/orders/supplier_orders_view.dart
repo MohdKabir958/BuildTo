@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../api/supplier_v21_api.dart';
+import '../catalog/supplier_catalog_models.dart';
 import '../dashboard/supplier_dashboard_models.dart';
 import '../delivery/supplier_delivery_models.dart';
 import '../design/buildto_components.dart';
@@ -29,6 +30,7 @@ class SupplierOrdersView extends StatefulWidget {
 class _SupplierOrdersViewState extends State<SupplierOrdersView> {
   List<SupplierOrder> orders = const [];
   bool loading = true;
+  bool deciding = false;
   String? error;
   int generation = 0;
   String filter = 'ALL';
@@ -98,7 +100,9 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
       };
 
   Future<void> accept(SupplierOrder order) async {
-    if (!widget.canFulfill || !order.pending) return;
+    if (deciding || !widget.canFulfill || !order.pending || order.canAccept == false) return;
+    setState(() => deciding = true);
+    try {
     final yes = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
@@ -125,10 +129,13 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
           .showSnackBar(SnackBar(content: Text(failure(e))));
       await refresh();
     }
+    } finally { if (mounted) setState(() => deciding = false); }
   }
 
   Future<void> reject(SupplierOrder order) async {
-    if (!widget.canFulfill || !order.pending) return;
+    if (deciding || !widget.canFulfill || !order.pending || order.canRejectUnpaid == false) return;
+    setState(() => deciding = true);
+    try {
     final reason = TextEditingController();
     String? result;
     try {
@@ -180,6 +187,29 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
       );
       await refresh();
     }
+    } finally { if (mounted) setState(() => deciding = false); }
+  }
+
+  void showOrderTerms(SupplierOrder order) {
+    showModalBottomSheet<void>(context: context, useSafeArea: true, isScrollControlled: true, builder: (_) => FractionallySizedBox(heightFactor: .9, child: ListView(padding: const EdgeInsets.all(20), children: [
+      Text('Order materials and recorded terms', style: Theme.of(context).textTheme.titleLarge),
+      SelectableText('Purchase order: ${order.purchaseOrderId}'),
+      const Text('Terms are the original order snapshots, not current catalog policies.'),
+      for (final line in order.items) ...[
+        const Divider(), Text(line.name ?? line.sku, style: Theme.of(context).textTheme.titleMedium),
+        Text('${line.quantity} ${line.unitCode} · ${line.sku}'),
+        if (line.unitPrice != null) Text('Recorded unit price: ${catalogInr(line.unitPrice!)}'),
+        if (line.dailyDealId != null) const Text('Daily deal applied'),
+        if (line.discountPaise != null) Text('Recorded discount: ${deliveryMoney(line.discountPaise!)}'),
+        if (line.lineTotalPaise != null) Text('Line total: ${deliveryMoney(line.lineTotalPaise!)}'),
+        if (line.returnTerms == null) const Text('Return terms not recorded — verify with support.') else ...[
+          Text('${line.returnTerms!.title} · Version ${line.returnTerms!.version}'),
+          Text('Returns: ${line.returnTerms!.returnsAllowed ? 'Allowed' : 'Not allowed'} · Exchanges: ${line.returnTerms!.exchangeAllowed ? 'Allowed' : 'Not allowed'}'),
+          if (line.returnTerms!.windowDays != null) Text('Window: ${line.returnTerms!.windowDays} days'),
+          Text('Conditions: ${line.returnTerms!.conditions}'), Text('Exclusions: ${line.returnTerms!.exclusions}'), Text('Support: ${line.returnTerms!.supportInstructions}'),
+        ],
+      ],
+    ])));
   }
 
   @override
@@ -308,15 +338,17 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
                       if (order.items.length > 4)
                         Text(
                             '+ ${order.items.length - 4} additional material lines'),
+                      OutlinedButton.icon(onPressed: deciding ? null : () => showOrderTerms(order), icon: const Icon(Icons.receipt_long_outlined), label: const Text('Materials and order terms')),
+                      if (order.items.any((line) => line.dailyDealId != null)) const Text('Contains a daily deal'),
                       const Divider(),
                       if (widget.canFulfill && order.pending)
                         Wrap(spacing: 8, runSpacing: 7, children: [
                           FilledButton.icon(
-                              onPressed: () => unawaited(accept(order)),
+                              onPressed: deciding || order.canAccept == false ? null : () => unawaited(accept(order)),
                               icon: const Icon(Icons.check_circle_outline),
                               label: const Text('Accept order')),
                           OutlinedButton(
-                              onPressed: () => unawaited(reject(order)),
+                              onPressed: deciding || order.canRejectUnpaid == false ? null : () => unawaited(reject(order)),
                               child: const Text('Refuse unpaid only')),
                         ]),
                       if (!widget.canFulfill)

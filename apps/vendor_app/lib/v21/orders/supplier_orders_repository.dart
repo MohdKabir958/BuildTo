@@ -9,8 +9,11 @@ class SupplierOrderLine {
     required this.sku,
     required this.quantity,
     required this.unitCode,
+    this.name, this.unitPrice, this.discountPaise, this.lineTotalPaise, this.dailyDealId, this.returnTerms,
   });
   final String id, sku, quantity, unitCode;
+  final String? name, unitPrice, discountPaise, lineTotalPaise, dailyDealId;
+  final SupplierOrderReturnTerms? returnTerms;
 
   factory SupplierOrderLine.parse(Object? value) {
     final json = catalogObject(value);
@@ -24,7 +27,36 @@ class SupplierOrderLine {
       sku: sku,
       quantity: catalogQty(json['quantity']),
       unitCode: unitCode,
+      name: json['name'] == null ? null : catalogString(json['name'], max: 240),
+      unitPrice: json['unitPrice'] == null ? null : catalogPrice(json['unitPrice']),
+      discountPaise: json['discountPaise'] == null ? null : deliveryPaise(json['discountPaise']),
+      lineTotalPaise: json['lineTotalPaise'] == null ? null : deliveryPaise(json['lineTotalPaise']),
+      dailyDealId: json['dailyDealId'] == null ? null : catalogId(json['dailyDealId']),
+      returnTerms: SupplierOrderReturnTerms.parse(json['returnPolicyVersionId'], json['returnPolicySnapshot']),
     );
+  }
+}
+
+class SupplierOrderReturnTerms {
+  const SupplierOrderReturnTerms({required this.id, required this.title, required this.version, required this.returnsAllowed, required this.exchangeAllowed, required this.windowDays, required this.conditions, required this.exclusions, required this.supportInstructions});
+  final String id, title, conditions, exclusions, supportInstructions;
+  final int version;
+  final int? windowDays;
+  final bool returnsAllowed, exchangeAllowed;
+  static SupplierOrderReturnTerms? parse(Object? id, Object? snapshot) {
+    if (id == null && snapshot == null) return null;
+    final row = catalogObject(snapshot);
+    final key = catalogId(id);
+    if (catalogId(row['id']) != key || row['returnsAllowed'] is! bool || row['exchangeAllowed'] is! bool) throw const FormatException('Invalid order return policy snapshot');
+    final returns = row['returnsAllowed'] as bool, exchange = row['exchangeAllowed'] as bool;
+    final window = row['windowDays'] == null ? null : catalogInt(row['windowDays']);
+    if ((returns || exchange) != (window != null)) throw const FormatException('Invalid return window');
+    String terms(String field, int max) {
+      final value = row[field];
+      if (value is! String || value.trim().isEmpty || value.length > max) throw const FormatException('Invalid return terms');
+      return value;
+    }
+    return SupplierOrderReturnTerms(id: key, title: catalogString(row['title'], max: 160), version: catalogInt(row['version']), returnsAllowed: returns, exchangeAllowed: exchange, windowDays: window, conditions: terms('conditions', 4000), exclusions: terms('exclusions', 4000), supportInstructions: terms('supportInstructions', 1000));
   }
 }
 
@@ -36,11 +68,14 @@ class SupplierOrder {
     required this.totalPaise,
     required this.createdAt,
     required this.items,
+    this.canAccept,
+    this.canRejectUnpaid,
   });
   final String id, purchaseOrderId, totalPaise;
   final DashboardOrderStatus status;
   final DateTime createdAt;
   final List<SupplierOrderLine> items;
+  final bool? canAccept, canRejectUnpaid;
 
   bool get pending => status == DashboardOrderStatus.pendingAcceptance;
 
@@ -51,6 +86,7 @@ class SupplierOrder {
     if (parsed == null) {
       throw const FormatException('Invalid supplier order date');
     }
+    for (final field in ['canAccept', 'canRejectUnpaid']) { if (json[field] != null && json[field] is! bool) throw const FormatException('Invalid order eligibility'); }
     final items = deliveryRows(
       json['items'],
       SupplierOrderLine.parse,
@@ -67,6 +103,8 @@ class SupplierOrder {
       totalPaise: deliveryPaise(json['totalPaise']),
       createdAt: parsed,
       items: items,
+      canAccept: json['canAccept'] as bool?,
+      canRejectUnpaid: json['canRejectUnpaid'] as bool?,
     );
   }
 }
