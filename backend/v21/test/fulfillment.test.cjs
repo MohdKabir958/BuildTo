@@ -416,3 +416,22 @@ test('verified partially rejected material frees only rejected allocation for re
  const counts=await db.shipmentItem.findMany({where:{shipment:{supplierOrderId:extra.child.id}}});
  assert.equal(counts.reduce((acc,l)=>acc.plus(l.deliveredQty),qty('0')).toString(),'3');
 });
+
+test('best selling reflects actual OTP and approved exception handovers, not unpaid or merely dispatched orders',async()=>{
+ const city=await db.city.create({data:{code:'BS'+id().slice(0,8),name:'Shipment ranking city',stateCode:'TG',countryCode:'IN',active:true}});
+ const area=await db.serviceArea.create({data:{cityId:city.id,name:'Delivery area',postalCodes:['500001'],active:true}});
+ const address=await db.address.create({data:{userId:users.customer.id,cityId:city.id,label:'Site',recipientName:'Customer',phoneE164:'+919876543210',line1:'Site',locality:'Site',postalCode:'500001'}});
+ await db.supplierServiceArea.create({data:{supplierId:st.supplier.id,areaId:area.id,active:true}});
+ await db.supplierDeliveryRate.create({data:{supplierId:st.supplier.id,areaId:area.id,active:true,effectiveFrom:new Date(Date.now()-60000)}});
+ const ops=await db.user.create({data:{displayName:'Schedule reviewer'}});
+ await db.adminMembership.create({data:{userId:ops.id,role:'OPERATIONS',active:true}});
+ const draft=await db.supplierOperatingSchedule.create({data:{supplierId:st.supplier.id,revision:1,timezone:'Asia/Kolkata',weeklyHours:Array.from({length:7},()=>[[0,1440]]),exceptions:{}}});
+ const at=new Date();await db.supplierOperatingSchedule.update({where:{id:draft.id},data:{reviewStatus:'APPROVED',reviewedByUserId:ops.id,reviewedAt:at,effectiveFrom:at}});
+ await db.inventoryBalance.update({where:{id:st.balance.id},data:{onHandQty:'100'}});
+ const result=await send('get','/api/v2/me/home/best-selling?addressId='+address.id+'&areaId='+area.id,'customer');
+ assert.equal(result.status,200,JSON.stringify(result.body));assert.equal(result.body.data.items.length,1);
+ const product=result.body.data.items[0];assert.equal(product.id,st.listing.productId);
+ // First two-truck COD order, approved-exception online order, and partial
+ // OTP/replacement order each count once. All other orders lack handover.
+ assert.equal(product.deliveredOrderCount,3);
+});
