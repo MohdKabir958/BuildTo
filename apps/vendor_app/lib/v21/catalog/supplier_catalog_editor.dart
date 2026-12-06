@@ -167,16 +167,24 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
       );
 
   List<CatalogUnit> get sellingUnits {
-    final category = widget.masters.categories.where((x) => x.id == categoryId).firstOrNull;
+    final category =
+        widget.masters.categories.where((x) => x.id == categoryId).firstOrNull;
     final allowed = category?.allowedUnitCodes ?? const <String>[];
-    return widget.masters.units.where((x) => allowed.isEmpty || allowed.contains(x.code)).toList();
+    return widget.masters.units
+        .where((x) => allowed.isEmpty || allowed.contains(x.code))
+        .toList();
   }
 
   Future<void> _chooseProduct() async {
     if (busy || categoryId == null) return;
     final result = await showModalBottomSheet<CatalogProduct>(
-      context: context, useSafeArea: true, isScrollControlled: true,
-      builder: (_) => FractionallySizedBox(heightFactor: .9, child: SupplierExactProductPicker(repository: widget.repository, categoryId: categoryId!)),
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      builder: (_) => FractionallySizedBox(
+          heightFactor: .9,
+          child: SupplierExactProductPicker(
+              repository: widget.repository, categoryId: categoryId!)),
     );
     if (!mounted || result == null) return;
     setState(() {
@@ -200,7 +208,8 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
         selected: categoryId,
         options: [
           for (final category in widget.masters.categories)
-            CatalogSearchOption(category.id, catalogCategoryLabel(category, widget.masters.categories)),
+            CatalogSearchOption(category.id,
+                catalogCategoryLabel(category, widget.masters.categories)),
         ],
       ),
     );
@@ -376,7 +385,9 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
   CatalogListingInput _input() => CatalogListingInput(
         productId: widget.original?.productId ?? selectedProduct?.id ?? '',
         sku: sku.text.trim(),
-        productName: widget.original == null && selectedProduct == null ? productName.text : null,
+        productName: widget.original == null && selectedProduct == null
+            ? productName.text
+            : null,
         categoryId: categoryId,
         imageUrl: uploadedImageUrl,
         unitCode: unit ?? '',
@@ -397,7 +408,9 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
       setState(() => error = 'Check the price, GST, and order quantities.');
       return;
     }
-    if (widget.original == null && selectedProduct == null && productName.text.trim().isEmpty) {
+    if (widget.original == null &&
+        selectedProduct == null &&
+        productName.text.trim().isEmpty) {
       setState(() => error = 'Enter the product you have in your warehouse.');
       return;
     }
@@ -564,17 +577,19 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                 ),
                 const SizedBox(height: 20),
                 if (widget.original == null) ...[
-                  if (selectedProduct == null) _field(
-                    'What do you have in the warehouse?',
-                    productName,
-                    type: TextInputType.text,
-                    validator: (value) {
-                      final text = (value ?? '').trim();
-                      if (text.isEmpty && selectedProduct == null) return 'Enter the product name.';
-                      if (text.length > 240) return 'Use a shorter name.';
-                      return null;
-                    },
-                  ),
+                  if (selectedProduct == null)
+                    _field(
+                      'What do you have in the warehouse?',
+                      productName,
+                      type: TextInputType.text,
+                      validator: (value) {
+                        final text = (value ?? '').trim();
+                        if (text.isEmpty && selectedProduct == null)
+                          return 'Enter the product name.';
+                        if (text.length > 240) return 'Use a shorter name.';
+                        return null;
+                      },
+                    ),
                   _selection(
                     label: 'Category *',
                     placeholder: 'Select category',
@@ -585,11 +600,29 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                     onTap: () => unawaited(_chooseCategory()),
                   ),
                   if (categoryId != null) ...[
-                    _selection(label: 'Existing catalog product (exact option)', placeholder: 'Search approved catalog', value: selectedProduct?.exactLabel, onTap: () => unawaited(_chooseProduct())),
+                    _selection(
+                        label: 'Existing catalog product (exact option)',
+                        placeholder: 'Search approved catalog',
+                        value: selectedProduct?.exactLabel,
+                        onTap: () => unawaited(_chooseProduct())),
                     if (selectedProduct != null) ...[
-                      for (final entry in selectedProduct!.specification.entries) Text('${entry.key}: ${entry.value}'),
-                      _field('Supplier SKU', sku, type: TextInputType.text, validator: (value) { try { catalogSku(value ?? ''); return null; } on FormatException { return 'Enter a valid SKU.'; } }),
-                      TextButton(onPressed: busy ? null : () => setState(() => selectedProduct = null), child: const Text('Propose a new product instead')),
+                      for (final entry
+                          in selectedProduct!.specification.entries)
+                        Text('${entry.key}: ${entry.value}'),
+                      _field('Supplier SKU', sku, type: TextInputType.text,
+                          validator: (value) {
+                        try {
+                          catalogSku(value ?? '');
+                          return null;
+                        } on FormatException {
+                          return 'Enter a valid SKU.';
+                        }
+                      }),
+                      TextButton(
+                          onPressed: busy
+                              ? null
+                              : () => setState(() => selectedProduct = null),
+                          child: const Text('Propose a new product instead')),
                     ],
                   ],
                   FormField<String>(
