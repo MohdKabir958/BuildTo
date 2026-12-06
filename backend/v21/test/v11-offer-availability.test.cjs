@@ -74,6 +74,32 @@ test('open reviewed hours with draft override do not invent ETA; verified SLA al
  const matched=(await get('customer')).body.data;assert.equal(matched.status,'ETA_UNKNOWN');assert.equal(matched.etaReason,'CAPACITY_UNVERIFIED');assert.equal(matched.eta,null);
  const qty=(await get('customer',f.address.id,'3')).body.data;assert.equal(qty.etaReason,'SLA_QUANTITY_OR_UNIT_MISMATCH');assert.equal(qty.eta,null);
 });
+test('nearby directory verifies saved address, coverage, stock and reviewed hours before pagination',async()=>{
+ const endpoint=(address,extra='')=>'/api/v2/me/catalog/nearby-suppliers?addressId='+address+extra;
+ const list=(address,actor='customer',extra='')=>api.get(endpoint(address,extra)).set('Authorization','Bearer '+actor);
+ assert.equal((await api.get(endpoint(f.address.id))).status,401);
+ assert.equal((await list(f.foreign.id)).status,404);
+ assert.deepEqual((await list(f.outside.id)).body.data.items,[]);
+ const result=await list(f.address.id);
+ assert.equal(result.status,200,JSON.stringify(result.body));
+ const row=result.body.data.items.find(x=>x.id===f.s.id);
+ assert(row);assert.equal(row.storeStatus,'OPEN');assert.equal(row.stockStatus,'SUFFICIENT');
+ assert.equal(row.serviceability,'SERVICEABLE');assert.equal(row.distanceKm,null);assert.equal(row.eta,null);
+ assert.equal(row.legalName,undefined);assert.equal(row.areaId,f.area.id);
+ assert.deepEqual((await list(f.address.id,'customer','&search=NoSuchSupplier')).body.data.items,[]);
+ assert.deepEqual((await list(f.address.id,'customer','&categoryId='+k())).body.data.items,[]);
+ const areas=await api.get('/api/v2/me/addresses/'+f.address.id+'/areas').set('Authorization','Bearer customer');
+ assert.equal(areas.status,200);assert(areas.body.data.some(x=>x.id===f.area.id));
+ await schedule(all([]));
+ const closed=(await list(f.address.id)).body.data.items.find(x=>x.id===f.s.id);
+ assert.equal(closed.storeStatus,'CLOSED');
+ await db.supplier.update({where:{id:f.s.id},data:{suspendedAt:new Date()}});
+ assert(!(await list(f.address.id)).body.data.items.some(x=>x.id===f.s.id));
+ await db.supplier.update({where:{id:f.s.id},data:{suspendedAt:null}});
+ await db.supplierDeliveryRate.update({where:{id:f.rate.id},data:{active:false}});
+ assert(!(await list(f.address.id)).body.data.items.some(x=>x.id===f.s.id));
+ await db.supplierDeliveryRate.update({where:{id:f.rate.id},data:{active:true}});
+});
 test('inactive and suspended offers are hidden, not returned with false stock',async()=>{
  await db.supplier.update({where:{id:f.s.id},data:{suspendedAt:new Date()}});
  assert.equal((await get('customer')).status,404);
