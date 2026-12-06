@@ -584,8 +584,9 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                       type: TextInputType.text,
                       validator: (value) {
                         final text = (value ?? '').trim();
-                        if (text.isEmpty && selectedProduct == null)
+                        if (text.isEmpty && selectedProduct == null) {
                           return 'Enter the product name.';
+                        }
                         if (text.length > 240) return 'Use a shorter name.';
                         return null;
                       },
