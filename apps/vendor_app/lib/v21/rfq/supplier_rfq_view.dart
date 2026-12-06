@@ -506,12 +506,11 @@ class _QuoteEditorState extends State<_QuoteEditor> {
     }
   }
 
-  List<CatalogListing> matchingOffers(SupplierRfqItem item) =>
-      availableOffers
-          .where((x) =>
-              x.unitCode == item.unitCode &&
-              (item.productId == null || x.productId == item.productId))
-          .toList();
+  List<CatalogListing> matchingOffers(SupplierRfqItem item) => availableOffers
+      .where((x) =>
+          x.unitCode == item.unitCode &&
+          (item.productId == null || x.productId == item.productId))
+      .toList();
 
   late final String intent = supplierQuoteIntent();
   bool saving = false;
@@ -564,7 +563,8 @@ class _QuoteEditorState extends State<_QuoteEditor> {
   }
 
   Future<void> submit() async {
-    if (saving || outcomeUncertain || offersLoading || offersError != null) return;
+    if (saving || outcomeUncertain || offersLoading || offersError != null)
+      return;
     setState(() {
       saving = true;
       error = null;
@@ -673,12 +673,18 @@ class _QuoteEditorState extends State<_QuoteEditor> {
                   const SizedBox(height: 12),
                   DropdownButton<String>(
                     isExpanded: true,
-                    value: matchingOffers(widget.request.items[i]).any((offer) => offer.id == selectedOffers[widget.request.items[i].id]) ? selectedOffers[widget.request.items[i].id] : null,
+                    value: matchingOffers(widget.request.items[i]).any(
+                            (offer) =>
+                                offer.id ==
+                                selectedOffers[widget.request.items[i].id])
+                        ? selectedOffers[widget.request.items[i].id]
+                        : null,
                     hint: const Text('No approved offer linked (provisional)'),
                     items: [
                       const DropdownMenuItem<String>(
                           value: null, child: Text('Provisional / not linked')),
-                      for (final offer in matchingOffers(widget.request.items[i]))
+                      for (final offer
+                          in matchingOffers(widget.request.items[i]))
                         DropdownMenuItem(
                             value: offer.id,
                             child: Text(
