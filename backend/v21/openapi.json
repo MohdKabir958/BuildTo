@@ -13985,6 +13985,186 @@
           }
         }
       }
+    },
+    "/api/v2/admin/catalog/sourcing": {
+      "get": {
+        "operationId": "getAdminSourcingPage",
+        "summary": "Catalog sourcing get",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sourcing result"
+          },
+          "403": {
+            "description": "Catalog permission required"
+          },
+          "409": {
+            "description": "Stale request or invalid transition"
+          }
+        }
+      }
+    },
+    "/api/v2/admin/catalog/sourcing/{id}": {
+      "get": {
+        "operationId": "getAdminSourcingDetail",
+        "summary": "Catalog sourcing get",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sourcing result"
+          },
+          "403": {
+            "description": "Catalog permission required"
+          },
+          "409": {
+            "description": "Stale request or invalid transition"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "patchAdminSourcingDetail",
+        "summary": "Catalog sourcing patch",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "status",
+                  "expectedVersion"
+                ],
+                "properties": {
+                  "status": {
+                    "type": "string"
+                  },
+                  "expectedVersion": {
+                    "type": "integer"
+                  },
+                  "assignedAdminId": {
+                    "type": "string"
+                  },
+                  "assignedSupplierId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "sourcedProductId": {
+                    "type": "string"
+                  },
+                  "duplicateOfId": {
+                    "type": "string"
+                  },
+                  "resolutionNote": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Sourcing result"
+          },
+          "403": {
+            "description": "Catalog permission required"
+          },
+          "409": {
+            "description": "Stale request or invalid transition"
+          }
+        }
+      }
+    },
+    "/api/v2/admin/catalog/sourcing/choices/{kind}": {
+      "get": {
+        "operationId": "getAdminSourcingChoices",
+        "summary": "Catalog sourcing get",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sourcing result"
+          },
+          "403": {
+            "description": "Catalog permission required"
+          },
+          "409": {
+            "description": "Stale request or invalid transition"
+          }
+        }
+      }
     }
   },
   "components": {

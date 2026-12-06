@@ -2,7 +2,7 @@ import type {Express,Request,Response,RequestHandler} from 'express';
 import type {PrismaClient} from '../../generated/buildto-v21';
 import type {RateLimiter} from './rateLimit';
 import {ApiError} from './errors';
-import {submitSuggestion,customerSuggestions,getCustomerSuggestion,adminSuggestions,getAdminSuggestion,reviewSuggestion,supplierSuggestions,getSupplierSuggestion} from './sourcing-service';
+import {submitSuggestion,customerSuggestions,getCustomerSuggestion,adminSuggestions,getAdminSuggestion,reviewSuggestion,supplierSuggestions,getSupplierSuggestion,sourcingChoices} from './sourcing-service';
 function actor(res:Response){
  const id=res.locals.principal?.id;
  if(typeof id!=='string')throw new ApiError(401,'INVALID_SESSION','Sign in required.');
@@ -32,6 +32,7 @@ export function registerSourcing(app:Express,db:PrismaClient,auth:RequestHandler
  app.get(c,auth,result((req,res)=>customerSuggestions(db,actor(res),listQuery(req))));
  app.get(c+'/:id',auth,result((req,res)=>getCustomerSuggestion(db,actor(res),req.params.id)));
  app.get(a,auth,result((req,res)=>adminSuggestions(db,actor(res),listQuery(req))));
+ app.get(a+'/choices/:kind',auth,result((req,res)=>sourcingChoices(db,actor(res),req.params.kind,q(req.query.search,'search')??'')));
  app.get(a+'/:id',auth,result((req,res)=>getAdminSuggestion(db,actor(res),req.params.id)));
  app.patch(a+'/:id',auth,result((req,res)=>reviewSuggestion(db,actor(res),req.params.id,req.body)));
  app.get(s,auth,result((req,res)=>supplierSuggestions(db,actor(res),req.params.supplierId,q(req.query.cursor,'cursor'))));

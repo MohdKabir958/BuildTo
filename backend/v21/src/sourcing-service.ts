@@ -213,3 +213,29 @@ export async function reviewSuggestion(db:PrismaClient,actorId:string,id:string,
   return row;
  });
 }
+
+export async function sourcingChoices(db:PrismaClient,actorId:string,kind:string,search:string){
+ if(search.length>100)throw new ApiError(400,'INVALID_QUERY','Search must be at most 100 characters.');
+ return serializable(db,async tx=>{
+  await catalogAdmin(tx,actorId);
+  const contains={contains:search,mode:'insensitive' as const};
+  if(kind==='admins'){
+   const rows=await tx.adminMembership.findMany({where:{active:true,revokedAt:null,role:{in:['OWNER','CATALOG']},user:{status:'ACTIVE',deletedAt:null,displayName:contains}},select:{userId:true,user:{select:{displayName:true}}},orderBy:{userId:'asc'},take:50});
+   return rows.map(x=>({id:x.userId,label:x.user.displayName??x.userId}));
+  }
+  if(kind==='suppliers'){
+   const rows=await tx.supplier.findMany({where:{approval:'APPROVED',suspendedAt:null,displayName:contains},select:{id:true,displayName:true},orderBy:[{displayName:'asc'},{id:'asc'}],take:50});
+   return rows.map(x=>({id:x.id,label:x.displayName}));
+  }
+  if(kind==='products'){
+   const ids=await activeCategoryIds(tx);
+   const rows=await tx.product.findMany({where:{AND:[visibleProductWhere(ids),{OR:[{name:contains},{code:contains}]}]},select:{id:true,name:true,code:true},orderBy:[{name:'asc'},{id:'asc'}],take:50});
+   return rows.map(x=>({id:x.id,label:x.name+' · '+x.code}));
+  }
+  if(kind==='duplicates'){
+   const rows=await tx.productSourcingRequest.findMany({where:{status:{in:['SOURCED','DECLINED']},OR:[{publicNumber:contains},{materialName:contains}]},select:{id:true,publicNumber:true,materialName:true},orderBy:[{createdAt:'desc'},{id:'asc'}],take:50});
+   return rows.map(x=>({id:x.id,label:x.publicNumber+' · '+x.materialName}));
+  }
+  throw new ApiError(400,'INVALID_QUERY','Unknown sourcing choice.');
+ });
+}
