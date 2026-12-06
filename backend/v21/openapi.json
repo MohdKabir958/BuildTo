@@ -14165,6 +14165,434 @@
           }
         }
       }
+    },
+    "/api/v2/admin/home/featured": {
+      "get": {
+        "operationId": "getAdminFeatured",
+        "summary": "Admin home merchandising get",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Merchandising result"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "403": {
+            "description": "Promotion permission required"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Ineligible selection"
+          }
+        }
+      },
+      "post": {
+        "operationId": "postAdminFeatured",
+        "summary": "Admin home merchandising post",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "productId": {
+                    "type": "string"
+                  },
+                  "areaId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "displayOrder": {
+                    "type": "integer"
+                  },
+                  "startsAt": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "endsAt": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Merchandising result"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "403": {
+            "description": "Promotion permission required"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Ineligible selection"
+          }
+        }
+      }
+    },
+    "/api/v2/admin/home/featured/{id}": {
+      "patch": {
+        "operationId": "patchAdminFeaturedDetail",
+        "summary": "Admin home merchandising patch",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "productId": {
+                    "type": "string"
+                  },
+                  "areaId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "displayOrder": {
+                    "type": "integer"
+                  },
+                  "startsAt": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "endsAt": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "expectedUpdatedAt": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "active": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Merchandising result"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "403": {
+            "description": "Promotion permission required"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Ineligible selection"
+          }
+        }
+      }
+    },
+    "/api/v2/admin/home/deals": {
+      "get": {
+        "operationId": "getAdminDailyDeal",
+        "summary": "Admin home merchandising get",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Merchandising result"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "403": {
+            "description": "Promotion permission required"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Ineligible selection"
+          }
+        }
+      },
+      "post": {
+        "operationId": "postAdminDailyDeal",
+        "summary": "Admin home merchandising post",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "listingId": {
+                    "type": "string"
+                  },
+                  "areaId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "dealPrice": {
+                    "type": "string"
+                  },
+                  "maxOrderQty": {
+                    "type": "string"
+                  },
+                  "globalQtyLimit": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "perCustomerQtyLimit": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "startsAt": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "endsAt": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Merchandising result"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "403": {
+            "description": "Promotion permission required"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Ineligible selection"
+          }
+        }
+      }
+    },
+    "/api/v2/admin/home/deals/{id}": {
+      "patch": {
+        "operationId": "patchAdminDailyDealDetail",
+        "summary": "Admin home merchandising patch",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "decision": {
+                    "type": "string",
+                    "enum": [
+                      "APPROVED",
+                      "REJECTED",
+                      "REVOKED"
+                    ]
+                  },
+                  "expectedUpdatedAt": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Merchandising result"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "403": {
+            "description": "Promotion permission required"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Ineligible selection"
+          }
+        }
+      }
+    },
+    "/api/v2/admin/home/choices/{kind}": {
+      "get": {
+        "operationId": "getAdminMerchandisingChoices",
+        "summary": "Admin home merchandising get",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Merchandising result"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "403": {
+            "description": "Promotion permission required"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Ineligible selection"
+          }
+        }
+      }
     }
   },
   "components": {

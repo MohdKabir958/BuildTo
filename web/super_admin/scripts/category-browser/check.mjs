@@ -246,5 +246,23 @@ try{
  await visible(availability.getByText(/CI-AVAILABILITY/));await visible(availability.getByText(/15–30 minutes/));await action('Approve availability');await action('Confirm availability review');await notice('Availability approved.');
  await page.getByLabel('Availability status filter').selectOption('APPROVED');await visible(availability.getByText(/CI-AVAILABILITY/));await page.screenshot({path:out+'/16-availability-review.png',fullPage:true});
  console.log('PASS operations schedule and delivery SLA approval, actual persisted history, closure and exact terms.');
+ await page.getByRole('tab',{name:'Featured and deals',exact:true}).click();await visible(page.getByLabel('Featured product',{exact:true}));
+ await page.getByLabel('Search Featured product').fill('CI-LOCKED-50');await page.getByLabel('Featured product',{exact:true}).locator('option').filter({hasText:'CI Listed cement 50 kg · CI-LOCKED-50'}).waitFor({state:'attached'});
+ await page.getByLabel('Featured product',{exact:true}).selectOption({label:'CI Listed cement 50 kg · CI-LOCKED-50'});await page.getByLabel('Display order').fill('7');await action('Save featured draft');await notice('Featured placement saved.');
+ await visible(page.getByRole('heading',{name:'CI Listed cement 50 kg · CI-LOCKED-50',exact:true}));await action('Activate featured');await action('Confirm merchandising change');await notice('Featured placement updated.');
+ await reloadAndOpen('Featured and deals');await visible(page.getByRole('button',{name:'Disable featured'}));
+ const featuredUrl='http://127.0.0.1:4174/api/v2/admin/home/featured',opsHeaders={Authorization:'Bearer category-fixture-operations'};
+ const featuredRow=(await (await page.request.get(featuredUrl,{headers:opsHeaders})).json()).data.items.find(x=>x.displayOrder===7);
+ const startsAt=new Date(Date.now()+86400000+12345).toISOString(),endsAt=new Date(Date.now()+172800000+23456).toISOString();
+ const scheduled=await page.request.patch(featuredUrl+'/'+featuredRow.id,{headers:opsHeaders,data:{expectedUpdatedAt:featuredRow.updatedAt,startsAt,endsAt}});assert.equal(scheduled.status(),200,await scheduled.text());
+ await action('Reload merchandising');await page.getByRole('button',{name:'Edit featured',exact:true}).click();await page.getByLabel('Display order').fill('8');
+ const [reordered]=await Promise.all([page.waitForResponse(r=>r.request().method()==='PATCH'&&r.url().endsWith('/featured/'+featuredRow.id)),action('Save featured changes')]);
+ assert.equal(reordered.status(),200,await reordered.text());assert.deepEqual(Object.keys(reordered.request().postDataJSON()).sort(),['displayOrder','expectedUpdatedAt']);const changed=(await reordered.json()).data;assert.equal(changed.startsAt,startsAt);assert.equal(changed.endsAt,endsAt);await notice('Featured placement saved.');
+ await action('Disable featured');await action('Confirm merchandising change');await notice('Featured placement updated.');
+ await page.getByLabel('Merchandising type').selectOption('deals');await page.getByLabel('Search Deal offer').fill('CI-AVAILABILITY');const dealSelect=page.getByLabel('Deal offer',{exact:true}),dealOption=dealSelect.locator('option').filter({hasText:'CI-AVAILABILITY'});await dealOption.waitFor({state:'attached'});await dealSelect.selectOption({value:await dealOption.getAttribute('value')});
+ const tomorrow=new Date(Date.now()+330*60000+86400000).toISOString().slice(0,10);
+ await page.getByLabel('Start (IST)').fill(tomorrow+'T09:00');await page.getByLabel('End (IST)').fill(tomorrow+'T18:00');await page.getByLabel('Deal price').fill('300');await page.getByLabel('Maximum per order').fill('2');await action('Create deal draft');await notice('Deal draft created.');
+ await action('Approve deal');await action('Confirm merchandising change');await notice('Deal reviewed.');await action('Revoke deal');await action('Confirm merchandising change');await notice('Deal reviewed.');
+ await page.screenshot({path:out+'/18-merchandising.png',fullPage:true});console.log('PASS featured placement and exact-offer deal lifecycle.');
  }
 }catch(e){await page.screenshot({path:out+'/failure.png',fullPage:true}).catch(()=>{});throw e;}finally{await browser.close();}
