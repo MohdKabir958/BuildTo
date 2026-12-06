@@ -7,6 +7,7 @@ import {record,slug,requiredString,code,uuid,integer,boolean,
 import {requireAdminPermission} from './permissions';
 import {publishOutbox} from './outbox';
 import {categorySetupSelect,categorySetupDTO,validateCategoryGraph} from './category-setup';
+import {productSetupSelect,productSetupDTO,validateCategory,validateFamily,validateOption,validateTypedSpecs,locked} from './product-setup';
 
 type Tx=Prisma.TransactionClient;
 async function admin(tx:Tx,userId:string) {
@@ -88,7 +89,7 @@ function hsn(input:unknown) {
  return input;
 }
 export async function createProduct(db:PrismaClient,actor:string,input:unknown) {
- const o=record(input,['code','name','categoryId','brandId','description','hsnCode','specification']);
+ const o=record(input,['code','name','categoryId','brandId','description','hsnCode','specification','familyId','optionKey','optionLabel','netWeightKg']);
  const data={
    code:code(o.code,'code',80),name:requiredString(o.name,'name',240),
    categoryId:uuid(o.categoryId,'categoryId'),
@@ -96,45 +97,60 @@ export async function createProduct(db:PrismaClient,actor:string,input:unknown) 
    description:o.description===undefined||o.description===null?null:requiredString(o.description,'description',4000),
    hsnCode:o.hsnCode===undefined?null:hsn(o.hsnCode),
    specification:o.specification===undefined?{}:specification(o.specification),
+   familyId:o.familyId==null?null:uuid(o.familyId,'familyId'),
+   optionKey:o.optionKey==null?null:slug(o.optionKey,'optionKey',120),
+   optionLabel:o.optionLabel==null?null:requiredString(o.optionLabel,'optionLabel',160),
+   netWeightKg:o.netWeightKg==null?null:exactDecimal(o.netWeightKg,'netWeightKg',15,3,true),
    active:false,
  };
  return serial(db,async tx=>{
    await admin(tx,actor);
-   const category=await tx.category.findUnique({where:{id:data.categoryId},select:{active:true}});
-   if(!category?.active)throw new ApiError(422,'CATEGORY_INACTIVE','Choose an active category.');
+   await validateCategory(tx,data.categoryId);
+   if(data.familyId)await validateFamily(tx,data.familyId,data.categoryId,data.brandId,false);
+   await validateOption(tx,data.familyId,data.optionKey,data.optionLabel);
+   data.specification=await validateTypedSpecs(tx,data.categoryId,data.specification);
    if(data.brandId && !(await tx.brand.findUnique({where:{id:data.brandId},select:{id:true}})))
      throw new ApiError(422,'BRAND_NOT_FOUND','Brand does not exist.');
-   const row=await tx.product.create({data,select:{
-     id:true,code:true,name:true,categoryId:true,brandId:true,active:true,hsnCode:true
-   }});
+   const row=await tx.product.create({data,select:productSetupSelect});
    await audit(tx,actor,'Product',row.id,'CATALOG_PRODUCT_CREATED');
-   return row;
+   return productSetupDTO(row);
  });
 }
 export async function updateProduct(db:PrismaClient,actor:string,id:string,input:unknown) {
  uuid(id,'productId');
- const o=record(input,['name','description','hsnCode','specification','active']);
+ const o=record(input,['name','description','hsnCode','specification','active','optionKey','optionLabel','netWeightKg']);
  requireNonemptyPatch(o);
  const data:{
    name?:string;description?:string|null;hsnCode?:string|null;
-   specification?:Prisma.InputJsonObject;active?:boolean
+   specification?:Prisma.InputJsonObject;active?:boolean;optionKey?:string|null;optionLabel?:string|null;netWeightKg?:Prisma.Decimal|null
  }={};
  if(o.name!==undefined)data.name=requiredString(o.name,'name',240);
  if(o.description!==undefined)data.description=o.description===null?null:requiredString(o.description,'description',4000);
  if(o.hsnCode!==undefined)data.hsnCode=hsn(o.hsnCode);
  if(o.specification!==undefined)data.specification=specification(o.specification);
+ if(o.optionKey!==undefined)data.optionKey=o.optionKey===null?null:slug(o.optionKey,'optionKey',120);
+ if(o.optionLabel!==undefined)data.optionLabel=o.optionLabel===null?null:requiredString(o.optionLabel,'optionLabel',160);
+ if(o.netWeightKg!==undefined)data.netWeightKg=o.netWeightKg===null?null:exactDecimal(o.netWeightKg,'netWeightKg',15,3,true);
  if(o.active!==undefined)data.active=boolean(o.active,'active');
  return serial(db,async tx=>{
    await admin(tx,actor);
-   const previous=await tx.product.findUnique({where:{id},select:{id:true,category:{select:{active:true}}}});
+   await tx.$queryRaw`SELECT id FROM "Product" WHERE id=${id}::uuid FOR UPDATE`;
+   const previous=await tx.product.findUnique({where:{id},select:productSetupSelect});
    if(!previous)throw new ApiError(404,'NOT_FOUND','Resource not found.');
-   if(data.active===true && !previous.category.active)
-     throw new ApiError(409,'CATEGORY_INACTIVE','Category must be active.');
-   const row=await tx.product.update({where:{id},data,select:{
-     id:true,code:true,name:true,active:true,categoryId:true,brandId:true,hsnCode:true
-   }});
-   await audit(tx,actor,'Product',row.id,'CATALOG_PRODUCT_UPDATED');
-   return row;
+   const key=data.optionKey===undefined?previous.optionKey:data.optionKey;
+   const label=data.optionLabel===undefined?previous.optionLabel:data.optionLabel;
+   const weight=data.netWeightKg===undefined?previous.netWeightKg:data.netWeightKg;
+   if(previous.physicalIdentityLocked&&(key!==previous.optionKey||label!==previous.optionLabel||(weight?.toString()??null)!==(previous.netWeightKg?.toString()??null)))throw locked();
+   if(data.optionKey!==undefined||data.optionLabel!==undefined)await validateOption(tx,previous.familyId,key,label,id);
+   if(data.active===true){
+     await validateCategory(tx,previous.categoryId);
+     if(previous.familyId)await validateFamily(tx,previous.familyId,previous.categoryId,previous.brandId,true);
+   }
+   if(data.specification!==undefined||data.active===true) data.specification=await validateTypedSpecs(tx,previous.categoryId,data.specification??specification(previous.specification),previous.specification,previous.physicalIdentityLocked);
+   const row=await tx.product.update({where:{id},data,select:productSetupSelect});
+   await tx.auditEvent.create({data:{actorUserId:actor,actorRole:'ADMIN_CATALOG',action:'CATALOG_PRODUCT_UPDATED',entityType:'Product',entityId:id,beforeState:productSetupDTO(previous),afterState:productSetupDTO(row)}});
+   await publishOutbox(tx,{eventKey:'catalog:'+randomUUID(),aggregateType:'Product',aggregateId:id,eventType:'CATALOG_PRODUCT_UPDATED',payload:{entityId:id,entityType:'Product'}});
+   return productSetupDTO(row);
  });
 }
 export async function addProductConversion(db:PrismaClient,actor:string,id:string,input:unknown) {
