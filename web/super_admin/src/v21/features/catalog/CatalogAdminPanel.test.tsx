@@ -36,7 +36,7 @@ describe('A07 master catalog UI',()=>{
   await waitFor(()=>expect(write).toHaveBeenCalledWith('PATCH',
    '/api/v2/admin/catalog/categories/'+category.id,{active:true}));
  });
- it.each([[],null,'catalog.category-setup','unreachable'])('falls back without an explicit capability array (%j)',async capability=>{
+ it.each([[[]],[null],['catalog.category-setup'],['unreachable']])('falls back without an explicit capability array (%j)',async capability=>{
   const {get,write}=setup(capability);
   await screen.findByText('Cement');
   expect(screen.queryByLabelText('Category setup')).toBeNull();
