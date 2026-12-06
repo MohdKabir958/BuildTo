@@ -529,6 +529,8 @@ class _SupplierDeliveryViewState extends State<SupplierDeliveryView> {
                     context: context,
                     useSafeArea: true,
                     isScrollControlled: true,
+                    isDismissible: false,
+                    enableDrag: false,
                     builder: (_) => FractionallySizedBox(
                         heightFactor: .94,
                         child: SupplierAvailabilityView(
