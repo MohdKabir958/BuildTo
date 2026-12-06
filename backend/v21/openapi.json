@@ -13521,6 +13521,291 @@
           }
         }
       }
+    },
+    "/api/v2/admin/catalog/products/{productId}/gallery": {
+      "get": {
+        "operationId": "getAdminProductGallery",
+        "summary": "Read ordered product gallery",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Catalog gallery result"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "403": {
+            "description": "Catalog approval permission required"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "Gallery or review conflict"
+          },
+          "422": {
+            "description": "Invalid attachment"
+          }
+        }
+      },
+      "put": {
+        "operationId": "putAdminProductGallery",
+        "summary": "Save ordered attached gallery with optimistic concurrency",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Catalog gallery result"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "403": {
+            "description": "Catalog approval permission required"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "Gallery or review conflict"
+          },
+          "422": {
+            "description": "Invalid attachment"
+          }
+        }
+      },
+      "post": {
+        "operationId": "postAdminProductGallery",
+        "summary": "Upload approved admin gallery photo",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Catalog gallery result"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "403": {
+            "description": "Catalog approval permission required"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "Gallery or review conflict"
+          },
+          "422": {
+            "description": "Invalid attachment"
+          }
+        }
+      }
+    },
+    "/api/v2/admin/catalog/photos": {
+      "get": {
+        "operationId": "getAdminPendingPhotos",
+        "summary": "List pending catalog photos",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Catalog gallery result"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "403": {
+            "description": "Catalog approval permission required"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "Gallery or review conflict"
+          },
+          "422": {
+            "description": "Invalid attachment"
+          }
+        }
+      }
+    },
+    "/api/v2/admin/catalog/photos/{imageId}/preview": {
+      "get": {
+        "operationId": "getAdminPhotoPreview",
+        "summary": "Read authenticated private photo preview",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "imageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Catalog gallery result"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "403": {
+            "description": "Catalog approval permission required"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "Gallery or review conflict"
+          },
+          "422": {
+            "description": "Invalid attachment"
+          }
+        }
+      }
+    },
+    "/api/v2/admin/catalog/photos/{imageId}/review": {
+      "post": {
+        "operationId": "postAdminPhotoReview",
+        "summary": "Review pending catalog photo",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "imageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Catalog gallery result"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "403": {
+            "description": "Catalog approval permission required"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "Gallery or review conflict"
+          },
+          "422": {
+            "description": "Invalid attachment"
+          }
+        }
+      }
     }
   },
   "components": {

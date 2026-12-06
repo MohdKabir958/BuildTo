@@ -7,7 +7,7 @@ import {adminCategories,adminBrands,adminProducts} from './catalog-admin-read';
 import {families,createFamily,updateFamily,productSetupDetail} from './product-setup';
 import {categoryDetail,saveCategoryUnits,saveCategoryDefinition,uploadCategoryImage,categoryImagePreview} from './category-setup';
 import {createListing,ownListings,updateListing,submitListing,replacePriceTiers,pendingListings,reviewListing} from './catalog-listings';
-import {productPhotoContentType,readProductPhoto,storeProductPhoto,supplierPhoto,adminPhoto,supplierPhotos,adminPhotos,withdrawSupplierPhoto,reviewCatalogPhoto} from './catalog-photos';
+import {productPhotoContentType,readProductPhoto,storeProductPhoto,supplierPhoto,adminPhoto,supplierPhotos,adminPhotos,withdrawSupplierPhoto,reviewCatalogPhoto,adminProductGallery,adminPhotoPreview,saveAdminGallery,uploadAdminGalleryPhoto} from './catalog-photos';
 
 const queryString=(x:unknown,name:string):string|undefined=>{
  if(x===undefined)return undefined;
@@ -107,6 +107,10 @@ export function registerProtectedCatalog(app:Express,db:PrismaClient,auth:Reques
  app.get(photos,auth,handlers((req,res)=>supplierPhotos(db,owned(res),req.params.supplierId)));
  app.get(photos+'/:imageId',auth,sendPhoto((req,res)=>supplierPhoto(db,owned(res),req.params.supplierId,req.params.imageId)));
  app.delete(photos+'/:imageId',auth,handlers((req,res)=>withdrawSupplierPhoto(db,owned(res),req.params.supplierId,req.params.imageId)));
+ app.get(a+'/products/:productId/gallery',auth,handlers((req,res)=>adminProductGallery(db,owned(res),req.params.productId)));
+ app.put(a+'/products/:productId/gallery',auth,handlers((req,res)=>saveAdminGallery(db,owned(res),req.params.productId,req.body)));
+ app.post(a+'/products/:productId/gallery',auth,express.raw({limit:'8mb',type:req=>productPhotoContentType(String(req.headers['content-type']||''))!==null}),created((req,res)=>uploadAdminGalleryPhoto(db,owned(res),req.params.productId,req.body,String(req.header('content-type')||''))));
+ app.get(a+'/photos/:imageId/preview',auth,handlers((req,res)=>adminPhotoPreview(db,owned(res),req.params.imageId)));
  app.get(a+'/photos',auth,handlers((req,res)=>adminPhotos(db,owned(res),queryString(req.query.cursor,'cursor'))));
  app.get(a+'/photos/:imageId',auth,sendPhoto((req,res)=>adminPhoto(db,owned(res),req.params.imageId)));
  app.post(a+'/photos/:imageId/review',auth,handlers((req,res)=>reviewCatalogPhoto(db,owned(res),req.params.imageId,req.body)));
