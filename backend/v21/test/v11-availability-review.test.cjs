@@ -75,3 +75,10 @@ test('approved future schedule does not block an urgent earlier closure; future 
  assert.equal(evaluateOperatingHours(rows,new Date()).status,'CLOSED');
  assert.equal(rows.find(x=>x.id===first.body.data.id).effectiveFrom.toISOString(),future);
 });
+
+test('admin availability pages expose names, status history and exact delivery terms only to operations',async()=>{
+ const root='/api/v2/admin/availability-review/';
+ const pending=await req('get',root+'schedules?status=APPROVED','admin');assert.equal(pending.status,200);assert(pending.body.data.items.some(x=>x.supplierId===f.s.id&&x.supplier.displayName==='Supplier'&&x.reviewStatus==='APPROVED'));
+ const slas=await req('get',root+'slas?status=APPROVED','admin');assert.equal(slas.status,200);const row=slas.body.data.items.find(x=>x.listingId===f.listing.id);assert(row);assert.equal(row.listing.sku,f.listing.sku);assert.equal(row.rate.area.name,'Area');assert.equal(row.maxQuantity,'3');
+ assert.equal((await req('get',root+'schedules?status=BAD','admin')).status,400);assert.equal((await req('get',root+'schedules?cursor=bad','admin')).status,400);assert.equal((await req('get',root+'slas','supplier')).status,403);
+});

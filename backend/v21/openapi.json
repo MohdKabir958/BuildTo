@@ -13853,6 +13853,138 @@
           }
         }
       }
+    },
+    "/api/v2/admin/availability-review/{kind}": {
+      "get": {
+        "operationId": "adminAvailabilityPage",
+        "summary": "Review supplier opening hours and delivery estimates by status",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "schedules",
+                "slas"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "DRAFT",
+                "APPROVED",
+                "REJECTED",
+                "ALL"
+              ]
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Availability review page"
+          },
+          "400": {
+            "description": "Invalid filter"
+          },
+          "403": {
+            "description": "Operations permission required"
+          }
+        }
+      }
+    },
+    "/api/v2/admin/availability/{kind}/{id}": {
+      "patch": {
+        "operationId": "reviewAvailability",
+        "summary": "Approve or reject a supplier schedule or exact-offer delivery SLA",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "schedules",
+                "slas"
+              ]
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "decision"
+                ],
+                "properties": {
+                  "decision": {
+                    "type": "string",
+                    "enum": [
+                      "APPROVED",
+                      "REJECTED"
+                    ]
+                  },
+                  "effectiveFrom": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Reviewed revision"
+          },
+          "400": {
+            "description": "Invalid review"
+          },
+          "403": {
+            "description": "Independent operations permission required"
+          },
+          "409": {
+            "description": "Invalid or stale lifecycle state"
+          }
+        }
+      }
     }
   },
   "components": {

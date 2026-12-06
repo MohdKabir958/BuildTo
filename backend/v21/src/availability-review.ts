@@ -124,3 +124,37 @@ export async function reviewAvailability(db:PrismaClient,userId:string,kind:stri
   await audit(tx,userId,k,id,'AVAILABILITY_'+decision,'ADMIN_DELIVERY');return result;
  });
 }
+
+export async function adminAvailabilityPage(db:PrismaClient,userId:string,kind:string,status:string,cursor?:string){
+ const k=kindValue(kind);if(!['DRAFT','APPROVED','REJECTED','ALL'].includes(status))invalid('Invalid availability status.');
+ if(cursor)uuid(cursor,'cursor');
+ return serializable(db,async tx=>{
+  await admin(tx,userId);
+  const where={...(status==='ALL'?{}:{reviewStatus:status}),...(cursor?{id:{gt:cursor}}:{})};
+  if(k==='schedules'){
+   const rows=await tx.supplierOperatingSchedule.findMany({where,include:{supplier:{select:{displayName:true,approval:true,suspendedAt:true}}},orderBy:{id:'asc'},take:51});
+   return {items:await Promise.all(rows.slice(0,50).map(async r=>{
+    const member=await tx.supplierMember.findUnique({where:{supplierId_userId:{supplierId:r.supplierId,userId}},select:{active:true,revokedAt:true}});
+    const approvalBlockReason=member?.active&&!member.revokedAt?'Independent reviewer required.':r.supplier.approval!=='APPROVED'||r.supplier.suspendedAt?'Supplier is not active.':null;
+    return {...r,approvalBlockReason,canApprove:r.reviewStatus==='DRAFT'&&!approvalBlockReason};
+   })),nextCursor:rows.length>50?rows[49].id:null};
+  }
+  const rows=await tx.supplierOfferDeliverySla.findMany({where,include:{listing:{select:{sku:true,product:{select:{name:true}},supplier:{select:{displayName:true,approval:true,suspendedAt:true}}}},rate:{select:{area:{select:{name:true,city:{select:{name:true}}}}}}},orderBy:{id:'asc'},take:51});
+  const now=new Date();
+  const items=await Promise.all(rows.slice(0,50).map(async r=>{
+   const member=await tx.supplierMember.findUnique({where:{supplierId_userId:{supplierId:r.supplierId,userId}},select:{active:true,revokedAt:true}});
+   let approvalBlockReason:string|null=member?.active&&!member.revokedAt?'Independent reviewer required.':r.listing.supplier.approval!=='APPROVED'||r.listing.supplier.suspendedAt?'Supplier is not active.':null;
+   if(!approvalBlockReason&&r.reviewStatus==='DRAFT'){
+    try{
+     const {listing,rate}=await offerRate(tx,r.supplierId,r.listingId,r.rateId,now);
+     if(listing.unitCode!==r.saleUnitCode||!listing.packSize.eq(r.packSize))conflict('Listing unit or pack changed.');
+     checkedQuantity(listing,r.maxQuantity);
+     if(r.validUntil<=now||rate.effectiveTo&&r.validUntil>rate.effectiveTo)conflict('Delivery input is no longer valid.');
+     if(await tx.supplierOfferDeliverySla.findFirst({where:{listingId:r.listingId,rateId:r.rateId,reviewStatus:'APPROVED',validFrom:{lt:r.validUntil},validUntil:{gt:r.validFrom}},select:{id:true}}))conflict('Approved validity intervals overlap.');
+    }catch(e){if(!(e instanceof ApiError))throw e;approvalBlockReason=e.message;}
+   }
+   return {...r,approvalBlockReason,canApprove:r.reviewStatus==='DRAFT'&&!approvalBlockReason};
+  }));
+  return {items,nextCursor:rows.length>50?rows[49].id:null};
+ });
+}
