@@ -8,7 +8,7 @@ const {PrismaClient}=require('../../generated/buildto-v21'),{createV21App}=requi
 const db=new PrismaClient();
 async function main(){
  const identities={};
- for(const [token,role] of [['category-fixture-catalog','CATALOG'],['category-fixture-finance','FINANCE'],['category-fixture-linked','OWNER'],['category-fixture-operations','OPERATIONS']]){
+ for(const [token,role] of [['category-fixture-catalog','CATALOG'],['category-fixture-finance','FINANCE'],['category-fixture-linked','OWNER'],['category-fixture-operations','OPERATIONS'],['category-fixture-reviewer','OPERATIONS']]){
   const u=await db.user.create({data:{clerkUserId:'user_'+token.replaceAll('-','_'),displayName:role,status:'ACTIVE'}});
   await db.adminMembership.create({data:{userId:u.id,role,active:true}});identities[token]=u.clerkUserId;
  }
