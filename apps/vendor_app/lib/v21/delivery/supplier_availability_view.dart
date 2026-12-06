@@ -1,0 +1,136 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import '../catalog/supplier_catalog_models.dart';
+import '../catalog/supplier_catalog_repository.dart';
+import 'supplier_delivery_models.dart';
+import 'supplier_delivery_repository.dart';
+
+List<List<int>> parseOpeningWindows(String input) {
+  if (input.trim().isEmpty) return [];
+  final result = <List<int>>[];
+  int time(String s, {bool end = false}) {
+    final match = RegExp(r'^(\d{2}):(\d{2})$').firstMatch(s.trim());
+    if (match == null) throw const FormatException('Use HH:mm');
+    final h = int.parse(match[1]!), m = int.parse(match[2]!);
+    if (m > 59 || h > 24 || h == 24 && (!end || m != 0)) throw const FormatException('Invalid time');
+    return h * 60 + m;
+  }
+  for (final part in input.split(',')) {
+    final pair = part.split('-');
+    if (pair.length != 2) throw const FormatException('Use start-end');
+    final a = time(pair[0]), b = time(pair[1], end: true);
+    if (a >= b || result.isNotEmpty && a < result.last[1] || result.length >= 12) throw const FormatException('Invalid or overlapping windows');
+    result.add([a, b]);
+  }
+  return result;
+}
+
+Map<String, List<List<int>>> parseHolidayClosures(String input) {
+  final result = <String, List<List<int>>>{};
+  for (final raw in input.split(',')) {
+    final date = raw.trim();
+    if (date.isEmpty) continue;
+    final parsed = DateTime.tryParse(date);
+    if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(date) || parsed == null || parsed.toIso8601String().substring(0, 10) != date || result.containsKey(date) || result.length >= 366) throw const FormatException('Use distinct YYYY-MM-DD closure dates');
+    result[date] = [];
+  }
+  return result;
+}
+
+class SupplierAvailabilityView extends StatefulWidget {
+  const SupplierAvailabilityView({super.key, required this.repository, required this.supplierId, required this.coverage});
+  final SupplierDeliveryRepository repository;
+  final String supplierId;
+  final List<SupplierCoverage> coverage;
+  @override
+  State<SupplierAvailabilityView> createState() => _SupplierAvailabilityViewState();
+}
+
+class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
+  final hours = List.generate(7, (_) => TextEditingController());
+  final holidays = TextEditingController();
+  final quantity = TextEditingController(), dispatchMin = TextEditingController(), dispatchMax = TextEditingController(), transitMin = TextEditingController(), transitMax = TextEditingController();
+  List<CatalogListing> listings = [];
+  List<Map<String, dynamic>> rows = [];
+  String kind = 'schedules';
+  String? listing, rate, error, notice;
+  DateTime? from, until;
+  int? nextPage;
+  int generation = 0;
+  bool loading = true, busy = false, uncertain = false;
+  @override
+  void initState() { super.initState(); unawaited(load()); }
+  @override
+  void dispose() { generation++; for (final c in [...hours, holidays, quantity, dispatchMin, dispatchMax, transitMin, transitMax]) { c.dispose(); } super.dispose(); }
+  Future<void> load({bool more = false}) async {
+    if (more && (loading || nextPage == null)) return;
+    final ticket = ++generation, page = more ? nextPage! : 0;
+    setState(() { loading = true; error = null; if (!more) { rows = []; nextPage = null; } });
+    try {
+      final data = await widget.repository.availability(widget.supplierId, kind, page);
+      final offers = kind == 'slas' ? await SupplierCatalogRepository(widget.repository.client).listings(widget.supplierId) : <CatalogListing>[];
+      if (!mounted || ticket != generation) return;
+      setState(() { rows = [...rows, ...(data['items'] as List<Map<String, dynamic>>).where((r) => !rows.any((x) => x['id'] == r['id']))]; nextPage = data['nextPage'] as int?; listings = offers.where((x) => x.active && x.status == CatalogListingStatus.approved).toList(); });
+    } catch (_) { if (mounted && ticket == generation) setState(() => error = 'Could not verify availability revisions.'); }
+    finally { if (mounted && ticket == generation) setState(() => loading = false); }
+  }
+  String utc(DateTime value) => value.toUtc().toIso8601String();
+  int minutes(TextEditingController c) { final value = int.tryParse(c.text.trim()); if (value == null || value < 0 || value > 43200) throw const FormatException('Invalid minutes'); return value; }
+  Future<void> pickDate(bool start) async {
+    final today = DateTime.now();
+    final d = await showDatePicker(context: context, initialDate: today, firstDate: today, lastDate: today.add(const Duration(days: 365)));
+    if (!mounted || d == null) return;
+    // Dates represent midnight IST independently of device timezone.
+    final value = DateTime.utc(d.year, d.month, d.day).subtract(const Duration(hours: 5, minutes: 30));
+    setState(() { if (start) { from = value; } else { until = value; } });
+  }
+  Future<void> save() async {
+    if (busy || uncertain) return;
+    Map<String, Object?> body;
+    try {
+      if (kind == 'schedules') {
+        body = {'weeklyHours': hours.map((c) => parseOpeningWindows(c.text)).toList(), 'exceptions': parseHolidayClosures(holidays.text)};
+      } else {
+        final dm = minutes(dispatchMin), dx = minutes(dispatchMax), tm = minutes(transitMin), tx = minutes(transitMax);
+        if (listing == null || rate == null || from == null || until == null || !until!.isAfter(from!) || !until!.isAfter(DateTime.now()) || dx < dm || tx < tm || dx + tx == 0) throw const FormatException('Invalid delivery range');
+        body = {'listingId': listing, 'rateId': rate, 'maxQuantity': catalogQty(quantity.text.trim()), 'dispatchMinMinutes': dm, 'dispatchMaxMinutes': dx, 'transitMinMinutes': tm, 'transitMaxMinutes': tx, 'validFrom': utc(from!), 'validUntil': utc(until!)};
+      }
+    } catch (_) { setState(() => error = 'Check time windows, dates, quantities and delivery ranges.'); return; }
+    final ok = await showDialog<bool>(context: context, builder: (d) => AlertDialog(title: const Text('Submit revision for review?'), content: const Text('Existing approved promises stay in effect until a new revision is approved.'), actions: [TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Submit'))]));
+    if (!mounted || ok != true || busy) return;
+    setState(() { busy = true; error = null; notice = null; });
+    try { await widget.repository.submitAvailability(widget.supplierId, kind, body); if (!mounted) return; setState(() => notice = 'Revision submitted for approval.'); await load(); }
+    catch (_) { if (mounted) setState(() { uncertain = true; error = 'Submission not confirmed. Close and reopen to verify before retrying.'; }); }
+    finally { if (mounted) setState(() => busy = false); }
+  }
+  Widget field(String label, TextEditingController c, {bool numeric = false}) => Padding(padding: const EdgeInsets.only(bottom: 8), child: TextField(controller: c, enabled: !busy, keyboardType: numeric ? TextInputType.number : TextInputType.text, decoration: InputDecoration(labelText: label)));
+  String displayDate(DateTime? d) => d == null ? 'Choose date' : d.toUtc().add(const Duration(hours: 5, minutes: 30)).toIso8601String().substring(0, 10);
+  @override
+  Widget build(BuildContext context) => SafeArea(child: ListView(padding: const EdgeInsets.all(20), children: [
+    Text('Availability and delivery promises', style: Theme.of(context).textTheme.titleLarge),
+    const Text('Stock remains managed in Inventory. Opening hours and delivery estimates require admin approval. All dates and times are IST.'),
+    SegmentedButton<String>(segments: const [ButtonSegment(value: 'schedules', label: Text('Hours')), ButtonSegment(value: 'slas', label: Text('Delivery ETA'))], selected: {kind}, onSelectionChanged: busy || uncertain ? null : (v) { setState(() { kind = v.first; notice = null; }); unawaited(load()); }),
+    const SizedBox(height: 12),
+    if (kind == 'schedules') ...[
+      const Text('Enter HH:mm-HH:mm intervals separated by commas. Blank means closed. Use 24:00 only as a closing time.'),
+      for (var i = 0; i < 7; i++) field(['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'][i], hours[i]),
+      field('Holiday closures (YYYY-MM-DD, comma separated)', holidays),
+    ] else ...[
+      DropdownButtonFormField<String>(isExpanded: true, value: listings.any((x) => x.id == listing) ? listing : null, decoration: const InputDecoration(labelText: 'Approved offer'), items: [for (final x in listings) DropdownMenuItem(value: x.id, child: Text('${x.productName ?? x.sku} · ${x.unitCode}', overflow: TextOverflow.ellipsis))], onChanged: busy ? null : (v) => setState(() => listing = v)),
+      DropdownButtonFormField<String>(isExpanded: true, value: widget.coverage.where((x) => x.active).expand((x) => x.rates).any((x) => x.id == rate) ? rate : null, decoration: const InputDecoration(labelText: 'Active delivery rate'), items: [for (final area in widget.coverage.where((x) => x.active)) for (final r in area.rates) DropdownMenuItem(value: r.id, child: Text(area.areaName, overflow: TextOverflow.ellipsis))], onChanged: busy ? null : (v) => setState(() => rate = v)),
+      field('Maximum serviceable quantity', quantity, numeric: true),
+      field('Dispatch minimum minutes', dispatchMin, numeric: true), field('Dispatch maximum minutes', dispatchMax, numeric: true),
+      field('Transit minimum minutes', transitMin, numeric: true), field('Transit maximum minutes', transitMax, numeric: true),
+      OutlinedButton(onPressed: busy ? null : () => unawaited(pickDate(true)), child: Text('Valid from: ${displayDate(from)}')),
+      OutlinedButton(onPressed: busy ? null : () => unawaited(pickDate(false)), child: Text('Valid until: ${displayDate(until)}')),
+    ],
+    if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+    if (notice != null) Text(notice!),
+    FilledButton(onPressed: busy || loading || uncertain ? null : () => unawaited(save()), child: const Text('Submit availability revision')),
+    OutlinedButton(onPressed: busy || loading ? null : () => unawaited(load()), child: const Text('Refresh review history')),
+    if (loading || busy) const LinearProgressIndicator(),
+    if (!loading && rows.isEmpty) const Text('No revisions recorded.'),
+    for (final row in rows) Card(child: ListTile(title: Text('Revision ${row['revision']} · ${row['reviewStatus']}'), subtitle: Text(kind == 'schedules' ? 'Effective: ${row['effectiveFrom'] ?? 'Awaiting review'}' : 'Maximum ${row['maxQuantity']} ${row['saleUnitCode']} · Dispatch ${row['dispatchMinMinutes']}–${row['dispatchMaxMinutes']} min · Transit ${row['transitMinMinutes']}–${row['transitMaxMinutes']} min'))),
+    if (nextPage != null) OutlinedButton(onPressed: busy || loading ? null : () => unawaited(load(more: true)), child: const Text('Load more revisions')),
+  ]));
+}
