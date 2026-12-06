@@ -1,0 +1,29 @@
+name: PR107 isolated formatter evidence
+on:
+  push:
+    branches: [diagnostic/pr107-format-625ec267]
+permissions:
+  contents: read
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/vendor_app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.9'
+          channel: stable
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - name: Exact formatter patch
+        run: |
+          dart format lib/v21/delivery/supplier_availability_view.dart test/v21/supplier_availability_input_test.dart
+          git diff -- lib/v21/delivery/supplier_availability_view.dart test/v21/supplier_availability_input_test.dart
+          dart format --output=none --set-exit-if-changed lib/v21 test/v21
+      - name: Focused regression
+        run: flutter test test/v21/supplier_availability_input_test.dart
