@@ -317,7 +317,9 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
 
   Future<void> _reload() async {
     final next = _fetch();
-    setState(() => _future = next);
+    setState(() {
+      _future = next;
+    });
     await next;
   }
 
@@ -463,7 +465,8 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
               child: FutureBuilder<_HomeContent>(
                 future: _future,
                 builder: (context, snapshot) {
-                  final loading = snapshot.connectionState != ConnectionState.done;
+                  final loading =
+                      snapshot.connectionState != ConnectionState.done;
                   final data = loading ? null : snapshot.data;
                   return RefreshIndicator(
                     onRefresh: _reload,
@@ -847,9 +850,8 @@ class _Categories extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
-        final columns = (constraints.maxWidth / (80 * scale))
-            .floor()
-            .clamp(1, 4);
+        final columns =
+            (constraints.maxWidth / (80 * scale)).floor().clamp(1, 4);
         final width = (constraints.maxWidth - (columns - 1) * 8) / columns;
         return Wrap(
           spacing: 8,
