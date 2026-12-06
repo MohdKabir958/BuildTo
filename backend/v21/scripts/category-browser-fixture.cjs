@@ -8,7 +8,7 @@ const {PrismaClient}=require('../../generated/buildto-v21'),{createV21App}=requi
 const db=new PrismaClient();
 async function main(){
  const identities={};
- for(const [token,role] of [['category-fixture-catalog','CATALOG'],['category-fixture-finance','FINANCE'],['category-fixture-operations','OPERATIONS']]){
+ for(const [token,role] of [['category-fixture-catalog','CATALOG'],['category-fixture-finance','FINANCE'],['category-fixture-linked','OWNER'],['category-fixture-operations','OPERATIONS']]){
   const u=await db.user.create({data:{clerkUserId:'user_'+token.replaceAll('-','_'),displayName:role,status:'ACTIVE'}});
   await db.adminMembership.create({data:{userId:u.id,role,active:true}});identities[token]=u.clerkUserId;
  }
@@ -20,6 +20,8 @@ async function main(){
   await db.categoryAttributeDefinition.create({data:{categoryId:legacyCategory.id,key:'grade',label:'Listed grade',valueType:'CHOICE',choices:['43','53'],required:true}});
   const product=await db.product.create({data:{code:'CI-LOCKED-50',name:'CI Listed cement 50 kg',categoryId:legacyCategory.id,familyId:family.id,optionKey:'50-kg',optionLabel:'50 kg',netWeightKg:'50',specification:{grade:'53'},active:true}});
   const supplier=await db.supplier.create({data:{slug:'ci-locked-supplier',legalName:'CI locked supplier',displayName:'CI locked supplier',approval:'APPROVED'}});
+  const linked=await db.user.findUniqueOrThrow({where:{clerkUserId:identities['category-fixture-linked']}});
+  await db.supplierMember.create({data:{supplierId:supplier.id,userId:linked.id,role:'OWNER',active:true}});
   await db.supplierListing.create({data:{supplierId:supplier.id,productId:product.id,sku:'CI-LOCKED-SKU',unitCode:'BAG',unitPrice:'350'}});
   const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aW4sAAAAASUVORK5CYII=','base64');
   const uploader=await db.user.create({data:{clerkUserId:'user_ci_gallery_supplier',displayName:'Gallery supplier',status:'ACTIVE'}});
@@ -57,7 +59,10 @@ async function main(){
    else await db.categoryAttributeDefinition.create({data:{categoryId:category.id,key:'strength',label:'Legacy strength',valueType:'DECIMAL',required:true}});
   }
  }
- const app=createV21App({db,allowedOrigins:['http://127.0.0.1:4173'],proxyHops:0,limiter:new InMemoryTestLimiter(),log:()=>{},identityVerifier:{verify:async token=>{if(!identities[token])throw new ApiError(401,'INVALID_SESSION','Test identity required');return {subject:identities[token],sessionId:'sess_category_browser_fixture'};}}});
+ // CI-only bounded read budget; production and write limits unchanged.
+ const baseLimiter=new InMemoryTestLimiter();
+ const limiter={check:(subject,max,seconds)=>baseLimiter.check(subject,subject.startsWith('api:')&&subject.endsWith(':GET')&&max===300?1200:max,seconds)};
+ const app=createV21App({db,allowedOrigins:['http://127.0.0.1:4173'],proxyHops:0,limiter,log:()=>{},identityVerifier:{verify:async token=>{if(!identities[token])throw new ApiError(401,'INVALID_SESSION','Test identity required');return {subject:identities[token],sessionId:'sess_category_browser_fixture'};}}});
  app.listen(4174,'127.0.0.1',()=>console.log('Isolated category API ready'));
 }
 main().catch(e=>{console.error(e);process.exit(1);});
