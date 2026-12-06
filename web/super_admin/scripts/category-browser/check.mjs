@@ -29,6 +29,34 @@ try{
  assert.equal(await page.getByLabel('Popular order (optional)').inputValue(),'3');assert.equal(await page.getByLabel('Display order').inputValue(),'7');
  assert(await page.getByRole('checkbox',{name:/\(BAG\)/i}).isChecked());await visible(page.getByText('strength · DECIMAL · MPa · Active · Required',{exact:true}));await visible(page.getByAltText('CI Cement Bags category cover'));
  await page.screenshot({path:out+'/02-reloaded-category.png',fullPage:true});console.log('PASS actual Admin category create, activate, child parent, popular/display order, unit, specification, image, reload.');
+ // Editing a reloaded API row must never send categoryId/key or other server metadata.
+ async function saveDefinition(expected){
+  const response=page.waitForResponse(r=>r.request().method()==='PUT'&&r.url().endsWith('/specifications/strength'));
+  await action('Save specification');const saved=await response;
+  assert.equal(saved.status(),200,await saved.text());
+  assert.deepEqual(saved.request().postDataJSON(),expected);
+  await notice('Specification saved.');
+ }
+ await action('Edit Strength');
+ assert(await page.getByLabel('Specification key').isDisabled());
+ assert(await page.getByLabel('Value type').isDisabled());
+ assert(await page.getByLabel('Unit label').isDisabled());
+ await page.getByLabel('Specification label').fill('Compressive strength');
+ const expected={label:'Compressive strength',valueType:'DECIMAL',unitLabel:'MPa',choices:null,required:true,active:true,displayOrder:0};
+ await saveDefinition(expected);
+ await page.reload();await visible(page.getByRole('button',{name:'New category',exact:true}));await select('CI Cement Bags');
+ await action('Edit Compressive strength');assert.equal(await page.getByLabel('Specification label').inputValue(),expected.label);
+ assert.equal(await page.getByLabel('Value type').inputValue(),'DECIMAL');assert.equal(await page.getByLabel('Unit label').inputValue(),'MPa');
+ await page.screenshot({path:out+'/05-edited-specification.png',fullPage:true});
+ await page.getByRole('checkbox',{name:'Active definition',exact:true}).uncheck();
+ await saveDefinition({...expected,active:false});
+ await page.reload();await visible(page.getByRole('button',{name:'New category',exact:true}));await select('CI Cement Bags');
+ await visible(page.getByText('strength · DECIMAL · MPa · Archived · Required',{exact:true}));
+ await action('Edit Compressive strength');assert.equal(await page.getByLabel('Specification label').inputValue(),expected.label);
+ assert.equal(await page.getByRole('checkbox',{name:'Active definition',exact:true}).isChecked(),false);
+ assert.equal(await page.getByLabel('Value type').inputValue(),'DECIMAL');assert.equal(await page.getByLabel('Unit label').inputValue(),'MPa');
+ await page.screenshot({path:out+'/06-archived-specification-reloaded.png',fullPage:true});
+ console.log('PASS specification create, reload, label edit, reload, archive, reload; exact allowed PUT fields and immutable type/unit preserved.');
  await action('New category');await page.getByLabel('Name',{exact:true}).fill('CI Concrete Materials');await page.getByLabel('Slug',{exact:true}).fill('ci-duplicate-root');await action('Create category');await visible(page.getByRole('alert').filter({hasText:'already exists'}));await page.screenshot({path:out+'/03-duplicate-validation.png',fullPage:true});console.log('PASS duplicate root validation shown.');
  await page.goto(url+'?role=finance');await visible(page.getByRole('alert').filter({hasText:'catalog approval permission'}));assert.equal(await page.getByRole('button',{name:'New category',exact:true}).count(),0);
  await page.screenshot({path:out+'/04-denied-finance.png',fullPage:true});console.log('PASS finance role denied by actual API.');
