@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../api/supplier_v21_api.dart';
 import '../catalog/supplier_catalog_models.dart';
 import '../catalog/supplier_catalog_repository.dart';
 import 'supplier_delivery_models.dart';
@@ -100,7 +101,29 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
     if (!mounted || ok != true || busy) return;
     setState(() { busy = true; error = null; notice = null; });
     try { await widget.repository.submitAvailability(widget.supplierId, kind, body); if (!mounted) return; setState(() => notice = 'Revision submitted for approval.'); await load(); }
-    catch (_) { if (mounted) setState(() { uncertain = true; error = 'Submission not confirmed. Close and reopen to verify before retrying.'; }); }
+    on SupplierV21Exception catch (e) {
+      if (!mounted) return;
+      final rejected = [
+        SupplierV21Problem.validation,
+        SupplierV21Problem.conflict,
+        SupplierV21Problem.precondition,
+        SupplierV21Problem.forbidden,
+        SupplierV21Problem.authentication,
+        SupplierV21Problem.notFound,
+        SupplierV21Problem.rateLimited,
+      ].contains(e.problem);
+      setState(() {
+        uncertain = !rejected;
+        error = rejected
+            ? 'Revision rejected (${e.code ?? e.problem.name}). Correct the input or access and retry.'
+            : 'Submission not confirmed. Refresh review history before retrying.';
+      });
+    } catch (_) {
+      if (mounted) setState(() {
+        uncertain = true;
+        error = 'Submission not confirmed. Refresh review history before retrying.';
+      });
+    }
     finally { if (mounted) setState(() => busy = false); }
   }
   Widget field(String label, TextEditingController c, {bool numeric = false}) => Padding(padding: const EdgeInsets.only(bottom: 8), child: TextField(controller: c, enabled: !busy, keyboardType: numeric ? TextInputType.number : TextInputType.text, decoration: InputDecoration(labelText: label)));
@@ -127,7 +150,28 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
     if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
     if (notice != null) Text(notice!),
     FilledButton(onPressed: busy || loading || uncertain ? null : () => unawaited(save()), child: const Text('Submit availability revision')),
-    OutlinedButton(onPressed: busy || loading ? null : () => unawaited(load()), child: const Text('Refresh review history')),
+    OutlinedButton(
+      onPressed: busy || loading ? null : () => unawaited(load()),
+      child: const Text('Refresh review history'),
+    ),
+    if (uncertain && !loading && !busy && error == null)
+      OutlinedButton(
+        onPressed: () async {
+          final confirmed = await showDialog<bool>(
+            context: context,
+            builder: (d) => AlertDialog(
+              title: const Text('Retry revision?'),
+              content: const Text('Check the refreshed history first. Continue only if your previous revision was not submitted.'),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
+                FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('I checked the history')),
+              ],
+            ),
+          );
+          if (mounted && confirmed == true) setState(() => uncertain = false);
+        },
+        child: const Text('Confirm previous revision absent'),
+      ),
     if (loading || busy) const LinearProgressIndicator(),
     if (!loading && rows.isEmpty) const Text('No revisions recorded.'),
     for (final row in rows) Card(child: ListTile(title: Text('Revision ${row['revision']} · ${row['reviewStatus']}'), subtitle: Text(kind == 'schedules' ? 'Effective: ${row['effectiveFrom'] ?? 'Awaiting review'}' : 'Maximum ${row['maxQuantity']} ${row['saleUnitCode']} · Dispatch ${row['dispatchMinMinutes']}–${row['dispatchMaxMinutes']} min · Transit ${row['transitMinMinutes']}–${row['transitMaxMinutes']} min'))),
