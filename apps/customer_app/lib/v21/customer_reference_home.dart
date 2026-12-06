@@ -260,48 +260,54 @@ class SplyzoReferenceHome extends StatefulWidget {
 
 class _HomeContent {
   const _HomeContent(this.categories, this.products, this.suppliers);
-  final List<Data> categories, products, suppliers;
+  final List<Data>? categories, products, suppliers;
 }
 
 class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
   Future<_HomeContent>? _future;
   final search = TextEditingController();
+  String? _scopeKey;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _future ??= _fetch();
+    final scope = CustomerScope.of(context);
+    final key = '${scope.epoch}:${scope.address?['id']}';
+    if (_future == null || _scopeKey != key) {
+      _scopeKey = key;
+      _future = _fetch();
+    }
   }
 
   Future<_HomeContent> _fetch() async {
     final api = CustomerScope.of(context).api;
-    Future<List<Data>> safeCategories() async {
+    Future<List<Data>?> safeCategories() async {
       try {
         return await api.categories();
       } catch (_) {
-        return [];
+        return null;
       }
     }
 
-    Future<List<Data>> safeProducts() async {
+    Future<List<Data>?> safeProducts() async {
       try {
         return rows(await api.products());
       } catch (_) {
-        return [];
+        return null;
       }
     }
 
-    Future<List<Data>> safeSuppliers() async {
+    Future<List<Data>?> safeSuppliers() async {
       try {
         return rows(
           await api.call('/api/v2/catalog/suppliers', authenticated: false),
         );
       } catch (_) {
-        return [];
+        return null;
       }
     }
 
-    final values = await Future.wait<List<Data>>([
+    final values = await Future.wait<List<Data>?>([
       safeCategories(),
       safeProducts(),
       safeSuppliers(),
@@ -457,7 +463,8 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
               child: FutureBuilder<_HomeContent>(
                 future: _future,
                 builder: (context, snapshot) {
-                  final data = snapshot.data;
+                  final loading = snapshot.connectionState != ConnectionState.done;
+                  final data = loading ? null : snapshot.data;
                   return RefreshIndicator(
                     onRefresh: _reload,
                     child: ListView(
@@ -468,7 +475,7 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                         const SplyzoReferenceBanner(),
                         const SizedBox(height: 8),
                         _SectionTitle(
-                          title: 'Nearby Suppliers',
+                          title: 'Supplier Directory',
                           action: 'See All',
                           onTap: () =>
                               push(context, const _SupplierDirectory()),
@@ -479,7 +486,9 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                             height: 115,
                             child: Center(child: CircularProgressIndicator()),
                           )
-                        else if (data == null || data.suppliers.isEmpty)
+                        else if (data?.suppliers == null)
+                          _HomeRetry('Could not load suppliers.', _reload)
+                        else if (data!.suppliers!.isEmpty)
                           const _EmptyRow(
                             'Approved suppliers will appear here when available.',
                             icon: Icons.storefront_outlined,
@@ -489,11 +498,11 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                             height: 137,
                             child: ListView.separated(
                               scrollDirection: Axis.horizontal,
-                              itemCount: math.min(6, data.suppliers.length),
+                              itemCount: math.min(6, data.suppliers!.length),
                               separatorBuilder: (_, __) =>
                                   const SizedBox(width: 9),
                               itemBuilder: (context, index) =>
-                                  _SupplierCard(data.suppliers[index]),
+                                  _SupplierCard(data.suppliers![index]),
                             ),
                           ),
                         _SectionTitle(
@@ -509,13 +518,15 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                             ),
                           ),
                         ),
-                        _Categories(
-                          categories: data?.categories ?? [],
-                          loading: data == null &&
-                              snapshot.connectionState != ConnectionState.done,
-                        ),
+                        if (!loading && data?.categories == null)
+                          _HomeRetry('Could not load categories.', _reload)
+                        else
+                          _Categories(
+                            categories: data?.categories ?? [],
+                            loading: loading,
+                          ),
                         _SectionTitle(
-                          title: 'Best Deals Near You',
+                          title: 'Explore Materials',
                           action: 'See All',
                           onTap: () => push(context, const CatalogPage()),
                         ),
@@ -525,7 +536,9 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                             height: 115,
                             child: Center(child: CircularProgressIndicator()),
                           )
-                        else if (data == null || data.products.isEmpty)
+                        else if (data?.products == null)
+                          _HomeRetry('Could not load materials.', _reload)
+                        else if (data!.products!.isEmpty)
                           const _EmptyRow(
                             'Products and live prices will appear here.',
                             icon: Icons.inventory_2_outlined,
@@ -535,11 +548,11 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                             height: 138,
                             child: ListView.separated(
                               scrollDirection: Axis.horizontal,
-                              itemCount: math.min(8, data.products.length),
+                              itemCount: math.min(8, data.products!.length),
                               separatorBuilder: (_, __) =>
                                   const SizedBox(width: 8),
                               itemBuilder: (context, index) =>
-                                  _DealCard(data.products[index]),
+                                  _MaterialCard(data.products![index]),
                             ),
                           ),
                       ],
@@ -769,7 +782,7 @@ class _SupplierDirectory extends StatelessWidget {
   const _SupplierDirectory();
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Nearby Suppliers')),
+        appBar: AppBar(title: const Text('Supplier Directory')),
         body: ListView(
           padding: const EdgeInsets.all(18),
           children: const [
@@ -784,36 +797,27 @@ class _SupplierDirectory extends StatelessWidget {
       );
 }
 
+class _HomeRetry extends StatelessWidget {
+  const _HomeRetry(this.message, this.reload);
+  final String message;
+  final Future<void> Function() reload;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Column(
+          children: [
+            Text(message, textAlign: TextAlign.center),
+            TextButton(onPressed: reload, child: const Text('Try again')),
+          ],
+        ),
+      );
+}
+
 class _Categories extends StatelessWidget {
   const _Categories({required this.categories, required this.loading});
   final List<Data> categories;
   final bool loading;
-
-  static const _samples = [
-    ('Cement', 'cement', Color(0xFFFFF8EA)),
-    ('Bricks', 'bricks', Color(0xFFFFF0ED)),
-    ('Steel', 'steel', Color(0xFFEDF5FF)),
-    ('Sand', 'sand', Color(0xFFFFF2E8)),
-    ('Paint', 'paint', Color(0xFFE9F5FD)),
-    ('Electrical', 'electrical', Color(0xFFFFF7EA)),
-    ('Plumbing', 'pipes', Color(0xFFECF5FF)),
-    ('Tiles', 'concrete', Color(0xFFF9EBF6)),
-  ];
-
-  Data? _matched(String name) {
-    for (final c in categories) {
-      final n = '${field(c, 'name')} ${field(c, 'slug')}'.toLowerCase();
-      if (name == 'Bricks' && (n.contains('brick') || n.contains('block'))) {
-        return c;
-      }
-      if (name == 'Tiles' && n.contains('tile')) return c;
-      if (name == 'Plumbing' && (n.contains('plumb') || n.contains('pipe'))) {
-        return c;
-      }
-      if (n.contains(name.toLowerCase())) return c;
-    }
-    return null;
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -823,84 +827,79 @@ class _Categories extends StatelessWidget {
         child: Center(child: CircularProgressIndicator()),
       );
     }
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      itemCount: _samples.length,
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 4,
-        childAspectRatio: .90,
-        mainAxisSpacing: 8,
-        crossAxisSpacing: 8,
-      ),
-      itemBuilder: (context, index) {
-        final (name, asset, background) = _samples[index];
-        final matched = _matched(name);
-        return Material(
-          color: background,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-            side: const BorderSide(color: Colors.white, width: 1.6),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            key: Key('reference-category-$name'),
-            onTap: () => push(
-              context,
-              CatalogPage(
-                category: matched == null ? null : field(matched, 'id'),
-                search: matched == null ? name : null,
+    final roots = categories
+        .where((c) => c['parentId'] == null && field(c, 'id').isNotEmpty)
+        .toList()
+      ..sort((a, b) {
+        int rank(Data c) =>
+            int.tryParse(field(c, 'popularOrder')) ?? 2147483647;
+        final order = rank(a).compareTo(rank(b));
+        if (order != 0) return order;
+        return (int.tryParse(field(a, 'displayOrder')) ?? 0)
+            .compareTo(int.tryParse(field(b, 'displayOrder')) ?? 0);
+      });
+    if (roots.isEmpty) {
+      return const _EmptyRow(
+        'No categories available yet.',
+        icon: Icons.category_outlined,
+      );
+    }
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
+        final columns = (constraints.maxWidth / (80 * scale))
+            .floor()
+            .clamp(1, 4);
+        final width = (constraints.maxWidth - (columns - 1) * 8) / columns;
+        return Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final category in roots.take(8))
+              SizedBox(
+                width: width,
+                child: Material(
+                  color: SplyzoReferenceColors.field,
+                  borderRadius: BorderRadius.circular(14),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    key: Key('reference-category-${field(category, 'id')}'),
+                    onTap: () => push(
+                      context,
+                      CatalogPage(category: field(category, 'id')),
+                    ),
+                    child: Column(
+                      children: [
+                        ProductPhoto(category, height: 65),
+                        Padding(
+                          padding: const EdgeInsets.all(6),
+                          child: Text(
+                            field(category, 'name'),
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
-            ),
-            child: Column(
-              children: [
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(5, 6, 5, 0),
-                    child: Image.asset(
-                      'assets/images/categories/$asset.webp',
-                      fit: BoxFit.contain,
-                      width: double.infinity,
-                    ),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: Text(
-                    name,
-                    maxLines: 1,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w800,
-                      color: SplyzoReferenceColors.navy,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+          ],
         );
       },
     );
   }
 }
 
-class _DealCard extends StatelessWidget {
-  const _DealCard(this.product);
+class _MaterialCard extends StatelessWidget {
+  const _MaterialCard(this.product);
   final Data product;
   @override
   Widget build(BuildContext context) {
     final name = field(product, 'name', 'Material');
-    final lower = name.toLowerCase();
-    final image = lower.contains('cement')
-        ? 'ultratech_cement.jpg'
-        : lower.contains('brick')
-            ? 'red_bricks.jpg'
-            : lower.contains('steel') || lower.contains('tmt')
-                ? 'tmt_steel_bars.jpg'
-                : lower.contains('sand')
-                    ? 'sand_aggregates.jpg'
-                    : 'construction_hero_banner.jpg';
     return SizedBox(
       width: 120,
       child: Material(
@@ -920,10 +919,7 @@ class _DealCard extends StatelessWidget {
                   padding: const EdgeInsets.fromLTRB(5, 5, 5, 0),
                   child: SizedBox(
                     width: double.infinity,
-                    child: Image.asset(
-                      'assets/images/$image',
-                      fit: BoxFit.contain,
-                    ),
+                    child: ProductPhoto(product, height: 76),
                   ),
                 ),
               ),
@@ -968,7 +964,7 @@ class _DealCard extends StatelessWidget {
                         vertical: 5,
                       ),
                       child: const Text(
-                        'Add +',
+                        'View',
                         style: TextStyle(
                           fontSize: 9,
                           fontWeight: FontWeight.w800,
