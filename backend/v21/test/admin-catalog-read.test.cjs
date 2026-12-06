@@ -212,7 +212,10 @@ test('Admin supplier offer moderation supports status pages and version-checked 
  const list=async status=>{const r=await get(api,root+'?status='+status,'catalog');assert.equal(r.status,200);return r.body.data.items;};
  assert.equal((await get(api,root,'finance')).status,403);assert.equal((await get(api,root+'?status=INVALID','catalog')).status,400);
  assert.equal((await get(api,root+'?cursor=bad','catalog')).status,400);
- const pending=(await list('PENDING')).find(x=>x.id===row.id);assert(pending);assert.equal(pending.unitPrice,'350.125');assert.equal(pending.supplierName,'Offer supplier');assert.equal(pending.productCode,product.code);
+ const pending=(await list('PENDING')).find(x=>x.id===row.id);assert(pending);assert.equal(pending.unitPrice,'350.125');assert.equal(pending.supplierName,'Offer supplier');assert.equal(pending.productCode,product.code);assert.equal(pending.canApprove,true);
+ await db.supplier.update({where:{id:supplier.id},data:{suspendedAt:new Date()}});
+ const blocked=(await list('PENDING')).find(x=>x.id===row.id);assert.equal(blocked.canApprove,false);assert.match(blocked.approvalBlockReason,/Supplier/);
+ await db.supplier.update({where:{id:supplier.id},data:{suspendedAt:null}});
  assert.equal((await review('APPROVE',row.version,'finance')).status,403);
  assert.equal((await review('SUSPEND',row.version)).status,409);
  assert.equal((await review('APPROVE',row.version)).status,200);

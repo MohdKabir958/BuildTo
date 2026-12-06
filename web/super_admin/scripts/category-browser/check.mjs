@@ -4,6 +4,12 @@ import {mkdir} from 'node:fs/promises';
 const out='category-browser-evidence';await mkdir(out,{recursive:true});
 const browser=await chromium.launch({headless:true});
 const page=await browser.newPage({viewport:{width:1440,height:1100}});
+ page.on('response',r=>{if(r.url().includes(':4174/api/v2/')&&r.status()>=400)console.log('API response',r.status(),r.request().method(),new URL(r.url()).pathname);});
+ async function reloadAndOpen(tab){
+  const [system]=await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/v2/system')&&r.request().method()==='GET'),page.reload()]);
+  assert.equal(system.status(),200,await system.text());
+  await page.getByRole('tab',{name:tab,exact:true}).click();
+ }
 const url='http://127.0.0.1:4173/scripts/category-browser/index.html';
 async function visible(locator){await locator.waitFor({state:'visible',timeout:15000});}
 async function action(name){await page.getByRole('button',{name,exact:true}).click();}
@@ -213,7 +219,7 @@ try{
  await page.getByLabel('Sourcing status').selectOption('UNDER_REVIEW');await action('Save sourcing review');await notice('Sourcing review saved.');
  await page.getByLabel('Sourcing queue status').selectOption('UNDER_REVIEW');await page.getByRole('button',{name:/CI Unavailable cement/}).click();await visible(page.getByLabel('Sourcing status'));
  await page.getByLabel('Sourcing status').selectOption('DECLINED');await page.getByLabel('Resolution note').fill('Material unavailable in service area');await action('Save sourcing review');await notice('Sourcing review saved.');
- await page.reload();await page.getByRole('tab',{name:'Product suggestions',exact:true}).click();await page.getByLabel('Sourcing queue status').selectOption('DECLINED');await page.getByRole('button',{name:/CI Unavailable cement/}).click();await visible(page.getByText('Material unavailable in service area',{exact:true}));
+ await reloadAndOpen('Product suggestions');const [savedQueue]=await Promise.all([page.waitForResponse(r=>r.url().includes('/admin/catalog/sourcing?status=DECLINED')&&r.request().method()==='GET'),page.getByLabel('Sourcing queue status').selectOption('DECLINED')]);assert.equal(savedQueue.status(),200,await savedQueue.text());assert((await savedQueue.json()).data.items.some(x=>x.materialName==='CI Unavailable cement'),'Declined request absent from server queue');await page.getByRole('button',{name:/CI Unavailable cement/}).click();await visible(page.getByText('Material unavailable in service area',{exact:true}));
  await page.screenshot({path:out+'/17-sourcing.png',fullPage:true});console.log('PASS sourcing review and terminal resolution persisted after reload.');
  await page.goto(url+'?role=finance');await visible(page.getByRole('alert').filter({hasText:'catalog approval permission'}));assert.equal(await page.getByRole('button',{name:'New category',exact:true}).count(),0);assert.equal(await page.getByLabel('Product setup').count(),0);assert.equal(await page.getByRole('tab',{name:'Gallery and photos'}).count(),0);
  await page.screenshot({path:out+'/04-denied-finance.png',fullPage:true});console.log('PASS finance role denied by actual API.');
@@ -225,7 +231,7 @@ try{
  await action('Approve availability');await action('Cancel availability review');
  await action('Approve availability');await action('Confirm availability review');await notice('Availability approved.');
  await page.getByLabel('Availability status filter').selectOption('APPROVED');await visible(availability.getByText('CI locked supplier',{exact:true}));
- await page.reload();await page.getByRole('tab',{name:'Supplier availability',exact:true}).click();await page.getByLabel('Availability status filter').selectOption('APPROVED');await visible(availability.getByText('CI locked supplier',{exact:true}));
+ await reloadAndOpen('Supplier availability');await page.getByLabel('Availability status filter').selectOption('APPROVED');await visible(availability.getByText('CI locked supplier',{exact:true}));
  await page.getByLabel('Availability type').selectOption('slas');await page.getByLabel('Availability status filter').selectOption('DRAFT');
  await visible(availability.getByText(/CI-AVAILABILITY/));await visible(availability.getByText(/15–30 minutes/));await action('Approve availability');await action('Confirm availability review');await notice('Availability approved.');
  await page.getByLabel('Availability status filter').selectOption('APPROVED');await visible(availability.getByText(/CI-AVAILABILITY/));await page.screenshot({path:out+'/16-availability-review.png',fullPage:true});
