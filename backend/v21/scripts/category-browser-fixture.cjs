@@ -8,7 +8,7 @@ const {PrismaClient}=require('../../generated/buildto-v21'),{createV21App}=requi
 const db=new PrismaClient();
 async function main(){
  const identities={};
- for(const [token,role] of [['category-fixture-catalog','CATALOG'],['category-fixture-finance','FINANCE'],['category-fixture-linked','OWNER']]){
+ for(const [token,role] of [['category-fixture-catalog','CATALOG'],['category-fixture-finance','FINANCE'],['category-fixture-linked','OWNER'],['category-fixture-operations','OPERATIONS']]){
   const u=await db.user.create({data:{clerkUserId:'user_'+token.replaceAll('-','_'),displayName:role,status:'ACTIVE'}});
   await db.adminMembership.create({data:{userId:u.id,role,active:true}});identities[token]=u.clerkUserId;
  }
@@ -34,6 +34,16 @@ async function main(){
    await db.productGalleryImage.create({data:{productId:item.id,imageId:shared.id,position:0}});
   }
   await db.supplierListing.create({data:{supplierId:supplier.id,productId:product.id,sku:'CI-MODERATION-PENDING',unitCode:'BAG',unitPrice:'351.125',status:'PENDING',active:false}});
+  if(db.supplierOperatingSchedule&&db.supplierOfferDeliverySla){
+   const listing=await db.supplierListing.create({data:{supplierId:supplier.id,productId:product.id,sku:'CI-AVAILABILITY',unitCode:'BAG',unitPrice:'350',status:'APPROVED',active:true,publishedAt:new Date(Date.now()-1000)}});
+   const city=await db.city.create({data:{code:'CI-AVAIL',name:'CI Availability City',stateCode:'TG',countryCode:'IN',active:true}});
+   const area=await db.serviceArea.create({data:{cityId:city.id,name:'CI Delivery Zone',postalCodes:['500001'],active:true}});
+   await db.supplierServiceArea.create({data:{supplierId:supplier.id,areaId:area.id,active:true}});
+   const rate=await db.supplierDeliveryRate.create({data:{supplierId:supplier.id,areaId:area.id,active:true,effectiveFrom:new Date(Date.now()-1000)}});
+   const today=new Date(Date.now()+330*60000).toISOString().slice(0,10);
+   await db.supplierOperatingSchedule.create({data:{supplierId:supplier.id,revision:1,timezone:'Asia/Kolkata',weeklyHours:Array.from({length:7},()=>[[540,1080]]),exceptions:{[today]:[]}}});
+   await db.supplierOfferDeliverySla.create({data:{supplierId:supplier.id,listingId:listing.id,rateId:rate.id,revision:1,saleUnitCode:'BAG',packSize:'1',maxQuantity:'5',dispatchMinMinutes:15,dispatchMaxMinutes:30,transitMinMinutes:20,transitMaxMinutes:60,validFrom:new Date(Date.now()-1000),validUntil:new Date(Date.now()+86400000)}});
+  }
   // Real legacy state: define valid rules first, list the option, then evolve the category.
   for(const kind of ['INVALID','MISSING']){
    const category=await db.category.create({data:{slug:'ci-legacy-'+kind.toLowerCase(),name:'CI Legacy '+kind,active:true}});
@@ -44,8 +54,7 @@ async function main(){
    else await db.categoryAttributeDefinition.create({data:{categoryId:category.id,key:'strength',label:'Legacy strength',valueType:'DECIMAL',required:true}});
   }
  }
- // A full multi-module Chromium suite shares one loopback IP and makes hundreds of reads in seconds.
- // Increase only the global GET budget in this CI-only, disposable DB fixture. All write and other limits stay unchanged.
+ // CI-only bounded read budget; production and write limits unchanged.
  const baseLimiter=new InMemoryTestLimiter();
  const limiter={check:(subject,max,seconds)=>baseLimiter.check(subject,subject.startsWith('api:')&&subject.endsWith(':GET')&&max===300?1200:max,seconds)};
  const app=createV21App({db,allowedOrigins:['http://127.0.0.1:4173'],proxyHops:0,limiter,log:()=>{},identityVerifier:{verify:async token=>{if(!identities[token])throw new ApiError(401,'INVALID_SESSION','Test identity required');return {subject:identities[token],sessionId:'sess_category_browser_fixture'};}}});

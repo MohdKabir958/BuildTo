@@ -35,6 +35,8 @@ const expected={
  '/api/v2/admin/catalog/listings':['get'],
  '/api/v2/admin/catalog/listings/pending':['get'],
  '/api/v2/admin/catalog/listings/{listingId}/review':['post'],
+ '/api/v2/admin/availability-review/{kind}':['get'],
+ '/api/v2/admin/availability/{kind}/{id}':['patch'],
  '/api/v2/admin/delivery/cities':['get','post'],
  '/api/v2/admin/delivery/areas':['get','post'],
  '/api/v2/admin/promotions':['get','post'],

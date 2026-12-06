@@ -29,6 +29,8 @@ test('supplier schedule ownership, input validation and independent review',asyn
  assert.equal((await req('get',ad('schedules'),'supplier')).status,403);
  assert.equal((await req('get',ad('schedules'),'admin')).body.data.items.some(x=>x.id===f.schedule.id),true);
  assert.equal((await req('patch',ad('schedules',f.schedule.id),'dual',{decision:'APPROVED'})).status,403);
+ const linkedPage=await req('get','/api/v2/admin/availability-review/schedules?status=DRAFT','dual');assert.equal(linkedPage.status,200);const linkedRow=linkedPage.body.data.items.find(x=>x.id===f.schedule.id);assert.equal(linkedRow.canApprove,false);assert.equal(linkedRow.canReject,false);assert.equal((await req('patch',ad('schedules',f.schedule.id),'dual',{decision:'REJECTED'})).status,403);
+ const independentPage=await req('get','/api/v2/admin/availability-review/schedules?status=DRAFT','admin');assert.equal(independentPage.body.data.items.find(x=>x.id===f.schedule.id).canReject,true);
  const approval=await req('patch',ad('schedules',f.schedule.id),'admin',{decision:'APPROVED'});assert.equal(approval.status,200,JSON.stringify(approval.body));assert.equal(approval.body.data.reviewStatus,'APPROVED');
  assert.equal((await req('patch',ad('schedules',f.schedule.id),'admin',{decision:'REJECTED'})).status,409);
  const next=await req('post',sp('schedules'),'supplier',hours);assert.equal(next.status,201);assert.equal(next.body.data.revision,2);
@@ -74,4 +76,11 @@ test('approved future schedule does not block an urgent earlier closure; future 
  const {evaluateOperatingHours}=require('../dist/operating-hours');
  assert.equal(evaluateOperatingHours(rows,new Date()).status,'CLOSED');
  assert.equal(rows.find(x=>x.id===first.body.data.id).effectiveFrom.toISOString(),future);
+});
+
+test('admin availability pages expose names, status history and exact delivery terms only to operations',async()=>{
+ const root='/api/v2/admin/availability-review/';
+ const pending=await req('get',root+'schedules?status=APPROVED','admin');assert.equal(pending.status,200);assert(pending.body.data.items.some(x=>x.supplierId===f.s.id&&x.supplier.displayName==='Supplier'&&x.reviewStatus==='APPROVED'));
+ const slas=await req('get',root+'slas?status=APPROVED','admin');assert.equal(slas.status,200);const row=slas.body.data.items.find(x=>x.listingId===f.listing.id);assert(row);assert.equal(row.listing.sku,f.listing.sku);assert.equal(row.rate.area.name,'Area');assert.equal(row.maxQuantity,'3');
+ assert.equal((await req('get',root+'schedules?status=BAD','admin')).status,400);assert.equal((await req('get',root+'schedules?cursor=bad','admin')).status,400);assert.equal((await req('get',root+'slas','supplier')).status,403);
 });
