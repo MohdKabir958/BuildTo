@@ -183,9 +183,40 @@ class SupplierCatalogRepository {
   }
 
   String _photos(String supplierId) => '/api/v2/suppliers/${catalogId(supplierId)}/product-photos';
-  Future<List<SupplierPhotoSubmission>> photos(String supplierId) async {
-    final result = await client.get(_photos(supplierId));
-    return catalogList(result.data, (x) => SupplierPhotoSubmission.parse(x, supplierId), (SupplierPhotoSubmission x) => x.id);
+  Future<bool> supportsPhotoReview() async {
+    final data = (await client.get('/api/v2/system')).requireObject();
+    final capabilities = data['capabilities'];
+    return data['apiVersion'] == 'v2' &&
+        capabilities is List &&
+        capabilities.contains('catalog.supplier-photo-review');
+  }
+
+  Future<({List<SupplierPhotoSubmission> items, String? nextCursor})>
+      photoPage(CatalogListing listing, {String? cursor}) async {
+    final result = await client.get(
+      '${_photos(listing.supplierId)}/page',
+      query: {
+        'listingId': catalogId(listing.id),
+        if (cursor != null) 'cursor': catalogId(cursor),
+      },
+    );
+    final data = result.requireObject();
+    final items = catalogList(
+      data['items'],
+      (x) => SupplierPhotoSubmission.parse(x, listing.supplierId),
+      (SupplierPhotoSubmission x) => x.id,
+      max: 50,
+    );
+    if (items.any((x) =>
+        x.productId != listing.productId &&
+        (x.productId != null || x.status != 'DRAFT'))) {
+      throw const FormatException('Unexpected photo scope');
+    }
+    final next = data['nextCursor'];
+    if (next != null && next == cursor) {
+      throw const FormatException('Repeated photo cursor');
+    }
+    return (items: items, nextCursor: next == null ? null : catalogId(next));
   }
   Future<Uint8List> photoPreview(String supplierId, String imageId) async {
     final row = (await client.get('${_photos(supplierId)}/${catalogId(imageId)}/preview')).requireObject();

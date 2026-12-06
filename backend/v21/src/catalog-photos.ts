@@ -280,3 +280,14 @@ export async function submitSupplierGalleryPhoto(db:PrismaClient,actorId:string,
   return {id,reviewStatus:'DRAFT',proposedProductId:listing.productId};
  });
 }
+
+export async function supplierPhotoPage(db:PrismaClient,actorId:string,supplierId:string,listingId:string,cursor?:string){
+ uuid(listingId,'listingId');if(cursor)uuid(cursor,'cursor');
+ return serializable(db,async tx=>{
+  await requireSupplierPermission(tx,actorId,supplierId,'CATALOG_WRITE');
+  const listing=await tx.supplierListing.findFirst({where:{id:listingId,supplierId,deletedAt:null},select:{productId:true}});
+  if(!listing)throw missing();
+  const rows=await tx.catalogImage.findMany({where:{uploadedBySupplierId:supplierId,OR:[{proposedProductId:listing.productId},{proposedProductId:null,reviewStatus:'DRAFT'}],...(cursor?{id:{gt:cursor}}:{})},select:meta,orderBy:{id:'asc'},take:51});
+  return {items:rows.slice(0,50).map(row=>({...row,previewUrl:ownPath(supplierId,row.id)})),nextCursor:rows.length>50?rows[49].id:null};
+ });
+}
