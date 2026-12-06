@@ -129,6 +129,7 @@ export function createV21App(deps:AppDependencies) {
   app.use((req,res,next)=>{
     if(['POST','PUT','PATCH'].includes(req.method) && req.path.startsWith('/api/v2/') &&
        !req.path.endsWith('/product-photos') &&
+       !(req.method==='POST'&&/^\/api\/v2\/admin\/catalog\/categories\/[0-9a-f-]+\/image$/i.test(req.path)) &&
        !req.is('application/json'))return next(new ApiError(415,'JSON_REQUIRED','Content-Type must be application/json.'));
     next();
   });

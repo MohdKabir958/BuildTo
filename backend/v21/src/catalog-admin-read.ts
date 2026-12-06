@@ -1,6 +1,7 @@
 import type {PrismaClient} from '../../generated/buildto-v21';
 import {ApiError} from './errors';
 import {requireAdminPermission,isUuid} from './permissions';
+import {categorySetupSelect,categorySetupDTO} from './category-setup';
 
 type Query={cursor?:string;limit?:number};
 const validate=(query:Query)=>{
@@ -18,9 +19,9 @@ export async function adminCategories(db:PrismaClient,actor:string,q:Query){
  await requireAdminPermission(db,actor,'CATALOG_APPROVE');
  const {limit,cursor}=validate(q);
  const rows=await db.category.findMany({where:cursor?{id:{gt:cursor}}:{},
-  select:{id:true,parentId:true,slug:true,name:true,displayOrder:true,active:true,createdAt:true},
+  select:categorySetupSelect,
   orderBy:{id:'asc'},take:limit+1});
- return page(rows.map(x=>({...x,createdAt:x.createdAt.toISOString()})),limit);
+ return page(rows.map(categorySetupDTO),limit);
 }
 export async function adminBrands(db:PrismaClient,actor:string,q:Query){
  await requireAdminPermission(db,actor,'CATALOG_APPROVE');

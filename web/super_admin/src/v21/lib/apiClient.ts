@@ -52,12 +52,12 @@ export class V21ApiClient {
    const timer=window.setTimeout(()=>{timedOut=true;controller.abort();},timeoutMs);
    try{
      const headers:Record<string,string>={Authorization:'Bearer '+token,Accept:'application/json'};
-     if(body!==undefined)headers['Content-Type']='application/json';
+     if(body!==undefined)headers['Content-Type']=body instanceof Blob?body.type:'application/json';
      if(idempotencyKey)headers['Idempotency-Key']=idempotencyKey;
      let response:Response;
      try{
        response=await fetch(url.toString(),{
-         method,headers,body:body===undefined?undefined:JSON.stringify(body),
+         method,headers,body:body===undefined?undefined:body instanceof Blob?body:JSON.stringify(body),
          credentials:'omit',cache:'no-store',signal:controller.signal,
        });
      }catch{
