@@ -73,14 +73,19 @@ async function audit(tx:Tx,actor:string,entityId:string,action:string) {
  await publishOutbox(tx,{eventKey:'catalog:'+randomUUID(),aggregateType:'SupplierListing',
   aggregateId:entityId,eventType:action,payload:{listingId:entityId}});
 }
+async function assertCategoryUnit(tx:Tx,categoryId:string,unitCode:string) {
+ const allowed=await tx.categoryAllowedUnit.findMany({where:{categoryId,active:true,unit:{active:true}},select:{unitCode:true}});
+ if(allowed.length&&!allowed.some(row=>row.unitCode===unitCode))throw new ApiError(422,'CATEGORY_UNIT_NOT_ALLOWED','Choose a selling unit allowed for this category.');
+}
 async function assertCatalogReady(tx:Tx,productId:string,unitCode:string) {
  const ids=await activeCategoryIds(tx);
  const [product,unit]=await Promise.all([
-  tx.product.findFirst({where:{...visibleProductWhere(ids),id:productId},select:{id:true}}),
+  tx.product.findFirst({where:{...visibleProductWhere(ids),id:productId},select:{id:true,categoryId:true}}),
   tx.unitOfMeasure.findUnique({where:{code:unitCode},select:{active:true}})
  ]);
  if(!product)throw new ApiError(422,'PRODUCT_NOT_PUBLISHED','Choose an active catalog product.');
  if(!unit?.active)throw new ApiError(422,'UNIT_INACTIVE','Choose an active unit of measure.');
+ await assertCategoryUnit(tx,product.categoryId,unitCode);
 }
 async function findListing(tx:Tx,supplierId:string,id:string) {
  const row=await tx.supplierListing.findFirst({where:{id,supplierId,deletedAt:null},select});
@@ -130,6 +135,7 @@ export async function createListing(db:PrismaClient,actorId:string,supplierId:st
    if(!resolvedProduct){
     await ensureSellingUnit(tx,unitCode);
     const categoryId=await supplierCategory(tx,data.categoryId as string|undefined);
+    await assertCategoryUnit(tx,categoryId,unitCode);
     const codes=warehouseCodes(data.productName as string,supplierId,unitCode);
     const product=await tx.product.create({data:{
      code:codes.productCode,name:data.productName as string,categoryId,
@@ -318,11 +324,13 @@ export async function adminListingPage(db:PrismaClient,actor:string,status?:stri
   await reviewer(tx,actor);
   const ids=await activeCategoryIds(tx);
   const rows=await tx.supplierListing.findMany({where:{deletedAt:null,...(status?{status:status as typeof allowed[number]}:{}),...(cursor?{id:{gt:cursor}}:{})},select:{...select,supplier:{select:{displayName:true,approval:true,suspendedAt:true,members:{where:{userId:actor},select:{userId:true}}}},unit:{select:{active:true}},product:{select:{name:true,code:true,imageUrl:true,active:true,categoryId:true,familyId:true,family:{select:{active:true}}}}},orderBy:{id:'asc'},take:51});
-  return {items:rows.slice(0,50).map(row=>{
+  return {items:await Promise.all(rows.slice(0,50).map(async row=>{
    const productActive=row.product.active&&ids.includes(row.product.categoryId)&&(!row.product.familyId||row.product.family?.active===true);
    const tiers=row.priceTiers;const validTiers=tiers.every((t,i)=>t.minQty.gte(row.minOrderQty)&&t.pricePerUnit.gt(0)&&t.pricePerUnit.lte(row.unitPrice)&&(i===0||(t.minQty.gt(tiers[i-1].minQty)&&t.pricePerUnit.lte(tiers[i-1].pricePerUnit))));
-   const approvalBlockReason=row.supplier.members.length?'Independent reviewer required.':row.supplier.approval!=='APPROVED'||row.supplier.suspendedAt?'Supplier is not eligible.':!productActive?'Product is not published.':!row.unit.active?'Selling unit is inactive.':row.unitPrice.lte(0)||!validTiers?'Invalid price or quantity tiers.':null;
+   const categoryUnits=await tx.categoryAllowedUnit.findMany({where:{categoryId:row.product.categoryId,active:true,unit:{active:true}},select:{unitCode:true}});
+   const allowedUnit=!categoryUnits.length||categoryUnits.some(x=>x.unitCode===row.unitCode);
+   const approvalBlockReason=row.supplier.members.length?'Independent reviewer required.':row.supplier.approval!=='APPROVED'||row.supplier.suspendedAt?'Supplier is not eligible.':!productActive?'Product is not published.':!row.unit.active?'Selling unit is inactive.':!allowedUnit?'Selling unit is not allowed in this category.':row.unitPrice.lte(0)||!validTiers?'Invalid price or quantity tiers.':null;
    return {...listingDTO(row),productCode:row.product.code,productActive,supplierApproval:row.supplier.approval,supplierSuspended:!!row.supplier.suspendedAt,approvalBlockReason,canApprove:['PENDING','SUSPENDED'].includes(row.status)&&!approvalBlockReason,canReject:['PENDING','SUSPENDED'].includes(row.status)&&!row.supplier.members.length,canSuspend:row.status==='APPROVED'&&!row.supplier.members.length};
-  }),nextCursor:rows.length>50?rows[49].id:null};
+  })),nextCursor:rows.length>50?rows[49].id:null};
  });
 }
