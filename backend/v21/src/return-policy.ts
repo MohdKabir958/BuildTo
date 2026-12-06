@@ -64,7 +64,12 @@ export async function listReturnPolicies(db:PrismaClient,userId:string,page:numb
  return serializable(db,async tx=>{
   await manager(tx,userId);
   const rows=await tx.returnPolicyVersion.findMany({where:status?{reviewStatus:status}:{},include:{category:{select:{name:true}},listing:{select:{sku:true,product:{select:{name:true}},supplier:{select:{displayName:true}}}},platformVersion:{select:{title:true,version:true}}},orderBy:[{createdAt:'desc'},{id:'desc'}],skip,take:51});
-  return {items:rows.slice(0,50),nextPage:rows.length>50?page+1:null};
+  const items=await Promise.all(rows.slice(0,50).map(async r=>{
+   const creator=r.reviewStatus==='DRAFT'?await tx.auditEvent.findFirst({where:{entityType:'ReturnPolicyVersion',entityId:r.id,action:'RETURN_POLICY_DRAFT_CREATED'},select:{actorUserId:true}}):null;
+   const canReview=r.reviewStatus==='DRAFT'&&!!creator?.actorUserId&&creator.actorUserId!==userId;
+   return {...r,canReview,reviewBlockReason:r.reviewStatus==='DRAFT'&&!canReview?(creator?.actorUserId===userId?'Needs another reviewer':'Draft provenance unavailable'):null};
+  }));
+  return {items,nextPage:rows.length>50?page+1:null};
  });
 }
 export async function reviewReturnPolicy(db:PrismaClient,userId:string,id:string,input:unknown){

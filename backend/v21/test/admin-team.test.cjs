@@ -34,9 +34,20 @@ test('A04: OWNER can grant, list, change role and revoke a previously verified C
  await db.adminMembership.create({data:{userId:owner.id,role:'OWNER',active:true}});
  const api=request(app({owner:owner.clerkUserId,catalog:target.clerkUserId}));
  const reason='Approved by marketplace operator';
- const initial=await auth(api,'get','/api/v2/admin/team','owner');
- assert.equal(initial.status,200);
- assert(initial.body.data.items.some(x=>x.userId===owner.id&&x.role==='OWNER'));
+ // The shared test database contains administrators from other suites.
+ // The owner is not guaranteed to be on the first UUID-ordered page.
+ const seen=new Set();let cursor=null,found=false;
+ for(let page=0;page<1000;page++){
+  const initial=await auth(api,'get','/api/v2/admin/team?limit=25'+(cursor?'&cursor='+encodeURIComponent(cursor):''),'owner');
+  assert.equal(initial.status,200,JSON.stringify(initial.body));
+  for(const member of initial.body.data.items){
+   assert(!seen.has(member.userId),'Duplicate team member across pages');seen.add(member.userId);
+   if(member.userId===owner.id&&member.role==='OWNER')found=true;
+  }
+  const next=initial.body.data.nextCursor;if(!next)break;
+  assert.notEqual(next,cursor,'Repeated team cursor');cursor=next;
+ }
+ assert(found,'Owner must appear in the paginated team list');
  const granted=await auth(api,'post','/api/v2/admin/team','owner',{
    email:target.email,role:'CATALOG',reason,
  });

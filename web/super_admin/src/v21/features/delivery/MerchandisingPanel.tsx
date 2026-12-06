@@ -21,8 +21,17 @@ export function MerchandisingPanel(){
  async function run(fn:()=>Promise<void>,message:string){if(lock.current)return;lock.current=true;setBusy(true);setError('');setNotice('');try{await fn();setNotice(message);setRevision(x=>x+1);}catch(e){setError(msg(e));}finally{lock.current=false;setBusy(false);}}
  async function more(){if(!cursor||lock.current)return;lock.current=true;setBusy(true);try{const r=await api.get<Page>(path+'?cursor='+encodeURIComponent(cursor));if(r.data.nextCursor===cursor)throw Error('Invalid cursor');setRows(old=>[...old,...r.data.items.filter(x=>!old.some(y=>x.id===y.id))]);setCursor(r.data.nextCursor);}catch(e){setError(msg(e));}finally{lock.current=false;setBusy(false);}}
  function edit(r:Featured){setEditing(r);setProduct(r.productId);setArea(r.areaId??'');setOrder(String(r.displayOrder));setStart(local(r.startsAt));setEnd(local(r.endsAt));}
- function save(){void run(async()=>{const dates={startsAt:iso(start),endsAt:iso(end)};if(dates.startsAt&&dates.endsAt&&dates.endsAt<=dates.startsAt)throw Error('End must follow start.');
- if(kind==='featured'){const body={productId:product,areaId:area||null,displayOrder:Number(order),...dates};if(editing)await api.write('PATCH',path+'/'+editing.id,{...body,expectedUpdatedAt:editing.updatedAt});else await api.write('POST',path,body);}
+ function save(){void run(async()=>{const dates={startsAt:editing&&start===local(editing.startsAt)?editing.startsAt:iso(start),endsAt:editing&&end===local(editing.endsAt)?editing.endsAt:iso(end)};if(dates.startsAt&&dates.endsAt&&dates.endsAt<=dates.startsAt)throw Error('End must follow start.');
+ if(kind==='featured'){const body={productId:product,areaId:area||null,displayOrder:Number(order),...dates};if(editing){
+ const patch:Record<string,unknown>={expectedUpdatedAt:editing.updatedAt};
+ if(product!==editing.productId)patch.productId=product;
+ if((area||null)!==editing.areaId)patch.areaId=area||null;
+ if(Number(order)!==editing.displayOrder)patch.displayOrder=Number(order);
+ if(start!==local(editing.startsAt))patch.startsAt=dates.startsAt;
+ if(end!==local(editing.endsAt))patch.endsAt=dates.endsAt;
+ if(Object.keys(patch).length===1)throw Error('No placement changes.');
+ await api.write('PATCH',path+'/'+editing.id,patch);
+ }else await api.write('POST',path,body);}
  else await api.write('POST',path,{listingId:listing,areaId:area||null,dealPrice:price,maxOrderQty:maximum,globalQtyLimit:globalLimit||null,perCustomerQtyLimit:customerLimit||null,...dates});reset();},kind==='featured'?'Featured placement saved.':'Deal draft created.');}
  function review(){if(!confirm)return;const x=confirm;setConfirm(null);void run(async()=>{await api.write('PATCH',path+'/'+x.row.id,{...x.body,expectedUpdatedAt:x.row.updatedAt});reset();},x.message);}
  return <section aria-label="Home merchandising" className="space-y-4 rounded-xl border p-4"><h3 className="text-lg font-bold">Featured products and daily deals</h3><p className="text-sm text-slate-500">Only reviewed, eligible products and offers appear to customers in their service area. The server enforces deal limits and availability.</p>

@@ -120,9 +120,12 @@ async function pageWhere(tx:Tx,scope:Prisma.ProductSourcingRequestWhereInput,q:Q
  const where:Prisma.ProductSourcingRequestWhereInput={...scope,...(status?{status}:{})};
  if(q.cursor!==undefined){
   if(!isUuid(q.cursor))throw new ApiError(400,'INVALID_CURSOR','Invalid sourcing cursor.');
-  if(!await tx.productSourcingRequest.findFirst({where:{...where,id:q.cursor},select:{id:true}}))throw notFound();
+  // Anchor to authorized scope, independent of mutable status filters.
+  const anchor=await tx.productSourcingRequest.findFirst({where:{...scope,id:q.cursor},select:{id:true,createdAt:true}});
+  if(!anchor)throw notFound();
+  return {where:{AND:[where,{OR:[{createdAt:{lt:anchor.createdAt}},{createdAt:anchor.createdAt,id:{lt:anchor.id}}]}]},orderBy:[{createdAt:'desc' as const},{id:'desc' as const}],take:51};
  }
- return {where,orderBy:[{createdAt:'desc' as const},{id:'desc' as const}],take:51,...(q.cursor?{cursor:{id:q.cursor},skip:1}:{})};
+ return {where,orderBy:[{createdAt:'desc' as const},{id:'desc' as const}],take:51};
 }
 function page<T extends {id:string}>(rows:T[]){return {items:rows.slice(0,50),nextCursor:rows.length>50?rows[49].id:null};}
 export async function customerSuggestions(db:PrismaClient,actorId:string,q:Query){

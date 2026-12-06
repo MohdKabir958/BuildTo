@@ -4,6 +4,12 @@ import {mkdir} from 'node:fs/promises';
 const out='category-browser-evidence';await mkdir(out,{recursive:true});
 const browser=await chromium.launch({headless:true});
 const page=await browser.newPage({viewport:{width:1440,height:1100}});
+ page.on('response',r=>{if(r.url().includes(':4174/api/v2/')&&r.status()>=400)console.log('API response',r.status(),r.request().method(),new URL(r.url()).pathname);});
+ async function reloadAndOpen(tab){
+  const [system]=await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/v2/system')&&r.request().method()==='GET'),page.reload()]);
+  assert.equal(system.status(),200,await system.text());
+  await page.getByRole('tab',{name:tab,exact:true}).click();
+ }
 const url='http://127.0.0.1:4173/scripts/category-browser/index.html';
 async function visible(locator){await locator.waitFor({state:'visible',timeout:15000});}
 async function action(name){await page.getByRole('button',{name,exact:true}).click();}
@@ -213,7 +219,7 @@ try{
  await page.getByLabel('Sourcing status').selectOption('UNDER_REVIEW');await action('Save sourcing review');await notice('Sourcing review saved.');
  await page.getByLabel('Sourcing queue status').selectOption('UNDER_REVIEW');await page.getByRole('button',{name:/CI Unavailable cement/}).click();await visible(page.getByLabel('Sourcing status'));
  await page.getByLabel('Sourcing status').selectOption('DECLINED');await page.getByLabel('Resolution note').fill('Material unavailable in service area');await action('Save sourcing review');await notice('Sourcing review saved.');
- await page.reload();await page.getByRole('tab',{name:'Product suggestions',exact:true}).click();await page.getByLabel('Sourcing queue status').selectOption('DECLINED');await page.getByRole('button',{name:/CI Unavailable cement/}).click();await visible(page.getByText('Material unavailable in service area',{exact:true}));
+ await reloadAndOpen('Product suggestions');const [savedQueue]=await Promise.all([page.waitForResponse(r=>r.url().includes('/admin/catalog/sourcing?status=DECLINED')&&r.request().method()==='GET'),page.getByLabel('Sourcing queue status').selectOption('DECLINED')]);assert.equal(savedQueue.status(),200,await savedQueue.text());assert((await savedQueue.json()).data.items.some(x=>x.materialName==='CI Unavailable cement'),'Declined request absent from server queue');await page.getByRole('button',{name:/CI Unavailable cement/}).click();await visible(page.getByText('Material unavailable in service area',{exact:true}));
  await page.screenshot({path:out+'/17-sourcing.png',fullPage:true});console.log('PASS sourcing review and terminal resolution persisted after reload.');
  await page.goto(url+'?role=finance');await visible(page.getByRole('alert').filter({hasText:'catalog approval permission'}));assert.equal(await page.getByRole('button',{name:'New category',exact:true}).count(),0);assert.equal(await page.getByLabel('Product setup').count(),0);assert.equal(await page.getByRole('tab',{name:'Gallery and photos'}).count(),0);
  await page.screenshot({path:out+'/04-denied-finance.png',fullPage:true});console.log('PASS finance role denied by actual API.');
@@ -225,7 +231,7 @@ try{
  await action('Approve availability');await action('Cancel availability review');
  await action('Approve availability');await action('Confirm availability review');await notice('Availability approved.');
  await page.getByLabel('Availability status filter').selectOption('APPROVED');await visible(availability.getByText('CI locked supplier',{exact:true}));
- await page.reload();await page.getByRole('tab',{name:'Supplier availability',exact:true}).click();await page.getByLabel('Availability status filter').selectOption('APPROVED');await visible(availability.getByText('CI locked supplier',{exact:true}));
+ await reloadAndOpen('Supplier availability');await page.getByLabel('Availability status filter').selectOption('APPROVED');await visible(availability.getByText('CI locked supplier',{exact:true}));
  await page.getByLabel('Availability type').selectOption('slas');await page.getByLabel('Availability status filter').selectOption('DRAFT');
  await visible(availability.getByText(/CI-AVAILABILITY/));await visible(availability.getByText(/15–30 minutes/));await action('Approve availability');await action('Confirm availability review');await notice('Availability approved.');
  await page.getByLabel('Availability status filter').selectOption('APPROVED');await visible(availability.getByText(/CI-AVAILABILITY/));await page.screenshot({path:out+'/16-availability-review.png',fullPage:true});
@@ -234,7 +240,14 @@ try{
  await page.getByLabel('Search Featured product').fill('CI-LOCKED-50');await visible(page.getByRole('option',{name:/CI Listed cement 50 kg · CI-LOCKED-50/}));
  await page.getByLabel('Featured product').selectOption({label:'CI Listed cement 50 kg · CI-LOCKED-50'});await page.getByLabel('Display order').fill('7');await action('Save featured draft');await notice('Featured placement saved.');
  await visible(page.getByText('CI Listed cement 50 kg · CI-LOCKED-50',{exact:true}));await action('Activate featured');await action('Confirm merchandising change');await notice('Featured placement updated.');
- await page.reload();await page.getByRole('tab',{name:'Featured and deals',exact:true}).click();await visible(page.getByRole('button',{name:'Disable featured'}));
+ await reloadAndOpen('Featured and deals');await visible(page.getByRole('button',{name:'Disable featured'}));
+ const featuredUrl='http://127.0.0.1:4174/api/v2/admin/home/featured',opsHeaders={Authorization:'Bearer category-fixture-operations'};
+ const featuredRow=(await (await page.request.get(featuredUrl,{headers:opsHeaders})).json()).data.items.find(x=>x.displayOrder===7);
+ const startsAt=new Date(Date.now()+86400000+12345).toISOString(),endsAt=new Date(Date.now()+172800000+23456).toISOString();
+ const scheduled=await page.request.patch(featuredUrl+'/'+featuredRow.id,{headers:opsHeaders,data:{expectedUpdatedAt:featuredRow.updatedAt,startsAt,endsAt}});assert.equal(scheduled.status(),200,await scheduled.text());
+ await action('Reload merchandising');await page.getByRole('button',{name:'Edit featured',exact:true}).click();await page.getByLabel('Display order').fill('8');
+ const [reordered]=await Promise.all([page.waitForResponse(r=>r.request().method()==='PATCH'&&r.url().endsWith('/featured/'+featuredRow.id)),action('Save featured changes')]);
+ assert.equal(reordered.status(),200,await reordered.text());assert.deepEqual(Object.keys(reordered.request().postDataJSON()).sort(),['displayOrder','expectedUpdatedAt']);const changed=(await reordered.json()).data;assert.equal(changed.startsAt,startsAt);assert.equal(changed.endsAt,endsAt);await notice('Featured placement saved.');
  await action('Disable featured');await action('Confirm merchandising change');await notice('Featured placement updated.');
  await page.getByLabel('Merchandising type').selectOption('deals');await page.getByLabel('Search Deal offer').fill('CI-AVAILABILITY');await visible(page.getByRole('option',{name:/CI-AVAILABILITY/}));await page.getByLabel('Deal offer').selectOption({label:await page.getByRole('option',{name:/CI-AVAILABILITY/}).textContent()});
  const tomorrow=new Date(Date.now()+330*60000+86400000).toISOString().slice(0,10);
@@ -244,7 +257,7 @@ try{
  await page.getByRole('tab',{name:'Best selling',exact:true}).click();await visible(page.getByText('No saved delivery addresses for this administrator.',{exact:true}));
  await page.getByRole('tab',{name:'Return policies',exact:true}).click();await page.getByLabel('Policy title').fill('CI Platform policy');
  await page.getByLabel('Returns allowed').check();await page.getByLabel('Return window days').fill('7');await page.getByLabel('Conditions').fill('Unopened material');await page.getByLabel('Exclusions').fill('Custom mixed material');await page.getByLabel('Support instructions').fill('Contact support with order ID');await action('Create policy draft');await notice('Return policy draft created.');
- await action('Approve policy');await action('Confirm policy review');await visible(page.getByRole('alert').filter({hasText:'Another authorized administrator'}));
+ await visible(page.getByText('Needs another reviewer',{exact:true}));assert.equal(await page.getByRole('button',{name:'Approve policy',exact:true}).count(),0);assert.equal(await page.getByRole('button',{name:'Reject policy',exact:true}).count(),0);
  await page.goto(url+'?role=reviewer&panel=delivery');await page.getByRole('tab',{name:'Return policies',exact:true}).click();await visible(page.getByText('CI Platform policy',{exact:true}));
  await action('Approve policy');await action('Confirm policy review');await notice('Return policy reviewed.');
  await page.reload();await page.getByRole('tab',{name:'Return policies',exact:true}).click();await visible(page.getByRole('button',{name:'Revoke policy'}));await action('Revoke policy');await action('Confirm policy review');await notice('Return policy reviewed.');
