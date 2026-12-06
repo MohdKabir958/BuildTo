@@ -29,6 +29,8 @@ test('supplier schedule ownership, input validation and independent review',asyn
  assert.equal((await req('get',ad('schedules'),'supplier')).status,403);
  assert.equal((await req('get',ad('schedules'),'admin')).body.data.items.some(x=>x.id===f.schedule.id),true);
  assert.equal((await req('patch',ad('schedules',f.schedule.id),'dual',{decision:'APPROVED'})).status,403);
+ const linkedPage=await req('get','/api/v2/admin/availability-review/schedules?status=DRAFT','dual');assert.equal(linkedPage.status,200);const linkedRow=linkedPage.body.data.items.find(x=>x.id===f.schedule.id);assert.equal(linkedRow.canApprove,false);assert.equal(linkedRow.canReject,false);assert.equal((await req('patch',ad('schedules',f.schedule.id),'dual',{decision:'REJECTED'})).status,403);
+ const independentPage=await req('get','/api/v2/admin/availability-review/schedules?status=DRAFT','admin');assert.equal(independentPage.body.data.items.find(x=>x.id===f.schedule.id).canReject,true);
  const approval=await req('patch',ad('schedules',f.schedule.id),'admin',{decision:'APPROVED'});assert.equal(approval.status,200,JSON.stringify(approval.body));assert.equal(approval.body.data.reviewStatus,'APPROVED');
  assert.equal((await req('patch',ad('schedules',f.schedule.id),'admin',{decision:'REJECTED'})).status,409);
  const next=await req('post',sp('schedules'),'supplier',hours);assert.equal(next.status,201);assert.equal(next.body.data.revision,2);

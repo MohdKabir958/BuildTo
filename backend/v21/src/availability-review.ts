@@ -136,7 +136,7 @@ export async function adminAvailabilityPage(db:PrismaClient,userId:string,kind:s
    return {items:await Promise.all(rows.slice(0,50).map(async r=>{
     const member=await tx.supplierMember.findUnique({where:{supplierId_userId:{supplierId:r.supplierId,userId}},select:{active:true,revokedAt:true}});
     const approvalBlockReason=member?.active&&!member.revokedAt?'Independent reviewer required.':r.supplier.approval!=='APPROVED'||r.supplier.suspendedAt?'Supplier is not active.':null;
-    return {...r,approvalBlockReason,canApprove:r.reviewStatus==='DRAFT'&&!approvalBlockReason};
+    return {...r,approvalBlockReason,canApprove:r.reviewStatus==='DRAFT'&&!approvalBlockReason,canReject:r.reviewStatus==='DRAFT'&&!(member?.active&&!member.revokedAt)};
    })),nextCursor:rows.length>50?rows[49].id:null};
   }
   const rows=await tx.supplierOfferDeliverySla.findMany({where,include:{listing:{select:{sku:true,product:{select:{name:true}},supplier:{select:{displayName:true,approval:true,suspendedAt:true}}}},rate:{select:{area:{select:{name:true,city:{select:{name:true}}}}}}},orderBy:{id:'asc'},take:51});
@@ -153,7 +153,7 @@ export async function adminAvailabilityPage(db:PrismaClient,userId:string,kind:s
      if(await tx.supplierOfferDeliverySla.findFirst({where:{listingId:r.listingId,rateId:r.rateId,reviewStatus:'APPROVED',validFrom:{lt:r.validUntil},validUntil:{gt:r.validFrom}},select:{id:true}}))conflict('Approved validity intervals overlap.');
     }catch(e){if(!(e instanceof ApiError))throw e;approvalBlockReason=e.message;}
    }
-   return {...r,approvalBlockReason,canApprove:r.reviewStatus==='DRAFT'&&!approvalBlockReason};
+   return {...r,approvalBlockReason,canApprove:r.reviewStatus==='DRAFT'&&!approvalBlockReason,canReject:r.reviewStatus==='DRAFT'&&!(member?.active&&!member.revokedAt)};
   }));
   return {items,nextCursor:rows.length>50?rows[49].id:null};
  });
