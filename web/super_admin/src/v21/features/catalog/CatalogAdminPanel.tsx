@@ -22,6 +22,8 @@ const fieldClass='w-full v21-input';
 export function CatalogAdminPanel(){
  const api=useV21Api();
  const [tab,setTab]=useState<Tab>('categories');
+ const [categories,setCategories]=useState<Category[]>([]);
+ const [setupSupported,setSetupSupported]=useState(false);
  const [brands,setBrands]=useState<Brand[]>([]);
  const [products,setProducts]=useState<Product[]>([]);
  const [listings,setListings]=useState<Listing[]>([]);
@@ -41,18 +43,21 @@ export function CatalogAdminPanel(){
  const [confirm,setConfirm]=useState<{kind:'category'|'product'|'listing';id:string;name:string;active?:boolean;version?:number;decision?:'APPROVE'|'REJECT'}|null>(null);
 
  const load=useCallback(async(signal?:AbortSignal)=>{
-  setLoading(true);setLoaded(false);setError('');
+  setLoading(true);setLoaded(false);setSetupSupported(false);setError('');
   try{
-   const [cat,brandsRes,productRes,list,unitRes]=await Promise.all([
+   const [cat,brandsRes,productRes,list,unitRes,system]=await Promise.all([
     api.get<Page<Category>>('/api/v2/admin/catalog/categories?limit=50',signal),
     api.get<Page<Brand>>('/api/v2/admin/catalog/brands?limit=50',signal),
     api.get<Page<Product>>('/api/v2/admin/catalog/products?limit=50',signal),
     api.get<Listing[]>('/api/v2/admin/catalog/listings/pending',signal),
-    api.get<Unit[]>('/api/v2/catalog/units',signal)
+    api.get<Unit[]>('/api/v2/catalog/units',signal),
+    api.get<{apiVersion?:unknown;capabilities?:unknown}>('/api/v2/system',signal).catch(()=>null)
    ]);
    if(!Array.isArray(cat.data.items)||!Array.isArray(brandsRes.data.items)||!Array.isArray(productRes.data.items)||
       !Array.isArray(list.data)||!Array.isArray(unitRes.data))throw new Error('Invalid V2.1 catalog response');
    if(!signal?.aborted){
+    setCategories(cat.data.items);
+    setSetupSupported(system?.data?.apiVersion==='v2'&&Array.isArray(system.data.capabilities)&&system.data.capabilities.includes('catalog.category-setup'));
     setBrands(brandsRes.data.items);setProducts(productRes.data.items);
     setListings(list.data);setUnits(unitRes.data);
     setPage({categories:cat.data.nextCursor,brands:brandsRes.data.nextCursor,products:productRes.data.nextCursor});setLoaded(true);
@@ -68,6 +73,7 @@ export function CatalogAdminPanel(){
   try{
    const next=await api.get<Page<Category|Brand|Product>>('/api/v2/admin/catalog/'+kind+'?limit=50&cursor='+encodeURIComponent(page[kind]!));
    if(!Array.isArray(next.data.items))throw new Error('Invalid page');
+   if(kind==='categories')setCategories(prev=>[...prev,...next.data.items as Category[]]);
    if(kind==='brands')setBrands(prev=>[...prev,...next.data.items as Brand[]]);
    if(kind==='products')setProducts(prev=>[...prev,...next.data.items as Product[]]);
    setPage(p=>({...p,[kind]:next.data.nextCursor}));
@@ -119,14 +125,15 @@ export function CatalogAdminPanel(){
    {notice&&<p role="status" className="mt-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</p>}
    {loading?<p role="status" className="mt-5 text-sm text-slate-500">Loading catalog…</p>:
    loaded&&<>
-    {tab==='brands'&&<form onSubmit={create} className="mt-5 flex flex-wrap items-end gap-3 rounded-xl bg-slate-50 p-4">
+    {(tab==='brands'||(tab==='categories'&&!setupSupported))&&<form onSubmit={create} className="mt-5 flex flex-wrap items-end gap-3 rounded-xl bg-slate-50 p-4">
      <label className="min-w-[180px] flex-1 text-xs font-bold">Name<input className={fieldClass+' mt-1'} value={newName} onChange={e=>setNewName(e.target.value)} required maxLength={240}/></label>
      <label className="min-w-[160px] flex-1 text-xs font-bold">Slug<input className={fieldClass+' mt-1'} value={newSlug} onChange={e=>setNewSlug(e.target.value)} required maxLength={140} pattern="[a-z0-9]+(-[a-z0-9]+)*"/></label>
      <button type="submit" disabled={busy} className="rounded-lg bg-[#174C86] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Create {tab.slice(0,-1)}</button>
     </form>}
     {tab==='products'&&<p className="mt-5 rounded-xl bg-slate-50 p-4 text-sm text-slate-600">Suppliers add products from the supplier app, including the photo and price. This list is only for reviewing what is already published.</p>}
     <div className={'mt-5 '+(tab==='categories'?'':'overflow-x-auto')}>
-     {tab==='categories'&&<CategorySetupPanel units={units}/>}
+     {tab==='categories'&&setupSupported&&<CategorySetupPanel units={units}/>}
+     {tab==='categories'&&!setupSupported&&<><p role="status" className="mb-3 rounded-lg bg-slate-50 p-3 text-sm text-slate-600">Advanced category setup is not enabled by the connected API. Existing category controls remain available.</p><div className="overflow-x-auto"><table className={table}><thead><tr className="border-b text-xs uppercase text-slate-500"><th className="pb-2">Category</th><th>Slug</th><th>Status</th><th className="text-right">Action</th></tr></thead><tbody>{categories.map(c=><tr key={c.id} className="border-b border-slate-100"><td className="py-3 font-semibold">{c.name}</td><td>{c.slug}</td><td>{c.active?'Active':'Inactive'}</td><td className="text-right"><button type="button" disabled={busy} onClick={()=>setConfirm({kind:'category',id:c.id,name:c.name,active:c.active})} className="rounded-lg border px-3 py-2 text-xs font-semibold">{c.active?'Deactivate':'Activate'}</button></td></tr>)}</tbody></table></div>{!categories.length&&<p className="py-6 text-sm text-slate-500">No entries in this section.</p>}</>}
      {tab==='brands'&&<table className={table}><thead><tr className="border-b text-xs uppercase text-slate-500"><th className="pb-2">Brand</th><th>Slug</th></tr></thead><tbody>
       {brands.map(b=><tr key={b.id} className="border-b border-slate-100"><td className="py-3 font-semibold">{b.name}</td><td>{b.slug}</td></tr>)}</tbody></table>}
      {tab==='products'&&<table className={table}><thead><tr className="border-b text-xs uppercase text-slate-500"><th className="pb-2">Product</th><th>Category / brand</th><th>Status</th><th className="text-right">Action</th></tr></thead><tbody>
@@ -136,7 +143,7 @@ export function CatalogAdminPanel(){
      {((tab==='brands'&&brands.length===0)||(tab==='products'&&products.length===0)||(tab==='listings'&&listings.length===0))&&
       <p className="py-6 text-sm text-slate-500">No entries in this section.</p>}
     </div>
-    {tab!=='listings'&&tab!=='categories'&&page[tab]&&<button type="button" onClick={()=>void more(tab)} disabled={busy} className="mt-3 rounded-lg border px-4 py-2 text-sm font-semibold disabled:opacity-50">Load more {tab}</button>}
+    {tab!=='listings'&&(tab!=='categories'||!setupSupported)&&page[tab]&&<button type="button" onClick={()=>void more(tab)} disabled={busy} className="mt-3 rounded-lg border px-4 py-2 text-sm font-semibold disabled:opacity-50">Load more {tab}</button>}
    </>}
   </section>
   {tab==='products'&&<form onSubmit={conversion} className="v21-surface rounded-[24px] border border-slate-200 bg-white p-6 shadow-sm sm:p-8">

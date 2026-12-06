@@ -26,6 +26,11 @@ test('only safe public foundation routes are exposed',async()=>{
  assert.equal((await request(app).post('/api/v2/orders').send({})).status,404);
  assert.equal((await request(app).get('/api/v2/suppliers')).status,404);
 });
+test('category setup capability is advertised only when protected catalog routes are registered',async()=>{
+ const app=createV21App({db:{$queryRaw:async()=>[{one:1}]},limiter:new InMemoryTestLimiter(),allowedOrigins:[],proxyHops:0,log:()=>{},identityVerifier:{verify:async()=>{throw new ApiError(401,'INVALID_SESSION','Invalid session.');}}});
+ const sys=await request(app).get('/api/v2/system');assert.equal(sys.status,200);assert(sys.body.data.capabilities.includes('catalog.category-setup'));
+ assert(!(await request(appWith()).get('/api/v2/system')).body.data.capabilities.includes('catalog.category-setup'));
+});
 test('readiness database failures are redacted',async()=>{
  const app=appWith({db:{$queryRaw:async()=>{throw new Error('postgresql://user:password@host');}}});
  const response=await request(app).get('/ready');

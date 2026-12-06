@@ -15,7 +15,41 @@ async function create(name,slug,parent=''){
  await action('Create category');await visible(page.getByRole('button',{name:'Activate',exact:true}));
  await action('Activate');await action('Confirm');await notice('Category status updated.');
 }
+const legacy=process.env.CATEGORY_BROWSER_BACKEND==='old';
+async function legacyCase(){
+ const unsupported=[];page.on('request',r=>{const p=new URL(r.url()).pathname;if(/^\/api\/v2\/admin\/catalog\/categories\/[^/]+(?:\/.*)?$/.test(p)&&!(r.method()==='PATCH'&&p.split('/').length===7))unsupported.push(r.method()+' '+p);});
+ const cap=await page.goto(url);assert(cap?.ok());
+ await visible(page.getByText(/Advanced category setup is not enabled/));
+ const name='CI Legacy Category',slug='ci-legacy-category';
+ assert.equal(await page.getByRole('button',{name:'New category',exact:true}).count(),0);
+ assert.equal(await page.getByLabel('Category setup').count(),0);
+ await page.getByLabel('Name',{exact:true}).fill(name);await page.getByLabel('Slug',{exact:true}).fill(slug);
+ const creation=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/admin/catalog/categories'));
+ await action('Create category');const created=await creation;assert.equal(created.status(),201,await created.text());assert.deepEqual(created.request().postDataJSON(),{name,slug,displayOrder:0});
+ await notice('Inactive category created; publish it explicitly.');
+ const row=()=>page.getByRole('row').filter({hasText:slug});
+ await visible(row().getByText('Inactive',{exact:true}));
+ await page.screenshot({path:out+'/01-legacy-created.png',fullPage:true});
+ async function toggle(active){
+  await row().getByRole('button',{name:active?'Activate':'Deactivate',exact:true}).click();
+  const response=page.waitForResponse(r=>r.request().method()==='PATCH'&&r.url().includes('/admin/catalog/categories/'));
+  await action('Confirm');const saved=await response;assert.equal(saved.status(),200,await saved.text());assert.deepEqual(saved.request().postDataJSON(),{active});
+  await notice('Category status updated.');await visible(row().getByText(active?'Active':'Inactive',{exact:true}));
+ }
+ await toggle(true);await page.reload();await visible(row().getByText('Active',{exact:true}));
+ await page.screenshot({path:out+'/02-legacy-activated-reloaded.png',fullPage:true});
+ await toggle(false);await page.reload();await visible(row().getByText('Inactive',{exact:true}));
+ await page.screenshot({path:out+'/03-legacy-deactivated-reloaded.png',fullPage:true});
+ assert.equal(await page.getByLabel('Popular order (optional)').count(),0);
+ assert.equal(await page.getByRole('button',{name:'Save selling units',exact:true}).count(),0);
+ assert.equal(await page.getByRole('button',{name:'Save specification',exact:true}).count(),0);
+ assert.deepEqual(unsupported,[]);
+ await page.goto(url+'?role=finance');await visible(page.getByRole('alert').filter({hasText:'catalog approval permission'}));assert.equal(await page.getByRole('button',{name:'Create category',exact:true}).count(),0);
+ await page.screenshot({path:out+'/04-legacy-denied.png',fullPage:true});
+ console.log('PASS exact old backend: list/create/activate/deactivate/reload; exact legacy payloads; no advanced endpoint requests; denied finance role.');
+}
 try{
+ if(legacy){await legacyCase();}else{
  await page.goto(url);await visible(page.getByRole('button',{name:'New category',exact:true}));
  await create('CI Concrete Materials','ci-concrete-materials');
  await create('CI Cement Bags','ci-cement-bags','CI Concrete Materials (ci-concrete-materials)');
@@ -60,4 +94,5 @@ try{
  await action('New category');await page.getByLabel('Name',{exact:true}).fill('CI Concrete Materials');await page.getByLabel('Slug',{exact:true}).fill('ci-duplicate-root');await action('Create category');await visible(page.getByRole('alert').filter({hasText:'already exists'}));await page.screenshot({path:out+'/03-duplicate-validation.png',fullPage:true});console.log('PASS duplicate root validation shown.');
  await page.goto(url+'?role=finance');await visible(page.getByRole('alert').filter({hasText:'catalog approval permission'}));assert.equal(await page.getByRole('button',{name:'New category',exact:true}).count(),0);
  await page.screenshot({path:out+'/04-denied-finance.png',fullPage:true});console.log('PASS finance role denied by actual API.');
+ }
 }catch(e){await page.screenshot({path:out+'/failure.png',fullPage:true}).catch(()=>{});throw e;}finally{await browser.close();}
