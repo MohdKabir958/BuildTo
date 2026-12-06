@@ -145,23 +145,24 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
     TextInputType? type,
     bool optional = false,
     TextStyle? style,
-  }) => Padding(
-    padding: const EdgeInsets.only(bottom: 13),
-    child: TextFormField(
-      key: ValueKey('catalog-field-$label'),
-      controller: controller,
-      style: style,
-      keyboardType:
-          type ?? const TextInputType.numberWithOptions(decimal: true),
-      autocorrect: false,
-      decoration: InputDecoration(
-        labelText: label,
-        alignLabelWithHint: true,
-        helperText: optional ? 'Optional' : null,
-      ),
-      validator: validator,
-    ),
-  );
+  }) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 13),
+        child: TextFormField(
+          key: ValueKey('catalog-field-$label'),
+          controller: controller,
+          style: style,
+          keyboardType:
+              type ?? const TextInputType.numberWithOptions(decimal: true),
+          autocorrect: false,
+          decoration: InputDecoration(
+            labelText: label,
+            alignLabelWithHint: true,
+            helperText: optional ? 'Optional' : null,
+          ),
+          validator: validator,
+        ),
+      );
 
   List<CatalogUnit> get sellingUnits => widget.masters.units.isEmpty
       ? fallbackSellingUnits
@@ -218,42 +219,44 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
     required String placeholder,
     required String? value,
     required VoidCallback onTap,
-  }) => Padding(
-    padding: const EdgeInsets.only(bottom: 15),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: Theme.of(context).textTheme.titleSmall),
-        const SizedBox(height: 7),
-        OutlinedButton(
-          onPressed: busy ? null : onTap,
-          style: OutlinedButton.styleFrom(
-            minimumSize: const Size.fromHeight(54),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            alignment: Alignment.centerLeft,
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  value ?? placeholder,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: value == null
-                        ? Theme.of(context).hintColor
-                        : Theme.of(context).colorScheme.onSurface,
-                  ),
-                ),
+  }) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 15),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, style: Theme.of(context).textTheme.titleSmall),
+            const SizedBox(height: 7),
+            OutlinedButton(
+              onPressed: busy ? null : onTap,
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(54),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                alignment: Alignment.centerLeft,
               ),
-              const SizedBox(width: 8),
-              const Icon(Icons.keyboard_arrow_down_rounded),
-            ],
-          ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      value ?? placeholder,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: value == null
+                            ? Theme.of(context).hintColor
+                            : Theme.of(context).colorScheme.onSurface,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  const Icon(Icons.keyboard_arrow_down_rounded),
+                ],
+              ),
+            ),
+          ],
         ),
-      ],
-    ),
-  );
+      );
 
   static const _photoTooBig = 'Choose a photo of 8 MB or smaller.';
   static const _photoTypeHint =
@@ -347,21 +350,22 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
   }
 
   CatalogListingInput _input() => CatalogListingInput(
-    productId: widget.original?.productId ?? '',
-    sku: sku.text.trim(),
-    productName: widget.original == null ? productName.text : null,
-    categoryId: categoryId,
-    imageUrl: uploadedImageUrl,
-    unitCode: unit ?? '',
-    packSize: pack.text.trim(),
-    minOrderQty: minimum.text.trim(),
-    stepQty: step.text.trim(),
-    maxOrderQty: maximum.text.trim().isEmpty ? null : maximum.text.trim(),
-    unitPrice: price.text.trim(),
-    mrpPaise: mrp.text.trim().isEmpty ? null : catalogPaiseFromRupees(mrp.text),
-    taxRateBps: catalogTaxBasisPoints(taxBps.text.trim()),
-    taxInclusive: inclusive,
-  );
+        productId: widget.original?.productId ?? '',
+        sku: sku.text.trim(),
+        productName: widget.original == null ? productName.text : null,
+        categoryId: categoryId,
+        imageUrl: uploadedImageUrl,
+        unitCode: unit ?? '',
+        packSize: pack.text.trim(),
+        minOrderQty: minimum.text.trim(),
+        stepQty: step.text.trim(),
+        maxOrderQty: maximum.text.trim().isEmpty ? null : maximum.text.trim(),
+        unitPrice: price.text.trim(),
+        mrpPaise:
+            mrp.text.trim().isEmpty ? null : catalogPaiseFromRupees(mrp.text),
+        taxRateBps: catalogTaxBasisPoints(taxBps.text.trim()),
+        taxInclusive: inclusive,
+      );
 
   Future<void> save() async {
     if (busy || uncertain) return;
@@ -402,14 +406,14 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
         error = e.problem == SupplierV21Problem.authentication
             ? 'Your session needs verification. Check your account and try again.'
             : e.problem == SupplierV21Problem.forbidden
-            ? 'You do not currently have permission to upload product photos.'
-            : e.code == 'PAYLOAD_TOO_LARGE'
-            ? _photoTooBig
-            : e.code == 'UNSUPPORTED_IMAGE'
-            ? _photoTypeHint
-            : e.problem == SupplierV21Problem.network
-            ? 'Could not reach the server to upload your photo. Check your connection.'
-            : 'The photo could not be saved. Try another photo.';
+                ? 'You do not currently have permission to upload product photos.'
+                : e.code == 'PAYLOAD_TOO_LARGE'
+                    ? _photoTooBig
+                    : e.code == 'UNSUPPORTED_IMAGE'
+                        ? _photoTypeHint
+                        : e.problem == SupplierV21Problem.network
+                            ? 'Could not reach the server to upload your photo. Check your connection.'
+                            : 'The photo could not be saved. Try another photo.';
       });
       return;
     } catch (_) {
@@ -444,17 +448,16 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
         error = switch (e.problem) {
           SupplierV21Problem.conflict =>
             'The listing changed. Close and refresh before editing again.',
-          SupplierV21Problem.forbidden || SupplierV21Problem.notFound =>
+          SupplierV21Problem.forbidden ||
+          SupplierV21Problem.notFound =>
             'Your supplier access changed. Recheck permission before editing.',
-          SupplierV21Problem.network =>
-            'The save outcome is uncertain. '
-                'Close and refresh before attempting again; never create a duplicate.',
-          _ =>
-            e.code == 'PAYLOAD_TOO_LARGE'
-                ? _photoTooBig
-                : e.code == 'UNSUPPORTED_IMAGE'
-                ? _photoTypeHint
-                : 'Could not save. Check all values and retry after review.',
+          SupplierV21Problem.network => 'The save outcome is uncertain. '
+              'Close and refresh before attempting again; never create a duplicate.',
+          _ => e.code == 'PAYLOAD_TOO_LARGE'
+              ? _photoTooBig
+              : e.code == 'UNSUPPORTED_IMAGE'
+                  ? _photoTypeHint
+                  : 'Could not save. Check all values and retry after review.',
         };
       });
     } catch (_) {
@@ -471,236 +474,242 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
 
   @override
   Widget build(BuildContext context) => SafeArea(
-    child: Padding(
-      padding: EdgeInsets.fromLTRB(
-        20,
-        12,
-        20,
-        MediaQuery.viewInsetsOf(context).bottom + 18,
-      ),
-      child: Form(
-        key: form,
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            BuildToSectionHeading(
-              title: widget.original == null
-                  ? 'Add a product'
-                  : 'Update this product',
-              subtitle: 'Customers can see it as soon as you save.',
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'PRODUCT PHOTO',
-              style: Theme.of(context).textTheme.labelLarge,
-            ),
-            const SizedBox(height: 8),
-            if (photoBytes != null)
-              ClipRRect(
-                borderRadius: BorderRadius.circular(16),
-                child: Image.memory(
-                  photoBytes!,
-                  height: 144,
-                  width: double.infinity,
-                  fit: BoxFit.cover,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            12,
+            20,
+            MediaQuery.viewInsetsOf(context).bottom + 18,
+          ),
+          child: Form(
+            key: form,
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                BuildToSectionHeading(
+                  title: widget.original == null
+                      ? 'Add a product'
+                      : 'Update this product',
+                  subtitle: 'Customers can see it as soon as you save.',
                 ),
-              )
-            else if (widget.original?.imageUrl != null)
-              ClipRRect(
-                borderRadius: BorderRadius.circular(16),
-                child: Image.network(
-                  SupplierV21Config.origin
-                      .resolve(widget.original!.imageUrl!)
-                      .toString(),
-                  height: 144,
-                  width: double.infinity,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => const SizedBox(
-                    height: 48,
-                    child: Center(child: Icon(Icons.image_outlined)),
+                const SizedBox(height: 12),
+                Text(
+                  'PRODUCT PHOTO',
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
+                const SizedBox(height: 8),
+                if (photoBytes != null)
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(16),
+                    child: Image.memory(
+                      photoBytes!,
+                      height: 144,
+                      width: double.infinity,
+                      fit: BoxFit.cover,
+                    ),
+                  )
+                else if (widget.original?.imageUrl != null)
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(16),
+                    child: Image.network(
+                      SupplierV21Config.origin
+                          .resolve(widget.original!.imageUrl!)
+                          .toString(),
+                      height: 144,
+                      width: double.infinity,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => const SizedBox(
+                        height: 48,
+                        child: Center(child: Icon(Icons.image_outlined)),
+                      ),
+                    ),
+                  ),
+                OutlinedButton.icon(
+                  onPressed: busy ? null : () => unawaited(pickPhoto()),
+                  icon: const Icon(Icons.add_photo_alternate_outlined),
+                  label: Text(
+                    photoBytes == null && widget.original?.imageUrl == null
+                        ? 'Add product photo (optional)'
+                        : 'Change product photo',
                   ),
                 ),
-              ),
-            OutlinedButton.icon(
-              onPressed: busy ? null : () => unawaited(pickPhoto()),
-              icon: const Icon(Icons.add_photo_alternate_outlined),
-              label: Text(
-                photoBytes == null && widget.original?.imageUrl == null
-                    ? 'Add product photo (optional)'
-                    : 'Change product photo',
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'JPEG, PNG, WebP and other supported images, up to 8 MB.',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-            const SizedBox(height: 20),
-            if (widget.original == null) ...[
-              _field(
-                'What do you have in the warehouse?',
-                productName,
-                type: TextInputType.text,
-                validator: (value) {
-                  final text = (value ?? '').trim();
-                  if (text.isEmpty) return 'Enter the product name.';
-                  if (text.length > 240) return 'Use a shorter name.';
-                  return null;
-                },
-              ),
-              _selection(
-                label: 'Category *',
-                placeholder: 'Select category',
-                value: widget.masters.categories
-                    .where((category) => category.id == categoryId)
-                    .map((category) => category.name)
-                    .firstOrNull,
-                onTap: () => unawaited(_chooseCategory()),
-              ),
-              FormField<String>(
-                key: const Key('catalog-unit'),
-                validator: (_) =>
-                    unit == null ? 'Choose how you sell this material.' : null,
-                builder: (state) => Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _selection(
-                      label: 'How do you sell it? *',
-                      placeholder: 'Select unit (bag, kg, tonne, piece...)',
-                      value: sellingUnits
-                          .where((item) => item.code == unit)
-                          .map((item) => item.name)
-                          .firstOrNull,
-                      onTap: () {
-                        state.didChange(unit);
-                        unawaited(
-                          _chooseUnit().then((_) => state.didChange(unit)),
-                        );
-                      },
+                const SizedBox(height: 4),
+                Text(
+                  'JPEG, PNG, WebP and other supported images, up to 8 MB.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 20),
+                if (widget.original == null) ...[
+                  _field(
+                    'What do you have in the warehouse?',
+                    productName,
+                    type: TextInputType.text,
+                    validator: (value) {
+                      final text = (value ?? '').trim();
+                      if (text.isEmpty) return 'Enter the product name.';
+                      if (text.length > 240) return 'Use a shorter name.';
+                      return null;
+                    },
+                  ),
+                  _selection(
+                    label: 'Category *',
+                    placeholder: 'Select category',
+                    value: widget.masters.categories
+                        .where((category) => category.id == categoryId)
+                        .map((category) => category.name)
+                        .firstOrNull,
+                    onTap: () => unawaited(_chooseCategory()),
+                  ),
+                  FormField<String>(
+                    key: const Key('catalog-unit'),
+                    validator: (_) => unit == null
+                        ? 'Choose how you sell this material.'
+                        : null,
+                    builder: (state) => Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _selection(
+                          label: 'How do you sell it? *',
+                          placeholder: 'Select unit (bag, kg, tonne, piece...)',
+                          value: sellingUnits
+                              .where((item) => item.code == unit)
+                              .map((item) => item.name)
+                              .firstOrNull,
+                          onTap: () {
+                            state.didChange(unit);
+                            unawaited(
+                              _chooseUnit().then((_) => state.didChange(unit)),
+                            );
+                          },
+                        ),
+                        if (state.hasError)
+                          Text(
+                            state.errorText!,
+                            style:
+                                const TextStyle(color: BuildToPalette.danger),
+                          ),
+                      ],
                     ),
-                    if (state.hasError)
-                      Text(
-                        state.errorText!,
-                        style: const TextStyle(color: BuildToPalette.danger),
+                  ),
+                ] else
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      'Sold as ${widget.original!.unitCode}. '
+                      'To use another unit, add it as a new product.',
+                      style: Theme.of(context).textTheme.bodyMedium,
+                    ),
+                  ),
+                const SizedBox(height: 12),
+                _field(
+                  'Your price (₹)',
+                  price,
+                  validator: _price,
+                  style: Theme.of(context).textTheme.headlineSmall,
+                ),
+                Text('GST rate *',
+                    style: Theme.of(context).textTheme.titleMedium),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final rate in const ['0', '5', '12', '18', '28'])
+                      ChoiceChip(
+                        label: Text('$rate%'),
+                        selected: taxBps.text.trim() == rate,
+                        onSelected: busy
+                            ? null
+                            : (selected) {
+                                if (!selected) return;
+                                setState(() => taxBps.text = rate);
+                              },
                       ),
                   ],
                 ),
-              ),
-            ] else
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Text(
-                  'Sold as ${widget.original!.unitCode}. '
-                  'To use another unit, add it as a new product.',
-                  style: Theme.of(context).textTheme.bodyMedium,
-                ),
-              ),
-            const SizedBox(height: 12),
-            _field(
-              'Your price (₹)',
-              price,
-              validator: _price,
-              style: Theme.of(context).textTheme.headlineSmall,
-            ),
-            Text('GST rate *', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final rate in const ['0', '5', '12', '18', '28'])
-                  ChoiceChip(
-                    label: Text('$rate%'),
-                    selected: taxBps.text.trim() == rate,
-                    onSelected: busy
-                        ? null
-                        : (selected) {
-                            if (!selected) return;
-                            setState(() => taxBps.text = rate);
-                          },
+                if (!const [
+                  '0',
+                  '5',
+                  '12',
+                  '18',
+                  '28',
+                ].contains(taxBps.text.trim()))
+                  _field(
+                    'GST %',
+                    taxBps,
+                    validator: (value) {
+                      try {
+                        catalogTaxBasisPoints((value ?? '').trim());
+                        return null;
+                      } on FormatException {
+                        return 'Enter a GST rate from 0 to 100.';
+                      }
+                    },
                   ),
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('This price already includes GST'),
+                  value: inclusive,
+                  onChanged: busy
+                      ? null
+                      : (value) => setState(() => inclusive = value),
+                ),
+                ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  title: const Text('More options'),
+                  subtitle: const Text(
+                    'Pack size and order limits. Leave these as 1 for most products.',
+                  ),
+                  children: [
+                    _field('Units per pack', pack, validator: _quantity),
+                    _field('Minimum order quantity', minimum,
+                        validator: _quantity),
+                    _field('Order quantity increment', step,
+                        validator: _quantity),
+                    _field(
+                      'Maximum order quantity',
+                      maximum,
+                      optional: true,
+                      validator: (value) => (value ?? '').trim().isEmpty
+                          ? null
+                          : _quantity(value),
+                    ),
+                    _field(
+                      'Printed price / MRP (₹)',
+                      mrp,
+                      optional: true,
+                      validator: (value) {
+                        if ((value ?? '').trim().isEmpty) return null;
+                        try {
+                          catalogPaiseFromRupees(value!.trim());
+                          return null;
+                        } on FormatException {
+                          return 'Enter rupees, such as 399 or 399.50.';
+                        }
+                      },
+                    ),
+                  ],
+                ),
+                if (error != null) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    error!,
+                    key: const Key('catalog-editor-error'),
+                    style: const TextStyle(color: BuildToPalette.danger),
+                  ),
+                ],
+                const SizedBox(height: 16),
+                BuildToPrimaryButton(
+                  label: widget.original == null
+                      ? 'Show to customers'
+                      : 'Save changes',
+                  icon: Icons.check_rounded,
+                  busy: busy,
+                  onPressed: busy || uncertain ? null : () => unawaited(save()),
+                ),
               ],
             ),
-            if (!const [
-              '0',
-              '5',
-              '12',
-              '18',
-              '28',
-            ].contains(taxBps.text.trim()))
-              _field(
-                'GST %',
-                taxBps,
-                validator: (value) {
-                  try {
-                    catalogTaxBasisPoints((value ?? '').trim());
-                    return null;
-                  } on FormatException {
-                    return 'Enter a GST rate from 0 to 100.';
-                  }
-                },
-              ),
-            SwitchListTile.adaptive(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('This price already includes GST'),
-              value: inclusive,
-              onChanged: busy
-                  ? null
-                  : (value) => setState(() => inclusive = value),
-            ),
-            ExpansionTile(
-              tilePadding: EdgeInsets.zero,
-              title: const Text('More options'),
-              subtitle: const Text(
-                'Pack size and order limits. Leave these as 1 for most products.',
-              ),
-              children: [
-                _field('Units per pack', pack, validator: _quantity),
-                _field('Minimum order quantity', minimum, validator: _quantity),
-                _field('Order quantity increment', step, validator: _quantity),
-                _field(
-                  'Maximum order quantity',
-                  maximum,
-                  optional: true,
-                  validator: (value) =>
-                      (value ?? '').trim().isEmpty ? null : _quantity(value),
-                ),
-                _field(
-                  'Printed price / MRP (₹)',
-                  mrp,
-                  optional: true,
-                  validator: (value) {
-                    if ((value ?? '').trim().isEmpty) return null;
-                    try {
-                      catalogPaiseFromRupees(value!.trim());
-                      return null;
-                    } on FormatException {
-                      return 'Enter rupees, such as 399 or 399.50.';
-                    }
-                  },
-                ),
-              ],
-            ),
-            if (error != null) ...[
-              const SizedBox(height: 6),
-              Text(
-                error!,
-                key: const Key('catalog-editor-error'),
-                style: const TextStyle(color: BuildToPalette.danger),
-              ),
-            ],
-            const SizedBox(height: 16),
-            BuildToPrimaryButton(
-              label: widget.original == null
-                  ? 'Show to customers'
-                  : 'Save changes',
-              icon: Icons.check_rounded,
-              busy: busy,
-              onPressed: busy || uncertain ? null : () => unawaited(save()),
-            ),
-          ],
+          ),
         ),
-      ),
-    ),
-  );
+      );
 }
