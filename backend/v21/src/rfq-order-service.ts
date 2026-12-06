@@ -68,6 +68,7 @@ export async function placeAcceptedRfqOrder(db:PrismaClient,customerId:string,
    const detail=[];
    if(!quote.lines.length||quote.lines.length!==await tx.rfqItem.count({where:{rfqId}}))
     throw new ApiError(409,'QUOTE_INCOMPLETE','Quotation no longer covers the full RFQ.');
+   if(quote.lines.some(line=>!line.listingId))throw new ApiError(409,'QUOTE_NEEDS_STOCKED_OFFER','Reopen this quotation and request approved stocked offers before checkout.');
    const sorted=[...quote.lines].sort((a,b)=>a.rfqItemId.localeCompare(b.rfqItemId));
    for(const line of sorted){
     const amount=quoteLineAmounts(line.quantity,line.unitPrice,line.taxRateBps);

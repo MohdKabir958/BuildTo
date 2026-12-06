@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../api/supplier_v21_api.dart';
+import '../catalog/supplier_catalog_models.dart';
 import '../dashboard/supplier_dashboard_models.dart';
 import '../delivery/supplier_delivery_models.dart';
 import '../design/buildto_components.dart';
@@ -29,6 +30,7 @@ class SupplierOrdersView extends StatefulWidget {
 class _SupplierOrdersViewState extends State<SupplierOrdersView> {
   List<SupplierOrder> orders = const [];
   bool loading = true;
+  bool deciding = false;
   String? error;
   int generation = 0;
   String filter = 'ALL';
@@ -98,88 +100,151 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
       };
 
   Future<void> accept(SupplierOrder order) async {
-    if (!widget.canFulfill || !order.pending) return;
-    final yes = await showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        title: const Text('Accept supplier order?'),
-        content: const Text(
-            'Splyzo will verify the captured payment or selected COD and all committed warehouse stock. This action confirms supplier fulfillment.'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(dialog, false),
-              child: const Text('Cancel')),
-          FilledButton(
-              onPressed: () => Navigator.pop(dialog, true),
-              child: const Text('Confirm acceptance')),
-        ],
-      ),
-    );
-    if (yes != true || !mounted) return;
+    if (deciding ||
+        !widget.canFulfill ||
+        !order.pending ||
+        order.canAccept == false) {
+      return;
+    }
+    setState(() => deciding = true);
     try {
-      await widget.repository.accept(widget.supplierId, order.id);
-      if (mounted) await refresh();
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(failure(e))));
-      await refresh();
+      final yes = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: const Text('Accept supplier order?'),
+          content: const Text(
+              'Splyzo will verify the captured payment or selected COD and all committed warehouse stock. This action confirms supplier fulfillment.'),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(dialog, false),
+                child: const Text('Cancel')),
+            FilledButton(
+                onPressed: () => Navigator.pop(dialog, true),
+                child: const Text('Confirm acceptance')),
+          ],
+        ),
+      );
+      if (yes != true || !mounted) return;
+      try {
+        await widget.repository.accept(widget.supplierId, order.id);
+        if (mounted) await refresh();
+      } catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(failure(e))));
+        await refresh();
+      }
+    } finally {
+      if (mounted) setState(() => deciding = false);
     }
   }
 
   Future<void> reject(SupplierOrder order) async {
-    if (!widget.canFulfill || !order.pending) return;
-    final reason = TextEditingController();
-    String? result;
+    if (deciding ||
+        !widget.canFulfill ||
+        !order.pending ||
+        order.canRejectUnpaid == false) {
+      return;
+    }
+    setState(() => deciding = true);
     try {
-      result = await showDialog<String>(
-        context: context,
-        builder: (dialog) => AlertDialog(
-          title: const Text('Refuse unpaid order only'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text(
-                  'Paid or COD-selected orders cannot be refused here. The backend checks this before changing the status.'),
-              const SizedBox(height: 12),
-              TextField(
-                  controller: reason,
-                  minLines: 2,
-                  maxLines: 3,
-                  maxLength: 200,
-                  decoration: const InputDecoration(
-                    labelText: 'Reason (at least 12 characters)',
-                  )),
+      final reason = TextEditingController();
+      String? result;
+      try {
+        result = await showDialog<String>(
+          context: context,
+          builder: (dialog) => AlertDialog(
+            title: const Text('Refuse unpaid order only'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                    'Paid or COD-selected orders cannot be refused here. The backend checks this before changing the status.'),
+                const SizedBox(height: 12),
+                TextField(
+                    controller: reason,
+                    minLines: 2,
+                    maxLines: 3,
+                    maxLength: 200,
+                    decoration: const InputDecoration(
+                      labelText: 'Reason (at least 12 characters)',
+                    )),
+              ],
+            ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(dialog),
+                  child: const Text('Cancel')),
+              TextButton(
+                  onPressed: () => Navigator.pop(dialog, reason.text.trim()),
+                  child: const Text('Request refusal')),
             ],
           ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(dialog),
-                child: const Text('Cancel')),
-            TextButton(
-                onPressed: () => Navigator.pop(dialog, reason.text.trim()),
-                child: const Text('Request refusal')),
-          ],
-        ),
-      );
+        );
+      } finally {
+        reason.dispose();
+      }
+      if (result == null || !mounted) return;
+      try {
+        await widget.repository.rejectUnpaid(
+          supplierId: widget.supplierId,
+          supplierOrderId: order.id,
+          reason: result,
+        );
+        if (mounted) await refresh();
+      } catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(failure(e))),
+        );
+        await refresh();
+      }
     } finally {
-      reason.dispose();
+      if (mounted) setState(() => deciding = false);
     }
-    if (result == null || !mounted) return;
-    try {
-      await widget.repository.rejectUnpaid(
-        supplierId: widget.supplierId,
-        supplierOrderId: order.id,
-        reason: result,
-      );
-      if (mounted) await refresh();
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(failure(e))),
-      );
-      await refresh();
-    }
+  }
+
+  void showOrderTerms(SupplierOrder order) {
+    showModalBottomSheet<void>(
+        context: context,
+        useSafeArea: true,
+        isScrollControlled: true,
+        builder: (_) => FractionallySizedBox(
+            heightFactor: .9,
+            child: ListView(padding: const EdgeInsets.all(20), children: [
+              Text('Order materials and recorded terms',
+                  style: Theme.of(context).textTheme.titleLarge),
+              SelectableText('Purchase order: ${order.purchaseOrderId}'),
+              const Text(
+                  'Terms are the original order snapshots, not current catalog policies.'),
+              for (final line in order.items) ...[
+                const Divider(),
+                Text(line.name ?? line.sku,
+                    style: Theme.of(context).textTheme.titleMedium),
+                Text('${line.quantity} ${line.unitCode} · ${line.sku}'),
+                if (line.unitPrice != null)
+                  Text('Recorded unit price: ${catalogInr(line.unitPrice!)}'),
+                if (line.dailyDealId != null) const Text('Daily deal applied'),
+                if (line.discountPaise != null)
+                  Text(
+                      'Recorded discount: ${deliveryMoney(line.discountPaise!)}'),
+                if (line.lineTotalPaise != null)
+                  Text('Line total: ${deliveryMoney(line.lineTotalPaise!)}'),
+                if (line.returnTerms == null)
+                  const Text('Return terms not recorded — verify with support.')
+                else ...[
+                  Text(
+                      '${line.returnTerms!.title} · Version ${line.returnTerms!.version}'),
+                  Text(
+                      'Returns: ${line.returnTerms!.returnsAllowed ? 'Allowed' : 'Not allowed'} · Exchanges: ${line.returnTerms!.exchangeAllowed ? 'Allowed' : 'Not allowed'}'),
+                  if (line.returnTerms!.windowDays != null)
+                    Text('Window: ${line.returnTerms!.windowDays} days'),
+                  Text('Conditions: ${line.returnTerms!.conditions}'),
+                  Text('Exclusions: ${line.returnTerms!.exclusions}'),
+                  Text('Support: ${line.returnTerms!.supportInstructions}'),
+                ],
+              ],
+            ])));
   }
 
   @override
@@ -308,15 +373,31 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
                       if (order.items.length > 4)
                         Text(
                             '+ ${order.items.length - 4} additional material lines'),
+                      OutlinedButton.icon(
+                          onPressed:
+                              deciding ? null : () => showOrderTerms(order),
+                          icon: const Icon(Icons.receipt_long_outlined),
+                          label: const Text('Materials and order terms')),
+                      if (order.items.any((line) => line.dailyDealId != null))
+                        const Text('Contains a daily deal'),
                       const Divider(),
+                      if (order.acceptanceBlockReason != null)
+                        Text(order.acceptanceBlockReason!,
+                            style: TextStyle(
+                                color: Theme.of(context).colorScheme.error)),
                       if (widget.canFulfill && order.pending)
                         Wrap(spacing: 8, runSpacing: 7, children: [
                           FilledButton.icon(
-                              onPressed: () => unawaited(accept(order)),
+                              onPressed: deciding || order.canAccept == false
+                                  ? null
+                                  : () => unawaited(accept(order)),
                               icon: const Icon(Icons.check_circle_outline),
                               label: const Text('Accept order')),
                           OutlinedButton(
-                              onPressed: () => unawaited(reject(order)),
+                              onPressed:
+                                  deciding || order.canRejectUnpaid == false
+                                      ? null
+                                      : () => unawaited(reject(order)),
                               child: const Text('Refuse unpaid only')),
                         ]),
                       if (!widget.canFulfill)

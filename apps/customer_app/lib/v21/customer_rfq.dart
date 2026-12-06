@@ -537,7 +537,15 @@ class RfqDetailPage extends StatelessWidget {
                           style: const TextStyle(color: muted, fontSize: 11),
                         ),
                       const SizedBox(height: 16),
-                      if (q['status'] == 'SUBMITTED' && rfq['status'] == 'OPEN')
+                      if (rows(q['lines'])
+                          .any((line) => line['listingId'] == null))
+                        const Text(
+                          'Provisional quotation: the supplier must link an approved stocked offer for every material before checkout.',
+                        ),
+                      if (q['status'] == 'SUBMITTED' &&
+                          rfq['status'] == 'OPEN' &&
+                          rows(q['lines'])
+                              .every((line) => line['listingId'] != null))
                         ActionButton('Accept this quotation', () async {
                           if (!await confirm(
                             c,
@@ -553,7 +561,21 @@ class RfqDetailPage extends StatelessWidget {
                           );
                           reload();
                         }),
-                      if (q['status'] == 'ACCEPTED')
+                      if (q['status'] == 'ACCEPTED' &&
+                          rows(q['lines'])
+                              .any((line) => line['listingId'] == null))
+                        ActionButton('Request stocked revision', () async {
+                          if (!await confirm(c, 'Reopen this quotation?',
+                              'Any unpaid provisional order will be cancelled. A funded order cannot be reopened. You will need to accept the revised quotation again.')) {
+                            return;
+                          }
+                          await api.call('/api/v2/rfqs/$id/open',
+                              method: 'POST', body: {});
+                          reload();
+                        }),
+                      if (q['status'] == 'ACCEPTED' &&
+                          rows(q['lines'])
+                              .every((line) => line['listingId'] != null))
                         ActionButton(
                           'Continue to checkout',
                           () async => push(
