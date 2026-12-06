@@ -128,6 +128,19 @@ test('T04/T05 master families, typed specifications, distinct options, listing l
  const edit=await send('patch','products/'+p50.id,{description:'Updated usage instructions'});assert.equal(edit.status,200);
  const loaded=await get(api,root+'products/'+p50.id,'catalog');assert.equal(loaded.body.data.physicalIdentityLocked,true);assert.equal(loaded.body.data.description,'Updated usage instructions');assert.deepEqual(loaded.body.data.specification,base.specification);
  assert.equal((await send('patch','products/'+p25.id,{specification:{grade:'53'}})).body.error.code,'REQUIRED_SPECIFICATION');
+ // Existing listed products may edit metadata even when category rules evolve.
+ const gradeWhere={categoryId_key:{categoryId:category.id,key:'grade'}};
+ async function legacyDescription(description,errorCode){
+  const update=await send('patch','products/'+p50.id,{description});assert.equal(update.status,200,JSON.stringify(update.body));
+  const read=await get(api,root+'products/'+p50.id,'catalog');assert.equal(read.status,200);assert.equal(read.body.data.description,description);assert.deepEqual(read.body.data.specification,base.specification);assert.equal(read.body.data.physicalIdentityLocked,true);
+  const specEdit=await send('patch','products/'+p50.id,{specification:base.specification});assert.equal(specEdit.status,422,JSON.stringify(specEdit.body));assert.equal(specEdit.body.error.code,errorCode);
+  const publish=await send('patch','products/'+p50.id,{active:true});assert.equal(publish.status,422,JSON.stringify(publish.body));assert.equal(publish.body.error.code,errorCode);
+ }
+ await db.categoryAttributeDefinition.update({where:gradeWhere,data:{choices:['43']}});
+ await legacyDescription('Legacy invalid grade description','INVALID_TYPED_SPECIFICATION');
+ await db.categoryAttributeDefinition.update({where:gradeWhere,data:{choices:['43','53']}});
+ await db.categoryAttributeDefinition.create({data:{categoryId:category.id,key:'newrequired',label:'New required spec',valueType:'TEXT',required:true}});
+ await legacyDescription('Legacy missing required description','REQUIRED_SPECIFICATION');
  for(const [m,path,body] of [['get','families',undefined],['post','families',familyBody],['patch','families/'+family.id,{active:false}],['get','products/'+p50.id,undefined],['patch','products/'+p50.id,{description:'Denied'}],['post','products',base]])assert.equal((await send(m,path,body,'denied')).status,403);
  for(const p of [p25,p50])assert.equal((await send('patch','products/'+p.id,{active:false})).status,200);
  assert.equal((await send('patch','families/'+family.id,{active:false})).status,200);

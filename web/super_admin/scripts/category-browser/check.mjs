@@ -106,7 +106,7 @@ try{
  await action('Activate family');await action('Confirm status');await notice('Master status saved.');
  async function option(kg){
   await action('New product option');await page.getByLabel('Product name').fill('CI Cement '+kg+' kg');await page.getByLabel('Product code').fill('CI-CEMENT-'+kg);await page.getByLabel('Product family').selectOption({label:'CI Cement family (CI-CEMENT-FAMILY)'});
-  await page.getByLabel('Net weight (kg)').fill(String(kg));await page.getByLabel('Option key').fill(kg+'-kg');await page.getByLabel('Option label').fill(kg+' kg');await page.getByLabel('Description',{exact:true}).fill('Cement usage '+kg);
+  await page.getByLabel('Net weight (kg)').fill(String(kg));await page.getByLabel('Option key').fill(kg+'-kg');await page.getByLabel('Option label').fill(kg+' kg');await page.getByRole('region',{name:'Product setup'}).getByRole('textbox',{name:'Description',exact:true}).fill('Cement usage '+kg);
   if(kg===25){
    const grade=page.getByLabel('Cement grade *',{exact:true});await visible(grade);
    assert.equal(await grade.evaluate(e=>e.validity.valueMissing),true);
@@ -120,10 +120,10 @@ try{
  await option(25);await option(50);
  await page.reload();await page.getByRole('tab',{name:'Products',exact:true}).click();await visible(page.getByRole('button',{name:/CI Cement 25 kg · CI-CEMENT-25/}));
  await page.getByRole('button',{name:/CI Cement 25 kg · CI-CEMENT-25/}).click();await notice('Product loaded.');assert.equal(await page.getByLabel('Net weight (kg)').inputValue(),'25');assert.equal(await page.getByLabel('Cement grade *',{exact:true}).inputValue(),'53');
- await page.getByLabel('Description',{exact:true}).fill('Updated 25 kg description');await action('Save product option');await notice('Product saved.');
+ await page.getByRole('region',{name:'Product setup'}).getByRole('textbox',{name:'Description',exact:true}).fill('Updated 25 kg description');await action('Save product option');await notice('Product saved.');
  await page.getByRole('button',{name:/CI Cement 50 kg · CI-CEMENT-50/}).click();await notice('Product loaded.');assert.equal(await page.getByLabel('Net weight (kg)').inputValue(),'50');
  await page.screenshot({path:out+'/08-distinct-product-options.png',fullPage:true});
- await page.reload();await page.getByRole('tab',{name:'Products',exact:true}).click();await page.getByRole('button',{name:/CI Cement 25 kg · CI-CEMENT-25/}).click();await notice('Product loaded.');assert.equal(await page.getByLabel('Description',{exact:true}).inputValue(),'Updated 25 kg description');
+ await page.reload();await page.getByRole('tab',{name:'Products',exact:true}).click();await page.getByRole('button',{name:/CI Cement 25 kg · CI-CEMENT-25/}).click();await notice('Product loaded.');assert.equal(await page.getByRole('region',{name:'Product setup'}).getByRole('textbox',{name:'Description',exact:true}).inputValue(),'Updated 25 kg description');
  await action('Archive option');await action('Confirm status');await notice('Master status saved.');
  await page.reload();await page.getByRole('tab',{name:'Products',exact:true}).click();await visible(page.getByRole('button',{name:/CI Cement 25 kg · CI-CEMENT-25 · Inactive/}));await page.screenshot({path:out+'/09-option-archived-reloaded.png',fullPage:true});
  console.log('PASS actual product family and distinct 25/50 kg options, typed choice, description save/reload, archive/reload.');
@@ -131,11 +131,29 @@ try{
  await visible(page.getByText(/Physical identity locked by a supplier listing/));
  assert(await page.getByLabel('Net weight (kg)').isDisabled());assert(await page.getByLabel('Option key').isDisabled());assert(await page.getByLabel('Option label').isDisabled());assert(await page.getByLabel('Listed grade *',{exact:true}).isDisabled());
  assert.equal(await page.getByLabel('Net weight (kg)').inputValue(),'50');
- await page.getByLabel('Description',{exact:true}).fill('Reviewed instructions for listed 50 kg cement');await action('Save product option');await notice('Product saved.');
+ await page.getByRole('region',{name:'Product setup'}).getByRole('textbox',{name:'Description',exact:true}).fill('Reviewed instructions for listed 50 kg cement');await action('Save product option');await notice('Product saved.');
  await page.reload();await page.getByRole('tab',{name:'Products',exact:true}).click();await page.getByRole('button',{name:/CI Listed cement 50 kg · CI-LOCKED-50/}).click();await notice('Product loaded.');
- assert.equal(await page.getByLabel('Description',{exact:true}).inputValue(),'Reviewed instructions for listed 50 kg cement');assert(await page.getByLabel('Net weight (kg)').isDisabled());
+ assert.equal(await page.getByRole('region',{name:'Product setup'}).getByRole('textbox',{name:'Description',exact:true}).inputValue(),'Reviewed instructions for listed 50 kg cement');assert(await page.getByLabel('Net weight (kg)').isDisabled());
  await page.screenshot({path:out+'/11-listed-option-locked.png',fullPage:true});
  console.log('PASS missing/invalid required specifications rejected by real API, listed physical fields disabled, listed description persists.');
+ for(const kind of ['INVALID','MISSING']){
+  const button=()=>page.getByRole('button',{name:new RegExp('CI Listed legacy '+kind+' · CI-LEGACY-'+kind)});
+  const description=()=>page.getByRole('region',{name:'Product setup'}).getByRole('textbox',{name:'Description',exact:true});
+  await button().click();await notice('Product loaded.');
+  const grade=page.getByLabel('Legacy grade *',{exact:true});await visible(grade);assert(await grade.isDisabled());assert.equal(await grade.inputValue(),'53');
+  if(kind==='MISSING'){const missing=page.getByLabel('Legacy strength *',{exact:true});await visible(missing);assert.equal(await missing.inputValue(),'');assert.equal(await missing.evaluate(e=>e.validity.valueMissing),false);}
+  const value='Updated legacy '+kind+' description';
+  await description().fill(value);
+  const [saved]=await Promise.all([page.waitForResponse(r=>r.request().method()==='PATCH'&&r.url().includes('/admin/catalog/products/')),action('Save product option')]);
+  assert.equal(saved.status(),200,await saved.text());assert.deepEqual(saved.request().postDataJSON(),{description:value});
+  assert.deepEqual((await saved.json()).data.specification,{grade:'53'});await notice('Product saved.');
+  await page.reload();await page.getByRole('tab',{name:'Products',exact:true}).click();await button().click();await notice('Product loaded.');await visible(grade);
+  assert.equal(await description().inputValue(),value);assert.equal(await grade.inputValue(),'53');assert(await grade.isDisabled());
+  if(kind==='MISSING')assert.equal(await page.getByLabel('Legacy strength *',{exact:true}).inputValue(),'');
+  const detail=await page.request.get(saved.url(),{headers});assert.equal(detail.status(),200);assert.deepEqual((await detail.json()).data.specification,{grade:'53'});
+  await page.screenshot({path:out+'/12-legacy-'+kind.toLowerCase()+'-description.png',fullPage:true});
+  console.log('PASS listed legacy '+kind+' description-only PATCH and reload; specifications unchanged.');
+ }
  await page.goto(url+'?role=finance');await visible(page.getByRole('alert').filter({hasText:'catalog approval permission'}));assert.equal(await page.getByRole('button',{name:'New category',exact:true}).count(),0);assert.equal(await page.getByLabel('Product setup').count(),0);
  await page.screenshot({path:out+'/04-denied-finance.png',fullPage:true});console.log('PASS finance role denied by actual API.');
  }
