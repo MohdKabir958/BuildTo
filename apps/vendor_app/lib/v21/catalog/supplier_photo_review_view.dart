@@ -19,15 +19,28 @@ class _SupplierPhotoReviewViewState extends State<SupplierPhotoReviewView> {
   bool busy = false, loading = true;
   String? error;
   Uint8List? preview;
+  String? nextCursor;
   String get supplier => widget.listing.supplierId;
   @override
   void initState() { super.initState(); unawaited(load()); }
-  Future<void> load() async {
-    if (!mounted) return;
-    setState(() { loading = true; error = null; rows = []; preview = null; });
+  Future<void> load({bool more = false}) async {
+    if (!mounted || (more && (loading || nextCursor == null))) return;
+    final cursor = more ? nextCursor : null;
+    setState(() {
+      loading = true;
+      error = null;
+      if (!more) {
+        rows = [];
+        nextCursor = null;
+        preview = null;
+      }
+    });
     try {
-      final all = await widget.repository.photos(supplier);
-      if (mounted) setState(() => rows = all.where((r) => r.productId == null || r.productId == widget.listing.productId).toList());
+      final page = await widget.repository.photoPage(widget.listing, cursor: cursor);
+      if (mounted) setState(() {
+        rows = [...rows, ...page.items.where((x) => !rows.any((r) => r.id == x.id))];
+        nextCursor = page.nextCursor;
+      });
     } catch (_) { if (mounted) setState(() => error = 'Unable to verify your photo submissions.'); }
     finally { if (mounted) setState(() => loading = false); }
   }
@@ -73,6 +86,7 @@ class _SupplierPhotoReviewViewState extends State<SupplierPhotoReviewView> {
     if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
     if (preview != null) Image.memory(preview!, height: 200, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Text('This format cannot be displayed on this device.')),
     if (!loading && rows.isEmpty) const Text('No photo submissions yet.'),
+    if (nextCursor != null) OutlinedButton(onPressed: busy || loading ? null : () => unawaited(load(more: true)), child: const Text('Load more photo submissions')),
     for (final row in rows) Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(row.status == 'DRAFT' ? (row.productId == null ? 'Uploaded, not submitted' : 'Awaiting approval') : row.status),
       Text(row.id, style: Theme.of(context).textTheme.bodySmall),

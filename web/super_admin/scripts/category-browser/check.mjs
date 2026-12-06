@@ -246,9 +246,9 @@ try{
  await visible(availability.getByText(/CI-AVAILABILITY/));await visible(availability.getByText(/15–30 minutes/));await action('Approve availability');await action('Confirm availability review');await notice('Availability approved.');
  await page.getByLabel('Availability status filter').selectOption('APPROVED');await visible(availability.getByText(/CI-AVAILABILITY/));await page.screenshot({path:out+'/16-availability-review.png',fullPage:true});
  console.log('PASS operations schedule and delivery SLA approval, actual persisted history, closure and exact terms.');
- await page.getByRole('tab',{name:'Featured and deals',exact:true}).click();await visible(page.getByLabel('Featured product'));
+ await page.getByRole('tab',{name:'Featured and deals',exact:true}).click();await visible(page.getByLabel('Featured product',{exact:true}));
  await page.getByLabel('Search Featured product').fill('CI-LOCKED-50');await visible(page.getByRole('option',{name:/CI Listed cement 50 kg · CI-LOCKED-50/}));
- await page.getByLabel('Featured product').selectOption({label:'CI Listed cement 50 kg · CI-LOCKED-50'});await page.getByLabel('Display order').fill('7');await action('Save featured draft');await notice('Featured placement saved.');
+ await page.getByLabel('Featured product',{exact:true}).selectOption({label:'CI Listed cement 50 kg · CI-LOCKED-50'});await page.getByLabel('Display order').fill('7');await action('Save featured draft');await notice('Featured placement saved.');
  await visible(page.getByText('CI Listed cement 50 kg · CI-LOCKED-50',{exact:true}));await action('Activate featured');await action('Confirm merchandising change');await notice('Featured placement updated.');
  await reloadAndOpen('Featured and deals');await visible(page.getByRole('button',{name:'Disable featured'}));
  const featuredUrl='http://127.0.0.1:4174/api/v2/admin/home/featured',opsHeaders={Authorization:'Bearer category-fixture-operations'};

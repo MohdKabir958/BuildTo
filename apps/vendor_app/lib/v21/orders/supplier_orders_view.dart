@@ -341,6 +341,8 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
                       OutlinedButton.icon(onPressed: deciding ? null : () => showOrderTerms(order), icon: const Icon(Icons.receipt_long_outlined), label: const Text('Materials and order terms')),
                       if (order.items.any((line) => line.dailyDealId != null)) const Text('Contains a daily deal'),
                       const Divider(),
+                      if (order.acceptanceBlockReason != null)
+                        Text(order.acceptanceBlockReason!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
                       if (widget.canFulfill && order.pending)
                         Wrap(spacing: 8, runSpacing: 7, children: [
                           FilledButton.icon(

@@ -353,3 +353,14 @@ test('expired payment session is reclaimed after provider verification; a late c
   entityId:x.parent.id,action:'PAYMENT_CAPTURED_REQUIRES_REVIEW'}}),1);
  state.providerInspection=undefined;
 });
+
+test('provisional custom-material order cannot start online payment without stock-backed fulfillment',async()=>{
+ const order=await db.purchaseOrder.create({data:{customerId:state.customer.id,publicNumber:'BT-'+uuid().replaceAll('-').slice(0,24),clientRequestId:'PAY-'+uuid(),currency:'INR',status:'PLACED',addressSnapshot:{city:'Hyderabad'},subtotalPaise:10000n,totalPaise:10000n}});
+ const child=await db.supplierOrder.create({data:{purchaseOrderId:order.id,supplierId:state.supplier.id,subtotalPaise:10000n,totalPaise:10000n}});
+ await db.supplierOrderItem.create({data:{supplierOrderId:child.id,skuSnapshot:'BESPOKE',nameSnapshot:'Custom aggregate',unitCode:'BAG',packSizeSnapshot:new Prisma.Decimal(1),quantity:new Prisma.Decimal(1),unitPrice:new Prisma.Decimal(100),taxRateBps:0,taxablePaise:10000n,taxPaise:0n,lineTotalPaise:10000n}});
+ const calls=state.calls;
+ const result=await call('post','/api/v2/orders/'+order.id+'/payments','customer',{paymentMethod:'UPI'},'pay_'+uuid());
+ assert.equal(result.status,409,JSON.stringify(result.body));assert.equal(result.body.error.code,'CUSTOM_QUOTE_FULFILLMENT_REQUIRED');
+ assert.equal(state.calls,calls);assert.equal(await db.paymentAttempt.count({where:{purchaseOrderId:order.id}}),0);
+ assert.equal((await db.purchaseOrder.findUniqueOrThrow({where:{id:order.id}})).status,'PLACED');
+});

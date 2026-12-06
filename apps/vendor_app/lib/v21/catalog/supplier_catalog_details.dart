@@ -29,7 +29,23 @@ class SupplierListingDetails extends StatefulWidget {
 
 class _SupplierListingDetailsState extends State<SupplierListingDetails> {
   bool busy = false;
+  bool photoReviewSupported = false;
   String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.canWrite) unawaited(checkPhotoSupport());
+  }
+
+  Future<void> checkPhotoSupport() async {
+    try {
+      final supported = await widget.repository.supportsPhotoReview();
+      if (mounted) setState(() => photoReviewSupported = supported);
+    } catch (_) {
+      // New photo controls fail closed on older/unreachable backends.
+    }
+  }
 
   Future<void> edit() async {
     final changed = await showModalBottomSheet<CatalogListing>(
@@ -236,7 +252,7 @@ class _SupplierListingDetailsState extends State<SupplierListingDetails> {
               icon: Icons.fact_check_outlined),
         if (widget.canWrite) ...[
           const SizedBox(height: 16),
-          if (listing.status != CatalogListingStatus.archived) OutlinedButton.icon(onPressed: busy ? null : () => showModalBottomSheet<void>(context: context, isScrollControlled: true, useSafeArea: true, builder: (_) => FractionallySizedBox(heightFactor: .9, child: SupplierPhotoReviewView(repository: widget.repository, listing: listing))), icon: const Icon(Icons.photo_library_outlined), label: const Text('Manage photo submissions')),
+          if (photoReviewSupported && listing.status != CatalogListingStatus.archived) OutlinedButton.icon(onPressed: busy ? null : () => showModalBottomSheet<void>(context: context, isScrollControlled: true, useSafeArea: true, builder: (_) => FractionallySizedBox(heightFactor: .9, child: SupplierPhotoReviewView(repository: widget.repository, listing: listing))), icon: const Icon(Icons.photo_library_outlined), label: const Text('Manage photo submissions')),
           const SizedBox(height: 10),
           if (listing.status.canEdit)
             BuildToPrimaryButton(

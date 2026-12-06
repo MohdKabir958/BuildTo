@@ -66,7 +66,8 @@ export async function startPayment(db:PrismaClient,userId:string,orderId:string,
   if(order.currency!=='INR'||order.totalPaise<100n||order.totalPaise>100000000000n)
    throw new ApiError(422,'PAYMENT_AMOUNT_UNSUPPORTED','Order total cannot be paid online.');
   const all=order.supplierOrders.flatMap(s=>s.items);
-  if(!all.length||all.some(i=>i.listingId &&
+  if(all.some(i=>!i.listingId))throw new ApiError(409,'CUSTOM_QUOTE_FULFILLMENT_REQUIRED','Custom materials require a verified warehouse-backed offer before payment. Contact support.');
+  if(!all.length||all.some(i=>
        !i.reservations.filter(r=>r.state==='HELD')
         .reduce((sum,r)=>sum.plus(r.quantity),new Prisma.Decimal(0)).eq(i.quantity)))
    throw new ApiError(409,'STOCK_NOT_RESERVED','The entire ordered quantity must be reserved.');
@@ -265,7 +266,7 @@ export async function receiveRazorpayEvent(db:PrismaClient,event:VerifiedGateway
   }});
   const items=order.supplierOrders.flatMap(s=>s.items);
   const holds=items.flatMap(i=>i.reservations.filter(r=>r.state==='HELD'));
-  const invalidStock=items.some(i=>i.listingId&&
+  const invalidStock=!items.length||items.some(i=>!i.listingId||
    !i.reservations.filter(r=>r.state==='HELD')
     .reduce((sum,r)=>sum.plus(r.quantity),new Prisma.Decimal(0)).eq(i.quantity))||
    holds.some(r=>!r.expiresAt||r.expiresAt.getTime()<=Date.now());

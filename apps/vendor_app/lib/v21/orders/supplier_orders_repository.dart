@@ -70,12 +70,14 @@ class SupplierOrder {
     required this.items,
     this.canAccept,
     this.canRejectUnpaid,
+    this.acceptanceBlockReason,
   });
   final String id, purchaseOrderId, totalPaise;
   final DashboardOrderStatus status;
   final DateTime createdAt;
   final List<SupplierOrderLine> items;
   final bool? canAccept, canRejectUnpaid;
+  final String? acceptanceBlockReason;
 
   bool get pending => status == DashboardOrderStatus.pendingAcceptance;
 
@@ -105,6 +107,9 @@ class SupplierOrder {
       items: items,
       canAccept: json['canAccept'] as bool?,
       canRejectUnpaid: json['canRejectUnpaid'] as bool?,
+      acceptanceBlockReason: json['acceptanceBlockReason'] == null
+          ? null
+          : catalogString(json['acceptanceBlockReason']),
     );
   }
 }
