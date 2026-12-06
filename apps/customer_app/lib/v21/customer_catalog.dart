@@ -3,6 +3,7 @@ import 'customer_api.dart';
 import 'customer_design.dart';
 import 'customer_checkout.dart';
 import 'customer_workspace.dart';
+import 'customer_sourcing.dart';
 
 IconData materialIcon(String name) {
   final n = name.toLowerCase();
@@ -1233,6 +1234,8 @@ class _CatalogPageState extends State<CatalogPage> {
             products: products,
             empty: 'No materials match this search.',
           ),
+          if (products.isEmpty)
+            ActionButton('Suggest a product', () async => push(context, SuggestProductPage(search: widget.search ?? '', categoryId: widget.category))),
           if (page['nextCursor'] != null)
             Padding(
               padding: const EdgeInsets.only(top: 20),
