@@ -89,7 +89,9 @@ Future<void> _showView(
   await tester.pumpWidget(MaterialApp(
       home: Scaffold(
           body: SupplierAvailabilityView(
-              repository: repository, supplierId: 'supplier', coverage: []))));
+              repository: repository,
+              supplierId: 'supplier',
+              coverage: const []))));
   await tester.pumpAndSettle();
 }
 
