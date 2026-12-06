@@ -237,7 +237,8 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
                 ]));
     if (!mounted || ok != true || busy) return;
     final random = Random.secure();
-    pendingKey = 'availability-${List.generate(24, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join()}';
+    pendingKey =
+        'availability-${List.generate(24, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join()}';
     pendingBody = body;
     await submitPending();
   }
@@ -264,15 +265,16 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
       await load();
     } on SupplierV21Exception catch (e) {
       if (!mounted) return;
-      final rejected = !wasUncertain && [
-        SupplierV21Problem.validation,
-        SupplierV21Problem.conflict,
-        SupplierV21Problem.precondition,
-        SupplierV21Problem.forbidden,
-        SupplierV21Problem.authentication,
-        SupplierV21Problem.notFound,
-        SupplierV21Problem.rateLimited,
-      ].contains(e.problem);
+      final rejected = !wasUncertain &&
+          [
+            SupplierV21Problem.validation,
+            SupplierV21Problem.conflict,
+            SupplierV21Problem.precondition,
+            SupplierV21Problem.forbidden,
+            SupplierV21Problem.authentication,
+            SupplierV21Problem.notFound,
+            SupplierV21Problem.rateLimited,
+          ].contains(e.problem);
       setState(() {
         uncertain = !rejected;
         if (rejected) {
@@ -358,7 +360,8 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
         ] else ...[
           DropdownButtonFormField<String>(
               isExpanded: true,
-              initialValue: listings.any((x) => x.id == listing) ? listing : null,
+              initialValue:
+                  listings.any((x) => x.id == listing) ? listing : null,
               decoration: const InputDecoration(labelText: 'Approved offer'),
               items: [
                 for (final x in listings)
@@ -413,7 +416,8 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
         ),
         if (uncertain && retrySupported)
           OutlinedButton(
-            onPressed: busy || loading ? null : () => unawaited(submitPending()),
+            onPressed:
+                busy || loading ? null : () => unawaited(submitPending()),
             child: const Text('Retry same revision'),
           ),
         if (loading || busy) const LinearProgressIndicator(),
