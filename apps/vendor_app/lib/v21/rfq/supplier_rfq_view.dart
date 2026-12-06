@@ -564,7 +564,7 @@ class _QuoteEditorState extends State<_QuoteEditor> {
   }
 
   Future<void> submit() async {
-    if (saving || outcomeUncertain || offersLoading) return;
+    if (saving || outcomeUncertain || offersLoading || offersError != null) return;
     setState(() {
       saving = true;
       error = null;
@@ -673,7 +673,7 @@ class _QuoteEditorState extends State<_QuoteEditor> {
                   const SizedBox(height: 12),
                   DropdownButton<String>(
                     isExpanded: true,
-                    value: selectedOffers[widget.request.items[i].id],
+                    value: matchingOffers(widget.request.items[i]).any((offer) => offer.id == selectedOffers[widget.request.items[i].id]) ? selectedOffers[widget.request.items[i].id] : null,
                     hint: const Text('No approved offer linked (provisional)'),
                     items: [
                       const DropdownMenuItem<String>(
