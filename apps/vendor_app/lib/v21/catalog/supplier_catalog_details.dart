@@ -252,7 +252,22 @@ class _SupplierListingDetailsState extends State<SupplierListingDetails> {
               icon: Icons.fact_check_outlined),
         if (widget.canWrite) ...[
           const SizedBox(height: 16),
-          if (photoReviewSupported && listing.status != CatalogListingStatus.archived) OutlinedButton.icon(onPressed: busy ? null : () => showModalBottomSheet<void>(context: context, isScrollControlled: true, useSafeArea: true, builder: (_) => FractionallySizedBox(heightFactor: .9, child: SupplierPhotoReviewView(repository: widget.repository, listing: listing))), icon: const Icon(Icons.photo_library_outlined), label: const Text('Manage photo submissions')),
+          if (photoReviewSupported &&
+              listing.status != CatalogListingStatus.archived)
+            OutlinedButton.icon(
+                onPressed: busy
+                    ? null
+                    : () => showModalBottomSheet<void>(
+                        context: context,
+                        isScrollControlled: true,
+                        useSafeArea: true,
+                        builder: (_) => FractionallySizedBox(
+                            heightFactor: .9,
+                            child: SupplierPhotoReviewView(
+                                repository: widget.repository,
+                                listing: listing))),
+                icon: const Icon(Icons.photo_library_outlined),
+                label: const Text('Manage photo submissions')),
           const SizedBox(height: 10),
           if (listing.status.canEdit)
             BuildToPrimaryButton(
