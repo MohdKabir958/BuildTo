@@ -6,7 +6,7 @@ import {createCategory,updateCategory,createBrand,createProduct,updateProduct,ad
 import {adminCategories,adminBrands,adminProducts} from './catalog-admin-read';
 import {families,createFamily,updateFamily,productSetupDetail} from './product-setup';
 import {categoryDetail,saveCategoryUnits,saveCategoryDefinition,uploadCategoryImage,categoryImagePreview} from './category-setup';
-import {createListing,ownListings,updateListing,submitListing,replacePriceTiers,pendingListings,reviewListing} from './catalog-listings';
+import {createListing,ownListings,updateListing,submitListing,replacePriceTiers,pendingListings,reviewListing,adminListingPage} from './catalog-listings';
 import {productPhotoContentType,readProductPhoto,storeProductPhoto,supplierPhoto,adminPhoto,supplierPhotos,adminPhotos,withdrawSupplierPhoto,reviewCatalogPhoto,adminProductGallery,adminPhotoPreview,saveAdminGallery,uploadAdminGalleryPhoto} from './catalog-photos';
 
 const queryString=(x:unknown,name:string):string|undefined=>{
@@ -87,6 +87,7 @@ export function registerProtectedCatalog(app:Express,db:PrismaClient,auth:Reques
    updateProduct(db,owned(res),req.params.productId,req.body)));
  app.post(a+'/products/:productId/conversions',auth,created((req,res)=>
    addProductConversion(db,owned(res),req.params.productId,req.body)));
+ app.get(a+'/listings',auth,handlers((req,res)=>adminListingPage(db,owned(res),queryString(req.query.status,'status'),queryString(req.query.cursor,'cursor'))));
  app.get(a+'/listings/pending',auth,handlers((_req,res)=>pendingListings(db,owned(res))));
  app.post(a+'/listings/:listingId/review',auth,handlers((req,res)=>
    reviewListing(db,owned(res),req.params.listingId,req.body)));

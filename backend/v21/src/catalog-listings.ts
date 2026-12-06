@@ -306,3 +306,14 @@ export async function reviewListing(db:PrismaClient,actor:string,id:string,paylo
   return listingDTO((await tx.supplierListing.findUniqueOrThrow({where:{id},select})));
  });
 }
+
+// Admin-only paginated review, distinct from the legacy pending-only API.
+export async function adminListingPage(db:PrismaClient,actor:string,status?:string,cursor?:string){
+ await requireAdminPermission(db,actor,'CATALOG_APPROVE');
+ if(cursor)uuid(cursor,'cursor');
+ const allowed=['DRAFT','PENDING','APPROVED','REJECTED','SUSPENDED','ARCHIVED'] as const;
+ // Explicit status enum prevents unrestricted ORM filters.
+ if(status&&!allowed.includes(status as typeof allowed[number]))throw new ApiError(400,'INVALID_LISTING_STATUS','Invalid listing status.');
+ const rows=await db.supplierListing.findMany({where:{deletedAt:null,...(status?{status:status as typeof allowed[number]}:{}),...(cursor?{id:{gt:cursor}}:{})},select:{...select,supplier:{select:{displayName:true,approval:true,suspendedAt:true}},product:{select:{name:true,code:true,imageUrl:true,active:true}}},orderBy:{id:'asc'},take:51});
+ return {items:rows.slice(0,50).map(row=>({...listingDTO(row),productCode:row.product.code,productActive:row.product.active,supplierApproval:row.supplier.approval,supplierSuspended:!!row.supplier.suspendedAt})),nextCursor:rows.length>50?rows[49].id:null};
+}
