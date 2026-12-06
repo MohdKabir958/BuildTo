@@ -82,7 +82,9 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
   int? nextPage;
   int generation = 0;
   bool loading = true, busy = false, uncertain = false;
-  bool retrySupported = false;
+  bool retrySupported = false, historyVerified = false;
+  bool get canSubmit =>
+      historyVerified && retrySupported && !loading && !busy && !uncertain;
   String? pendingKey;
   Map<String, Object?>? pendingBody;
 
@@ -116,6 +118,7 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
       loading = true;
       error = null;
       if (!more) {
+        historyVerified = false;
         rows = [];
         nextPage = null;
       }
@@ -136,6 +139,7 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
               .where((r) => !rows.any((x) => x['id'] == r['id']))
         ];
         retrySupported = supported;
+        historyVerified = true;
         nextPage = data['nextPage'] as int?;
         listings = offers
             .where((x) => x.active && x.status == CatalogListingStatus.approved)
@@ -180,7 +184,7 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
   }
 
   Future<void> save() async {
-    if (busy || uncertain) return;
+    if (!canSubmit) return;
     Map<String, Object?> body;
     try {
       if (kind == 'schedules') {
@@ -235,7 +239,7 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
                       onPressed: () => Navigator.pop(d, true),
                       child: const Text('Submit'))
                 ]));
-    if (!mounted || ok != true || busy) return;
+    if (!mounted || ok != true || !canSubmit) return;
     final random = Random.secure();
     pendingKey =
         'availability-${List.generate(24, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join()}';
@@ -370,7 +374,8 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
                       child: Text('${x.productName ?? x.sku} · ${x.unitCode}',
                           overflow: TextOverflow.ellipsis))
               ],
-              onChanged: busy ? null : (v) => setState(() => listing = v)),
+              onChanged:
+                  busy || uncertain ? null : (v) => setState(() => listing = v)),
           DropdownButtonFormField<String>(
               isExpanded: true,
               initialValue: widget.coverage
@@ -389,26 +394,31 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
                         child: Text(area.areaName,
                             overflow: TextOverflow.ellipsis))
               ],
-              onChanged: busy ? null : (v) => setState(() => rate = v)),
+              onChanged:
+                  busy || uncertain ? null : (v) => setState(() => rate = v)),
           field('Maximum serviceable quantity', quantity, numeric: true),
           field('Dispatch minimum minutes', dispatchMin, numeric: true),
           field('Dispatch maximum minutes', dispatchMax, numeric: true),
           field('Transit minimum minutes', transitMin, numeric: true),
           field('Transit maximum minutes', transitMax, numeric: true),
           OutlinedButton(
-              onPressed: busy ? null : () => unawaited(pickDate(true)),
+              onPressed:
+                  busy || uncertain ? null : () => unawaited(pickDate(true)),
               child: Text('Valid from: ${displayDate(from)}')),
           OutlinedButton(
-              onPressed: busy ? null : () => unawaited(pickDate(false)),
+              onPressed:
+                  busy || uncertain ? null : () => unawaited(pickDate(false)),
               child: Text('Valid until: ${displayDate(until)}')),
         ],
         if (error != null)
           Text(error!,
               style: TextStyle(color: Theme.of(context).colorScheme.error)),
         if (notice != null) Text(notice!),
+        if (!loading && historyVerified && !retrySupported)
+          const Text(
+              'This server does not support safe revision submission. History is read-only.'),
         FilledButton(
-            onPressed:
-                busy || loading || uncertain ? null : () => unawaited(save()),
+            onPressed: canSubmit ? () => unawaited(save()) : null,
             child: const Text('Submit availability revision')),
         OutlinedButton(
           onPressed: busy || loading ? null : () => unawaited(load()),
@@ -421,7 +431,8 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
             child: const Text('Retry same revision'),
           ),
         if (loading || busy) const LinearProgressIndicator(),
-        if (!loading && rows.isEmpty) const Text('No revisions recorded.'),
+        if (!loading && historyVerified && rows.isEmpty)
+          const Text('No revisions recorded.'),
         for (final row in rows)
           Card(
               child: ListTile(
