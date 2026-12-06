@@ -319,6 +319,23 @@ class CustomerApi {
           query: {'productId': id},
         ),
       );
+  Future<Data> nearbySuppliers(
+    String addressId, {
+    String? category,
+    String search = '',
+    String? cursor,
+  }) async =>
+      object(
+        await call(
+          '/api/v2/me/catalog/nearby-suppliers',
+          query: {
+            'addressId': addressId,
+            if (category != null) 'categoryId': category,
+            if (search.isNotEmpty) 'search': search,
+            if (cursor != null) 'cursor': cursor,
+          },
+        ),
+      );
   Future<Data> cart() async => object(await call('/api/v2/cart'));
   Future<Data> setLine(String id, String quantity, int version) async => object(
         await call(
