@@ -47,6 +47,7 @@ class CustomerFixture {
   int version = 3;
   bool failCategories = false;
   bool exactCatalog = true, multipleOffers = false, multipleOptions = false;
+  bool availabilitySupported = false, offerCanAdd = true;
   List<Data> categories = [
     {'id': id(3), 'name': 'Cement & concrete', 'popularOrder': 2},
     {'id': id(5), 'name': 'Steel & TMT', 'popularOrder': 1},
@@ -144,7 +145,10 @@ class CustomerFixture {
     if (path == '/api/v2/system') {
       data = {
         'apiVersion': 'v2',
-        'capabilities': [if (exactCatalog) 'catalog.exact-product-detail'],
+        'capabilities': [
+          if (exactCatalog) 'catalog.exact-product-detail',
+          if (availabilitySupported) 'catalog.offer-availability',
+        ],
       };
     } else if (path == '/api/v2/catalog/products/${id(2)}' ||
         path == '/api/v2/catalog/products/${id(22)}') {
@@ -212,6 +216,17 @@ class CustomerFixture {
             },
         ],
         'nextCursor': null,
+      };
+    } else if (path.endsWith('/availability')) {
+      data = {
+        'listingId': path.split('/')[5],
+        'quantity': r.url.queryParameters['quantity'],
+        'stockStatus': offerCanAdd ? 'SUFFICIENT' : 'OUT_OF_STOCK',
+        'storeStatus': 'OPEN',
+        'serviceability': 'SERVICEABLE',
+        'deliveryMode': 'FLAT',
+        'eta': null,
+        'canAdd': offerCanAdd,
       };
     } else if (path == '/api/v2/me') {
       data = {'id': id(1), 'displayName': 'Kabir'};

@@ -207,6 +207,31 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('offer availability is rechecked before a cart write', (tester) async {
+    final fixture = CustomerFixture()
+      ..availabilitySupported = true
+      ..offerCanAdd = false;
+    fixture.session.chooseAddress(fixture.address);
+    addTearDown(fixture.dispose);
+    await pumpCustomer(tester, fixture, ProductPage(fixture.products.first));
+    final button = find.text('Add to cart');
+    await tester.scrollUntilVisible(
+      button, 200,
+      scrollable: find.byWidgetPredicate(
+        (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+      ).first,
+    );
+    expect(find.text('Not enough stock'), findsOneWidget);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(fixture.cartItems, isEmpty);
+    expect(fixture.requests.where((r) => r.url.path.endsWith('/availability')).length, greaterThanOrEqualTo(2));
+    fixture.offerCanAdd = true;
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(fixture.cartItems.single['listingId'], id(12));
+  });
+
   testWidgets('old catalog still opens exact legacy supplier offers', (
     tester,
   ) async {
