@@ -28,6 +28,7 @@ export function CatalogAdminPanel(){
  const [units,setUnits]=useState<Unit[]>([]);
  const [page,setPage]=useState<Record<'categories'|'brands'|'products',string|null>>({categories:null,brands:null,products:null});
  const [loading,setLoading]=useState(true);
+ const [loaded,setLoaded]=useState(false);
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
  const [notice,setNotice]=useState('');
@@ -40,7 +41,7 @@ export function CatalogAdminPanel(){
  const [confirm,setConfirm]=useState<{kind:'category'|'product'|'listing';id:string;name:string;active?:boolean;version?:number;decision?:'APPROVE'|'REJECT'}|null>(null);
 
  const load=useCallback(async(signal?:AbortSignal)=>{
-  setLoading(true);setError('');
+  setLoading(true);setLoaded(false);setError('');
   try{
    const [cat,brandsRes,productRes,list,unitRes]=await Promise.all([
     api.get<Page<Category>>('/api/v2/admin/catalog/categories?limit=50',signal),
@@ -54,7 +55,7 @@ export function CatalogAdminPanel(){
    if(!signal?.aborted){
     setBrands(brandsRes.data.items);setProducts(productRes.data.items);
     setListings(list.data);setUnits(unitRes.data);
-    setPage({categories:cat.data.nextCursor,brands:brandsRes.data.nextCursor,products:productRes.data.nextCursor});
+    setPage({categories:cat.data.nextCursor,brands:brandsRes.data.nextCursor,products:productRes.data.nextCursor});setLoaded(true);
    }
   }catch(e){if(!signal?.aborted)setError(err(e));}
   finally{if(!signal?.aborted)setLoading(false);}
@@ -117,7 +118,7 @@ export function CatalogAdminPanel(){
    {error&&<p role="alert" className="mt-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
    {notice&&<p role="status" className="mt-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</p>}
    {loading?<p role="status" className="mt-5 text-sm text-slate-500">Loading catalog…</p>:
-   <>
+   loaded&&<>
     {tab==='brands'&&<form onSubmit={create} className="mt-5 flex flex-wrap items-end gap-3 rounded-xl bg-slate-50 p-4">
      <label className="min-w-[180px] flex-1 text-xs font-bold">Name<input className={fieldClass+' mt-1'} value={newName} onChange={e=>setNewName(e.target.value)} required maxLength={240}/></label>
      <label className="min-w-[160px] flex-1 text-xs font-bold">Slug<input className={fieldClass+' mt-1'} value={newSlug} onChange={e=>setNewSlug(e.target.value)} required maxLength={140} pattern="[a-z0-9]+(-[a-z0-9]+)*"/></label>

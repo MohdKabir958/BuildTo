@@ -48,7 +48,7 @@ export function CategorySetupPanel({units}:{units:Unit[]}){
   setBusy(true);setError('');setNotice('');try{await fn();await loadTree();if(id)await loadDetail(id);setNotice(message);}catch(e){setError(err(e));}finally{setBusy(false);}
  }
  function save(e:FormEvent){e.preventDefault();if(creating){void run(async()=>{const r=await api.write<Category>('POST',route,{name:name.trim(),slug:slug.trim(),parentId:parent||null,displayOrder:Number(order)});setCreating(false);setSelected(r.data.id);},'Inactive category created. Activate it when ready.','');}
-  else void run(()=>api.write('PATCH',route+'/'+selected,{name:name.trim(),parentId:parent||null,displayOrder:Number(order),popularOrder:popular===''?null:Number(popular)}),'Category saved.');}
+  else void run(()=>api.write('PATCH',route+'/'+selected,{name:name.trim(),...(parent!==(detail?.parentId??'')?{parentId:parent||null}:{}),displayOrder:Number(order),popularOrder:popular===''?null:Number(popular)}),'Category saved.');}
  function specSave(e:FormEvent){e.preventDefault();const {key,...rest}=spec;void run(()=>api.write('PUT',route+'/'+selected+'/specifications/'+encodeURIComponent(key),{...rest,unitLabel:spec.unitLabel||null,choices:spec.valueType==='CHOICE'?choices.split('\n').map(x=>x.trim()).filter(Boolean):null}),'Specification saved.');}
  function select(row:Category){setCreating(false);setSelected(row.id);setNotice('');setError('');}
  return <div className="space-y-4" aria-label="Category setup">
