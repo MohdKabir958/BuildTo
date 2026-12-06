@@ -128,7 +128,7 @@ export function CatalogAdminPanel(){
     {(tab==='brands'||(tab==='categories'&&!setupSupported))&&<form onSubmit={create} className="mt-5 flex flex-wrap items-end gap-3 rounded-xl bg-slate-50 p-4">
      <label className="min-w-[180px] flex-1 text-xs font-bold">Name<input className={fieldClass+' mt-1'} value={newName} onChange={e=>setNewName(e.target.value)} required maxLength={240}/></label>
      <label className="min-w-[160px] flex-1 text-xs font-bold">Slug<input className={fieldClass+' mt-1'} value={newSlug} onChange={e=>setNewSlug(e.target.value)} required maxLength={140} pattern="[a-z0-9]+(-[a-z0-9]+)*"/></label>
-     <button type="submit" disabled={busy} className="rounded-lg bg-[#174C86] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Create {tab.slice(0,-1)}</button>
+     <button type="submit" disabled={busy} className="rounded-lg bg-[#174C86] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Create {tab==='categories'?'category':'brand'}</button>
     </form>}
     {tab==='products'&&<p className="mt-5 rounded-xl bg-slate-50 p-4 text-sm text-slate-600">Suppliers add products from the supplier app, including the photo and price. This list is only for reviewing what is already published.</p>}
     <div className={'mt-5 '+(tab==='categories'?'':'overflow-x-auto')}>
