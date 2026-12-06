@@ -344,8 +344,8 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-      canPop: canEdit, child: buildForm(context));
+  Widget build(BuildContext context) =>
+      PopScope(canPop: canEdit, child: buildForm(context));
 
   Widget buildForm(BuildContext context) => SafeArea(
           child: ListView(padding: const EdgeInsets.all(20), children: [

@@ -28,7 +28,8 @@ void main() {
       (tester) async {
     final repository = _AvailabilityRepository()..failHistory = true;
     await _showView(tester, repository);
-    expect(find.text('Could not verify availability revisions.'), findsOneWidget);
+    expect(
+        find.text('Could not verify availability revisions.'), findsOneWidget);
     expect(find.text('No revisions recorded.'), findsNothing);
     expect(tester.widget<FilledButton>(_submit).onPressed, isNull);
 
@@ -76,7 +77,8 @@ void main() {
   });
 }
 
-final _submit = find.widgetWithText(FilledButton, 'Submit availability revision');
+final _submit =
+    find.widgetWithText(FilledButton, 'Submit availability revision');
 
 Future<void> _showView(
     WidgetTester tester, _AvailabilityRepository repository) async {
@@ -118,6 +120,5 @@ class _AvailabilityRepository implements SupplierDeliveryRepository {
   }
 
   @override
-  dynamic noSuchMethod(Invocation invocation) =>
-      super.noSuchMethod(invocation);
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
