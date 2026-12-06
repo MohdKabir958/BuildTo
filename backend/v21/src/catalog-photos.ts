@@ -194,7 +194,7 @@ export async function reviewCatalogPhoto(db:PrismaClient,actorId:string,id:strin
    }
   }
   const currentEntries=await tx.productGalleryImage.findMany({where:{imageId:id},select:{productId:true,position:true}});
-  await tx.auditEvent.create({data:{actorUserId:actorId,actorRole:'ADMIN_CATALOG',action:row.reviewStatus==='APPROVED'&&decision==='REJECTED'?'CATALOG_PHOTO_APPROVAL_REVOKED':'CATALOG_PHOTO_'+decision,entityType:'CatalogImage',entityId:id,beforeState:{reviewStatus:row.reviewStatus,proposedProductId:row.proposedProductId,galleryEntries:row.galleryEntries},afterState:{reviewStatus:decision,galleryEntries:currentEntries,releasedSlots:decision==='REJECTED'?row.galleryEntries:[]}}});
+  await tx.auditEvent.create({data:{actorUserId:actorId,actorRole:'ADMIN_CATALOG',action:'CATALOG_PHOTO_'+decision,entityType:'CatalogImage',entityId:id,beforeState:{reviewStatus:row.reviewStatus,proposedProductId:row.proposedProductId,galleryEntries:row.galleryEntries},afterState:{reviewStatus:decision,approvalRevoked:row.reviewStatus==='APPROVED'&&decision==='REJECTED',galleryEntries:currentEntries,releasedSlots:decision==='REJECTED'?row.galleryEntries:[],clearedCategoryIds:decision==='REJECTED'?row.categoryCovers.map(c=>c.id):[]}}});
   return {id,reviewStatus:decision};
  });
 }

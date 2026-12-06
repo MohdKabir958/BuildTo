@@ -197,5 +197,5 @@ test('Admin gallery preserves order, privacy, ownership and stale-write protecti
  assert.equal((await revoke()).status,409);
  assert.equal((await api.post(reviewPath).set('Authorization','Bearer catalog').send({decision:'APPROVED'})).status,409);
  assert.equal((await api.get('/api/v2/catalog/images/'+foreign)).status,200);
- assert.equal(await db.auditEvent.count({where:{entityId:shared,action:'CATALOG_PHOTO_APPROVAL_REVOKED'}}),1);
+ const audit=await db.auditEvent.findMany({where:{entityId:shared,action:'CATALOG_PHOTO_REJECTED'}});assert.equal(audit.length,1);assert.equal(audit[0].afterState.approvalRevoked,true);assert.deepEqual(audit[0].afterState.clearedCategoryIds,[category.id]);
 });
