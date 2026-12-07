@@ -74,7 +74,16 @@ export class V21ApiClient {
      if(!response.ok){
        const error=isObject(raw.error)?raw.error:{};
        const code=typeof error.code==='string'&&/^[A-Z][A-Z0-9_]{0,70}$/.test(error.code)?error.code:'REQUEST_FAILED';
-       const message=typeof error.message==='string'?error.message.slice(0,200):'Request could not be completed';
+       const serverMessage=typeof error.message==='string'?error.message.slice(0,200):'';
+       // Keep domain validation feedback, but never expose infrastructure errors.
+       const unsafe=/(?:prisma|postgres|stack trace|ECONN|SQLSTATE|constraint failed|\/app\/|node_modules|invalid invocation)/i.test(serverMessage);
+       const message=response.status>=500||unsafe
+         ? 'The service could not complete your request. Please try again.'
+         : response.status===401
+           ? 'Your session has expired. Please sign in again.'
+           : response.status===429
+             ? 'Too many requests. Please try again shortly.'
+             : serverMessage||'Request could not be completed. Check the details and try again.';
        throw new V21ApiError(response.status,code,message,requestId);
      }
      if(!Object.prototype.hasOwnProperty.call(raw,'data'))
