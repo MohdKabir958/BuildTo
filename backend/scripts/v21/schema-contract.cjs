@@ -386,7 +386,7 @@ const LATEST={...PRE_V11,
  columns:PRE_V11.columns.concat(V11_CATALOG.columns,['ReturnRequest.claimKind','ReturnItem.receivedQuantity','ReturnItem.receiptCondition','RefundProviderReference.providerRef','RefundProviderReference.refundId','RefundProviderReference.supersedesRef','RefundProviderReference.reviewerId','RefundProviderReference.reviewNote','RefundProviderReference.createdAt']),
  constraints:PRE_V11.constraints.concat(V11_CATALOG.constraints,['ReturnItem_receipt_quantity_check','RefundProviderReference_pkey','RefundProviderReference_refundId_fkey','RefundProviderReference_supersedesRef_fkey','RefundProviderReference_evidence_check']),
  indexes:PRE_V11.indexes.concat(V11_CATALOG.indexes,['RefundProviderReference_refundId_idx','RefundProviderReference_supersedesRef_key']),
- triggers:PRE_V11.triggers.concat(V11_CATALOG.triggers,['buildto_refund_reference_immutable','buildto_refund_reference_register'])
+ triggers:PRE_V11.triggers.concat(V11_CATALOG.triggers,['buildto_refund_reference_immutable','buildto_refund_reference_register','buildto_refund_reference_insert'])
 };
 
 async function verifyExistingSchema(prisma,{baselineOnly=false}={}) {
