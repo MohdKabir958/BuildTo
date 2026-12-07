@@ -11190,6 +11190,67 @@
             "description": "Application not owned or not found"
           }
         }
+      },
+      "post": {
+        "operationId": "resubmitMySupplierApplication",
+        "summary": "Owner resubmits the same rejected application with correction note for independent review",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "supplierId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "correctionNote"
+                ],
+                "properties": {
+                  "correctionNote": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 400
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Application returned to pending review"
+          },
+          "400": {
+            "description": "Invalid correction note"
+          },
+          "401": {
+            "description": "Sign in required"
+          },
+          "403": {
+            "description": "Verified applicant account required"
+          },
+          "404": {
+            "description": "Application not owned"
+          },
+          "409": {
+            "description": "Application state conflict"
+          }
+        }
       }
     },
     "/api/v2/supplier-applications/{supplierId}/documents": {
