@@ -142,6 +142,8 @@ class CustomerSession extends ChangeNotifier {
   String? homeAreaId;
   final selectedDeals = <String, Data>{};
   int epoch = 0;
+  ({String productId, String offerId, String quantity, String name, int epoch})?
+      _resumeOffer;
   bool busy = false;
   String? authNotice;
   String? _identityKey;
@@ -164,6 +166,7 @@ class CustomerSession extends ChangeNotifier {
     shoppingNotice = null;
     _restoredShoppingEpoch = null;
     selectedDeals.clear();
+    _resumeOffer = null;
     _notify();
   }
 
@@ -254,6 +257,34 @@ class CustomerSession extends ChangeNotifier {
       busy = false;
       _notify();
     }
+  }
+
+  // Only public catalog identifiers and the user's requested quantity survive
+  // a successful sign-in. Never carry a cart, address, token or private route.
+  Future<void> signInForOffer({
+    required String productId,
+    required String offerId,
+    required String quantity,
+    required String name,
+  }) async {
+    if (signedIn || busy || productId.isEmpty || offerId.isEmpty) return;
+    await signIn();
+    if (!signedIn || _disposed) return;
+    _resumeOffer = (
+      productId: productId,
+      offerId: offerId,
+      quantity: quantity,
+      name: name,
+      epoch: epoch,
+    );
+    _notify();
+  }
+
+  ({String productId, String offerId, String quantity, String name, int epoch})?
+      takeResumeOffer() {
+    final intent = _resumeOffer;
+    _resumeOffer = null;
+    return signedIn && intent?.epoch == epoch ? intent : null;
   }
 
   Future<void> signOut() async {
