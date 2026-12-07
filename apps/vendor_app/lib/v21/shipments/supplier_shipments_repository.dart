@@ -309,6 +309,7 @@ class SupplierShipmentsRepository {
     required SupplierShipment shipment,
     required String otp,
     String? receivedBy,
+    Map<String, String>? acceptedQuantities,
   }) async {
     if (shipment.supplierId != supplierId ||
         shipment.status != SupplierShipmentStatus.outForDelivery ||
@@ -323,16 +324,55 @@ class SupplierShipmentsRepository {
             recipient.runes.any((code) => code < 32 || code == 127))) {
       throw const FormatException('Invalid recipient name');
     }
+    String exact(BigInt value) {
+      final whole = value ~/ BigInt.from(1000);
+      final fraction = (value % BigInt.from(1000)).toString().padLeft(3, '0').replaceFirst(RegExp(r'0+$'), '');
+      return fraction.isEmpty ? '$whole' : '$whole.$fraction';
+    }
+
+    final lines = <Map<String, String>>[];
+    var partial = false;
+    var received = BigInt.zero;
+    if (acceptedQuantities != null) {
+      if (acceptedQuantities.length != shipment.items.length) {
+        throw const FormatException('Enter every accepted quantity');
+      }
+      for (final item in shipment.items) {
+        final amount = catalogScaled(
+            acceptedQuantities[item.orderItemId] ?? '',
+            whole: 15, scale: 3, positive: false);
+        final shipped = catalogScaled(item.quantity, whole: 15, scale: 3);
+        if (amount > shipped || amount < BigInt.zero) {
+          throw const FormatException('Accepted quantity exceeds shipment');
+        }
+        final rejected = shipped - amount;
+        received += amount;
+        partial = partial || rejected > BigInt.zero;
+        lines.add({
+          'orderItemId': item.orderItemId,
+          'deliveredQty': exact(amount),
+          'rejectedQty': exact(rejected)
+        });
+      }
+      if (received == BigInt.zero) {
+        throw const FormatException('Use delivery failure handling for an entirely rejected shipment');
+      }
+    }
+
     final data = (await client.request('POST',
             '${_base(supplierId)}/shipments/${catalogId(shipment.id)}/handover',
             body: {
           'method': 'OTP',
           'otp': otp,
+          if (acceptedQuantities != null) 'lines': lines,
           if (recipient != null && recipient.isNotEmpty) 'receivedBy': recipient
         }))
         .data;
     return SupplierShipmentDecision.parse(data,
-        shipmentId: shipment.id, expected: SupplierShipmentStatus.delivered);
+        shipmentId: shipment.id,
+        expected: partial
+            ? SupplierShipmentStatus.partiallyDelivered
+            : SupplierShipmentStatus.delivered);
   }
 
   Future<SupplierShipmentDecision> cancel({

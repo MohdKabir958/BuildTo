@@ -7,6 +7,7 @@ import '../design/buildto_theme.dart';
 import 'supplier_delivery_models.dart';
 import 'supplier_delivery_repository.dart';
 import 'supplier_availability_view.dart';
+import 'supplier_checkout_requests_view.dart';
 
 /// Admin-authored service areas only. Supplier prices are quoted by the
 /// backend again at checkout; this screen never promises final freight.
@@ -539,6 +540,14 @@ class _SupplierDeliveryViewState extends State<SupplierDeliveryView> {
                             coverage: coverage))),
                 icon: const Icon(Icons.schedule_outlined),
                 label: const Text('Opening hours and delivery estimates')),
+          if (widget.canWrite)
+            OutlinedButton.icon(
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => SupplierCheckoutRequestsView(
+                        repository: widget.repository,
+                        supplierId: widget.supplierId))),
+                icon: const Icon(Icons.local_shipping_outlined),
+                label: const Text('Customer delivery requests')),
           const SizedBox(height: 22),
           const BuildToSectionHeading(
             title: 'Configured service areas',

@@ -60,6 +60,54 @@ class SupplierDeliveryRepository {
     }
   }
 
+  String _checkoutDelivery(String supplierId) =>
+      '/api/v2/suppliers/${catalogId(supplierId)}/checkout-delivery';
+
+  Future<Map<String, dynamic>> checkoutRequests(String supplierId,
+      {String? cursor}) async {
+    final result = await client.get(_checkoutDelivery(supplierId),
+        query: {if (cursor != null) 'cursor': catalogId(cursor)});
+    final data = result.requireObject();
+    final items = catalogList(data['items'], catalogObject,
+        (Map<String, dynamic> row) => catalogId(row['quoteId']),
+        max: 50);
+    return {
+      'items': items,
+      'nextCursor':
+          data['nextCursor'] == null ? null : catalogId(data['nextCursor'])
+    };
+  }
+
+  Future<void> confirmCheckout(String supplierId, String quoteId,
+      DateTime from, DateTime until) async {
+    if (!from.isAfter(DateTime.now()) || !until.isAfter(from)) {
+      throw const FormatException('Choose a future delivery window');
+    }
+    final result = await client.request(
+        'POST', '${_checkoutDelivery(supplierId)}/${catalogId(quoteId)}/confirm',
+        body: {
+          'deliveryFrom': from.toUtc().toIso8601String(),
+          'deliveryUntil': until.toUtc().toIso8601String()
+        });
+    final data = result.requireObject();
+    if (data['supplierId'] != supplierId || data['revokedAt'] != null ||
+        DateTime.tryParse('${data['deliveryFrom']}') != from.toUtc() ||
+        DateTime.tryParse('${data['deliveryUntil']}') != until.toUtc()) {
+      throw const FormatException('Confirmation did not match');
+    }
+    catalogId(data['id']);
+  }
+
+  Future<void> revokeCheckout(String supplierId, String quoteId) async {
+    final result = await client.request(
+        'POST', '${_checkoutDelivery(supplierId)}/${catalogId(quoteId)}/revoke',
+        body: {});
+    final data = result.requireObject();
+    if (data['supplierId'] != supplierId || data['revokedAt'] == null) {
+      throw const FormatException('Revocation was not confirmed');
+    }
+  }
+
   Future<List<SupplierCity>> cities() async {
     final result = await client.get('/api/v2/delivery/cities');
     return deliveryRows(
