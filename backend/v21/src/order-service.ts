@@ -34,6 +34,7 @@ const orderSelect={
  payments:{select:{status:true,provider:true,paymentMethod:true,capturedPaise:true},orderBy:{createdAt:'desc' as const}},
  supplierOrders:{select:{
   id:true,supplierId:true,sourceQuoteId:true,status:true,codRecordedPaise:true,codVerifiedPaise:true,subtotalPaise:true,discountPaise:true,
+  supplier:{select:{displayName:true}},reviews:{select:{status:true},take:1},
   taxPaise:true,deliveryPaise:true,totalPaise:true,freightSnapshot:true,deliveryConfirmationSnapshot:true,
   items:{select:{id:true,listingId:true,skuSnapshot:true,nameSnapshot:true,
    unitCode:true,quantity:true,unitPrice:true,taxablePaise:true,
@@ -61,6 +62,7 @@ function orderDTO(o:any){
   totalPaise:o.totalPaise.toString(),addressSnapshot:o.addressSnapshot,
   suppliers:o.supplierOrders.map((s:any)=>({
    id:s.id,supplierId:s.supplierId,sourceQuoteId:s.sourceQuoteId,status:s.status,
+   supplierName:s.supplier?.displayName??null,reviewStatus:s.reviews?.[0]?.status??null,
    codRecordedPaise:s.codRecordedPaise.toString(),codVerifiedPaise:s.codVerifiedPaise.toString(),
    subtotalPaise:s.subtotalPaise.toString(),discountPaise:s.discountPaise.toString(),
    taxPaise:s.taxPaise.toString(),deliveryPaise:s.deliveryPaise.toString(),freightSnapshot:s.freightSnapshot,deliveryConfirmationSnapshot:s.deliveryConfirmationSnapshot,
