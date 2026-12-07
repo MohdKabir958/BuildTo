@@ -45,7 +45,7 @@ class CustomerFixture {
   final requests = <http.Request>[];
   final bool commissionBlocked;
   int version = 3;
-  bool failCategories = false;
+  bool failCategories = false, failProducts = false;
   bool exactCatalog = true, multipleOffers = false, multipleOptions = false;
   bool availabilitySupported = false, offerCanAdd = true;
   bool featuredSupported = false, bestSellingSupported = false;
@@ -250,6 +250,9 @@ class CustomerFixture {
       }
       data = categories;
     } else if (path == '/api/v2/catalog/products') {
+      if (failProducts) {
+        return http.Response('{"error":{"message":"Product service unavailable"}}', 503);
+      }
       data = {'items': products, 'nextCursor': null};
     } else if (path == '/api/v2/me/catalog/nearby-suppliers') {
       data = {
