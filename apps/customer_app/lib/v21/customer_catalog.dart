@@ -1910,39 +1910,38 @@ class _OfferCardState extends State<OfferCard> {
               ActionButton('Add to cart', () async {
                 if (!s.signedIn) await s.signIn();
                 if (!s.signedIn) return;
-                final selectedQuantity = quantity;
+                var selectedQuantity = quantity;
                 final selectedAddress =
                     s.address == null ? '' : field(s.address!, 'id');
                 final selectedEpoch = s.epoch;
                 final cart = await s.api.cart();
-                if (!context.mounted) return;
+                if (!context.mounted || selectedEpoch != s.epoch) return;
                 final listingId = field(o, 'id');
                 final existing = rows(cart).where(
                   (item) => item['listingId'] == listingId,
                 );
-                if (existing.isNotEmpty) {
-                  final confirm = await showDialog<bool>(
+                final updating = existing.isNotEmpty;
+                if (updating) {
+                  final previousQuantity = field(existing.first, 'quantity');
+                  final unit = field(o, 'unitCode');
+                  final total = await showModalBottomSheet<String>(
                     context: context,
-                    builder: (c) => AlertDialog(
-                      title: const Text('Update cart quantity?'),
-                      content: Text(
-                        'You already have ${field(existing.first, 'quantity')} '
-                        '${field(o, 'unitCode')} in your cart. Change the total '
-                        'to $selectedQuantity?',
-                      ),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(c, false),
-                          child: const Text('Cancel'),
-                        ),
-                        FilledButton(
-                          onPressed: () => Navigator.pop(c, true),
-                          child: const Text('Update quantity'),
-                        ),
-                      ],
-                    ),
+                    showDragHandle: true,
+                    isScrollControlled: true,
+                    builder: (_) => QuantitySheet({
+                      ...o,
+                      'quantity': previousQuantity,
+                      'displayName':
+                          'Currently in cart: $previousQuantity $unit. '
+                              'Enter the new total, not an additional amount.',
+                    }),
                   );
-                  if (confirm != true || !context.mounted) return;
+                  if (total == null ||
+                      !context.mounted ||
+                      selectedEpoch != s.epoch) {
+                    return;
+                  }
+                  selectedQuantity = total;
                 }
                 final current = await _availability(
                   s.api,
@@ -1971,7 +1970,10 @@ class _OfferCardState extends State<OfferCard> {
                   cart['version'] as int,
                 );
                 if (context.mounted) {
-                  notice(context, 'Added to your cart');
+                  notice(
+                    context,
+                    updating ? 'Cart quantity updated' : 'Added to your cart',
+                  );
                   push(context, const CartPage());
                 }
               }, icon: Icons.shopping_bag_outlined),
