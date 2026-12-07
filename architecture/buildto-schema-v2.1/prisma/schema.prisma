@@ -5,6 +5,7 @@
 // Vendor delivery is supplier-managed: no platform rider network.
 generator client {
   provider = "prisma-client-js"
+  output   = "../../generated/buildto-v21"
 }
 
 datasource db {
@@ -1385,6 +1386,7 @@ model ReturnRequest {
   supplierOrderId String        @db.Uuid
   customerId      String        @db.Uuid
   reason          String        @db.VarChar(300)
+  claimKind       String?       @db.VarChar(24)
   status          ReturnStatus  @default(REQUESTED)
   resolutionNote  String?
   createdAt       DateTime      @default(now()) @db.Timestamptz(3)
@@ -1403,6 +1405,8 @@ model ReturnItem {
   returnId          String             @db.Uuid
   supplierOrderItemId String          @db.Uuid
   quantity          Decimal            @db.Decimal(18,3)
+  receivedQuantity  Decimal?           @db.Decimal(18,3)
+  receiptCondition  String?            @db.VarChar(500)
   returnRequest     ReturnRequest      @relation(fields: [returnId], references: [id], onDelete: Restrict)
   orderItem         SupplierOrderItem  @relation(fields: [supplierOrderItemId], references: [id], onDelete: Restrict)
   @@unique([returnId, supplierOrderItemId])

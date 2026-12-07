@@ -383,8 +383,8 @@ const PRE_V11={
 
 const LATEST={...PRE_V11,
  tables:PRE_V11.tables.concat(V11_CATALOG.tables),
- columns:PRE_V11.columns.concat(V11_CATALOG.columns),
- constraints:PRE_V11.constraints.concat(V11_CATALOG.constraints),
+ columns:PRE_V11.columns.concat(V11_CATALOG.columns,['ReturnRequest.claimKind','ReturnItem.receivedQuantity','ReturnItem.receiptCondition']),
+ constraints:PRE_V11.constraints.concat(V11_CATALOG.constraints,['ReturnItem_receipt_quantity_check']),
  indexes:PRE_V11.indexes.concat(V11_CATALOG.indexes),
  triggers:PRE_V11.triggers.concat(V11_CATALOG.triggers)
 };
