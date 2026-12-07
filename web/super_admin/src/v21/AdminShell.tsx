@@ -73,7 +73,7 @@ export function AdminShell({apiBaseUrl,administrator,onSignOut}:Props) {
       <nav aria-label="Admin sections" className="flex-1 overflow-y-auto px-3 py-5">
         {groupNames.map(group=>(
           <div key={group} className="mb-7">
-            <p className="px-3 pb-3 text-[10px] font-bold uppercase tracking-[0.19em] text-slate-400">{group}</p>
+            <p className="px-3 pb-3 text-xs font-bold uppercase tracking-[0.19em] text-slate-400">{group}</p>
             <div className="space-y-1">
               {visibleSections.filter(section=>section.group===group).map(section=>{
                 const Icon=section.icon;
@@ -109,16 +109,16 @@ export function AdminShell({apiBaseUrl,administrator,onSignOut}:Props) {
       {mobileOpen&&<div className="fixed inset-0 z-40 lg:hidden">
         <div className="absolute inset-0 bg-[#10213D]/70" aria-hidden="true" onClick={()=>setMobileOpen(false)}/>
         <div role="dialog" aria-modal="true" aria-label="Mobile navigation" className="absolute inset-y-0 left-0 flex w-[min(85vw,300px)] flex-col bg-[#102B4D] shadow-2xl">
-          <button type="button" className="absolute right-3 top-3 z-10 flex h-9 w-9 items-center justify-center rounded-full text-white hover:bg-white/10" aria-label="Close navigation" onClick={()=>setMobileOpen(false)}><X size={19}/></button>
+          <button type="button" className="absolute right-3 top-3 z-10 flex h-11 w-11 items-center justify-center rounded-full text-white hover:bg-white/10" aria-label="Close navigation" onClick={()=>setMobileOpen(false)}><X size={19}/></button>
           {sidebar}
         </div>
       </div>}
       <div className="min-w-0 flex-1">
-        <header className="sticky top-0 z-20 flex min-h-[84px] items-center justify-between border-b border-slate-200/80 bg-white/95 px-4 shadow-[0_1px_15px_rgba(10,40,76,0.035)] backdrop-blur-xl sm:px-8">
+        <header className="sticky top-0 z-20 flex min-h-[84px] flex-wrap items-center justify-between gap-2 py-2 border-b border-slate-200/80 bg-white/95 px-4 shadow-[0_1px_15px_rgba(10,40,76,0.035)] backdrop-blur-xl sm:px-8">
           <div className="flex items-center gap-4">
             <button type="button" className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 lg:hidden" aria-label="Open navigation" onClick={()=>setMobileOpen(true)}><Menu size={21}/></button>
             <div>
-              <p className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-[#6181ac]">Splyzo / Administration</p>
+              <p className="text-xs font-extrabold uppercase tracking-[0.18em] text-[#36577d]">Splyzo / Administration</p>
               <h1 className="mt-1 text-2xl font-extrabold tracking-[-0.035em] text-[#152f50] sm:text-[27px]">{current.label}</h1>
             </div>
           </div>
@@ -133,7 +133,7 @@ export function AdminShell({apiBaseUrl,administrator,onSignOut}:Props) {
             <p className="text-sm text-slate-500">{current.caption}</p>
             <div className="flex items-center gap-2">
               <span role="status" className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${connection.state==='connected'?'border-emerald-200 bg-emerald-50 text-emerald-800':connection.state==='failed'?'border-rose-200 bg-rose-50 text-rose-700':'border-slate-200 bg-white text-slate-600'}`}>{statusText}</span>
-              {origin&&<button type="button" aria-label="Recheck staging API" onClick={()=>setRefresh(n=>n+1)} className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-slate-950"><RefreshCw size={17}/></button>}
+              {origin&&<button type="button" aria-label="Recheck staging API" onClick={()=>setRefresh(n=>n+1)} className="flex h-11 w-11 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-slate-950"><RefreshCw size={17}/></button>}
             </div>
           </div>
           {active==='overview'
