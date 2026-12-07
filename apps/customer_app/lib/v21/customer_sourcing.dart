@@ -4,13 +4,13 @@ import 'customer_design.dart';
 import 'customer_catalog.dart';
 
 String suggestionStatus(Object? status) => switch (status) {
-  'NEW' => 'Received',
-  'UNDER_REVIEW' => 'Under review',
-  'SOURCED' => 'Product found',
-  'DECLINED' => 'Unable to source',
-  'DUPLICATE' => 'Already reviewed',
-  _ => 'Status unavailable',
-};
+      'NEW' => 'Received',
+      'UNDER_REVIEW' => 'Under review',
+      'SOURCED' => 'Product found',
+      'DECLINED' => 'Unable to source',
+      'DUPLICATE' => 'Already reviewed',
+      _ => 'Status unavailable',
+    };
 
 class SuggestProductPage extends StatefulWidget {
   const SuggestProductPage({super.key, this.search = '', this.categoryId});
@@ -23,8 +23,10 @@ class SuggestProductPage extends StatefulWidget {
 class _SuggestProductPageState extends State<SuggestProductPage> {
   final form = GlobalKey<FormState>();
   late final material = TextEditingController(text: widget.search);
-  final brand = TextEditingController(), size = TextEditingController(),
-      quantity = TextEditingController(), notes = TextEditingController();
+  final brand = TextEditingController(),
+      size = TextEditingController(),
+      quantity = TextEditingController(),
+      notes = TextEditingController();
   String key = requestKey();
   Data? submitted;
   int? submitEpoch;
@@ -56,7 +58,8 @@ class _SuggestProductPageState extends State<SuggestProductPage> {
                 decoration: const InputDecoration(labelText: 'Material name *'),
                 maxLength: 240,
                 validator: (value) => (value ?? '').trim().length < 2
-                    ? 'Enter a material name.' : null,
+                    ? 'Enter a material name.'
+                    : null,
               ),
               for (final entry in [
                 ('Brand (optional)', brand, 160),
@@ -73,28 +76,41 @@ class _SuggestProductPageState extends State<SuggestProductPage> {
                     decoration: InputDecoration(labelText: entry.$1),
                   ),
                 ),
-              const Text('Do not include phone numbers, addresses or private contact details.'),
+              const Text(
+                  'Do not include phone numbers, addresses or private contact details.'),
               const SizedBox(height: 16),
-              ActionButton(submitted == null ? 'Send suggestion' : 'Retry same suggestion', () async {
+              ActionButton(
+                  submitted == null
+                      ? 'Send suggestion'
+                      : 'Retry same suggestion', () async {
                 if (submitEpoch != null && submitEpoch != session.epoch) {
-                  throw const CustomerProblem('Your account changed. Open a new suggestion.');
+                  throw const CustomerProblem(
+                      'Your account changed. Open a new suggestion.');
                 }
                 if (submitted == null) {
                   if (!form.currentState!.validate()) return;
+                  final epoch = session.epoch;
                   if (!await session.api.supports('sourcing.requests')) {
-                    throw const CustomerProblem('Product suggestions are not available on this server yet.');
+                    throw const CustomerProblem(
+                        'Product suggestions are not available on this server yet.');
                   }
-                  if (!mounted) return;
-                  submitEpoch = session.epoch;
+                  if (!mounted || session.epoch != epoch) return;
+                  submitEpoch = epoch;
                   setState(() {
                     submitted = {
-                      if (widget.categoryId != null) 'categoryId': widget.categoryId,
-                      if (widget.search.trim().isNotEmpty) 'searchContext': widget.search.trim(),
+                      if (widget.categoryId != null)
+                        'categoryId': widget.categoryId,
+                      if (widget.search.trim().isNotEmpty)
+                        'searchContext': widget.search.trim(),
                       'materialName': material.text.trim(),
-                      if (brand.text.trim().isNotEmpty) 'brandText': brand.text.trim(),
-                      if (size.text.trim().isNotEmpty) 'sizeText': size.text.trim(),
-                      if (quantity.text.trim().isNotEmpty) 'quantityText': quantity.text.trim(),
-                      if (notes.text.trim().isNotEmpty) 'notes': notes.text.trim(),
+                      if (brand.text.trim().isNotEmpty)
+                        'brandText': brand.text.trim(),
+                      if (size.text.trim().isNotEmpty)
+                        'sizeText': size.text.trim(),
+                      if (quantity.text.trim().isNotEmpty)
+                        'quantityText': quantity.text.trim(),
+                      if (notes.text.trim().isNotEmpty)
+                        'notes': notes.text.trim(),
                     };
                   });
                 }
@@ -106,7 +122,10 @@ class _SuggestProductPageState extends State<SuggestProductPage> {
                 ));
                 if (!context.mounted || submitEpoch != session.epoch) return;
                 final id = field(result, 'id');
-                if (id.isEmpty) throw const CustomerProblem('Could not verify suggestion. Retry the same request.');
+                if (id.isEmpty) {
+                  throw const CustomerProblem(
+                      'Could not verify suggestion. Retry the same request.');
+                }
                 Navigator.of(context).pushReplacement(MaterialPageRoute(
                   builder: (_) => SuggestionDetailPage(id),
                 ));
@@ -152,17 +171,20 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
                 }
               }),
               if (rows(data).isEmpty)
-                const EmptyState('No suggestions yet', 'Your submitted material requests appear here.'),
+                const EmptyState('No suggestions yet',
+                    'Your submitted material requests appear here.'),
               for (final item in rows(data))
                 ListTile(
                   title: Text(field(item, 'materialName')),
                   subtitle: Text(suggestionStatus(item['status'])),
                   trailing: const Icon(Icons.chevron_right),
-                  onTap: () => push(context, SuggestionDetailPage(field(item, 'id'))),
+                  onTap: () =>
+                      push(context, SuggestionDetailPage(field(item, 'id'))),
                 ),
               if (data['nextCursor'] != null)
                 OutlinedButton(
-                  onPressed: () => setState(() => cursor = field(data, 'nextCursor')),
+                  onPressed: () =>
+                      setState(() => cursor = field(data, 'nextCursor')),
                   child: const Text('Earlier suggestions'),
                 ),
               if (cursor != null)
@@ -189,23 +211,30 @@ class SuggestionDetailPage extends StatelessWidget {
       body: SignedIn(
         child: RemotePage<Data>(
           key: ValueKey('${s.epoch}|$id'),
-          load: () async => object(await s.api.call('/api/v2/me/product-suggestions/$id')),
+          load: () async =>
+              object(await s.api.call('/api/v2/me/product-suggestions/$id')),
           builder: (data, reload) => ListView(
             padding: const EdgeInsets.all(20),
             children: [
-              Text(field(data, 'materialName'), style: Theme.of(context).textTheme.headlineSmall),
+              Text(field(data, 'materialName'),
+                  style: Theme.of(context).textTheme.headlineSmall),
               Text(suggestionStatus(data['status'])),
               const SizedBox(height: 12),
               for (final entry in [
-                ('Reference', 'publicNumber'), ('Brand', 'brandText'),
-                ('Size', 'sizeText'), ('Quantity', 'quantityText'),
+                ('Reference', 'publicNumber'),
+                ('Brand', 'brandText'),
+                ('Size', 'sizeText'),
+                ('Quantity', 'quantityText'),
                 ('Notes', 'notes'),
               ])
                 if (field(data, entry.$2).isNotEmpty)
-                  ListTile(title: Text(entry.$1), subtitle: Text(field(data, entry.$2))),
+                  ListTile(
+                      title: Text(entry.$1),
+                      subtitle: Text(field(data, entry.$2))),
               if (data['sourcedProductId'] != null)
                 ActionButton('View material', () async {
-                  final product = await s.api.productDetail(field(data, 'sourcedProductId'));
+                  final product = await s.api
+                      .productDetail(field(data, 'sourcedProductId'));
                   if (context.mounted) push(context, ProductPage(product));
                 }),
               const Section('Updates'),
