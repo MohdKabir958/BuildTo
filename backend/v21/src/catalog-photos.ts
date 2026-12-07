@@ -281,13 +281,19 @@ export async function submitSupplierGalleryPhoto(db:PrismaClient,actorId:string,
  });
 }
 
-export async function supplierPhotoPage(db:PrismaClient,actorId:string,supplierId:string,listingId:string,cursor?:string){
- uuid(listingId,'listingId');if(cursor)uuid(cursor,'cursor');
+export async function supplierPhotoPage(db:PrismaClient,actorId:string,supplierId:string,listingId:string|undefined,cursor?:string,productId?:string){
+ if(Boolean(listingId)===Boolean(productId))throw new ApiError(400,'INVALID_QUERY','Choose a listing or product.');
+ if(listingId)uuid(listingId,'listingId');if(productId)uuid(productId,'productId');if(cursor)uuid(cursor,'cursor');
  return serializable(db,async tx=>{
   await requireSupplierPermission(tx,actorId,supplierId,'CATALOG_WRITE');
-  const listing=await tx.supplierListing.findFirst({where:{id:listingId,supplierId,deletedAt:null},select:{productId:true}});
-  if(!listing)throw missing();
-  const rows=await tx.catalogImage.findMany({where:{uploadedBySupplierId:supplierId,OR:[{proposedProductId:listing.productId},{proposedProductId:null,reviewStatus:'DRAFT'}],...(cursor?{id:{gt:cursor}}:{})},select:meta,orderBy:{id:'asc'},take:51});
-  return {items:rows.slice(0,50).map(row=>({...row,previewUrl:ownPath(supplierId,row.id)})),nextCursor:rows.length>50?rows[49].id:null};
+  const listing=listingId?await tx.supplierListing.findFirst({where:{id:listingId,supplierId,deletedAt:null},select:{productId:true}}):null;
+  const product=productId?await tx.product.findFirst({where:{id:productId,active:true,category:{active:true}},select:{id:true}}):null;
+  const target=listing?.productId??product?.id;
+  if(!target)throw missing();
+  const used=await tx.productGalleryImage.count({where:{productId:target}});
+  const queued=await tx.catalogImage.count({where:{proposedProductId:target,reviewStatus:'DRAFT',galleryEntries:{none:{productId:target}}}});
+  const remainingSlots=Math.max(0,12-used-queued);
+  const rows=await tx.catalogImage.findMany({where:{uploadedBySupplierId:supplierId,OR:[{proposedProductId:target},{proposedProductId:null,reviewStatus:'DRAFT'}],...(cursor?{id:{gt:cursor}}:{})},select:meta,orderBy:{id:'asc'},take:51});
+  return {items:rows.slice(0,50).map(row=>({...row,previewUrl:ownPath(supplierId,row.id)})),nextCursor:rows.length>50?rows[49].id:null,remainingSlots,maxSlots:12};
  });
 }
