@@ -17,7 +17,8 @@ function setup(){
   if(path.endsWith('/support/cases/'+caseId))return {data:{...entry,messages:[]},requestId:'detail'};
   if(path.endsWith('/support/cases'))return {data:[entry],requestId:'case'};
   if(path.endsWith('/returns'))return {data:returns,requestId:'returns'};
-  if(path.endsWith('/reviews'))return {data:reviews,requestId:'reviews'};
+  if(path.endsWith('/reviews?status=PENDING'))return {data:reviews,requestId:'reviews'};
+  if(path.endsWith('/reviews?status=PUBLISHED'))return {data:reviews.map(r=>({...r,status:'PUBLISHED'})),requestId:'published'};
   throw new Error(path);
  });
  const write=vi.fn(async(_method:string,_path:string,_body?:unknown)=>({data:{},requestId:'written'}));
@@ -48,6 +49,15 @@ describe('A11 customer care',()=>{
    decision:'APPROVE',note:'Verified quantity and condition with operations'
   }));
   expect(api.write.mock.calls.every(call=>!String(call[1]).includes('/finance/'))).toBe(true);
+ });
+ it('hides a published review through the authorized moderation endpoint',async()=>{
+  const api=setup();await screen.findByText(/SUP-123/);
+  fireEvent.click(screen.getByRole('tab',{name:/Supplier reviews/}));
+  fireEvent.change(screen.getByLabelText('Review status'),{target:{value:'PUBLISHED'}});
+  await screen.findByRole('button',{name:'Hide review'});
+  fireEvent.click(screen.getByRole('button',{name:'Hide review'}));
+  fireEvent.click(screen.getByRole('button',{name:'Confirm'}));
+  await waitFor(()=>expect(api.write).toHaveBeenCalledWith('POST','/api/v2/admin/reviews/'+reviewId+'/moderate',{decision:'HIDE'}));
  });
  it('publishes pending reviews only through the moderation endpoint',async()=>{
   const api=setup();await screen.findByText(/SUP-123/);
