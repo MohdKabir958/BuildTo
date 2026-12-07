@@ -9,7 +9,7 @@ type Page<T>={items:T[];nextCursor:string|null};
 type Order={supplierOrderId:string;totalPaise:string;platformFeePaise:string;codVerifiedPaise:string;fundingType:string;disputed:boolean;allocatedToActiveSettlement:boolean};
 type Settlement={id:string;settlementKey:string;status:string;payablePaise:string;grossPaise:string;commissionPaise:string;createdAt:string;periodStart:string;periodEnd:string;payoutState:string;approvedById:string|null;lines:{supplierOrderId:string;netPaise:string}[]};
 type SupplierFinance={orders:Order[];settlements:Settlement[];bankingReconciled:false};
-type Receipt={id:string;receiptNumber:string;supplierId:string;supplierOrderId:string;collectedPaise:string;currency:string;status:string;receivedAt:string};
+type Receipt={id:string;receiptNumber:string;supplierId:string;supplierOrderId:string;collectedPaise:string;currency:string;status:string;receivedAt:string;dispute?:{reason:string|null;reviewerId:string|null;recordedAt:string|null}|null};
 type Journal={id:string;referenceKey:string;eventType:string;postedAt:string|null;balanced:boolean;debitPaise:string;creditPaise:string;lines:{lineNumber:number;accountCode:string;currency:string;debitPaise:string;creditPaise:string;memo:string}[]};
 type Action={kind:'approve'|'cancel'|'codVerify'|'codDispute'|'commission';id:string;label:string;reference:string};
 const err=(x:unknown)=>x instanceof V21ApiError?
@@ -30,6 +30,7 @@ export function FinanceOperationsPanel(){
  const [supplierId,setSupplierId]=useState('');
  const [finance,setFinance]=useState<SupplierFinance|null>(null);
  const [receipts,setReceipts]=useState<Receipt[]>([]);
+ const [codStatus,setCodStatus]=useState<'RECORDED'|'DISPUTED'>('RECORDED');
  const [codCursor,setCodCursor]=useState<string|null>(null);
  const [loading,setLoading]=useState(true);
  const [busy,setBusy]=useState(false);
@@ -48,7 +49,7 @@ export function FinanceOperationsPanel(){
   try{
    const [choice,cod]=await Promise.all([
     api.get<Page<Choice>>('/api/v2/admin/finance/suppliers?limit=25',signal),
-    api.get<Page<Receipt>>('/api/v2/admin/finance/cod?limit=25&status=RECORDED',signal)
+    api.get<Page<Receipt>>('/api/v2/admin/finance/cod?limit=25&status='+codStatus,signal)
    ]);
    if(!Array.isArray(choice.data.items)||!Array.isArray(cod.data.items))throw new Error('Invalid finance response');
    if(!signal?.aborted){
@@ -57,7 +58,7 @@ export function FinanceOperationsPanel(){
    }
   }catch(e){if(!signal?.aborted)setError(err(e));}
   finally{if(!signal?.aborted)setLoading(false);}
- },[api]);
+ },[api,codStatus]);
  const loadFinance=useCallback(async(id:string,signal?:AbortSignal)=>{
   if(!id){setFinance(null);return;}
   setError('');
@@ -87,7 +88,7 @@ export function FinanceOperationsPanel(){
  }
  async function moreCod(){
   if(!codCursor||busy)return;setBusy(true);
-  try{const x=await api.get<Page<Receipt>>('/api/v2/admin/finance/cod?limit=25&status=RECORDED&cursor='+encodeURIComponent(codCursor));
+  try{const x=await api.get<Page<Receipt>>('/api/v2/admin/finance/cod?limit=25&status='+codStatus+'&cursor='+encodeURIComponent(codCursor));
    setReceipts(old=>[...old,...x.data.items]);setCodCursor(x.data.nextCursor);
   }catch(e){setError(err(e));}finally{setBusy(false);}
  }
@@ -111,7 +112,7 @@ export function FinanceOperationsPanel(){
   if(c.kind==='codVerify')void save(()=>api.write('POST','/api/v2/admin/finance/cod/'+c.id+'/review',
    {decision:'VERIFY',externalReference:c.reference.trim()}),'Supplier-held COD receipt independently verified and memorandum posted. Platform bank credit NOT established.');
   if(c.kind==='codDispute')void save(()=>api.write('POST','/api/v2/admin/finance/cod/'+c.id+'/review',
-   {decision:'DISPUTE'}),'COD receipt marked disputed; no cash transfer.');
+   {decision:'DISPUTE',reason:c.reference.trim()}),'COD receipt marked disputed; no cash transfer.');
   if(c.kind==='commission')void save(()=>api.write('POST','/api/v2/admin/finance/cod-commissions/'+c.id+'/recognize',{}),
    'Verified supplier-held COD commission receivable recognized, not bank cash.');
  }
@@ -163,11 +164,12 @@ export function FinanceOperationsPanel(){
     </>}
     {tab==='cod'&&<>
      <div className="mt-5 flex items-center gap-2"><Banknote size={18}/><p className="text-sm font-semibold">Recorded, supplier-held COD receipts awaiting independent finance verification</p></div>
+     <label className="mt-3 block text-sm font-bold">Receipt status<select disabled={busy} className={field+' mt-1'} value={codStatus} onChange={e=>{setReceipts([]);setCodCursor(null);setAction(null);setCodStatus(e.target.value as 'RECORDED'|'DISPUTED');}}><option value="RECORDED">Awaiting verification</option><option value="DISPUTED">Disputed — investigation required</option></select></label>
      <div className="mt-3 space-y-3">{receipts.map(c=><article key={c.id} className="flex flex-wrap justify-between gap-3 rounded-xl border p-4">
       <div><b className="text-sm">{c.receiptNumber} · {money(c.collectedPaise)}</b><p className="mt-1 text-xs text-slate-500">Supplier {c.supplierId.slice(0,8)}… · Recorded {new Date(c.receivedAt).toLocaleString()} · {c.status}</p></div>
-      <div className="flex gap-2"><button type="button" onClick={()=>setAction({kind:'codVerify',id:c.id,label:c.receiptNumber,reference:''})} className="rounded-lg border px-3 py-2 text-xs font-semibold">Verify evidence</button>
-       <button type="button" onClick={()=>setAction({kind:'codDispute',id:c.id,label:c.receiptNumber,reference:''})} className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700">Dispute</button></div>
-     </article>)}{receipts.length===0&&<p className="text-sm text-slate-500">No recorded COD receipts in the queue.</p>}</div>
+      {c.status==='DISPUTED'?<div className="min-w-0 basis-full space-y-1 text-sm"><p><b>Reason:</b> {c.dispute?.reason??'No reason recorded (legacy dispute)'}</p><p className="break-all"><b>Review owner:</b> {c.dispute?.reviewerId??'Finance team — assignment required'}</p><p><b>Next action:</b> Finance must reconcile independent receipt and delivery evidence with the supplier. Do not verify again or move funds until an authorized correction workflow is available.</p></div>:<div className="flex flex-wrap gap-2"><button type="button" onClick={()=>setAction({kind:'codVerify',id:c.id,label:c.receiptNumber,reference:''})} className="rounded-lg border px-3 py-2 text-xs font-semibold">Verify evidence</button>
+       <button type="button" onClick={()=>setAction({kind:'codDispute',id:c.id,label:c.receiptNumber,reference:''})} className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700">Dispute</button></div>}
+     </article>)}{receipts.length===0&&<p className="text-sm text-slate-500">No receipts in the selected queue.</p>}</div>
      {codCursor&&<button type="button" onClick={()=>void moreCod()} disabled={busy} className="mt-3 rounded-lg border px-4 py-2 text-sm">Load more receipts</button>}
     </>}
     {tab==='journals'&&<>
@@ -181,9 +183,9 @@ export function FinanceOperationsPanel(){
   </section>
   {action&&<div role="dialog" aria-modal="true" aria-label="Confirm financial review" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4">
    <form onSubmit={confirm} className="w-full max-w-lg rounded-xl bg-white p-6 shadow-xl"><h3 className="text-lg font-black">Confirm financial review</h3><p className="mt-3 text-sm text-slate-700">{action.label} · {action.kind}. A separate authorized finance reviewer is required for independent attestations. This UI does not execute a bank transfer.</p>
-    {(action.kind==='approve'||action.kind==='cancel'||action.kind==='codVerify')&&<label className="mt-4 block text-sm font-bold">{action.kind==='approve'?'External bank statement reference':action.kind==='cancel'?'Audit reason':'Independent COD evidence reference'}
+    {(action.kind==='approve'||action.kind==='cancel'||action.kind==='codVerify'||action.kind==='codDispute')&&<label className="mt-4 block text-sm font-bold">{action.kind==='approve'?'External bank statement reference':action.kind==='cancel'?'Audit reason':action.kind==='codDispute'?'Dispute reason (no personal or bank details)':'Independent COD evidence reference'}
      <input value={action.reference} onChange={e=>setAction({...action,reference:e.target.value})} required minLength={action.kind==='codVerify'?8:12} maxLength={120} className={field+' mt-2'} autoFocus/></label>}
-    <div className="mt-5 flex gap-3"><button type="submit" disabled={busy||((action.kind==='approve'||action.kind==='cancel'||action.kind==='codVerify')&&action.reference.trim().length<(action.kind==='codVerify'?8:12))} className="rounded-lg bg-[#174C86] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Confirm reviewed action</button><button type="button" className="rounded-lg border px-4 py-2 text-sm" onClick={()=>setAction(null)}>Cancel</button></div>
+    <div className="mt-5 flex gap-3"><button type="submit" disabled={busy||((action.kind==='approve'||action.kind==='cancel'||action.kind==='codVerify'||action.kind==='codDispute')&&action.reference.trim().length<(action.kind==='codVerify'?8:12))} className="rounded-lg bg-[#174C86] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Confirm reviewed action</button><button type="button" className="rounded-lg border px-4 py-2 text-sm" onClick={()=>setAction(null)}>Cancel</button></div>
    </form>
   </div>}
  </div>;
