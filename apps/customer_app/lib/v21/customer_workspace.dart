@@ -551,7 +551,7 @@ class WishlistPage extends StatelessWidget {
                             ProductPage({
                               'id': p['productId'],
                               'name': p['productName'],
-                            }),
+                            }, initialOfferId: p['listingId']?.toString()),
                           ),
                         ),
                         TextButton(

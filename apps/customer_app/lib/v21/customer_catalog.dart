@@ -802,6 +802,10 @@ class _NearbySupplierBrowserState extends State<NearbySupplierBrowser> {
             Expanded(
               child: RemotePage<Data>(
                 key: ValueKey('$locationKey|$active|$search|$cursor'),
+                beforeRefresh: () {
+                  cursor = null;
+                  previous.clear();
+                },
                 load: () => api.nearbySuppliers(
                   addressId,
                   category: active,
@@ -1268,8 +1272,9 @@ class _CatalogPageState extends State<CatalogPage> {
 }
 
 class ProductPage extends StatefulWidget {
-  const ProductPage(this.product, {super.key});
+  const ProductPage(this.product, {super.key, this.initialOfferId});
   final Data product;
+  final String? initialOfferId;
 
   @override
   State<ProductPage> createState() => _ProductPageState();
@@ -1312,9 +1317,27 @@ class _ProductPageState extends State<ProductPage> {
                   }
                 }
 
+                Future<Data> initialOffers() async {
+                  final first = await api.productOfferPage(productId);
+                  final wanted = selected['id'] == widget.product['id']
+                      ? widget.initialOfferId
+                      : null;
+                  if (wanted == null) return first;
+                  final items = [...rows(first)];
+                  String? next = first['nextCursor']?.toString();
+                  final seen = <String>{};
+                  while (!items.any((item) => item['id'] == wanted) &&
+                      next != null && seen.add(next)) {
+                    final page = await api.productOfferPage(productId, cursor: next);
+                    items.addAll(rows(page));
+                    next = page['nextCursor']?.toString();
+                  }
+                  return {'items': items, 'nextCursor': next};
+                }
+
                 final results = await Future.wait<Data>([
                   safe(api.productOptions(productId)),
-                  safe(api.productOfferPage(productId)),
+                  safe(initialOffers()),
                 ]);
                 return {
                   'product': detail,
@@ -1329,6 +1352,9 @@ class _ProductPageState extends State<ProductPage> {
                 optionsPage: object(data['options']),
                 offersPage: object(data['offers']),
                 legacy: data['legacy'] == true,
+                initialOfferId: productId == widget.product['id']
+                    ? widget.initialOfferId
+                    : null,
                 onSelect: (value) => setState(() => selected = value),
               ),
             ),
@@ -1429,9 +1455,11 @@ class _ProductDetailBody extends StatefulWidget {
     required this.offersPage,
     required this.legacy,
     required this.onSelect,
+    this.initialOfferId,
   });
   final Data product, optionsPage, offersPage;
   final bool legacy;
+  final String? initialOfferId;
   final ValueChanged<Data> onSelect;
 
   @override
@@ -1450,9 +1478,13 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
   late bool offersFailed = widget.offersPage['failed'] == true;
   late String? optionCursor = widget.optionsPage['nextCursor']?.toString();
   late String? offerCursor = widget.offersPage['nextCursor']?.toString();
-  late String? selectedOffer = offers.length == 1 && offerCursor == null
-      ? field(offers.single, 'id')
-      : null;
+  late String? selectedOffer = widget.initialOfferId != null
+      ? (offers.any((o) => o['id'] == widget.initialOfferId)
+          ? widget.initialOfferId
+          : null)
+      : offers.length == 1 && offerCursor == null
+          ? field(offers.single, 'id')
+          : null;
 
   Future<void> moreOptions() async {
     final api = CustomerScope.of(context).api;
@@ -1589,12 +1621,15 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
           style: TextStyle(color: muted, fontSize: 12),
         ),
         const SizedBox(height: 12),
-        if (offers.isEmpty)
+        if (widget.initialOfferId != null && !offersFailed &&
+            !offers.any((o) => o['id'] == widget.initialOfferId))
+          const Text('Your saved supplier offer is unavailable. Choose another offer explicitly.'),
+        if (offers.isEmpty && !offersFailed)
           const EmptyState(
             'No offers available',
             'Try another size or request a bulk quotation.',
           ),
-        if (offers.length > 1 || offerCursor != null)
+        if (offers.length > 1 || offerCursor != null || selectedOffer == null)
           for (final offer in offers)
             Card(
               child: ListTile(
