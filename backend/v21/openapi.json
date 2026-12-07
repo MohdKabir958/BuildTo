@@ -9981,7 +9981,7 @@
     "/api/v2/admin/finance/refunds/{refundId}/reconcile": {
       "post": {
         "operationId": "reconcileRazorpayRefundReadOnly",
-        "summary": "Razorpay GET refund; exact provider payment/paise/currency verification outside transaction. Pending isn't success, processed posts balanced memo, bank credit unknown.",
+        "summary": "Read-only Razorpay refund reconciliation. Recovery requires original failed and replacement processed on same payment and amount with complete refund history, immutable reference evidence and balanced memo; no refund creation or bank-credit attestation.",
         "security": [
           {
             "clerkBearer": []
@@ -10012,6 +10012,17 @@
                   "providerRefundId": {
                     "type": "string",
                     "pattern": "^rfnd_[A-Za-z0-9]{8,60}$"
+                  },
+                  "reviewNote": {
+                    "type": "string",
+                    "minLength": 12,
+                    "maxLength": 500,
+                    "description": "Required for manual-review recovery; provider investigation evidence, no personal or bank details."
+                  },
+                  "replacementOf": {
+                    "type": "string",
+                    "pattern": "^rfnd_[A-Za-z0-9]{8,60}$",
+                    "description": "Recorded failed refund ID, only for an already processed provider-resolved replacement. Does not create a refund."
                   }
                 }
               }
@@ -10058,6 +10069,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Invalid provider reference or missing investigation note"
           },
           "401": {
             "description": "Identity required"
