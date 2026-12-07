@@ -1398,52 +1398,15 @@ class _ProductPageState extends State<ProductPage> {
             child: RemotePage<Data>(
               key: ValueKey('${scope.epoch}|$productId'),
               load: () async {
-                if (!await api.supports('catalog.exact-product-detail')) {
-                  return {
-                    'product': requestedProduct,
-                    'options': {
-                      'items': [requestedProduct]
-                    },
-                    'offers': {'items': await api.offers(productId)},
-                    'legacy': true,
-                  };
-                }
-                final detail = await api.productDetail(productId);
-                Future<Data> safe(Future<Data> request) async {
-                  try {
-                    return await request;
-                  } catch (_) {
-                    return {'failed': true};
-                  }
-                }
-
-                Future<Data> initialOffers() async {
-                  final first = await api.productOfferPage(productId);
-                  final wanted = selected['id'] == widget.product['id']
-                      ? widget.initialOfferId
-                      : null;
-                  if (wanted == null) return first;
-                  final items = [...rows(first)];
-                  String? next = first['nextCursor']?.toString();
-                  final seen = <String>{};
-                  while (!items.any((item) => item['id'] == wanted) &&
-                      next != null && seen.add(next)) {
-                    final page = await api.productOfferPage(productId, cursor: next);
-                    items.addAll(rows(page));
-                    next = page['nextCursor']?.toString();
-                  }
-                  return {'items': items, 'nextCursor': next};
-                }
-
-                final results = await Future.wait<Data>([
-                  safe(api.productOptions(productId)),
-                  safe(initialOffers()),
-                ]);
+                final legacy =
+                    !await api.supports('catalog.exact-product-detail');
                 return {
-                  'product': detail,
-                  'options': results[0],
-                  'offers': results[1],
-                  'legacy': false,
+                  'product': legacy
+                      ? requestedProduct
+                      : await api.productDetail(productId),
+                  'options': {'items': <Data>[]},
+                  'offers': {'items': <Data>[]},
+                  'legacy': legacy,
                 };
               },
               builder: (data, reload) => _ProductDetailBody(
@@ -1571,58 +1534,113 @@ class _ProductDetailBody extends StatefulWidget {
 }
 
 class _ProductDetailBodyState extends State<_ProductDetailBody> {
-  late List<Data> options = [
-    widget.product,
-    ...rows(widget.optionsPage).where((p) => p['id'] != widget.product['id']),
-  ];
-  late List<Data> offers = rows(widget.offersPage)
-      .where((o) => o['productId'] == widget.product['id'])
-      .toList();
-  late bool optionsFailed = widget.optionsPage['failed'] == true;
-  late bool offersFailed = widget.offersPage['failed'] == true;
-  late String? optionCursor = widget.optionsPage['nextCursor']?.toString();
-  late String? offerCursor = widget.offersPage['nextCursor']?.toString();
-  late String? selectedOffer = widget.initialOfferId != null
-      ? (offers.any((o) => o['id'] == widget.initialOfferId)
-          ? widget.initialOfferId
-          : null)
-      : offers.length == 1 && offerCursor == null
-          ? field(offers.single, 'id')
-          : null;
+  late List<Data> options = [widget.product];
+  final List<Data> offers = [];
+  bool optionsFailed = false, offersFailed = false;
+  bool optionsLoading = false, offersLoading = false, started = false;
+  String? optionCursor, offerCursor, selectedOffer;
 
-  Future<void> moreOptions() async {
-    final api = CustomerScope.of(context).api;
-    final page = await api.productOptions(
-      field(widget.product, 'id'),
-      cursor: optionCursor,
-    );
-    if (!mounted) return;
-    setState(() {
-      for (final option in rows(page)) {
-        if (!options.any((p) => p['id'] == option['id'])) options.add(option);
-      }
-      optionsFailed = false;
-      optionCursor = page['nextCursor']?.toString();
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (started) return;
+    started = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (!widget.legacy) moreOptions();
+      moreOffers();
     });
   }
 
-  Future<void> moreOffers() async {
-    final api = CustomerScope.of(context).api;
-    final page = await api.productOfferPage(
-      field(widget.product, 'id'),
-      cursor: offerCursor,
-    );
-    if (!mounted) return;
+  Future<void> moreOptions() async {
+    if (optionsLoading || widget.legacy) return;
+    final scope = CustomerScope.of(context);
+    final epoch = scope.epoch;
     setState(() {
-      for (final offer in rows(page)) {
-        if (offer['productId'] == widget.product['id'] &&
-            !offers.any((o) => o['id'] == offer['id'])) {
-          offers.add(offer);
-        }
-      }
-      offersFailed = false;
-      offerCursor = page['nextCursor']?.toString();
+      optionsLoading = true;
+      optionsFailed = false;
     });
+    try {
+      final page = await scope.api.productOptions(
+        field(widget.product, 'id'),
+        cursor: optionCursor,
+      );
+      if (!mounted || scope.epoch != epoch) return;
+      setState(() {
+        for (final option in rows(page)) {
+          if (!options.any((p) => p['id'] == option['id'])) {
+            options.add(option);
+          }
+        }
+        optionCursor = page['nextCursor']?.toString();
+      });
+    } catch (_) {
+      if (mounted && scope.epoch == epoch) {
+        setState(() => optionsFailed = true);
+      }
+    } finally {
+      if (mounted && scope.epoch == epoch) {
+        setState(() => optionsLoading = false);
+      }
+    }
+  }
+
+  Future<void> moreOffers() async {
+    if (offersLoading) return;
+    final scope = CustomerScope.of(context);
+    final epoch = scope.epoch;
+    final productId = field(widget.product, 'id');
+    final wanted = widget.initialOfferId;
+    setState(() {
+      offersLoading = true;
+      offersFailed = false;
+    });
+    try {
+      final Data page = widget.legacy
+          ? {'items': await scope.api.offers(productId)}
+          : await scope.api.productOfferPage(productId, cursor: offerCursor);
+      final items = [...rows(page)];
+      var next = page['nextCursor']?.toString();
+      final seen = <String>{};
+      while (wanted != null &&
+          selectedOffer == null &&
+          !items.any((o) => o['id'] == wanted) &&
+          !offers.any((o) => o['id'] == wanted) &&
+          next != null &&
+          seen.add(next)) {
+        final result =
+            await scope.api.productOfferPage(productId, cursor: next);
+        items.addAll(rows(result));
+        next = result['nextCursor']?.toString();
+      }
+      if (!mounted || scope.epoch != epoch) return;
+      setState(() {
+        for (final offer in items) {
+          if (offer['productId'] == widget.product['id'] &&
+              !offers.any((o) => o['id'] == offer['id'])) {
+            offers.add(offer);
+          }
+        }
+        offerCursor = next;
+        if (selectedOffer == null) {
+          if (wanted != null && offers.any((o) => o['id'] == wanted)) {
+            selectedOffer = wanted;
+          } else if (wanted == null &&
+              offers.length == 1 &&
+              offerCursor == null) {
+            selectedOffer = field(offers.single, 'id');
+          }
+        }
+      });
+    } catch (_) {
+      if (mounted && scope.epoch == epoch) {
+        setState(() => offersFailed = true);
+      }
+    } finally {
+      if (mounted && scope.epoch == epoch) {
+        setState(() => offersLoading = false);
+      }
+    }
   }
 
   @override
@@ -1650,6 +1668,7 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
         ),
         if (product['netWeightKg'] != null)
           Text('Weight: ${product['netWeightKg']} kg'),
+        if (optionsLoading) const LinearProgressIndicator(),
         if (optionsFailed)
           ActionButton('Could not load sizes. Try again', moreOptions,
               tonal: true),
@@ -1717,6 +1736,7 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
           ),
         ],
         const Section('Choose a supplier offer'),
+        if (offersLoading) const LinearProgressIndicator(),
         if (offersFailed)
           ActionButton('Could not load offers. Try again', moreOffers,
               tonal: true),
@@ -1725,10 +1745,10 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
           style: TextStyle(color: muted, fontSize: 12),
         ),
         const SizedBox(height: 12),
-        if (widget.initialOfferId != null && !offersFailed &&
+        if (widget.initialOfferId != null && !offersFailed && !offersLoading && started &&
             !offers.any((o) => o['id'] == widget.initialOfferId))
           const Text('Your saved supplier offer is unavailable. Choose another offer explicitly.'),
-        if (offers.isEmpty && !offersFailed)
+        if (offers.isEmpty && !offersFailed && !offersLoading && started)
           const EmptyState(
             'No offers available',
             'Try another size or request a bulk quotation.',
