@@ -46,6 +46,7 @@ class CustomerFixture {
   final bool commissionBlocked;
   int version = 3;
   bool failCategories = false;
+  bool exactCatalog = true, multipleOffers = false, multipleOptions = false;
   List<Data> categories = [
     {'id': id(3), 'name': 'Cement & concrete', 'popularOrder': 2},
     {'id': id(5), 'name': 'Steel & TMT', 'popularOrder': 1},
@@ -140,7 +141,79 @@ class CustomerFixture {
     final path = r.url.path;
     final body =
         r.body.isEmpty ? <String, dynamic>{} : object(jsonDecode(r.body));
-    if (path == '/api/v2/me') {
+    if (path == '/api/v2/system') {
+      data = {
+        'apiVersion': 'v2',
+        'capabilities': [if (exactCatalog) 'catalog.exact-product-detail'],
+      };
+    } else if (path == '/api/v2/catalog/products/${id(2)}' ||
+        path == '/api/v2/catalog/products/${id(22)}') {
+      final small = path.endsWith(id(22));
+      data = {
+        ...products.first,
+        'id': small ? id(22) : id(2),
+        'name': small ? 'UltraTech Cement 25 kg' : products.first['name'],
+        'optionLabel': small ? '25 kg' : '50 kg',
+        'netWeightKg': small ? '25' : '50',
+        'images': [
+          {'id': id(24), 'position': 0},
+          {'id': id(25), 'position': 1},
+        ],
+        'attributeDefinitions': [
+          {'key': 'grade', 'label': 'Cement grade'},
+        ],
+      };
+    } else if (path.endsWith('/options')) {
+      data = {
+        'items': [
+          {...products.first, 'optionLabel': '50 kg'},
+          if (multipleOptions)
+            {
+              ...products.first,
+              'id': id(22),
+              'name': 'UltraTech Cement 25 kg',
+              'optionLabel': '25 kg',
+            },
+        ],
+        'nextCursor': null,
+      };
+    } else if (path.endsWith('/offers')) {
+      final small = path.contains(id(22));
+      data = {
+        'items': [
+          {
+            'id': small ? id(23) : id(12),
+            'supplierId': id(6),
+            'supplierName': 'Shree Shyam Enterprises',
+            'productId': small ? id(22) : id(2),
+            'unitCode': 'BAG',
+            'unitPrice': small ? '210.00' : '390.00',
+            'packSize': '1',
+            'minOrderQty': '10',
+            'stepQty': '5',
+            'maxOrderQty': '1000',
+            'taxInclusive': true,
+            'priceTiers': [],
+          },
+          if (multipleOffers)
+            {
+              'id': id(26),
+              'supplierId': id(14),
+              'supplierName': 'ABC Building Materials',
+              'productId': small ? id(22) : id(2),
+              'unitCode': 'BAG',
+              'unitPrice': small ? '215.00' : '395.00',
+              'packSize': '1',
+              'minOrderQty': '5',
+              'stepQty': '5',
+              'maxOrderQty': '1000',
+              'taxInclusive': true,
+              'priceTiers': [],
+            },
+        ],
+        'nextCursor': null,
+      };
+    } else if (path == '/api/v2/me') {
       data = {'id': id(1), 'displayName': 'Kabir'};
     } else if (path == '/api/v2/catalog/categories') {
       if (failCategories) {

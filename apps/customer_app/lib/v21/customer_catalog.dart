@@ -1250,98 +1250,357 @@ class _CatalogPageState extends State<CatalogPage> {
   }
 }
 
-class ProductPage extends StatelessWidget {
+class ProductPage extends StatefulWidget {
   const ProductPage(this.product, {super.key});
   final Data product;
+
+  @override
+  State<ProductPage> createState() => _ProductPageState();
+}
+
+class _ProductPageState extends State<ProductPage> {
+  late Data selected = widget.product;
+
   @override
   Widget build(BuildContext context) {
-    final s = CustomerScope.of(context);
-    return RemotePage<List<Data>>(
-      title: 'Material details',
-      load: () => s.api.offers(field(product, 'id')),
-      builder: (offers, reload) => ListView(
-        padding: const EdgeInsets.all(22),
-        physics: const AlwaysScrollableScrollPhysics(),
-        children: [
-          ProductPhoto(product, height: 240),
-          const SizedBox(height: 22),
-          Text(
-            field(object(product['category']), 'name').toUpperCase(),
-            style: const TextStyle(
-              color: accent,
-              fontSize: 11,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 1,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            field(product, 'name'),
-            style: Theme.of(context).textTheme.headlineSmall,
-          ),
-          if (product['description'] != null) ...[
-            const SizedBox(height: 12),
-            Text(
-              field(product, 'description'),
-              style: const TextStyle(color: muted),
-            ),
-          ],
-          if (object(product['specification']).isNotEmpty) ...[
-            const Section('Specifications'),
-            Panel(
-              child: Column(
-                children: object(product['specification'])
-                    .entries
-                    .map(
-                      (e) => Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 6),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
-                              child: Text(
-                                label(e.key),
-                                style: const TextStyle(color: muted),
-                              ),
-                            ),
-                            Expanded(
-                              child: Text(
-                                '${e.value}',
-                                textAlign: TextAlign.right,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    )
-                    .toList(),
+    final scope = CustomerScope.of(context);
+    final api = scope.api;
+    final requestedProduct = selected;
+    final productId = field(requestedProduct, 'id');
+    return Scaffold(
+      appBar: AppBar(title: const Text('Material details')),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 760),
+            child: RemotePage<Data>(
+              key: ValueKey('${scope.epoch}|$productId'),
+              load: () async {
+                if (!await api.supports('catalog.exact-product-detail')) {
+                  return {
+                    'product': requestedProduct,
+                    'options': {
+                      'items': [requestedProduct]
+                    },
+                    'offers': {'items': await api.offers(productId)},
+                    'legacy': true,
+                  };
+                }
+                final results = await Future.wait<Data>([
+                  api.productDetail(productId),
+                  api.productOptions(productId),
+                  api.productOfferPage(productId),
+                ]);
+                return {
+                  'product': results[0],
+                  'options': results[1],
+                  'offers': results[2],
+                  'legacy': false,
+                };
+              },
+              builder: (data, reload) => _ProductDetailBody(
+                key: ValueKey(productId),
+                product: object(data['product']),
+                optionsPage: object(data['options']),
+                offersPage: object(data['offers']),
+                legacy: data['legacy'] == true,
+                onSelect: (value) => setState(() => selected = value),
               ),
             ),
-          ],
-          const Section('Choose a supplier offer'),
-          const Text(
-            'Prices and quantities are specific to each supplier. Stock and delivery are confirmed at checkout.',
-            style: TextStyle(color: muted, fontSize: 12),
           ),
-          const SizedBox(height: 16),
-          if (offers.isEmpty)
-            const EmptyState(
-              'No offers available',
-              'Try again later or request a bulk quotation.',
-            ),
-          ...offers.map(
-            (o) => Padding(
-              padding: const EdgeInsets.only(bottom: 14),
-              child: OfferCard(o),
-            ),
+        ),
+      ),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
+          child: OutlinedButton.icon(
+            onPressed: () => push(context, const CartPage()),
+            icon: const Icon(Icons.shopping_cart_outlined),
+            label: const Text('View cart'),
           ),
-          ActionButton(
-            'Request a bulk quote',
-            () async => push(context, NewRfqPage(product: product)),
-            tonal: true,
+        ),
+      ),
+    );
+  }
+}
+
+class ProductGallery extends StatefulWidget {
+  const ProductGallery(this.product, {super.key});
+  final Data product;
+
+  @override
+  State<ProductGallery> createState() => _ProductGalleryState();
+}
+
+class _ProductGalleryState extends State<ProductGallery> {
+  final controller = PageController();
+  int index = 0;
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final images = rows(widget.product['images'])
+        .where((image) => field(image, 'id').isNotEmpty)
+        .toList();
+    if (images.isEmpty) return ProductPhoto(widget.product, height: 220);
+    return Column(
+      children: [
+        SizedBox(
+          height: 220,
+          child: PageView.builder(
+            key: const Key('approved-product-gallery'),
+            controller: controller,
+            itemCount: images.length,
+            onPageChanged: (value) => setState(() => index = value),
+            itemBuilder: (_, i) => ProductPhoto({
+              ...widget.product,
+              'imageUrl': '/api/v2/catalog/images/${images[i]['id']}',
+            }, height: 220),
+          ),
+        ),
+        if (images.length > 1)
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              IconButton(
+                tooltip: 'Previous photo',
+                onPressed: index == 0
+                    ? null
+                    : () => controller.previousPage(
+                          duration: const Duration(milliseconds: 200),
+                          curve: Curves.easeOut,
+                        ),
+                icon: const Icon(Icons.chevron_left_rounded),
+              ),
+              Text('Photo ${index + 1} of ${images.length}'),
+              IconButton(
+                tooltip: 'Next photo',
+                onPressed: index + 1 == images.length
+                    ? null
+                    : () => controller.nextPage(
+                          duration: const Duration(milliseconds: 200),
+                          curve: Curves.easeOut,
+                        ),
+                icon: const Icon(Icons.chevron_right_rounded),
+              ),
+            ],
+          ),
+      ],
+    );
+  }
+}
+
+class _ProductDetailBody extends StatefulWidget {
+  const _ProductDetailBody({
+    super.key,
+    required this.product,
+    required this.optionsPage,
+    required this.offersPage,
+    required this.legacy,
+    required this.onSelect,
+  });
+  final Data product, optionsPage, offersPage;
+  final bool legacy;
+  final ValueChanged<Data> onSelect;
+
+  @override
+  State<_ProductDetailBody> createState() => _ProductDetailBodyState();
+}
+
+class _ProductDetailBodyState extends State<_ProductDetailBody> {
+  late List<Data> options = [
+    widget.product,
+    ...rows(widget.optionsPage).where((p) => p['id'] != widget.product['id']),
+  ];
+  late List<Data> offers = rows(widget.offersPage)
+      .where((o) => o['productId'] == widget.product['id'])
+      .toList();
+  late String? optionCursor = widget.optionsPage['nextCursor']?.toString();
+  late String? offerCursor = widget.offersPage['nextCursor']?.toString();
+  late String? selectedOffer = offers.length == 1 && offerCursor == null
+      ? field(offers.single, 'id')
+      : null;
+
+  Future<void> moreOptions() async {
+    final api = CustomerScope.of(context).api;
+    final page = await api.productOptions(
+      field(widget.product, 'id'),
+      cursor: optionCursor,
+    );
+    if (!mounted) return;
+    setState(() {
+      for (final option in rows(page)) {
+        if (!options.any((p) => p['id'] == option['id'])) options.add(option);
+      }
+      optionCursor = page['nextCursor']?.toString();
+    });
+  }
+
+  Future<void> moreOffers() async {
+    final api = CustomerScope.of(context).api;
+    final page = await api.productOfferPage(
+      field(widget.product, 'id'),
+      cursor: offerCursor,
+    );
+    if (!mounted) return;
+    setState(() {
+      for (final offer in rows(page)) {
+        if (offer['productId'] == widget.product['id'] &&
+            !offers.any((o) => o['id'] == offer['id'])) {
+          offers.add(offer);
+        }
+      }
+      offerCursor = page['nextCursor']?.toString();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final product = widget.product;
+    final spec = object(product['specification']);
+    final definitions = {
+      for (final definition in rows(product['attributeDefinitions']))
+        field(definition, 'key'): definition,
+    };
+    final chosen = offers.where((o) => o['id'] == selectedOffer).toList();
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      physics: const AlwaysScrollableScrollPhysics(),
+      children: [
+        ProductGallery(product),
+        const SizedBox(height: 16),
+        Text(
+          field(object(product['category']), 'name'),
+          style: const TextStyle(color: accent, fontWeight: FontWeight.w700),
+        ),
+        Text(
+          field(product, 'name'),
+          style: Theme.of(context).textTheme.headlineSmall,
+        ),
+        if (product['netWeightKg'] != null)
+          Text('Weight: ${product['netWeightKg']} kg'),
+        if (options.length > 1 || optionCursor != null) ...[
+          const Section('Choose size or type'),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final option in options)
+                ChoiceChip(
+                  key: ValueKey('physical-option-${option['id']}'),
+                  label: Text(
+                    field(option, 'optionLabel', field(option, 'name')),
+                  ),
+                  selected: option['id'] == product['id'],
+                  onSelected: (_) {
+                    if (option['id'] != product['id']) widget.onSelect(option);
+                  },
+                ),
+            ],
+          ),
+          if (optionCursor != null)
+            ActionButton('More sizes or types', moreOptions, tonal: true),
+        ],
+        if (field(product, 'description').isNotEmpty) ...[
+          const Section('About this material'),
+          Text(field(product, 'description')),
+        ],
+        if (spec.isNotEmpty) ...[
+          const Section('Specifications'),
+          Panel(
+            child: Column(
+              children: [
+                for (final entry in spec.entries)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            field(
+                              definitions[entry.key] ?? {},
+                              'label',
+                              label(entry.key),
+                            ),
+                            style: const TextStyle(color: muted),
+                          ),
+                        ),
+                        Expanded(
+                          child: Text(
+                            entry.value is bool
+                                ? (entry.value == true ? 'Yes' : 'No')
+                                : '${entry.value} ${field(definitions[entry.key] ?? {}, 'unitLabel')}'
+                                    .trim(),
+                            textAlign: TextAlign.right,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
           ),
         ],
-      ),
+        const Section('Choose a supplier offer'),
+        const Text(
+          'Each supplier has its own price, pack size and order quantity. Delivery is checked separately.',
+          style: TextStyle(color: muted, fontSize: 12),
+        ),
+        const SizedBox(height: 12),
+        if (offers.isEmpty)
+          const EmptyState(
+            'No offers available',
+            'Try another size or request a bulk quotation.',
+          ),
+        if (offers.length > 1 || offerCursor != null)
+          for (final offer in offers)
+            Card(
+              child: ListTile(
+                key: ValueKey('select-offer-${offer['id']}'),
+                selected: offer['id'] == selectedOffer,
+                leading: Icon(
+                  offer['id'] == selectedOffer
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_off,
+                  color: accent,
+                ),
+                title: Text(field(offer, 'supplierName', 'Supplier')),
+                subtitle: Text(
+                  '${price(offer['unitPrice'])} / ${field(offer, 'unitCode')} · Pack ${field(offer, 'packSize', '1')}',
+                ),
+                onTap: () => setState(() {
+                  selectedOffer = field(offer, 'id');
+                }),
+              ),
+            ),
+        if (offerCursor != null)
+          ActionButton('More suppliers', moreOffers, tonal: true),
+        if (chosen.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          OfferCard(chosen.single, key: ValueKey(selectedOffer)),
+        ],
+        if (widget.legacy)
+          const Padding(
+            padding: EdgeInsets.only(top: 12),
+            child: Text(
+              'More material details may be available after the next update.',
+              style: TextStyle(color: muted, fontSize: 12),
+            ),
+          ),
+        const SizedBox(height: 12),
+        ActionButton(
+          'Request a bulk quote',
+          () async => push(context, NewRfqPage(product: product)),
+          tonal: true,
+        ),
+      ],
     );
   }
 }
