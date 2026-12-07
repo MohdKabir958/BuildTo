@@ -279,12 +279,14 @@ class CustomerFixture {
         );
       }
       version++;
-      if (r.method == 'DELETE') {
-        cartItems.clear();
-      } else {
+      final listingId = path.split('/').last;
+      cartItems =
+          cartItems.where((item) => item['listingId'] != listingId).toList();
+      if (r.method != 'DELETE') {
         cartItems = [
+          ...cartItems,
           {
-            'listingId': id(12),
+            'listingId': listingId,
             'quantity': body['quantity'],
             'displayName': 'UltraTech Cement 50 kg',
             'supplierId': id(6),
