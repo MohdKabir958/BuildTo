@@ -7,6 +7,7 @@ import 'customer_catalog.dart';
 import 'customer_reference_auth.dart';
 import 'customer_orders.dart';
 import 'customer_rfq.dart';
+import 'customer_sourcing.dart';
 export 'customer_rfq.dart';
 
 class ProfilePage extends StatelessWidget {
@@ -92,6 +93,12 @@ class ProfilePage extends StatelessWidget {
                 Icons.request_quote_outlined,
                 'Bulk quotations',
                 const RfqsPage(),
+              ),
+              _tile(
+                c,
+                Icons.lightbulb_outline,
+                'My product suggestions',
+                const SuggestionsPage(),
               ),
               _tile(
                 c,
@@ -646,6 +653,16 @@ class _NotificationsPageState extends State<NotificationsPage> {
                                 },
                           tonal: true,
                         ),
+                        if (field(object(n['payload']), 'sourcingRequestId')
+                            .isNotEmpty)
+                          TextButton(
+                            onPressed: () => push(
+                              c,
+                              SuggestionDetailPage(field(
+                                  object(n['payload']), 'sourcingRequestId')),
+                            ),
+                            child: const Text('View suggestion'),
+                          ),
                         if (object(n['payload'])['orderId'] != null)
                           TextButton(
                             onPressed: () => push(
