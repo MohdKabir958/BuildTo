@@ -287,6 +287,24 @@ test('provider-failed status stays MANUAL_REVIEW with reserved budget, not SUCCE
   'maker',{},key())).status,409);
  assert.equal((await send('post',finance('/refunds/'+created.body.data.id+'/approve'),
   'checker',{})).status,409);
+ const endpoint=finance('/refunds/'+created.body.data.id+'/reconcile');
+ assert.equal((await send('post',endpoint,'checker',{providerRefundId:paymentProvider.id})).status,400);
+ assert.equal((await send('post',endpoint,'conflicted',{providerRefundId:paymentProvider.id,reviewNote:'Provider confirmed investigation status'})).status,403);
+ assert.equal((await send('post',endpoint,'checker',{providerRefundId:'rfnd_other123456789',reviewNote:'Provider confirmed investigation status'})).status,409);
+ const reviewNote='Provider investigated the existing refund reference';
+ const again=await send('post',endpoint,'checker',{providerRefundId:paymentProvider.id,reviewNote});
+ assert.equal(again.status,200,JSON.stringify(again.body));
+ assert.equal(again.body.data.refund.status,'MANUAL_REVIEW');
+ paymentProvider.status='pending';
+ const pending=await send('post',endpoint,'checker',{providerRefundId:paymentProvider.id,reviewNote});
+ assert.equal(pending.status,200,JSON.stringify(pending.body));
+ assert.equal(pending.body.data.refund.status,'PROCESSING');
+ paymentProvider.status='processed';
+ const recovered=await send('post',endpoint,'checker',{providerRefundId:paymentProvider.id});
+ assert.equal(recovered.status,200,JSON.stringify(recovered.body));
+ assert.equal(recovered.body.data.refund.status,'SUCCEEDED');
+ assert.equal(await db.ledgerJournal.count({where:{referenceKey:'refund:processed:'+created.body.data.id}}),1);
+ assert.equal(await db.auditEvent.count({where:{entityType:'RefundRequest',entityId:created.body.data.id,action:'RAZORPAY_REFUND_PENDING'}}),1);
  Object.assign(paymentProvider,old);
 });
 test('database rejects mutation of posted refund, issued GST credit and its original invoice',async()=>{
