@@ -42,6 +42,7 @@ export function CatalogAdminPanel(){
  const [failureDetails,setFailureDetails]=useState<Record<string,string>>({});
  const [failed,setFailed]=useState<string[]>([]);
  const [featureError,setFeatureError]=useState(false);
+ const [catalogDenied,setCatalogDenied]=useState(false);
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
  const [notice,setNotice]=useState('');
@@ -54,13 +55,14 @@ export function CatalogAdminPanel(){
  const [confirm,setConfirm]=useState<{kind:'category'|'product'|'listing';id:string;name:string;active?:boolean;version?:number;decision?:'APPROVE'|'REJECT'}|null>(null);
 
  const load=useCallback(async(signal?:AbortSignal)=>{
-  setLoading(true);setPendingSections(['categories','brands','products','listings','units','system']);setFailed([]);setFailureDetails({});setFeatureError(false);setError('');
+  setLoading(true);setPendingSections(['categories','brands','products','listings','units','system']);setFailed([]);setFailureDetails({});setFeatureError(false);setCatalogDenied(false);setError('');
   setSetupSupported(false);setProductSetupSupported(false);setGallerySupported(false);setOfferModerationSupported(false);setSourcingSupported(false);
   const run=async(kind:string,work:()=>Promise<void>)=>{
    try{await work();}catch(e){if(!signal?.aborted){
     setFailed(old=>[...old,kind,...(kind==='products'?['gallery']:[])]);
     setFailureDetails(old=>({...old,[kind]:err(e),...(kind==='products'?{gallery:err(e)}:{})}));
     if(kind==='system')setFeatureError(true);
+    if(kind==='categories'&&e instanceof V21ApiError&&e.status===403)setCatalogDenied(true);
    }}finally{if(!signal?.aborted)setPendingSections(old=>old.filter(x=>x!==kind));}
   };
   const pageRead=async<T,>(kind:'categories'|'brands'|'products',apply:(items:T[])=>void)=>{
@@ -133,14 +135,14 @@ export function CatalogAdminPanel(){
      <p className="text-sm text-slate-500">Suppliers add their own products. Categories and brands are managed here.</p></div>
    </div><button type="button" disabled={loading||busy} onClick={()=>void load()} className="v21-outline-button disabled:opacity-50"><RefreshCw size={16} className="mr-2 inline"/>Refresh</button></div>
    <div className="mt-5 flex flex-wrap gap-2" role="tablist" aria-label="Catalog modules">
-    {(Object.keys(LABELS) as Tab[]).filter(t=>(t!=='gallery'||gallerySupported)&&(t!=='sourcing'||sourcingSupported)).map(t=><button type="button" key={t} role="tab" aria-selected={tab===t}
+    {(Object.keys(LABELS) as Tab[]).filter(t=>(t!=='gallery'||gallerySupported&&!catalogDenied)&&(t!=='sourcing'||sourcingSupported&&!catalogDenied)).map(t=><button type="button" key={t} role="tab" aria-selected={tab===t}
      className={'rounded-lg px-4 py-2 text-sm font-bold '+(tab===t?'bg-[#174C86] text-white':'border border-slate-200 text-slate-700')}
      onClick={()=>{setTab(t);setConfirm(null);}}>{t==='listings'&&offerModerationSupported?'Supplier offers':LABELS[t]}{t==='listings'&&!offerModerationSupported?' ('+listings.length+')':''}</button>)}
    </div>
    {error&&<p role="alert" className="mt-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
    {notice&&<p role="status" className="mt-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</p>}
    {featureError&&<p role="alert">Could not verify advanced catalog features. Refresh to try again.</p>}
-   {(pendingSections.includes(tab==='gallery'?'products':tab)||tab!=='brands'&&pendingSections.includes('system')||tab==='categories'&&setupSupported&&pendingSections.includes('units'))?<p role="status" className="mt-5 text-sm text-slate-500">Loading selected catalog section…</p>:failed.includes(tab)&&!(tab==='listings'&&offerModerationSupported)||tab==='categories'&&setupSupported&&failed.includes('units')?<p role="alert">{failureDetails[tab]||failureDetails.units||'Could not load this section.'} <button type="button" disabled={loading||busy} className="v21-outline-button" onClick={()=>void load()}>Try again</button></p>:
+   {catalogDenied?<p role="alert">You do not have catalog approval permission.</p>:(pendingSections.includes(tab==='gallery'?'products':tab)||tab!=='brands'&&pendingSections.includes('system')||tab==='categories'&&setupSupported&&pendingSections.includes('units'))?<p role="status" className="mt-5 text-sm text-slate-500">Loading selected catalog section…</p>:failed.includes(tab)&&!(tab==='listings'&&offerModerationSupported)||tab==='categories'&&setupSupported&&failed.includes('units')?<p role="alert">{failureDetails[tab]||failureDetails.units||'Could not load this section.'} <button type="button" disabled={loading||busy} className="v21-outline-button" onClick={()=>void load()}>Try again</button></p>:
    <>
     {(tab==='brands'||(tab==='categories'&&!setupSupported))&&<form onSubmit={create} className="mt-5 flex flex-wrap items-end gap-3 rounded-xl bg-slate-50 p-4">
      <label className="min-w-[180px] flex-1 text-xs font-bold">Name<input className={fieldClass+' mt-1'} value={newName} onChange={e=>setNewName(e.target.value)} required maxLength={240}/></label>
@@ -167,7 +169,7 @@ export function CatalogAdminPanel(){
     {tab!=='sourcing'&&tab!=='gallery'&&tab!=='listings'&&(tab!=='categories'||!setupSupported)&&page[tab]&&<button type="button" onClick={()=>void more(tab)} disabled={busy} className="mt-3 rounded-lg border px-4 py-2 text-sm font-semibold disabled:opacity-50">Load more {tab}</button>}
    </>}
   </section>
-  {tab==='products'&&!pendingSections.includes('products')&&!pendingSections.includes('units')&&!failed.includes('products')&&!failed.includes('units')&&<form onSubmit={conversion} className="v21-surface rounded-[24px] border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+  {tab==='products'&&!catalogDenied&&!pendingSections.includes('products')&&!pendingSections.includes('units')&&!failed.includes('products')&&!failed.includes('units')&&<form onSubmit={conversion} className="v21-surface rounded-[24px] border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
    <div className="flex items-center gap-2"><PackageCheck size={18}/><h3 className="font-bold">Exact product unit conversion</h3></div>
    <p className="mt-2 text-xs text-slate-500">This only converts units for a product that already exists, such as bag to kg.</p>
    <div className="mt-4 grid gap-3 sm:grid-cols-4">
