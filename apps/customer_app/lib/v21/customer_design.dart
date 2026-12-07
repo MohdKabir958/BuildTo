@@ -337,7 +337,9 @@ class RemotePage<T> extends StatefulWidget {
     required this.load,
     required this.builder,
     this.title,
+    this.beforeRefresh,
   });
+  final VoidCallback? beforeRefresh;
   final Future<T> Function() load;
   final Widget Function(T, VoidCallback) builder;
   final String? title;
@@ -385,6 +387,7 @@ class _RemotePageState<T> extends State<RemotePage<T>> {
         if (!s.hasData) return const Center(child: CircularProgressIndicator());
         return RefreshIndicator(
           onRefresh: () async {
+            widget.beforeRefresh?.call();
             reload();
             try {
               await future;
@@ -401,7 +404,10 @@ class _RemotePageState<T> extends State<RemotePage<T>> {
               title: Text(widget.title!),
               actions: [
                 IconButton(
-                  onPressed: reload,
+                  onPressed: () {
+                    widget.beforeRefresh?.call();
+                    reload();
+                  },
                   icon: const Icon(Icons.refresh),
                   tooltip: 'Refresh',
                 ),

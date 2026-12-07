@@ -599,13 +599,16 @@ class _NotificationsPageState extends State<NotificationsPage> {
       appBar: AppBar(title: const Text('Notifications')),
       body: SignedIn(
         child: RemotePage<Data>(
+          beforeRefresh: () => cursor = null,
           load: () async {
+            final requestedCursor = cursor;
             final p = object(
               await s.api.call(
                 '/api/v2/me/notifications',
-                query: {if (cursor != null) 'cursor': cursor!},
+                query: {if (requestedCursor != null) 'cursor': requestedCursor},
               ),
             );
+            if (requestedCursor == null) items.clear();
             for (final i in rows(p)) {
               if (!items.any((x) => x['id'] == i['id'])) items.add(i);
             }
@@ -702,7 +705,8 @@ class SupportPage extends StatelessWidget {
       appBar: AppBar(title: const Text('Help & support')),
       body: SignedIn(
         child: RemotePage<List<Data>>(
-          load: () async => rows(await s.api.call('/api/v2/support/cases')),
+          load: () async => rows(await s.api.call('/api/v2/support/cases',
+              query: {if (orderId != null) 'orderId': orderId!})),
           builder: (list, reload) => ListView(
             padding: const EdgeInsets.all(22),
             children: [

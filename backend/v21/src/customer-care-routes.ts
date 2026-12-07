@@ -52,7 +52,7 @@ export function registerReturnsSupportReviews(app:Express,db:PrismaClient,auth:R
     requestId:res.locals.requestId});
   }catch(e){next(e);}
  });
- app.get('/api/v2/support/cases',auth,go((_req,res)=>customerCases(db,actor(res))));
+ app.get('/api/v2/support/cases',auth,go((req,res)=>customerCases(db,actor(res),req.query.orderId)));
  app.get('/api/v2/support/cases/:caseId',auth,go((req,res)=>
   getSupportCase(db,actor(res),req.params.caseId)));
  app.post('/api/v2/support/cases/:caseId/messages',auth,go((req,res)=>

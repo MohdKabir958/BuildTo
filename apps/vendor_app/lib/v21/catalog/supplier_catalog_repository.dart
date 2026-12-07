@@ -160,10 +160,8 @@ class SupplierCatalogRepository {
     final query = <String, String>{};
     final keyword = search.trim();
     if (keyword.isNotEmpty) {
-      if (keyword.length > 80 ||
-          !RegExp(r'^[a-zA-Z0-9 ._\-/]+$').hasMatch(keyword)) {
-        throw const FormatException(
-            'Search accepts letters, digits, space, dot, dash or slash');
+      if (keyword.length > 80 || RegExp(r'[\x00-\x1f\x7f]').hasMatch(keyword)) {
+        throw const FormatException('Enter a search of up to 80 characters.');
       }
       query['search'] = keyword;
     }

@@ -62,8 +62,9 @@ export async function createSupportCase(db:PrismaClient,userId:string,key:string
  if(!c)throw new ApiError(404,'NOT_FOUND','Support case not found.');
  return {value:summary(c),replayed:result.kind==='replayed'};
 }
-export async function customerCases(db:PrismaClient,userId:string){
- const rows=await db.supportCase.findMany({where:{customerId:userId},
+export async function customerCases(db:PrismaClient,userId:string,order?:unknown){
+ const orderId=order===undefined?undefined:uuid(order);
+ const rows=await db.supportCase.findMany({where:{customerId:userId,...(orderId?{purchaseOrderId:orderId}:{})},
   select:summarySelect,orderBy:{createdAt:'desc'},take:100});
  return rows.map(summary);
 }
@@ -73,9 +74,9 @@ export async function getSupportCase(db:PrismaClient,userId:string,id:string,adm
  const row=await db.supportCase.findFirst({where:{id,...(admin?{}:{customerId:userId})},
   select:{...summarySelect,messages:{
    where:admin?{}:{internal:false},select:messageSelect,
-   orderBy:{createdAt:'asc' as const},take:200}}});
+   orderBy:[{createdAt:'desc' as const},{id:'desc' as const}],take:200}}});
  if(!row)throw new ApiError(404,'NOT_FOUND','Support case not found.');
- return {...summary(row),messages:row.messages.map(message)};
+ return {...summary(row),messages:row.messages.reverse().map(message)};
 }
 export async function postSupportMessage(db:PrismaClient,userId:string,id:string,body:unknown,admin=false){
  uuid(id);

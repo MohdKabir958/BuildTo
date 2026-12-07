@@ -145,7 +145,13 @@ export async function publicProducts(db:PrismaClient,params:ProductQuery){
   const products=await tx.product.findMany({where:{...visibleProductWhere(ids),
    ...(params.brandId?{brandId:params.brandId}:{}),
    ...(params.supplierId?{listings:{some:discoveredListing(now,params.supplierId)}}:{}),
-   ...(search?{name:{contains:search,mode:'insensitive' as const}}:{}),
+   ...(search?{AND:[{OR:[
+    {name:{contains:search,mode:'insensitive' as const}},
+    {code:{contains:search,mode:'insensitive' as const}},
+    {optionLabel:{contains:search,mode:'insensitive' as const}},
+    {optionKey:{contains:search,mode:'insensitive' as const}},
+    {brand:{name:{contains:search,mode:'insensitive' as const}}}
+   ]}]}:{}),
    ...(params.cursor?{id:{gt:params.cursor}}:{})},
    select:productSelect(now,params.supplierId),orderBy:{id:'asc'},take:26});
   const page=products.slice(0,25),counts=await optionCounts(tx,page,ids,now,params.supplierId);
