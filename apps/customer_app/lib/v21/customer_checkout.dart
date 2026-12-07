@@ -912,6 +912,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
                                 field(quote ?? {}, 'id') != id) {
                               return;
                             }
+                            if (!context.mounted) return;
                             if (field(fresh, 'id') == id &&
                                 field(fresh, 'placedOrderId').isNotEmpty) {
                               Navigator.of(context).pushReplacement(

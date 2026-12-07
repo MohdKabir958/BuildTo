@@ -78,19 +78,20 @@ class SupplierDeliveryRepository {
     };
   }
 
-  Future<void> confirmCheckout(String supplierId, String quoteId,
-      DateTime from, DateTime until) async {
+  Future<void> confirmCheckout(
+      String supplierId, String quoteId, DateTime from, DateTime until) async {
     if (!from.isAfter(DateTime.now()) || !until.isAfter(from)) {
       throw const FormatException('Choose a future delivery window');
     }
-    final result = await client.request(
-        'POST', '${_checkoutDelivery(supplierId)}/${catalogId(quoteId)}/confirm',
+    final result = await client.request('POST',
+        '${_checkoutDelivery(supplierId)}/${catalogId(quoteId)}/confirm',
         body: {
           'deliveryFrom': from.toUtc().toIso8601String(),
           'deliveryUntil': until.toUtc().toIso8601String()
         });
     final data = result.requireObject();
-    if (data['supplierId'] != supplierId || data['revokedAt'] != null ||
+    if (data['supplierId'] != supplierId ||
+        data['revokedAt'] != null ||
         DateTime.tryParse('${data['deliveryFrom']}') != from.toUtc() ||
         DateTime.tryParse('${data['deliveryUntil']}') != until.toUtc()) {
       throw const FormatException('Confirmation did not match');

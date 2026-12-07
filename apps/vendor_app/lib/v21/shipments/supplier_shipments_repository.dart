@@ -326,7 +326,10 @@ class SupplierShipmentsRepository {
     }
     String exact(BigInt value) {
       final whole = value ~/ BigInt.from(1000);
-      final fraction = (value % BigInt.from(1000)).toString().padLeft(3, '0').replaceFirst(RegExp(r'0+$'), '');
+      final fraction = (value % BigInt.from(1000))
+          .toString()
+          .padLeft(3, '0')
+          .replaceFirst(RegExp(r'0+$'), '');
       return fraction.isEmpty ? '$whole' : '$whole.$fraction';
     }
 
@@ -338,8 +341,7 @@ class SupplierShipmentsRepository {
         throw const FormatException('Enter every accepted quantity');
       }
       for (final item in shipment.items) {
-        final amount = catalogScaled(
-            acceptedQuantities[item.orderItemId] ?? '',
+        final amount = catalogScaled(acceptedQuantities[item.orderItemId] ?? '',
             whole: 15, scale: 3, positive: false);
         final shipped = catalogScaled(item.quantity, whole: 15, scale: 3);
         if (amount > shipped || amount < BigInt.zero) {
@@ -355,7 +357,8 @@ class SupplierShipmentsRepository {
         });
       }
       if (received == BigInt.zero) {
-        throw const FormatException('Use delivery failure handling for an entirely rejected shipment');
+        throw const FormatException(
+            'Use delivery failure handling for an entirely rejected shipment');
       }
     }
 

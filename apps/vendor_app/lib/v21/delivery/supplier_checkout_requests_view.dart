@@ -50,8 +50,10 @@ class _SupplierCheckoutRequestsViewState
   }
 
   Future<DateTime?> pick(DateTime? start) async {
-    final today = DateTime.now().toUtc().add(const Duration(hours: 5, minutes: 30));
-    final initial = start?.toUtc().add(const Duration(hours: 5, minutes: 30)) ?? today;
+    final today =
+        DateTime.now().toUtc().add(const Duration(hours: 5, minutes: 30));
+    final initial =
+        start?.toUtc().add(const Duration(hours: 5, minutes: 30)) ?? today;
     final day = await showDatePicker(
         context: context,
         initialDate: initial,
@@ -109,7 +111,8 @@ class _SupplierCheckoutRequestsViewState
                           child: const Text('Confirm delivery'))
                     ]));
         if (!mounted || yes != true) return;
-        await widget.repository.confirmCheckout(widget.supplierId, id, from, until);
+        await widget.repository
+            .confirmCheckout(widget.supplierId, id, from, until);
       }
       if (mounted) await reload();
     } catch (_) {
@@ -126,14 +129,12 @@ class _SupplierCheckoutRequestsViewState
 
   @override
   Widget build(BuildContext context) => Scaffold(
-      appBar: AppBar(
-          title: const Text('Customer delivery requests'),
-          actions: [
-            IconButton(
-                tooltip: 'Refresh requests',
-                onPressed: busy ? null : () => reload(reset: true),
-                icon: const Icon(Icons.refresh))
-          ]),
+      appBar: AppBar(title: const Text('Customer delivery requests'), actions: [
+        IconButton(
+            tooltip: 'Refresh requests',
+            onPressed: busy ? null : () => reload(reset: true),
+            icon: const Icon(Icons.refresh))
+      ]),
       body: SafeArea(
           child: FutureBuilder<Map<String, dynamic>>(
               future: request,
@@ -145,7 +146,8 @@ class _SupplierCheckoutRequestsViewState
                   return Center(
                       child: TextButton(
                           onPressed: busy ? null : () => reload(reset: true),
-                          child: const Text('Could not load requests. Try again.')));
+                          child: const Text(
+                              'Could not load requests. Try again.')));
                 }
                 final page = snapshot.data!;
                 final items = page['items'] as List<Map<String, dynamic>>;
@@ -153,22 +155,25 @@ class _SupplierCheckoutRequestsViewState
                   const Text(
                       'Confirm a delivery window so the customer can place the order. Times are in IST.'),
                   if (items.isEmpty) const Text('No open delivery requests.'),
-                  for (final row in items)
-                    _requestCard(row),
+                  for (final row in items) _requestCard(row),
                   if (previous.isNotEmpty)
                     OutlinedButton(
-                        onPressed: busy ? null : () {
-                          cursor = previous.removeLast();
-                          reload();
-                        },
+                        onPressed: busy
+                            ? null
+                            : () {
+                                cursor = previous.removeLast();
+                                reload();
+                              },
                         child: const Text('Previous page')),
                   if (page['nextCursor'] != null)
                     OutlinedButton(
-                        onPressed: busy ? null : () {
-                          previous.add(cursor);
-                          cursor = page['nextCursor'] as String;
-                          reload();
-                        },
+                        onPressed: busy
+                            ? null
+                            : () {
+                                previous.add(cursor);
+                                cursor = page['nextCursor'] as String;
+                                reload();
+                              },
                         child: const Text('More requests'))
                 ]);
               })));
@@ -177,9 +182,8 @@ class _SupplierCheckoutRequestsViewState
     final id = catalogId(row['quoteId']);
     final location = catalogObject(row['location']);
     final expires = DateTime.tryParse('${row['expiresAt']}');
-    final confirmation = row['confirmation'] == null
-        ? null
-        : catalogObject(row['confirmation']);
+    final confirmation =
+        row['confirmation'] == null ? null : catalogObject(row['confirmation']);
     final revoked = confirmation?['revokedAt'] != null;
     final active = expires != null && expires.isAfter(DateTime.now());
     final from = DateTime.tryParse('${confirmation?['deliveryFrom']}');
@@ -188,31 +192,35 @@ class _SupplierCheckoutRequestsViewState
     return Card(
         child: Padding(
             padding: const EdgeInsets.all(16),
-            child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text([location['locality'], location['city'], location['postalCode']]
-                      .whereType<String>().join(', '),
-                      style: Theme.of(context).textTheme.titleMedium),
-                  if (expires != null)
-                    Text('Quote expires: ${dateLabel(expires)}'),
-                  for (final raw in lines)
-                    Builder(builder: (_) {
-                      final item = catalogObject(raw);
-                      return Text('${item['name']} — ${item['quantity']} ${item['unitCode']}');
-                    }),
-                  if (revoked)
-                    const Text('Withdrawn. Customer needs a new quote.')
-                  else if (confirmation != null && from != null && until != null)
-                    Text('Confirmed: ${dateLabel(from)} – ${dateLabel(until)}'),
-                  if (confirmation == null)
-                    FilledButton(
-                        onPressed: busy || !active ? null : () => act(id),
-                        child: const Text('Choose delivery window'))
-                  else if (!revoked)
-                    OutlinedButton(
-                        onPressed: busy || !active ? null : () => act(id, revoke: true),
-                        child: const Text('Withdraw confirmation'))
-                ])));
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(
+                  [
+                    location['locality'],
+                    location['city'],
+                    location['postalCode']
+                  ].whereType<String>().join(', '),
+                  style: Theme.of(context).textTheme.titleMedium),
+              if (expires != null) Text('Quote expires: ${dateLabel(expires)}'),
+              for (final raw in lines)
+                Builder(builder: (_) {
+                  final item = catalogObject(raw);
+                  return Text(
+                      '${item['name']} — ${item['quantity']} ${item['unitCode']}');
+                }),
+              if (revoked)
+                const Text('Withdrawn. Customer needs a new quote.')
+              else if (confirmation != null && from != null && until != null)
+                Text('Confirmed: ${dateLabel(from)} – ${dateLabel(until)}'),
+              if (confirmation == null)
+                FilledButton(
+                    onPressed: busy || !active ? null : () => act(id),
+                    child: const Text('Choose delivery window'))
+              else if (!revoked)
+                OutlinedButton(
+                    onPressed:
+                        busy || !active ? null : () => act(id, revoke: true),
+                    child: const Text('Withdraw confirmation'))
+            ])));
   }
 }

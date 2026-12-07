@@ -549,10 +549,12 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                             NearbySupplierCard(supplier),
                         HomeFeedSection(
                             key: ValueKey('featured-$_feedRevision'),
-                            kind: 'featured', title: 'Featured Products'),
+                            kind: 'featured',
+                            title: 'Featured Products'),
                         HomeFeedSection(
                             key: ValueKey('deals-$_feedRevision'),
-                            kind: 'deals', title: 'Deal of the Day'),
+                            kind: 'deals',
+                            title: 'Deal of the Day'),
                         HomeFeedSection(
                             key: ValueKey('best-selling-$_feedRevision'),
                             kind: 'best-selling',

@@ -365,14 +365,17 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                     decoration: const InputDecoration(
                         labelText: 'Received by (optional)')),
                 const SizedBox(height: 12),
-                const Text('Enter the quantity actually accepted for each material. The remaining shipped quantity is recorded as rejected.'),
+                const Text(
+                    'Enter the quantity actually accepted for each material. The remaining shipped quantity is recorded as rejected.'),
                 for (final item in shipment.items)
                   TextField(
                       controller: accepted[item.orderItemId],
                       enabled: !busy && !uncertain,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
                       decoration: InputDecoration(
-                          labelText: 'Accepted: ${widget.order.items.firstWhere((line) => line.id == item.orderItemId).name} (shipped ${item.quantity})')),
+                          labelText:
+                              'Accepted: ${widget.order.items.firstWhere((line) => line.id == item.orderItemId).name} (shipped ${item.quantity})')),
                 if (notice != null)
                   Text(notice!,
                       style: const TextStyle(color: BuildToPalette.danger)),
@@ -396,8 +399,8 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                             shipment: shipment,
                             otp: code.text.trim(),
                             receivedBy: recipient.text,
-                            acceptedQuantities: accepted.map(
-                                (id, controller) => MapEntry(id, controller.text.trim())),
+                            acceptedQuantities: accepted.map((id, controller) =>
+                                MapEntry(id, controller.text.trim())),
                           );
                           if (dialog.mounted) Navigator.pop(dialog, true);
                         } catch (e) {

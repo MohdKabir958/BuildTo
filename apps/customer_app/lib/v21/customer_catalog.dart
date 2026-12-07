@@ -2088,7 +2088,8 @@ class _SimilarMaterialsState extends State<SimilarMaterials> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Section('Similar materials'),
-              const Text('Prices and delivery are checked for your address when you choose an offer.'),
+              const Text(
+                  'Prices and delivery are checked for your address when you choose an offer.'),
               ProductGrid(
                   products: products, empty: 'No more similar materials.'),
               if (previous.isNotEmpty)

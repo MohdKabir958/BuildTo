@@ -125,7 +125,8 @@ class _SuggestProductPageState extends State<SuggestProductPage> {
                 } on CustomerProblem catch (problem) {
                   // Only a definite validation rejection permits a new payload.
                   // Keep the same key and body for ambiguous network outcomes.
-                  if (mounted && submitEpoch == session.epoch &&
+                  if (mounted &&
+                      submitEpoch == session.epoch &&
                       [400, 422].contains(problem.status)) {
                     setState(() {
                       submitted = null;
