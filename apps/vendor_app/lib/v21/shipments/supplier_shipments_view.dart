@@ -171,7 +171,7 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                     initialValue: chosenWarehouse,
                     isExpanded: true,
                     decoration: const InputDecoration(
-                        labelText: 'Active dispatch warehouse'),
+                        labelText: 'Warehouse to ship from'),
                     items: available
                         .map((w) => DropdownMenuItem(
                               value: w.id,
@@ -213,7 +213,7 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                             decoration: InputDecoration(
                               labelText: 'Quantity to ship (${line.unitCode})',
                               helperText:
-                                  'May not exceed unallocated committed warehouse stock',
+                                  'Cannot exceed reserved stock not already assigned to a shipment',
                             ),
                           ),
                       ])),
@@ -236,8 +236,8 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                   const SizedBox(height: 10),
                   BuildToPrimaryButton(
                     label: uncertain
-                        ? 'Refresh to reconcile shipment'
-                        : 'Create server-validated shipment',
+                        ? 'Refresh to check shipment status'
+                        : 'Create shipment',
                     busy: busy,
                     onPressed: busy || uncertain || selected.isEmpty
                         ? null
