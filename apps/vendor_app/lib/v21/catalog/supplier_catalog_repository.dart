@@ -228,7 +228,7 @@ class SupplierCatalogRepository {
         capabilities.contains('catalog.supplier-photo-review');
   }
 
-  Future<({List<SupplierPhotoSubmission> items, String? nextCursor})> photoPage(
+  Future<({List<SupplierPhotoSubmission> items, String? nextCursor, int? remainingSlots})> photoPage(
       CatalogListing listing,
       {String? cursor}) async {
     final result = await client.get(
@@ -254,7 +254,25 @@ class SupplierCatalogRepository {
     if (next != null && next == cursor) {
       throw const FormatException('Repeated photo cursor');
     }
-    return (items: items, nextCursor: next == null ? null : catalogId(next));
+    return (items: items, nextCursor: next == null ? null : catalogId(next), remainingSlots: _remainingSlots(data));
+  }
+
+  int? _remainingSlots(Map<String, dynamic> data) {
+    final value = data['remainingSlots'];
+    if (value == null) return null;
+    if (value is! int || value < 0 || value > 12) {
+      throw const FormatException('Invalid gallery capacity');
+    }
+    return value;
+  }
+
+  Future<int?> photoCapacity(String supplierId, String productId) async {
+    if (!await supportsPhotoReview()) return null;
+    final response = await client.get(
+      '${_photos(supplierId)}/page',
+      query: {'productId': catalogId(productId)},
+    );
+    return _remainingSlots(response.requireObject());
   }
 
   Future<Uint8List> photoPreview(String supplierId, String imageId) async {
