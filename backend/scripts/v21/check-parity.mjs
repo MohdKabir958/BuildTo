@@ -43,5 +43,5 @@ const applied = read('prisma/v21/migrations/20261103_buildto_v21_initial/migrati
 if (migration!==applied) throw new Error('V2.1 migration SQL differs from reviewed source contract.');
 const models=[...canonical.matchAll(/^model\s+\w+\s*\{/gm)].length;
 const enums=[...canonical.matchAll(/^enum\s+\w+\s*\{/gm)].length;
-if(models!==85 || enums!==35)throw new Error('V2.1 model/enum count has unexpectedly changed.');
-console.log('PASS: canonical V2.1 schema, immutable migration composition, 85 models, 35 enums.');
+if(models!==86 || enums!==35)throw new Error('V2.1 model/enum count has unexpectedly changed.');
+console.log('PASS: canonical V2.1 schema, immutable migration composition, 86 models, 35 enums.');
