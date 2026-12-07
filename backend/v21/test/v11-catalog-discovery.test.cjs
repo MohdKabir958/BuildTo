@@ -64,6 +64,17 @@ test('product detail counts physical options separately from sellers and never a
  const similar=await api.get(path+'/products/'+f.a.id+'/similar');assert.equal(similar.status,200);assert(similar.body.data.items.some(x=>x.id===f.similar.id));assert(!similar.body.data.items.some(x=>x.id===f.b.id));
  const brand=await api.get(path+'/products?brandId='+f.brand.id);assert.equal(brand.status,200);assert(brand.body.data.items.every(x=>x.brand.id===f.brand.id));
 });
+test('S03 search by physical weight, combined name, visible code and Unicode',async()=>{
+ for(const [term,expected,excluded] of [['10 kg',f.a.id,f.b.id],['AAC 15kg',f.b.id,f.a.id],[f.a.code,f.a.id,f.b.id]]){
+  const response=await api.get(path+'/products').query({categoryId:f.root.id,search:term});
+  assert.equal(response.status,200,JSON.stringify(response.body));
+  assert(response.body.data.items.some(x=>x.id===expected));
+  assert(!response.body.data.items.some(x=>x.id===excluded));
+ }
+ const response=await api.get(path+'/products').query({categoryId:f.root.id,search:'సిమెంట్'});
+ assert.equal(response.status,200,JSON.stringify(response.body));
+ assert.deepEqual(response.body.data.items,[]);
+});
 test('incompatible pack bases require explicit offer choice instead of an artificial minimum',async()=>{
  const another=await listing(f.s1,f.a,f.unit,'30','2');await stock(f.s1,another,'20');
  const r=await api.get(path+'/products/'+f.a.id);assert.equal(r.status,200);assert.equal(r.body.data.fromPrice,null);assert.equal(r.body.data.fromListingId,null);assert.equal(r.body.data.priceStatus,'CHOOSE_OFFER');assert.equal(r.body.data.optionCount,2);
