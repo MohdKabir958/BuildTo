@@ -33,24 +33,46 @@ export function SupportAdminPanel(){
  const [pending,setPending]=useState<Pending|null>(null);
  const [responseText,setResponseText]=useState('');
  const [internal,setInternal]=useState(false);
+ const [queueLoading,setQueueLoading]=useState<Record<Tab,boolean>>({cases:true,returns:true,reviews:true});
+ const [queueErrors,setQueueErrors]=useState<Partial<Record<Tab,string>>>({});
+ const [caseCursor,setCaseCursor]=useState<string|null>(null);
+ const [paging,setPaging]=useState(false);
  const load=useCallback(async(signal?:AbortSignal)=>{
-  setLoading(true);setError('');
-  try{
-   const [a,b,c]=await Promise.allSettled([
-    api.get<Case[]>('/api/v2/admin/support/cases',signal),
-    api.get<Return[]>('/api/v2/admin/returns',signal),
-    api.get<Review[]>('/api/v2/admin/reviews?status='+reviewStatus,signal)
-   ]);
-   if(!signal?.aborted){
-    const failures:string[]=[];
-    if(a.status==='fulfilled'&&Array.isArray(a.value.data))setCases(a.value.data);else{setCases([]);failures.push('Support cases');}
-    if(b.status==='fulfilled'&&Array.isArray(b.value.data))setReturns(b.value.data);else{setReturns([]);failures.push('Return claims');}
-    if(c.status==='fulfilled'&&Array.isArray(c.value.data))setReviews(c.value.data);else{setReviews([]);failures.push('Supplier reviews');}
-    if(failures.length)setError(failures.join(', ')+' could not load. Refresh to retry.');
-   }
-  }catch(e){if(!signal?.aborted)setError(show(e));}
-  finally{if(!signal?.aborted)setLoading(false);}
+  setLoading(true);setError('');setQueueErrors({});setQueueLoading({cases:true,returns:true,reviews:true});
+  const run=async(kind:Tab,work:()=>Promise<void>)=>{
+   try{await work();}catch(e){if(!signal?.aborted)setQueueErrors(old=>({...old,[kind]:show(e)}));}
+   finally{if(!signal?.aborted)setQueueLoading(old=>({...old,[kind]:false}));}
+  };
+  await Promise.all([
+   run('cases',async()=>{
+    const response=await api.get<Case[]|{items:Case[];nextCursor:string|null}>('/api/v2/admin/support/cases?page=true',signal);
+    const data=response.data, items=Array.isArray(data)?data:data.items;
+    if(!Array.isArray(items))throw new Error('Invalid case queue');
+    if(!signal?.aborted){setCases(items);setCaseCursor(Array.isArray(data)?null:data.nextCursor);}
+   }),
+   run('returns',async()=>{
+    const response=await api.get<Return[]>('/api/v2/admin/returns',signal);
+    if(!Array.isArray(response.data))throw new Error('Invalid return queue');
+    if(!signal?.aborted)setReturns(response.data);
+   }),
+   run('reviews',async()=>{
+    const response=await api.get<Review[]>('/api/v2/admin/reviews?status='+reviewStatus,signal);
+    if(!Array.isArray(response.data))throw new Error('Invalid review queue');
+    if(!signal?.aborted)setReviews(response.data);
+   })
+  ]);
+  if(!signal?.aborted)setLoading(false);
  },[api,reviewStatus]);
+ async function moreCases(){
+  if(!caseCursor||paging||loading||busy)return;
+  setPaging(true);setError('');
+  try{
+   const response=await api.get<{items:Case[];nextCursor:string|null}>('/api/v2/admin/support/cases?page=true&cursor='+encodeURIComponent(caseCursor));
+   if(!Array.isArray(response.data.items))throw new Error('Invalid case page');
+   setCases(old=>[...old,...response.data.items.filter(c=>!old.some(x=>x.id===c.id))]);
+   setCaseCursor(response.data.nextCursor);
+  }catch(e){setError(show(e));}finally{setPaging(false);}
+ }
  const loadDetail=useCallback(async(id:string,signal?:AbortSignal)=>{
   try{
    const response=await api.get<CaseDetail>('/api/v2/admin/support/cases/'+encodeURIComponent(id),signal);
@@ -98,17 +120,17 @@ export function SupportAdminPanel(){
  return <div className="space-y-5">
   <div className="v21-surface rounded-[24px] border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
    <div className="flex flex-wrap justify-between gap-3"><div className="flex items-center gap-3"><Headphones size={23} className="text-[#174C86]"/><div><h2 className="text-xl font-extrabold tracking-tight text-[#173251]">Customer care and trust</h2>
-    <p className="text-sm text-slate-500">Support cases, return decisions and independent supplier review moderation.</p></div></div><button disabled={loading} type="button" onClick={()=>void load()} className="rounded-lg border px-4 py-2 text-sm font-bold disabled:opacity-50"><RefreshCw size={16} className="mr-1 inline"/>Refresh</button></div>
+    <p className="text-sm text-slate-500">Support cases, return decisions and independent supplier review moderation.</p></div></div><button disabled={loading||paging||busy} type="button" onClick={()=>void load()} className="rounded-lg border px-4 py-2 text-sm font-bold disabled:opacity-50"><RefreshCw size={16} className="mr-1 inline"/>Refresh</button></div>
    <div role="tablist" aria-label="Support queues" className="mt-5 flex flex-wrap gap-2">
     {(['cases','returns','reviews'] as const).map(t=><button type="button" role="tab" key={t} aria-selected={tab===t} onClick={()=>{setTab(t);setPending(null);setError('');}} className={'rounded-lg px-4 py-2 text-sm font-bold '+(tab===t?'bg-[#174C86] text-white':'border')}>{t==='cases'?'Support cases':t==='returns'?'Return claims':'Supplier reviews'} ({t==='cases'?cases.length:t==='returns'?returns.length:reviews.length})</button>)}
    </div>
    {error&&<p role="alert" className="mt-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
    {notice&&<p role="status" className="mt-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</p>}
-   {loading?<p role="status" className="mt-5 text-sm">Loading support queues…</p>:<>
+   {queueLoading[tab]?<p role="status" className="mt-5 text-sm">Loading selected queue…</p>:queueErrors[tab]?<p role="alert" className="mt-5 text-sm">{queueErrors[tab]} <button type="button" disabled={loading||paging} onClick={()=>void load()} className="underline">Retry</button></p>:<>
     {tab==='cases'&&<div className="mt-4 space-y-3">{cases.map(c=><article key={c.id} className="rounded-xl border border-slate-200 p-4"><div className="flex flex-wrap justify-between gap-2">
      <div><b className="text-sm">{c.publicNumber} · {c.subject}</b><p className="mt-1 text-xs text-slate-500">{c.priority} · {c.status} · {asDate(c.createdAt)}</p></div>
      <button type="button" className="rounded-lg border px-3 py-2 text-xs font-bold" disabled={busy} onClick={()=>selectCase(c.id)}>Open conversation</button>
-    </div></article>)}{cases.length===0&&<p className="py-5 text-sm text-slate-500">No open support cases.</p>}</div>}
+    </div></article>)}{cases.length===0&&<p className="py-5 text-sm text-slate-500">No open support cases.</p>}{caseCursor&&<button type="button" disabled={paging||loading||busy} className="v21-outline-button" onClick={()=>void moreCases()}>Load more support cases</button>}</div>}
     {tab==='returns'&&<div className="mt-4 space-y-3">{returns.map(r=><article key={r.id} className="rounded-xl border border-slate-200 p-4">
      <div className="flex flex-wrap justify-between gap-3"><div><b className="text-sm">Return {r.id.slice(0,8)}… · {r.status}</b><p className="mt-2 text-sm">{r.reason}</p><p className="mt-1 text-xs text-slate-500">Units: {r.items.map(i=>i.quantity).join(', ')} · {r.financialStatus}</p></div>
       <div className="flex flex-wrap gap-2">{['REQUESTED','UNDER_REVIEW'].includes(r.status)&&(['REVIEW','APPROVE','REJECT'] as const).map(decision=><button key={decision} type="button" className="rounded-lg border px-3 py-2 text-xs font-bold" onClick={()=>setPending({kind:'returns',id:r.id,decision,note:''})}>{decision}</button>)}</div>
@@ -119,7 +141,7 @@ export function SupportAdminPanel(){
      <div className="mt-3 flex flex-wrap gap-2">{(r.status==='PUBLISHED'?['HIDE']:['PUBLISH','REJECT']).map(decision=><button type="button" key={decision} onClick={()=>setPending({kind:'reviews',id:r.id,decision,note:''})} className="rounded-lg border px-3 py-2 text-xs font-bold">{decision==='PUBLISH'?'Publish review':decision==='HIDE'?'Hide review':'Reject review'}</button>)}</div>
     </article>)}{reviews.length===0&&<p className="py-5 text-sm text-slate-500">No reviews in this status.</p>}</div>}
    </>}
-   <p className="mt-4 text-xs text-slate-500">These existing queues show up to 100 entries each. Queue totals displayed here are visible-item counts, not platform-wide totals.</p>
+   <p className="mt-4 text-xs text-slate-500">Support cases load in pages of 100. Returns and reviews show up to 100 entries. Counts refer to loaded records, not platform-wide totals.</p>
   </div>
   {detailId&&tab==='cases'&&<section aria-label="Support conversation" className="v21-surface rounded-[24px] border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
    <div className="flex justify-between gap-2"><h3 className="font-extrabold">{detail?.publicNumber||'Loading conversation…'}</h3><button type="button" className="text-sm font-bold text-[#174C86]" disabled={busy} onClick={()=>selectCase('')}>Close</button></div>
