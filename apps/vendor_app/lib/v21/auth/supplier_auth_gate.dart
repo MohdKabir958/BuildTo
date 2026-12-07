@@ -10,6 +10,7 @@ import 'supplier_auth_controller.dart';
 import 'supplier_clerk_port.dart';
 import 'supplier_release_policy.dart';
 import '../onboarding/supplier_onboarding_flow.dart';
+import '../onboarding/supplier_registration_wizard.dart';
 
 /// Opt-in staging experience. Android's official native Clerk UI authenticates,
 /// but only /me and /suppliers/:id/access can unlock a supplier workspace.
@@ -27,6 +28,8 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
   String? _setupFailure;
   bool _ownsController = false;
   bool _applicationsOpen = false;
+  SupplierRegistrationProgress _registrationProgress =
+      SupplierRegistrationProgress();
   GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   String? _navigationScope;
   String? _navigationSession;
@@ -43,6 +46,7 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
       // Replacing only the home widget would leave private overlays visible.
       _navigatorKey = GlobalKey<NavigatorState>();
       if (_navigationSession != controller.sessionKey) {
+        _registrationProgress = SupplierRegistrationProgress();
         _applicationsOpen = false;
       }
       _navigationSession = controller.sessionKey;
@@ -151,12 +155,14 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
                       key: ValueKey(controller.sessionKey),
                       controller: controller,
                       api: controller.applications,
+                      registrationProgress: _registrationProgress,
                       leaveWhenApproved: _returnHomeOnApproval,
                       onApproved: _departAfterApproval,
                       onClose: () => setState(() {
                         _applicationsOpen = false;
                         _returnHomeOnApproval = false;
                         _approvalDepartureStarted = false;
+                        _registrationProgress.clear();
                       }),
                     );
                   }

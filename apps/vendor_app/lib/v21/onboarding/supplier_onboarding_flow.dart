@@ -18,11 +18,13 @@ class SupplierOnboardingFlow extends StatefulWidget {
     required this.onClose,
     this.leaveWhenApproved = false,
     this.onApproved,
+    this.registrationProgress,
   });
   final SupplierAuthController controller;
   final SupplierApplicationsApi api;
   final VoidCallback onClose;
   final bool leaveWhenApproved;
+  final SupplierRegistrationProgress? registrationProgress;
 
   /// Returns true when a one-time access check has started. The registration
   /// screen should not paint again while that check is in flight.
@@ -231,10 +233,15 @@ class _SupplierOnboardingFlowState extends State<SupplierOnboardingFlow> {
                           if (showWizard)
                             SupplierRegistrationWizard(
                               email: widget.controller.signedInEmail,
-                              cancel: () => setState(() => showWizard = false),
+                              progress: widget.registrationProgress,
+                              cancel: () => setState(() {
+                                widget.registrationProgress?.clear();
+                                showWizard = false;
+                              }),
                               submit: widget.api.submit,
                               completed: (submitted) {
                                 if (!mounted) return;
+                                widget.registrationProgress?.clear();
                                 setState(() => selectedId = submitted.id);
                                 load(openId: submitted.id);
                               },

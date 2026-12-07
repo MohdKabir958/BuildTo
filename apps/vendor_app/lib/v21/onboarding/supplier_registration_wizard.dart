@@ -3,6 +3,18 @@ import '../design/buildto_components.dart';
 import '../design/buildto_theme.dart';
 import 'supplier_application_models.dart';
 
+class SupplierRegistrationProgress {
+  final fields = <String, String>{};
+  int step = 0;
+  SupplierGstRegistration gst = SupplierGstRegistration.regular;
+
+  void clear() {
+    fields.clear();
+    step = 0;
+    gst = SupplierGstRegistration.regular;
+  }
+}
+
 /// Four-step supplier application with the same navy, amber and card language
 /// as the approved Splyzo customer design reference.
 class SupplierRegistrationWizard extends StatefulWidget {
@@ -12,8 +24,10 @@ class SupplierRegistrationWizard extends StatefulWidget {
     required this.submit,
     required this.cancel,
     required this.completed,
+    this.progress,
   });
   final String? email;
+  final SupplierRegistrationProgress? progress;
   final Future<SupplierApplicationSummary> Function(SupplierRegistrationDraft)
       submit;
   final ValueChanged<SupplierApplicationSummary> completed;
@@ -40,6 +54,32 @@ class _SupplierRegistrationWizardState
   int step = 0;
   bool busy = false;
   String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    final progress = widget.progress;
+    if (progress == null) return;
+    step = progress.step;
+    gst = progress.gst;
+    final fields = {
+      'legalName': legalName,
+      'displayName': displayName,
+      'phone': phone,
+      'gstin': gstin,
+      'line1': line1,
+      'line2': line2,
+      'city': city,
+      'state': state,
+      'pinCode': pinCode,
+    };
+    for (final entry in fields.entries) {
+      entry.value.text = progress.fields[entry.key] ?? '';
+      entry.value.addListener(() {
+        progress.fields[entry.key] = entry.value.text;
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -119,6 +159,7 @@ class _SupplierRegistrationWizardState
       }
       setState(() {
         step++;
+        widget.progress?.step = step;
         error = null;
       });
       return;
@@ -233,7 +274,10 @@ class _SupplierRegistrationWizardState
                           ? null
                           : (value) {
                               if (value != null) {
-                                setState(() => gst = value);
+                                setState(() {
+                                  gst = value;
+                                  widget.progress?.gst = value;
+                                });
                               }
                             },
                     ),
@@ -317,6 +361,7 @@ class _SupplierRegistrationWizardState
                       } else {
                         setState(() {
                           step--;
+                          widget.progress?.step = step;
                           error = null;
                         });
                       }
