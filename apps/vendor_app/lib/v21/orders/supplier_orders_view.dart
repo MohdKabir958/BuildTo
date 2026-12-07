@@ -113,7 +113,7 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
         builder: (dialog) => AlertDialog(
           title: const Text('Accept supplier order?'),
           content: const Text(
-              'Splyzo will verify the captured payment or selected COD and all committed warehouse stock. This action confirms supplier fulfillment.'),
+              'Splyzo will check payment or cash-on-delivery eligibility and reserved stock before confirming this order.'),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(dialog, false),
@@ -400,10 +400,10 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
                                   deciding || order.canRejectUnpaid == false
                                       ? null
                                       : () => unawaited(reject(order)),
-                              child: const Text('Refuse unpaid only')),
+                              child: const Text('Reject unpaid order')),
                         ]),
                       if (!widget.canFulfill)
-                        const Text('Read-only supplier role.',
+                        const Text('You can view orders, but cannot make changes.',
                             style: TextStyle(color: BuildToPalette.muted)),
                       if (widget.onOpenShipments != null &&
                           (order.status.fulfillmentInProgress ||
