@@ -240,6 +240,10 @@ class CustomerApi {
           onUnauthorized?.call();
         }
         final code = field(error, 'code');
+        final paymentRequest = RegExp(
+          r'^/api/v2/orders/[^/]+/(payments|cod)(/|$)',
+        ).hasMatch(path);
+        final accountRequest = path == '/api/v2/me';
         const messages = {
           'CART_VERSION_CONFLICT':
               'Your cart changed on another device. Refresh and review it.',
@@ -252,6 +256,10 @@ class CustomerApi {
           'INVALID_SEARCH':
               'Use letters, numbers, spaces or a hyphen to search.',
         };
+        if (paymentRequest || accountRequest) {
+          // Keep the response code for diagnostics, never raw provider text.
+          debugPrint('Customer service error: HTTP ${res.statusCode}');
+        }
         throw CustomerProblem(
           messages[code] ??
               (res.statusCode == 401
@@ -264,11 +272,15 @@ class CustomerApi {
                               ? 'Too many requests. Please wait and retry.'
                               : res.statusCode >= 500
                                   ? 'The service is temporarily unavailable. Please retry.'
-                                  : field(
-                                      error,
-                                      'message',
-                                      'Please check the details and try again.',
-                                    )),
+                                  : paymentRequest
+                                      ? 'Payment not confirmed yet. Check your order status before trying again.'
+                                      : accountRequest
+                                          ? 'Your account could not be verified. Please sign in again.'
+                                          : field(
+                                              error,
+                                              'message',
+                                              'Please check the details and try again.',
+                                            )),
           status: res.statusCode,
           code: code,
         );
