@@ -97,7 +97,10 @@ test('customer return is strictly owned, validates decimal quantities and media,
  assert.equal((await send('post',returns(),'customer',{
   ...bad,evidenceMediaIds:[st.foreignMedia.id]
  },key())).status,404);
- const requestBody={...bad,evidenceMediaIds:[st.media.id]};
+ const standard=await send('post',returns(),'customer',{...bad,claimKind:'STANDARD'},key());
+ assert.equal(standard.status,409);
+ assert.equal(standard.body.error.code,'STANDARD_RETURN_NOT_ALLOWED');
+ const requestBody={...bad,claimKind:'DAMAGED_OR_WRONG',evidenceMediaIds:[st.media.id]};
  const k=key();
  const first=await send('post',returns(),'customer',requestBody,k);
  assert.equal(first.status,201,JSON.stringify(first.body));
@@ -152,12 +155,19 @@ test('independent review can approve; supplier can acknowledge receipt but never
   'viewer',{})).status,403);
  assert.equal((await send('post',sup()+'/returns/'+st.returnId+'/receive',
   'outsider',{})).status,404);
- const delivered=await send('post',sup()+'/returns/'+st.returnId+'/receive',
-  'supplierStaff',{});
+ const receiveUrl=sup()+'/returns/'+st.returnId+'/receive';
+ assert.equal((await send('post',receiveUrl,'supplierStaff',{})).status,400);
+ const receipt=qty=>({lines:[{orderItemId:st.line.id,receivedQuantity:qty,condition:'Damaged packaging'}]});
+ const none=await send('post',receiveUrl,'supplierStaff',receipt('0'));
+ assert.equal(none.body.data.status,'APPROVED');
+ const partial=await send('post',receiveUrl,'supplierStaff',receipt('1'));
+ assert.equal(partial.body.data.status,'IN_TRANSIT');
+ assert.equal((await send('post',receiveUrl,'supplierStaff',receipt('3'))).status,409);
+ assert.equal((await send('post',receiveUrl,'supplierStaff',receipt('0'))).status,409);
+ const delivered=await send('post',receiveUrl,'supplierStaff',receipt('2'));
  assert.equal(delivered.status,200,JSON.stringify(delivered.body));
  assert.equal(delivered.body.data.status,'RECEIVED');
- const repeat=await send('post',sup()+'/returns/'+st.returnId+'/receive',
-  'supplierStaff',{});
+ const repeat=await send('post',receiveUrl,'supplierStaff',receipt('2'));
  assert.equal(repeat.status,200);assert.equal(repeat.body.data.replayed,true);
  assert.equal((await db.returnRequest.findUniqueOrThrow({where:{id:st.returnId}})).status,'RECEIVED');
  assert.equal((await db.refundRequest.count({where:{purchaseOrderId:st.order.id}})),0);

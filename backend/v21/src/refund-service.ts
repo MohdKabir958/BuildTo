@@ -60,7 +60,7 @@ export type RefundEvidence={
 /** Complete physical return + legal GST note + one verified parent Razorpay capture. */
 export async function refundEvidence(tx:Tx,returnId:string):Promise<RefundEvidence>{
  const r=await tx.returnRequest.findUnique({where:{id:returnId},select:{
-  id:true,status:true,customerId:true,
+  id:true,status:true,customerId:true,items:{select:{quantity:true,receivedQuantity:true,receiptCondition:true}},
   supplierOrder:{select:{supplierId:true,purchaseOrderId:true,status:true,
    totalPaise:true,
    settlementLines:{where:{settlement:{status:{not:'CANCELLED'}}},select:{id:true}},
@@ -73,7 +73,7 @@ export async function refundEvidence(tx:Tx,returnId:string):Promise<RefundEviden
    totalPaise:true,taxablePaise:true,taxPaise:true,sourceInvoice:{select:{
     id:true,kind:true,status:true,totalPaise:true}}}}
  }});
- if(!r||r.status!=='RECEIVED'||!r.creditNote||
+ if(!r||r.status!=='RECEIVED'||!r.items.length||r.items.some(i=>!i.receivedQuantity?.eq(i.quantity)||!i.receiptCondition)||!r.creditNote||
    r.supplierOrder.status!=='DELIVERED'||r.creditNote.kind!=='CREDIT_NOTE'||
    r.creditNote.status!=='ISSUED'||!r.creditNote.sourceInvoice||
    r.creditNote.sourceInvoice.kind!=='TAX_INVOICE'||

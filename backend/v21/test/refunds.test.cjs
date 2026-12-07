@@ -95,7 +95,7 @@ async function orderWithReturn({received=true,returnedQty=2,method='RAZORPAY'}={
   supplierOrderId:child.id,customerId:u.customer.id,
   reason:'Full material return after delivery verification',
   status:received?'RECEIVED':'REQUESTED',
-  items:{create:{supplierOrderItemId:item.id,quantity:Dec(returnedQty)}}
+  items:{create:{supplierOrderItemId:item.id,quantity:Dec(returnedQty),...(received?{receivedQuantity:Dec(returnedQty),receiptCondition:'Verified physical receipt'}:{})}}
  }});
  if(received)await db.auditEvent.create({data:{
   entityType:'ReturnRequest',entityId:ret.id,action:'SUPPLIER_RETURN_PHYSICALLY_RECEIVED',

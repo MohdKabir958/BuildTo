@@ -889,6 +889,7 @@ class _ReturnEditorState extends State<ReturnEditor> {
   final selected = <String>{};
   final key = requestKey();
   final evidence = <Data>[];
+  String claimKind = 'STANDARD';
   @override
   void initState() {
     super.initState();
@@ -918,6 +919,15 @@ class _ReturnEditorState extends State<ReturnEditor> {
         children: [
           const Text(
             'Select the materials and quantities you want reviewed. Eligibility is checked against delivered quantities.',
+          ),
+          DropdownButtonFormField<String>(
+            initialValue: claimKind,
+            decoration: const InputDecoration(labelText: 'Reason for return'),
+            items: const [
+              DropdownMenuItem(value: 'STANDARD', child: Text('Standard return')),
+              DropdownMenuItem(value: 'DAMAGED_OR_WRONG', child: Text('Damaged or incorrect materials')),
+            ],
+            onChanged: (value) => setState(() => claimKind = value ?? 'STANDARD'),
           ),
           const SizedBox(height: 20),
           ...rows(widget.supplier['items']).map(
@@ -1050,6 +1060,7 @@ class _ReturnEditorState extends State<ReturnEditor> {
               key: key,
               body: {
                 'supplierOrderId': widget.supplier['id'],
+                'claimKind': claimKind,
                 'evidenceMediaIds': evidence.map((e) => e['id']).toList(),
                 'reason': reason.text.trim(),
                 'items': selected
