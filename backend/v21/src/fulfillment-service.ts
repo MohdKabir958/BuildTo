@@ -19,7 +19,7 @@ const shipSelect={
  handoverMethod:true,otpVerifiedAt:true,exceptionApprovedAt:true,
  items:{select:{id:true,supplierOrderItemId:true,quantity:true,deliveredQty:true,rejectedQty:true},
   orderBy:{supplierOrderItemId:'asc' as const}},
- events:{select:{fromStatus:true,toStatus:true,createdAt:true},orderBy:{createdAt:'asc' as const},take:100}
+ events:{select:{fromStatus:true,toStatus:true,createdAt:true,detail:true},orderBy:{createdAt:'asc' as const},take:100}
 } as const;
 function dto(s:any){
  return {id:s.id,shipmentNumber:s.shipmentNumber,supplierOrderId:s.supplierOrderId,
@@ -34,7 +34,8 @@ function dto(s:any){
    quantity:x.quantity.toString(),deliveredQty:x.deliveredQty.toString(),
    rejectedQty:x.rejectedQty.toString()})),
   events:s.events.map((x:any)=>({fromStatus:x.fromStatus,toStatus:x.toStatus,
-   at:x.createdAt.toISOString()}))};
+   at:x.createdAt.toISOString(),
+   rejectedLines:Array.isArray(x.detail?.rejectedLines)?x.detail.rejectedLines:[]}))};
 }
 function record(value:unknown,keys:string[]){
  if(!value||typeof value!=='object'||Array.isArray(value)||
@@ -360,7 +361,8 @@ export async function issueCustomerHandoverOtp(db:PrismaClient,customerId:string
   return {shipmentId,otp,expiresAt:expiresAt.toISOString()};
  });
 }
-type HandoverLine={orderItemId:string;deliveredQty:Prisma.Decimal;rejectedQty:Prisma.Decimal};
+const rejectionReasons=['DAMAGED','WRONG_MATERIAL','SHORT_DELIVERY','CUSTOMER_REFUSED','OTHER'] as const;
+type HandoverLine={orderItemId:string;deliveredQty:Prisma.Decimal;rejectedQty:Prisma.Decimal;rejectionReason:string|null};
 function handoverLines(value:unknown):HandoverLine[]|null{
  if(value===undefined)return null; // backward-compatible full delivery
  if(!Array.isArray(value)||!value.length||value.length>40)
@@ -372,12 +374,16 @@ function handoverLines(value:unknown):HandoverLine[]|null{
   return new Prisma.Decimal(value);
  };
  return value.map(raw=>{
-  const row=record(raw,['orderItemId','deliveredQty','rejectedQty']);
+  const row=record(raw,['orderItemId','deliveredQty','rejectedQty','rejectionReason']);
   const orderItemId=uuid(row.orderItemId,'orderItemId');
   if(seen.has(orderItemId))
    throw new ApiError(400,'DUPLICATE_SHIPMENT_LINE','Handover lines must be unique.');
   seen.add(orderItemId);
-  return {orderItemId,deliveredQty:number(row.deliveredQty),rejectedQty:number(row.rejectedQty)};
+  const deliveredQty=number(row.deliveredQty),rejectedQty=number(row.rejectedQty);
+  const reason=row.rejectionReason;
+  if(rejectedQty.gt(0)&&!rejectionReasons.includes(reason as typeof rejectionReasons[number]))throw new ApiError(400,'REJECTION_REASON_REQUIRED','Choose a reason for every rejected material quantity.');
+  if(rejectedQty.eq(0)&&reason!==undefined&&reason!==null)throw new ApiError(400,'INVALID_REJECTION_REASON','Fully accepted lines cannot have a rejection reason.');
+  return {orderItemId,deliveredQty,rejectedQty,rejectionReason:rejectedQty.gt(0)?reason as string:null};
  }).sort((a,b)=>a.orderItemId.localeCompare(b.orderItemId));
 }
 async function fullyDelivered(tx:Tx,order:Awaited<ReturnType<typeof source>>,
@@ -416,7 +422,8 @@ async function fullyDelivered(tx:Tx,order:Awaited<ReturnType<typeof source>>,
  }});
  await shipmentEvent(tx,shipmentId,ship.status,target,actor,{
   method,kind:target==='DELIVERED'?'COMPLETE_SHIPMENT_HANDOVER':'PARTIAL_SHIPMENT_HANDOVER',
-  deliveredQty:delivered.toString(),rejectedQty:rejected.toString()
+  deliveredQty:delivered.toString(),rejectedQty:rejected.toString(),
+  rejectedLines:(submitted??[]).filter(l=>l.rejectedQty.gt(0)).map(l=>({orderItemId:l.orderItemId,rejectedQty:l.rejectedQty.toString(),reason:l.rejectionReason}))
  });
  // Accepted quantities on partial shipments count toward final fulfillment.
  const lines=await tx.supplierOrderItem.findMany({where:{supplierOrderId:order.id},
