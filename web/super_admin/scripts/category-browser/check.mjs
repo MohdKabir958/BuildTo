@@ -273,4 +273,19 @@ try{
  await page.reload();await page.getByRole('tab',{name:'Return policies',exact:true}).click();await visible(page.getByRole('button',{name:'Revoke policy'}));await action('Revoke policy');await action('Confirm policy review');await notice('Return policy reviewed.');
  await page.screenshot({path:out+'/19-return-policy.png',fullPage:true});console.log('PASS independent return policy review, persisted version and revocation; best selling clean empty address state.');
  }
+ // U06: exercise the actual catalog form at narrow width and 200% root text.
+ await page.setViewportSize({width:320,height:760});
+ await page.goto(url);
+ await visible(page.getByRole('tab',{name:'Categories',exact:true}));
+ await page.evaluate(()=>{document.documentElement.style.fontSize='200%';});
+ const tabs=page.getByRole('tab',{name:'Categories',exact:true});
+ const bounds=await tabs.boundingBox();assert(bounds&&bounds.height>=44,'Category tab must remain a usable target');
+ if(!legacy)await action('New category');
+ const nameField=page.getByLabel('Name',{exact:true});
+ await visible(nameField);await nameField.fill('Accessibility fixture');
+ const box=await nameField.boundingBox();assert(box&&box.height>=44,'Name field touch target');
+ assert(box.x>=0&&box.x+box.width<=321,'Name input must fit viewport');
+ assert.equal(await nameField.inputValue(),'Accessibility fixture');
+ await page.screenshot({path:out+'/20-narrow-large-text.png',fullPage:true});
+ console.log('PASS U06 Admin narrow viewport, enlarged text and editable category controls.');
 }catch(e){await page.screenshot({path:out+'/failure.png',fullPage:true}).catch(()=>{});throw e;}finally{await browser.close();}
