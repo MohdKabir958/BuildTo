@@ -12,10 +12,11 @@ const reviewId='33333333-3333-4333-a333-333333333333';
 const entry={id:caseId,publicNumber:'SUP-123',orderId:null,subject:'Wrong cement bag',priority:'NORMAL',status:'OPEN',createdAt:'2026-11-04T10:00:00Z',resolvedAt:null};
 const returns=[{id:returnId,supplierOrderId:'44444444-4444-4444-a444-444444444444',reason:'Incorrect bag delivered',status:'REQUESTED',financialStatus:'NOT_REFUNDED',resolutionNote:null,items:[{orderItemId:'55555555-5555-4555-a555-555555555555',quantity:'1.000'}],createdAt:'2026-11-04T10:00:00Z'}];
 const reviews=[{id:reviewId,supplierId:'66666666-6666-4666-a666-666666666666',supplierOrderId:'77777777-7777-4777-a777-777777777777',rating:2,comment:'Delivery needs improvement',status:'PENDING',createdAt:'2026-11-04T10:00:00Z'}];
-function setup(){
+function setup(legacy=false,withNext=false){
  const get=vi.fn(async(path:string)=>{
   if(path.endsWith('/support/cases/'+caseId))return {data:{...entry,messages:[]},requestId:'detail'};
-  if(path.endsWith('/support/cases'))return {data:[entry],requestId:'case'};
+  if(path.endsWith('/support/cases?page=true'))return {data:legacy?[entry]:{items:[entry],nextCursor:withNext?caseId:null},requestId:'case'};
+  if(path.endsWith('/support/cases?page=true&cursor='+caseId))return {data:{items:[entry,{...entry,id:returnId,publicNumber:'SUP-456',subject:'Earlier support case'}],nextCursor:null},requestId:'more'};
   if(path.endsWith('/returns'))return {data:returns,requestId:'returns'};
   if(path.endsWith('/reviews?status=PENDING'))return {data:reviews,requestId:'reviews'};
   if(path.endsWith('/reviews?status=PUBLISHED'))return {data:reviews.map(r=>({...r,status:'PUBLISHED'})),requestId:'published'};
@@ -26,6 +27,18 @@ function setup(){
  return {get,write};
 }
 describe('A11 customer care',()=>{
+ it('supports the legacy case array without inventing pagination',async()=>{
+  setup(true);await screen.findByText(/SUP-123/);
+  expect(screen.queryByRole('button',{name:'Load more support cases'})).toBeNull();
+ });
+ it('loads the next case page and deduplicates prior rows',async()=>{
+  const api=setup(false,true);await screen.findByText(/SUP-123/);
+  fireEvent.click(await screen.findByRole('button',{name:'Load more support cases'}));
+  await screen.findByText(/SUP-456/);
+  expect(screen.getAllByText(/SUP-123/)).toHaveLength(1);
+  expect(screen.queryByRole('button',{name:'Load more support cases'})).toBeNull();
+  expect(api.get).toHaveBeenCalledWith('/api/v2/admin/support/cases?page=true&cursor='+caseId);
+ });
  it('saves internal staff note without accidentally making it public',async()=>{
   const api=setup();await screen.findByText(/SUP-123/);
   fireEvent.click(screen.getByRole('button',{name:'Open conversation'}));

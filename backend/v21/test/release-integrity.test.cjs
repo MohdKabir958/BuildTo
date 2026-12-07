@@ -27,8 +27,32 @@ const safeRows=()=>REVIEWED_V21_MIGRATIONS.map((migration_name,i)=>({
 }));
 const safeCounts=()=>Object.fromEntries(INTEGRITY_COUNTERS.map(k=>[k,0]));
 
-test('release manifest allows exactly 20 reviewed migrations, all applied with matching SHA256',()=>{
- assert.equal(REVIEWED_V21_MIGRATIONS.length,20);
+test('release manifest allows exactly 22 reviewed migrations, all applied with matching SHA256',()=>{
+ assert.equal(REVIEWED_V21_MIGRATIONS.length,22);
+ assert.deepEqual([...REVIEWED_V21_MIGRATIONS].sort(),[
+  '20261103_buildto_v21_initial',
+  '20261104_return_refund_credit_note_link',
+  '20261104_payout_beneficiary_reconciliation',
+  '20261107_step1_partial_shipment_allocation',
+  '20261111_supplier_product_photo',
+  '20261112_media_product_images',
+  '20261112_rfq_freight_snapshot',
+  '20261205_splyzo_v11_catalog_foundation',
+  '20261205_splyzo_v11_catalog_identity_lock',
+  '20261205_splyzo_v11_product_galleries',
+  '20261206_splyzo_v11_photo_moderation',
+  '20261207_splyzo_v11_supplier_availability',
+  '20261208_splyzo_v11_product_sourcing',
+  '20261209_splyzo_v11_home_merchandising',
+  '20261210_splyzo_v11_return_policy_versions',
+  '20261211_splyzo_v11_sla_stale_draft_rejection',
+  '20261212_splyzo_v11_return_policy_no_resurrection',
+  '20261213_splyzo_v11_cancel_future_policy',
+  '20261214_splyzo_v11_checkout_delivery_confirmation',
+  '20261215_splyzo_v11_return_receipts',
+  '20261216_splyzo_v11_refund_recovery',
+  '20261217_splyzo_v11_refund_reference_history'
+ ].sort());
  assert.doesNotThrow(()=>assertMigrationLedgerRecords(safeRows()));
  assert.throws(()=>assertMigrationLedgerRecords(safeRows().slice(1)),/LEDGER_INCOMPLETE/);
  assert.throws(()=>assertMigrationLedgerRecords([...safeRows(),{

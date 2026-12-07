@@ -128,8 +128,8 @@ export function CatalogAdminPanel(){
    }),'Supplier listing reviewed using its current version.');
  }
  const table='w-full min-w-[550px] text-left text-sm';
- return <div className="space-y-6">
-  <section className="v21-surface rounded-[24px] border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+ return <div className="min-w-0 w-full space-y-6">
+  <section className="v21-surface min-w-0 w-full rounded-[24px] border border-slate-200 bg-white p-[12px] shadow-sm sm:p-8">
    <div className="flex flex-wrap justify-between gap-3"><div className="flex items-center gap-3">
     <Layers3 className="text-[#174C86]"/><div><h2 className="text-xl font-extrabold tracking-tight text-[#173251]">Construction materials catalog</h2>
      <p className="text-sm text-slate-500">Suppliers add their own products. Categories and brands are managed here.</p></div>
@@ -142,18 +142,18 @@ export function CatalogAdminPanel(){
    {error&&<p role="alert" className="mt-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
    {notice&&<p role="status" className="mt-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</p>}
    {featureError&&<p role="alert">Could not verify advanced catalog features. Refresh to try again.</p>}
-   {catalogDenied?<p role="alert">You do not have catalog approval permission.</p>:(pendingSections.includes(tab==='gallery'?'products':tab)||tab!=='brands'&&pendingSections.includes('system')||tab==='categories'&&setupSupported&&pendingSections.includes('units'))?<p role="status" className="mt-5 text-sm text-slate-500">Loading selected catalog section…</p>:failed.includes(tab)&&!(tab==='listings'&&offerModerationSupported)||tab==='categories'&&setupSupported&&failed.includes('units')?<p role="alert">{failureDetails[tab]||failureDetails.units||'Could not load this section.'} <button type="button" disabled={loading||busy} className="v21-outline-button" onClick={()=>void load()}>Try again</button></p>:
+   {catalogDenied?<p role="alert">You do not have catalog approval permission.</p>:(pendingSections.includes(tab==='gallery'?'products':tab)||tab!=='brands'&&pendingSections.includes('system')||tab==='categories'&&setupSupported&&pendingSections.includes('units'))?<p role="status" className="mt-5 text-sm text-slate-500">Loading selected catalog section…</p>:failed.includes(tab)&&!(tab==='listings'&&offerModerationSupported)||tab==='categories'&&setupSupported&&failed.includes('units')?<p role="alert">Could not load this section. {failureDetails[tab]||failureDetails.units||'Check your connection and retry.'} <button type="button" disabled={loading||busy} className="v21-outline-button" onClick={()=>void load()}>Try again</button></p>:
    <>
-    {(tab==='brands'||(tab==='categories'&&!setupSupported))&&<form onSubmit={create} className="mt-5 flex flex-wrap items-end gap-3 rounded-xl bg-slate-50 p-4">
-     <label className="min-w-[180px] flex-1 text-xs font-bold">Name<input className={fieldClass+' mt-1'} value={newName} onChange={e=>setNewName(e.target.value)} required maxLength={240}/></label>
-     <label className="min-w-[160px] flex-1 text-xs font-bold">Slug<input className={fieldClass+' mt-1'} value={newSlug} onChange={e=>setNewSlug(e.target.value)} required maxLength={140} pattern="[a-z0-9]+(-[a-z0-9]+)*"/></label>
+    {(tab==='brands'||(tab==='categories'&&!setupSupported))&&<form onSubmit={create} className="mt-5 grid min-w-0 grid-cols-[minmax(0,1fr)] items-end gap-3 rounded-xl bg-slate-50 p-[12px] sm:grid-cols-2 sm:p-4">
+     <label className="block min-w-0 text-xs font-bold">Name<input className={fieldClass+' mt-1'} value={newName} onChange={e=>setNewName(e.target.value)} required maxLength={240}/></label>
+     <label className="block min-w-0 text-xs font-bold">Slug<input className={fieldClass+' mt-1'} value={newSlug} onChange={e=>setNewSlug(e.target.value)} required maxLength={140} pattern="[a-z0-9]+(-[a-z0-9]+)*"/></label>
      <button type="submit" disabled={busy} className="rounded-lg bg-[#174C86] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Create {tab==='categories'?'category':'brand'}</button>
     </form>}
     {tab==='products'&&<p className="mt-5 rounded-xl bg-slate-50 p-4 text-sm text-slate-600">{productSetupSupported?'Manage master product options separately from supplier offers. Existing product review remains below.':'Advanced product setup is not enabled by the connected API. Existing product review remains available.'}</p>}
     {tab==='products'&&productSetupSupported&&<ProductSetupPanel/>}
     {tab==='sourcing'&&sourcingSupported&&<SourcingPanel/>}
     {tab==='gallery'&&gallerySupported&&<GalleryAdminPanel products={products} moreProducts={page.products?()=>void more('products'):undefined} loadingProducts={busy}/>}
-    <div className={'mt-5 '+(tab==='categories'?'':'overflow-x-auto')}>
+    <div className={'mt-5 min-w-0 '+(tab==='categories'?'':'overflow-x-auto')}>
      {tab==='categories'&&setupSupported&&<CategorySetupPanel units={units}/>}
      {tab==='categories'&&!setupSupported&&<><p role="status" className="mb-3 rounded-lg bg-slate-50 p-3 text-sm text-slate-600">Advanced category setup is not enabled by the connected API. Existing category controls remain available.</p><div className="overflow-x-auto"><table className={table}><thead><tr className="border-b text-xs uppercase text-slate-500"><th className="pb-2">Category</th><th>Slug</th><th>Status</th><th className="text-right">Action</th></tr></thead><tbody>{categories.map(c=><tr key={c.id} className="border-b border-slate-100"><td className="py-3 font-semibold">{c.name}</td><td>{c.slug}</td><td>{c.active?'Active':'Inactive'}</td><td className="text-right"><button type="button" disabled={busy} onClick={()=>setConfirm({kind:'category',id:c.id,name:c.name,active:c.active})} className="rounded-lg border px-3 py-2 text-xs font-semibold">{c.active?'Deactivate':'Activate'}</button></td></tr>)}</tbody></table></div>{!categories.length&&<p className="py-6 text-sm text-slate-500">No entries in this section.</p>}</>}
      {tab==='brands'&&<table className={table}><thead><tr className="border-b text-xs uppercase text-slate-500"><th className="pb-2">Brand</th><th>Slug</th></tr></thead><tbody>

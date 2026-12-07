@@ -22,8 +22,8 @@ CREATE FUNCTION buildto_check_refund_reference_insert() RETURNS trigger LANGUAGE
 BEGIN
  IF NEW."supersedesRef" IS NOT NULL THEN
   IF NOT EXISTS(
-   SELECT 1 FROM "RefundRequest" r JOIN "RefundProviderReference" old ON old."providerRef"=NEW."supersedesRef" AND old."refundId"=r.id
-   WHERE r.id=NEW."refundId" AND r.status='MANUAL_REVIEW' AND r."providerRefundRef"=old."providerRef" AND r."approvedById" IS NOT NULL
+   SELECT 1 FROM "RefundRequest" r JOIN "RefundProviderReference" AS prior_ref ON prior_ref."providerRef"=NEW."supersedesRef" AND prior_ref."refundId"=r.id
+   WHERE r.id=NEW."refundId" AND r.status='MANUAL_REVIEW' AND r."providerRefundRef"=prior_ref."providerRef" AND r."approvedById" IS NOT NULL
   ) THEN RAISE EXCEPTION 'Recovery evidence must refer to current failed refund association' USING ERRCODE='23514'; END IF;
  ELSE
   IF NOT EXISTS(SELECT 1 FROM "RefundRequest" r WHERE r.id=NEW."refundId" AND r."providerRefundRef"=NEW."providerRef")

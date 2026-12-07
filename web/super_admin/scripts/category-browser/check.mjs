@@ -302,7 +302,7 @@ try{
  const nameField=page.getByLabel('Name',{exact:true});
  await visible(nameField);await nameField.fill('Accessibility fixture');
  const box=await nameField.boundingBox();assert(box&&box.height>=44,'Name field touch target');
- assert(box.x>=0&&box.x+box.width<=321,'Name input must fit viewport');
+ assert(box.x>=0&&box.x+box.width<=320,'Name input must fit viewport: '+JSON.stringify(box));
  assert.equal(await nameField.inputValue(),'Accessibility fixture');
  await page.screenshot({path:out+'/20-narrow-large-text.png',fullPage:true});
  console.log('PASS U06 Admin narrow viewport, enlarged text and editable category controls.');

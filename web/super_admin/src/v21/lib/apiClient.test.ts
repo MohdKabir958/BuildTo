@@ -42,7 +42,16 @@ describe('A03 typed admin API client',()=>{
    vi.stubGlobal('fetch',fetch);
    const api=new V21ApiClient(ORIGIN,async()=> 'token');
    await expect(api.write('POST','/api/v2/admin/finance/settlements/drafts',{supplierId:'x'}, {idempotencyKey:'request123456789'}))
-     .rejects.toMatchObject({status,code:'PERMISSION_DENIED',message:'Not permitted',requestId:'req-audit'});
+     .rejects.toMatchObject({status,code:'PERMISSION_DENIED',message:status===401?'Your session has expired. Please sign in again.':status===429?'Too many requests. Please try again shortly.':'Not permitted',requestId:'req-audit'});
+   expect(fetch).toHaveBeenCalledTimes(1);
+ });
+ it('redacts unsafe infrastructure details while retaining status, code and request ID',async()=>{
+   const fetch=vi.fn(async()=>reply({error:{code:'INTERNAL_ERROR',message:'Prisma SQLSTATE 42702 internal node_modules trace'},requestId:'req-safe'},500));
+   vi.stubGlobal('fetch',fetch);
+   const api=new V21ApiClient(ORIGIN,async()=> 'token');
+   await expect(api.get('/api/v2/admin/access')).rejects.toMatchObject({
+     status:500,code:'INTERNAL_ERROR',message:'The service could not complete your request. Please try again.',requestId:'req-safe'
+   });
    expect(fetch).toHaveBeenCalledTimes(1);
  });
  it('sends stable idempotency and exact version body on one mutation',async()=>{
