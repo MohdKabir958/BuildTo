@@ -399,7 +399,7 @@ test('verified partially rejected material frees only rejected allocation for re
  assert.equal(otp.status,200,JSON.stringify(otp.body));
  const partial=await send('post',first+'/handover','fulfillment',{
   method:'OTP',otp:otp.body.data.otp,
-  lines:[{orderItemId:extra.item.id,deliveredQty:'2',rejectedQty:'1'}]
+  lines:[{orderItemId:extra.item.id,deliveredQty:'2',rejectedQty:'1',rejectionReason:'DAMAGED'}]
  });
  assert.equal(partial.status,200,JSON.stringify(partial.body));
  assert.equal(partial.body.data.status,'PARTIALLY_DELIVERED');
@@ -408,7 +408,7 @@ test('verified partially rejected material frees only rejected allocation for re
   .allocatedShipmentQty.toString(),'2');
  const wrong=await send('post',first+'/handover','fulfillment',{
   method:'OTP',otp:otp.body.data.otp,
-  lines:[{orderItemId:extra.item.id,deliveredQty:'1',rejectedQty:'2'}]
+  lines:[{orderItemId:extra.item.id,deliveredQty:'1',rejectedQty:'2',rejectionReason:'DAMAGED'}]
  });
  assert.equal(wrong.status,409);
  const replacement=await plan('1');
