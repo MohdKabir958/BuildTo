@@ -549,6 +549,9 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                             kind: 'featured', title: 'Featured Products'),
                         const HomeFeedSection(
                             kind: 'deals', title: 'Deal of the Day'),
+                        const HomeFeedSection(
+                            kind: 'best-selling',
+                            title: 'Best Selling Products'),
                         _SectionTitle(
                           title: 'Explore Materials',
                           action: 'See All',

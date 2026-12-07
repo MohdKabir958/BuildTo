@@ -93,6 +93,9 @@ class _HomeFeedState extends State<_HomeFeed> {
           children: [
             const SizedBox(height: 12),
             Text(widget.title, style: Theme.of(context).textTheme.titleLarge),
+            if (widget.kind == 'best-selling')
+              const Text(
+                  'Based on verified delivered orders in the last 30 days.'),
             if (snapshot.hasError)
               TextButton(
                   onPressed: reload,

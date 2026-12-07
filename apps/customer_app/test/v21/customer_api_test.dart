@@ -66,6 +66,16 @@ void main() {
       );
     },
   );
+  test('daily deal checkout sends exact selected ids', () async {
+    final f = CustomerFixture();
+    addTearDown(f.dispose);
+    await f.api.preview(id(7), 3, 'deal-preview-key', dailyDealIds: [id(99)]);
+    expect(jsonDecode(f.requests.last.body), {
+      'addressId': id(7),
+      'expectedCartVersion': 3,
+      'dailyDealIds': [id(99)],
+    });
+  });
   test('checkout and placement retain supplied idempotency keys', () async {
     final f = CustomerFixture();
     addTearDown(f.dispose);
