@@ -111,12 +111,24 @@ class _SupplierCareViewState extends State<SupplierCareView> {
 
   Future<void> receive(SupplierReturn item) async {
     if (!widget.canReceive || !item.status.canReceive) return;
+    final quantities = {for (final line in item.items) line.orderItemId: TextEditingController(text: line.receivedQuantity ?? '0')};
+    final conditions = {for (final line in item.items) line.orderItemId: TextEditingController(text: line.condition ?? '')};
     final yes = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: const Text('Confirm physical goods receipt?'),
-        content: const Text(
-            'Confirm only when the independently approved returned materials are physically in your possession. This does not issue a refund, credit note, or warehouse restock.'),
+        title: const Text('Record physical receipt'),
+        content: SingleChildScrollView(child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('Enter cumulative quantities actually received, including zero for missing goods, and their condition. This never issues a refund or restocks materials.'),
+            for (final line in item.items) ...[
+              const SizedBox(height: 12),
+              Text('Material ${line.orderItemId.substring(line.orderItemId.length - 8)} · approved ${line.quantity}'),
+              TextField(controller: quantities[line.orderItemId], keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Total received')),
+              TextField(controller: conditions[line.orderItemId], maxLength: 500, decoration: const InputDecoration(labelText: 'Condition / missing goods')),
+            ],
+          ],
+        )),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(dialog, false),
@@ -127,10 +139,14 @@ class _SupplierCareViewState extends State<SupplierCareView> {
         ],
       ),
     );
-    if (yes != true) return;
+    final actual = quantities.map((id, c) => MapEntry(id, c.text.trim()));
+    final notes = conditions.map((id, c) => MapEntry(id, c.text.trim()));
+    for (final c in [...quantities.values, ...conditions.values]) {
+      c.dispose();
+    }
+    if (!mounted || yes != true) return;
     try {
-      await widget.repository
-          .receive(supplierId: widget.supplierId, item: item);
+      await widget.repository.receive(supplierId: widget.supplierId, item: item, quantities: actual, conditions: notes);
       if (mounted) await refresh();
     } catch (e) {
       if (!mounted) return;
@@ -273,7 +289,7 @@ class _SupplierCareViewState extends State<SupplierCareView> {
                       const SizedBox(height: 8),
                       Text(claim.reason),
                       ...claim.items.map((line) => Text(
-                          '${line.quantity} material units • order item ${line.orderItemId.substring(line.orderItemId.length - 8)}')),
+                          '${line.quantity} requested · ${line.receivedQuantity ?? 'not verified'} received · ${line.condition ?? ''} · item ${line.orderItemId.substring(line.orderItemId.length - 8)}')),
                       if (claim.resolutionNote != null)
                         Text('Support note: ${claim.resolutionNote}'),
                       if (claim.evidenceCount > 0)
