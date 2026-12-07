@@ -87,6 +87,25 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
         nav = GlobalKey<NavigatorState>();
       });
     }
+    final intent = session!.takeResumeOffer();
+    if (intent != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted ||
+            session?.signedIn != true ||
+            session?.epoch != intent.epoch) {
+          return;
+        }
+        nav.currentState?.push(
+          MaterialPageRoute(
+            builder: (_) => ProductPage(
+              {'id': intent.productId, 'name': intent.name},
+              initialOfferId: intent.offerId,
+              initialQuantity: intent.quantity,
+            ),
+          ),
+        );
+      });
+    }
   }
 
   @override
