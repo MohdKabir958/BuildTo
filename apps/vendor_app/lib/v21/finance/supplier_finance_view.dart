@@ -49,6 +49,7 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
   String? error;
   bool loading = true, orderLoading = false, actionBusy = false;
   bool invoicesVerified = false;
+  final orderErrors = <String, String>{};
   int generation = 0, orderGeneration = 0, tab = 0;
 
   @override
@@ -136,58 +137,54 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
 
   Future<void> loadOrder(String orderId) async {
     final ticket = ++orderGeneration;
+    final supplierId = widget.supplierId;
     setState(() {
       chosenOrder = orderId;
       orderLoading = true;
       invoicesVerified = false;
+      orderErrors.clear();
       invoices = const [];
       cod = const [];
       returns = const [];
       shipments = const [];
     });
-    try {
-      final data = await Future.wait<Object>([
-        if (widget.canRead) widget.finance.invoices(widget.supplierId, orderId),
-        if (widget.canRead)
-          widget.finance.codReceipts(widget.supplierId, orderId),
-        if (widget.canRead) widget.care.returns(widget.supplierId, orderId),
-        if (widget.canRecordCod)
-          widget.shipments.list(widget.supplierId, orderId),
-      ]);
-      if (!mounted || ticket != orderGeneration) return;
-      var i = 0;
-      final nextInvoices = widget.canRead
-          ? data[i++] as List<SupplierInvoice>
-          : <SupplierInvoice>[];
-      final nextCod = widget.canRead
-          ? data[i++] as List<SupplierCodReceipt>
-          : <SupplierCodReceipt>[];
-      final nextReturns = widget.canRead
-          ? data[i++] as List<SupplierReturn>
-          : <SupplierReturn>[];
-      final nextShipments = widget.canRecordCod
-          ? data[i++] as List<SupplierShipment>
-          : <SupplierShipment>[];
-      setState(() {
-        invoices = nextInvoices;
-        invoicesVerified = widget.canRead;
-        cod = nextCod;
-        returns = nextReturns;
-        shipments = nextShipments;
-        orderLoading = false;
-      });
-    } catch (e) {
-      if (!mounted || ticket != orderGeneration) return;
-      setState(() {
-        orderLoading = false;
-        invoices = const [];
-        cod = const [];
-        returns = const [];
-        shipments = const [];
-      });
-      _notice(
-          'Order finance records unavailable or access revoked. Recheck permissions.');
+
+    bool current() => mounted && ticket == orderGeneration &&
+        supplierId == widget.supplierId;
+
+    Future<void> read<T>(
+      String section,
+      Future<T> Function() request,
+      void Function(T) apply,
+    ) async {
+      try {
+        final result = await request();
+        if (current()) setState(() => apply(result));
+      } catch (e) {
+        if (current()) {
+          setState(() => orderErrors[section] = _failure(e));
+        }
+      }
     }
+
+    await Future.wait<void>([
+      if (widget.canRead)
+        read('Invoices', () => widget.finance.invoices(supplierId, orderId),
+            (value) {
+          invoices = value;
+          invoicesVerified = true;
+        }),
+      if (widget.canRead)
+        read('Cash receipts', () => widget.finance.codReceipts(supplierId, orderId),
+            (value) => cod = value),
+      if (widget.canRead)
+        read('Returns', () => widget.care.returns(supplierId, orderId),
+            (value) => returns = value),
+      if (widget.canRecordCod)
+        read('Shipments', () => widget.shipments.list(supplierId, orderId),
+            (value) => shipments = value),
+    ]);
+    if (current()) setState(() => orderLoading = false);
   }
 
   void _notice(String message) {
@@ -209,7 +206,7 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
       };
 
   Future<void> _issueInvoice(SupplierOrder order) async {
-    if (!widget.canIssue || actionBusy) return;
+    if (!widget.canIssue || actionBusy || !invoicesVerified) return;
     final approved = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -601,6 +598,22 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
               ),
             const SizedBox(height: 14),
             if (orderLoading) const BuildToSkeleton(height: 130),
+            for (final entry in orderErrors.entries)
+              BuildToCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('${entry.key} could not load.'),
+                    Text(entry.value),
+                    TextButton(
+                      onPressed: orderLoading || actionBusy || chosenOrder == null
+                          ? null
+                          : () => unawaited(loadOrder(chosenOrder!)),
+                      child: const Text('Retry order records'),
+                    ),
+                  ],
+                ),
+              ),
             if (!orderLoading &&
                 order != null &&
                 widget.canRead &&
@@ -670,7 +683,8 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
               if (widget.canRead) ...[
                 Text('Recorded COD collections',
                     style: Theme.of(context).textTheme.titleMedium),
-                if (cod.isEmpty) const Text('No COD cash receipt recorded.'),
+                if (cod.isEmpty && !orderErrors.containsKey('Cash receipts'))
+                  const Text('No COD cash receipt recorded.'),
                 ...cod.map((c) => BuildToCard(
                         child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
