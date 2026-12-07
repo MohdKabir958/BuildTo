@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'customer_api.dart';
 import 'customer_design.dart';
+import 'customer_return_terms.dart';
 import 'customer_checkout.dart';
 import 'customer_workspace.dart';
 import 'customer_sourcing.dart';
@@ -1721,6 +1722,8 @@ class _OfferCardState extends State<OfferCard> {
               ),
             ),
           ],
+          const SizedBox(height: 12),
+          OfferReturnTerms(field(o, 'id'), key: ValueKey(field(o, 'id'))),
           const SizedBox(height: 12),
           FutureBuilder<Data>(
             future: availability,

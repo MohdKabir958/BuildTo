@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'customer_api.dart';
 import 'customer_design.dart';
+import 'customer_return_terms.dart';
 import 'customer_orders.dart';
 import 'customer_workspace.dart';
 
@@ -792,6 +793,8 @@ class _CheckoutPageState extends State<CheckoutPage> {
             if (quote != null) ...[
               const Section('Order summary'),
               Panel(child: totals(quote!)),
+              for (final item in rows(object(quote!['breakdown'])['items']))
+                Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(field(item, 'productName')), ReturnTerms(policy: object(object(item['returnTerms'])['policy']))])),
               const SizedBox(height: 10),
               Text(
                 'Price quote valid until ${DateTime.tryParse(field(quote!, 'expiresAt'))?.toLocal().toString().substring(0, 16) ?? field(quote!, 'expiresAt')}. Payment is selected after placing your order.',
