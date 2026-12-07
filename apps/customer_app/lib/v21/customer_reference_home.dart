@@ -6,6 +6,7 @@ import 'customer_api.dart';
 import 'customer_design.dart';
 import 'customer_catalog.dart';
 import 'customer_workspace.dart';
+import 'customer_merchandising.dart';
 
 /// Navy / orange design language taken from the approved customer mockups.
 /// Keep labels and prices dynamic: screenshot examples are not live suppliers.
@@ -544,6 +545,8 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                         else
                           for (final supplier in data.suppliers!.take(3))
                             NearbySupplierCard(supplier),
+                        const HomeFeedSection(
+                            kind: 'featured', title: 'Featured Products'),
                         _SectionTitle(
                           title: 'Explore Materials',
                           action: 'See All',

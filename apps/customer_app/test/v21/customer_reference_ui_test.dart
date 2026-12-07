@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:customer_app/v21/customer_design.dart';
 import 'package:customer_app/v21/customer_catalog.dart';
+import 'package:customer_app/v21/customer_merchandising.dart';
 import 'package:customer_app/v21/customer_reference_auth.dart';
 import 'package:customer_app/v21/customer_reference_home.dart';
 
@@ -265,6 +266,27 @@ void main() {
       isFalse,
     );
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('featured feed uses exact address and area and no filler',
+      (tester) async {
+    final fixture = CustomerFixture()..featuredSupported = true;
+    fixture.session.chooseAddress(fixture.address);
+    addTearDown(fixture.dispose);
+    await pumpCustomer(tester, fixture,
+        const HomeFeedSection(kind: 'featured', title: 'Featured Products'));
+    expect(find.text('No featured products available for this area right now.'),
+        findsOneWidget);
+    expect(
+        fixture.requests.any((r) =>
+            r.url.path == '/api/v2/me/home/featured' &&
+            r.url.queryParameters['areaId'] == id(80) &&
+            r.url.queryParameters['addressId'] == fixture.address['id']),
+        isTrue);
+    fixture.featured = [fixture.products.first];
+    await tester.tap(find.text('Refresh'));
+    await tester.pumpAndSettle();
+    expect(find.text('UltraTech Cement 50 kg'), findsOneWidget);
   });
 
   testWidgets('auth entry switches to signup and requires accepted terms', (

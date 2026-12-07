@@ -1,0 +1,224 @@
+import 'package:flutter/material.dart';
+import 'customer_api.dart';
+import 'customer_catalog.dart';
+import 'customer_design.dart';
+
+class HomeFeedSection extends StatelessWidget {
+  const HomeFeedSection({super.key, required this.kind, required this.title});
+  final String kind, title;
+
+  @override
+  Widget build(BuildContext context) {
+    final session = CustomerScope.of(context);
+    final address = session.address?['id']?.toString();
+    if (!session.signedIn || address == null) return const SizedBox.shrink();
+    return _HomeFeed(
+      key: ValueKey('${session.epoch}|$address|$kind'),
+      kind: kind,
+      title: title,
+      address: address,
+    );
+  }
+}
+
+class _HomeFeed extends StatefulWidget {
+  const _HomeFeed({
+    super.key,
+    required this.kind,
+    required this.title,
+    required this.address,
+  });
+  final String kind, title, address;
+
+  @override
+  State<_HomeFeed> createState() => _HomeFeedState();
+}
+
+class _HomeFeedState extends State<_HomeFeed> {
+  Future<Data>? request;
+  String? area;
+  String get capability => 'home.${widget.kind}';
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    request ??= load();
+  }
+
+  Future<Data> load() async {
+    final api = CustomerScope.of(context).api;
+    if (!await api.supports(capability)) return {'unsupported': true};
+    final areas = rows(await api.call(
+      '/api/v2/me/addresses/${widget.address}/areas',
+    ));
+    final selected = areas.any((a) => a['id'] == area)
+        ? area
+        : areas.length == 1
+            ? field(areas.single, 'id')
+            : null;
+    if (selected == null) return {'areas': areas};
+    final page = await homeFeed(api, widget.kind, widget.address, selected);
+    return {'areas': areas, 'area': selected, 'page': page};
+  }
+
+  void reload() {
+    final next = load();
+    setState(() {
+      request = next;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<Data>(
+      future: request,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return Padding(
+            padding: const EdgeInsets.all(12),
+            child: Text('Loading ${widget.title.toLowerCase()}…'),
+          );
+        }
+        if (snapshot.data?['unsupported'] == true && !snapshot.hasError) {
+          return const SizedBox.shrink();
+        }
+        final result = snapshot.data ?? {};
+        final areas = rows(result['areas']);
+        final selected = result['area']?.toString();
+        final products = rows(result['page']);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const SizedBox(height: 12),
+            Text(widget.title, style: Theme.of(context).textTheme.titleLarge),
+            if (snapshot.hasError)
+              TextButton(
+                  onPressed: reload,
+                  child: const Text('Could not load. Try again'))
+            else ...[
+              if (areas.length > 1)
+                DropdownButton<String>(
+                  isExpanded: true,
+                  value: selected,
+                  hint: const Text('Choose delivery area'),
+                  items: [
+                    for (final a in areas)
+                      DropdownMenuItem(
+                        value: field(a, 'id'),
+                        child: Text(field(a, 'name'),
+                            overflow: TextOverflow.ellipsis),
+                      ),
+                  ],
+                  onChanged: (value) {
+                    area = value;
+                    reload();
+                  },
+                ),
+              if (areas.isEmpty)
+                const Text('No verified delivery area for this address.')
+              else if (selected != null) ...[
+                if (products.isEmpty)
+                  Text(
+                      'No ${widget.title.toLowerCase()} available for this area right now.')
+                else
+                  ProductGrid(products: products.take(4).toList(), empty: ''),
+                if (products.isNotEmpty)
+                  TextButton(
+                    onPressed: () => push(
+                      context,
+                      HomeFeedPage(
+                        kind: widget.kind,
+                        title: widget.title,
+                        address: widget.address,
+                        area: selected,
+                      ),
+                    ),
+                    child: Text('See all ${widget.title.toLowerCase()}'),
+                  ),
+                TextButton(onPressed: reload, child: const Text('Refresh')),
+              ],
+            ],
+          ],
+        );
+      },
+    );
+  }
+}
+
+Future<Data> homeFeed(
+  CustomerApi api,
+  String kind,
+  String address,
+  String area, {
+  String? cursor,
+}) async =>
+    object(await api.call(
+      '/api/v2/me/home/$kind',
+      query: {
+        'addressId': address,
+        'areaId': area,
+        'limit': '12',
+        if (cursor != null) 'cursor': cursor,
+      },
+    ));
+
+class HomeFeedPage extends StatefulWidget {
+  const HomeFeedPage({
+    super.key,
+    required this.kind,
+    required this.title,
+    required this.address,
+    required this.area,
+  });
+  final String kind, title, address, area;
+  @override
+  State<HomeFeedPage> createState() => _HomeFeedPageState();
+}
+
+class _HomeFeedPageState extends State<HomeFeedPage> {
+  String? cursor;
+  final previous = <String?>[];
+
+  @override
+  Widget build(BuildContext context) {
+    final session = CustomerScope.of(context);
+    if (!session.signedIn || session.address?['id'] != widget.address) {
+      return Scaffold(
+        appBar: AppBar(title: Text(widget.title)),
+        body: const Center(
+            child: Text('Delivery address changed. Open this section again.')),
+      );
+    }
+    return RemotePage<Data>(
+      title: widget.title,
+      key: ValueKey('${session.epoch}|$cursor'),
+      load: () => homeFeed(
+        session.api,
+        widget.kind,
+        widget.address,
+        widget.area,
+        cursor: cursor,
+      ),
+      builder: (data, reload) => ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          ProductGrid(
+              products: rows(data), empty: 'No materials available right now.'),
+          if (previous.isNotEmpty)
+            OutlinedButton(
+              onPressed: () => setState(() => cursor = previous.removeLast()),
+              child: const Text('Previous page'),
+            ),
+          if (data['nextCursor'] != null)
+            OutlinedButton(
+              onPressed: () => setState(() {
+                previous.add(cursor);
+                cursor = field(data, 'nextCursor');
+              }),
+              child: const Text('More materials'),
+            ),
+        ],
+      ),
+    );
+  }
+}
