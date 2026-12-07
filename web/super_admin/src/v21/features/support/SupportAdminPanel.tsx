@@ -1,4 +1,4 @@
-import {useCallback,useEffect,useState} from 'react';
+import {useCallback,useEffect,useRef,useState} from 'react';
 import type {FormEvent} from 'react';
 import {Headphones,RefreshCw,ShieldAlert} from 'lucide-react';
 import {useV21Api} from '../../lib/ApiProvider';
@@ -21,6 +21,9 @@ export function SupportAdminPanel(){
  const [returns,setReturns]=useState<Return[]>([]);
  const [reviews,setReviews]=useState<Review[]>([]);
  const [detailId,setDetailId]=useState('');
+ const selectedCase=useRef('');
+ const saveLock=useRef(false);
+ function selectCase(id:string){if(saveLock.current)return;selectedCase.current=id;setDetailId(id);setDetail(null);setResponseText('');setInternal(false);setPending(null);setError('');}
  const [detail,setDetail]=useState<CaseDetail|null>(null);
  const [loading,setLoading]=useState(true);
  const [busy,setBusy]=useState(false);
@@ -46,8 +49,8 @@ export function SupportAdminPanel(){
   try{
    const response=await api.get<CaseDetail>('/api/v2/admin/support/cases/'+encodeURIComponent(id),signal);
    if(!Array.isArray(response.data.messages))throw new Error('Invalid support detail');
-   if(!signal?.aborted)setDetail(response.data);
-  }catch(e){if(!signal?.aborted){setDetail(null);setError(show(e));}}
+   if(!signal?.aborted&&selectedCase.current===id&&response.data.id===id)setDetail(response.data);
+  }catch(e){if(!signal?.aborted&&selectedCase.current===id){setDetail(null);setError(show(e));}}
  },[api]);
  useEffect(()=>{const c=new AbortController();void load(c.signal);return ()=>c.abort();},[load]);
  useEffect(()=>{
@@ -56,14 +59,15 @@ export function SupportAdminPanel(){
   return ()=>c.abort();
  },[detailId,loadDetail]);
  async function save(fn:()=>Promise<unknown>,success:string){
-  if(busy)return;
+  if(saveLock.current)return;
+  saveLock.current=true;
   setBusy(true);setError('');setNotice('');
   try{
-   await fn();setPending(null);setResponseText('');await load();
-   if(detailId)await loadDetail(detailId);
+   await fn();setPending(null);setResponseText('');setInternal(false);await load();
+   if(selectedCase.current)await loadDetail(selectedCase.current);
    setNotice(success);
   }catch(e){setError(show(e));}
-  finally{setBusy(false);}
+  finally{saveLock.current=false;setBusy(false);}
  }
  function confirm(e:FormEvent<HTMLFormElement>){
   e.preventDefault();if(!pending)return;
@@ -81,7 +85,7 @@ export function SupportAdminPanel(){
    'Supplier review moderation completed.');
  }
  function sendMessage(e:FormEvent<HTMLFormElement>){
-  e.preventDefault();if(!detailId||responseText.trim().length<2)return;
+  e.preventDefault();if(!detail||detail.id!==detailId||detail.id!==selectedCase.current||responseText.trim().length<2)return;
   void save(()=>api.write('POST','/api/v2/admin/support/cases/'+encodeURIComponent(detailId)+'/messages',
    {message:responseText.trim(),internal}),internal?'Private internal note saved.':'Customer-visible response saved.');
  }
@@ -97,7 +101,7 @@ export function SupportAdminPanel(){
    {loading?<p role="status" className="mt-5 text-sm">Loading support queues…</p>:<>
     {tab==='cases'&&<div className="mt-4 space-y-3">{cases.map(c=><article key={c.id} className="rounded-xl border border-slate-200 p-4"><div className="flex flex-wrap justify-between gap-2">
      <div><b className="text-sm">{c.publicNumber} · {c.subject}</b><p className="mt-1 text-xs text-slate-500">{c.priority} · {c.status} · {asDate(c.createdAt)}</p></div>
-     <button type="button" className="rounded-lg border px-3 py-2 text-xs font-bold" onClick={()=>{setDetailId(c.id);setPending(null);}}>Open conversation</button>
+     <button type="button" className="rounded-lg border px-3 py-2 text-xs font-bold" disabled={busy} onClick={()=>selectCase(c.id)}>Open conversation</button>
     </div></article>)}{cases.length===0&&<p className="py-5 text-sm text-slate-500">No open support cases.</p>}</div>}
     {tab==='returns'&&<div className="mt-4 space-y-3">{returns.map(r=><article key={r.id} className="rounded-xl border border-slate-200 p-4">
      <div className="flex flex-wrap justify-between gap-3"><div><b className="text-sm">Return {r.id.slice(0,8)}… · {r.status}</b><p className="mt-2 text-sm">{r.reason}</p><p className="mt-1 text-xs text-slate-500">Units: {r.items.map(i=>i.quantity).join(', ')} · {r.financialStatus}</p></div>
@@ -112,18 +116,18 @@ export function SupportAdminPanel(){
    <p className="mt-4 text-xs text-slate-500">These existing queues show up to 100 entries each. Queue totals displayed here are visible-item counts, not platform-wide totals.</p>
   </div>
   {detailId&&tab==='cases'&&<section aria-label="Support conversation" className="v21-surface rounded-[24px] border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-   <div className="flex justify-between gap-2"><h3 className="font-extrabold">{detail?.publicNumber||'Loading conversation…'}</h3><button type="button" className="text-sm font-bold text-[#174C86]" onClick={()=>{setDetailId('');setDetail(null);}}>Close</button></div>
-   {detail&&<>
+   <div className="flex justify-between gap-2"><h3 className="font-extrabold">{detail?.publicNumber||'Loading conversation…'}</h3><button type="button" className="text-sm font-bold text-[#174C86]" disabled={busy} onClick={()=>selectCase('')}>Close</button></div>
+   {detail&&detail.id===detailId&&<>
     <h4 className="mt-3 text-sm font-bold">{detail.subject} · {detail.status}</h4>
     <div className="mt-4 max-h-96 space-y-3 overflow-y-auto">{detail.messages.map(m=><article key={m.id} className={'rounded-xl border p-4 text-sm '+(m.internal?'border-amber-300 bg-amber-50':'border-slate-200 bg-slate-50')}>
      <p className="text-xs font-bold">{m.internal?'INTERNAL — not visible to customer':'Public conversation'} · {asDate(m.createdAt)}</p><p className="mt-2 whitespace-pre-wrap">{m.body}</p>
     </article>)}</div>
     {detail.status!=='CLOSED'&&<>
      <form className="mt-5 space-y-3" onSubmit={sendMessage}><label htmlFor="support-message" className="block text-sm font-bold">Reply or private note</label>
-      <textarea id="support-message" rows={3} maxLength={3000} minLength={2} required value={responseText} onChange={e=>setResponseText(e.target.value)} className="w-full rounded-lg border p-3 text-sm"/>
-      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={internal} onChange={e=>setInternal(e.target.checked)}/>Internal note only (never shown to the customer)</label>
+      <textarea id="support-message" rows={3} maxLength={3000} minLength={2} required disabled={busy} value={responseText} onChange={e=>setResponseText(e.target.value)} className="w-full rounded-lg border p-3 text-sm"/>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={internal} disabled={busy} onChange={e=>setInternal(e.target.checked)}/>Internal note only (never shown to the customer)</label>
       <button type="submit" disabled={busy||responseText.trim().length<2} className="rounded-lg bg-[#174C86] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Save {internal?'internal note':'public reply'}</button></form>
-     <div className="mt-4 flex flex-wrap gap-2">{(['ASSIGNED','IN_PROGRESS','WAITING_CUSTOMER','RESOLVED','CLOSED'] as const).filter(s=>s!==detail.status).map(status=><button type="button" key={status} onClick={()=>setPending({kind:'cases',id:detail.id,decision:status,note:''})} className="rounded-lg border px-3 py-2 text-xs font-semibold">{status.replace(/_/g,' ')}</button>)}</div>
+     <div className="mt-4 flex flex-wrap gap-2">{(['ASSIGNED','IN_PROGRESS','WAITING_CUSTOMER','RESOLVED','CLOSED'] as const).filter(s=>s!==detail.status&&(s!=='CLOSED'||detail.status==='RESOLVED')&&(detail.status!=='RESOLVED'||s==='CLOSED'||s==='IN_PROGRESS')).map(status=><button type="button" key={status} onClick={()=>setPending({kind:'cases',id:detail.id,decision:status,note:''})} className="rounded-lg border px-3 py-2 text-xs font-semibold">{status.replace(/_/g,' ')}</button>)}</div>
     </>}
    </>}
   </section>}

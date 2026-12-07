@@ -114,12 +114,27 @@ class _SuggestProductPageState extends State<SuggestProductPage> {
                     };
                   });
                 }
-                final result = object(await session.api.call(
-                  '/api/v2/me/product-suggestions',
-                  method: 'POST',
-                  body: submitted!,
-                  key: key,
-                ));
+                final Data result;
+                try {
+                  result = object(await session.api.call(
+                    '/api/v2/me/product-suggestions',
+                    method: 'POST',
+                    body: submitted!,
+                    key: key,
+                  ));
+                } on CustomerProblem catch (problem) {
+                  // Only a definite validation rejection permits a new payload.
+                  // Keep the same key and body for ambiguous network outcomes.
+                  if (mounted && submitEpoch == session.epoch &&
+                      [400, 422].contains(problem.status)) {
+                    setState(() {
+                      submitted = null;
+                      submitEpoch = null;
+                      key = requestKey();
+                    });
+                  }
+                  rethrow;
+                }
                 if (!context.mounted || submitEpoch != session.epoch) return;
                 final id = field(result, 'id');
                 if (id.isEmpty) {

@@ -593,8 +593,9 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
 }
 
 class NearbySupplierCard extends StatelessWidget {
-  const NearbySupplierCard(this.supplier, {super.key});
+  const NearbySupplierCard(this.supplier, {super.key, this.category});
   final Data supplier;
+  final String? category;
 
   @override
   Widget build(BuildContext context) {
@@ -625,7 +626,11 @@ class NearbySupplierCard extends StatelessWidget {
       child: InkWell(
         onTap: () => push(
           context,
-          CatalogPage(supplier: field(supplier, 'id'), supplierName: name),
+          CatalogPage(
+            supplier: field(supplier, 'id'),
+            supplierName: name,
+            category: category,
+          ),
         ),
         child: Padding(
           padding: const EdgeInsets.all(12),
@@ -816,7 +821,7 @@ class _NearbySupplierBrowserState extends State<NearbySupplierBrowser> {
                           icon: Icons.storefront_outlined,
                         ),
                       for (final supplier in suppliers)
-                        NearbySupplierCard(supplier),
+                        NearbySupplierCard(supplier, category: active),
                       if (previous.isNotEmpty)
                         OutlinedButton(
                           onPressed: () => setState(() {
@@ -2083,6 +2088,7 @@ class _SimilarMaterialsState extends State<SimilarMaterials> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Section('Similar materials'),
+              const Text('Prices and delivery are checked for your address when you choose an offer.'),
               ProductGrid(
                   products: products, empty: 'No more similar materials.'),
               if (previous.isNotEmpty)

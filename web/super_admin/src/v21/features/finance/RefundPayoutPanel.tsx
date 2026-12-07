@@ -66,6 +66,11 @@ export function RefundPayoutPanel(){
   }catch(e){if(!signal?.aborted)setError(errors(e));}
   finally{if(!signal?.aborted)setLoading(false);}
  },[api]);
+ async function moreCandidates(){
+  if(!candidateCursor||busy||loading)return;
+  setBusy(true);setError('');
+  try{const r=await api.get<{items:Candidate[];nextCursor:string|null}>('/api/v2/admin/finance/refund-candidates?limit=25&cursor='+encodeURIComponent(candidateCursor));if(!Array.isArray(r.data.items)||r.data.nextCursor===candidateCursor)throw new Error('Invalid candidate page');setCandidates(old=>[...old,...r.data.items.filter(x=>!old.some(y=>y.id===x.id))]);setCandidateCursor(r.data.nextCursor);}catch(e){setError(errors(e));}finally{setBusy(false);}
+ }
  const loadSupplier=useCallback(async(id:string,signal?:AbortSignal)=>{
   if(!id){setBanks([]);setSettlements([]);return;}
   try{
@@ -141,7 +146,7 @@ export function RefundPayoutPanel(){
        <p className="mt-1 text-xs text-slate-500">Credit note: {c.creditNote?c.creditNote.status+' / '+c.creditNote.kind:'Not issued'} · Original invoice link {c.creditNote?.originalInvoiceLinked?'present':'missing'}</p></div>
       <button type="button" onClick={()=>setAction({type:'refundRequest',id:c.id,label:'Return '+c.id,providerRef:'',secondRef:'',selectedBank:''})} className="rounded-lg border px-3 py-2 text-xs font-bold">Request verified full refund</button>
      </article>)}{candidates.length===0&&<p className="text-sm text-slate-500">No received return candidates in this page.</p>}</div>
-     {candidateCursor&&<p className="mt-2 text-xs text-slate-500">More candidates exist; page navigation will be added before large-volume operations.</p>}
+     {candidateCursor&&<button type="button" disabled={busy||loading} className="v21-outline-button" onClick={()=>void moreCandidates()}>Load more refund candidates</button>}
      <h3 className="mt-6 font-bold">Refund requests and provider verification</h3>
      <div className="mt-3 space-y-3">{refunds.map(r=><article key={r.id} className="rounded-xl border p-4 text-sm"><div className="flex flex-wrap items-center justify-between gap-3"><div>
       <b>{r.status} · {money(r.amountPaise)}</b>

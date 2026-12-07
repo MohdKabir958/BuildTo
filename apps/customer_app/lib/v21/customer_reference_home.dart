@@ -268,6 +268,7 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
   Future<_HomeContent>? _future;
   final search = TextEditingController();
   String? _scopeKey;
+  int _feedRevision = 0;
 
   @override
   void didChangeDependencies() {
@@ -322,6 +323,7 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
     final next = _fetch();
     setState(() {
       _future = next;
+      _feedRevision++;
     });
     await next;
   }
@@ -436,7 +438,7 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                   suffixIcon: IconButton(
                     tooltip: 'Search materials',
                     icon: const Icon(
-                      Icons.mic_none_rounded,
+                      Icons.search_rounded,
                       color: SplyzoReferenceColors.secondary,
                     ),
                     onPressed: () =>
@@ -545,11 +547,14 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                         else
                           for (final supplier in data.suppliers!.take(3))
                             NearbySupplierCard(supplier),
-                        const HomeFeedSection(
+                        HomeFeedSection(
+                            key: ValueKey('featured-$_feedRevision'),
                             kind: 'featured', title: 'Featured Products'),
-                        const HomeFeedSection(
+                        HomeFeedSection(
+                            key: ValueKey('deals-$_feedRevision'),
                             kind: 'deals', title: 'Deal of the Day'),
-                        const HomeFeedSection(
+                        HomeFeedSection(
+                            key: ValueKey('best-selling-$_feedRevision'),
                             kind: 'best-selling',
                             title: 'Best Selling Products'),
                         _SectionTitle(

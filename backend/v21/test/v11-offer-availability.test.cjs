@@ -74,6 +74,18 @@ test('open reviewed hours with draft override do not invent ETA; verified SLA al
  const matched=(await get('customer')).body.data;assert.equal(matched.status,'ETA_UNKNOWN');assert.equal(matched.etaReason,'CAPACITY_UNVERIFIED');assert.equal(matched.eta,null);
  const qty=(await get('customer',f.address.id,'3')).body.data;assert.equal(qty.etaReason,'SLA_QUANTITY_OR_UNIT_MISMATCH');assert.equal(qty.eta,null);
 });
+test('exact selected deal area is honored when approved coverage overlaps',async()=>{
+ const overlap=await db.serviceArea.create({data:{cityId:f.city.id,name:'Overlap',postalCodes:['500001'],active:true}});
+ await db.supplierServiceArea.create({data:{supplierId:f.s.id,areaId:overlap.id,active:true}});
+ await db.supplierDeliveryRate.create({data:{supplierId:f.s.id,areaId:overlap.id,active:true,effectiveFrom:new Date(Date.now()-1000)}});
+ const scoped=area=>api.get(path(f.listing.id,f.address.id)+'&areaId='+area).set('Authorization','Bearer customer');
+ for(const area of [f.area.id,overlap.id]){
+  const r=await scoped(area);assert.equal(r.status,200,JSON.stringify(r.body));assert.equal(r.body.data.areaId,area);assert.equal(r.body.data.canAdd,true);
+ }
+ const unavailable=await scoped(k());assert.equal(unavailable.body.data.canAdd,false);assert.equal(unavailable.body.data.serviceability,'NOT_SERVICEABLE');
+ assert.equal((await scoped('invalid')).status,400);
+ await db.serviceArea.update({where:{id:overlap.id},data:{active:false}});
+});
 test('nearby directory verifies saved address, coverage, stock and reviewed hours before pagination',async()=>{
  const endpoint=(address,extra='')=>'/api/v2/me/catalog/nearby-suppliers?addressId='+address+extra;
  const list=(address,actor='customer',extra='')=>api.get(endpoint(address,extra)).set('Authorization','Bearer '+actor);

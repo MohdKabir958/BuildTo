@@ -9,7 +9,7 @@ import {activeCategoryIds,visibleProductWhere} from './catalog-visibility';
 type Tx=Prisma.TransactionClient;
 const HORIZON=31*86400000;
 type Coverage={areaId:string;rateId:string;matches:boolean|null;flatSupported:boolean};
-async function coverage(tx:Tx,userId:string,addressId:string,supplierId:string,now:Date){
+async function coverage(tx:Tx,userId:string,addressId:string,supplierId:string,now:Date,areaId?:string){
  // Same PIN + PostGIS coverage and valid-rate criteria as checkout. Complex
  // freight is recognized but never represented as a confirmed flat quote.
  const rows=await tx.$queryRaw<Coverage[]>`
@@ -28,6 +28,7 @@ async function coverage(tx:Tx,userId:string,addressId:string,supplierId:string,n
  JOIN "SupplierDeliveryRate" rate ON rate."supplierId"=ssa."supplierId" AND rate."areaId"=sa.id AND rate.active
  AND rate."effectiveFrom"<=${now} AND (rate."effectiveTo" IS NULL OR rate."effectiveTo">${now})
  WHERE addr.id=${addressId}::uuid AND addr."userId"=${userId}::uuid AND addr."deletedAt" IS NULL AND addr."postalCode"=ANY(sa."postalCodes")
+ AND (${areaId??null}::uuid IS NULL OR sa.id=${areaId??null}::uuid)
  ORDER BY "flatSupported" DESC,rate."baseFeePaise"+rate."handlingFeePaise",sa.id,rate.id`;
  const matched=rows.find(r=>r.matches===true);
  if(matched)return {status:'SERVICEABLE' as const,rateMode:matched.flatSupported?'FLAT' as const:'FREIGHT_QUOTE' as const,rateId:matched.rateId,areaId:matched.areaId};
@@ -42,7 +43,7 @@ export async function supplierOperatingHours(tx:Tx,supplierId:string,now:Date){
  ]);
  return evaluateOperatingHours([...(current?[current]:[]),...future.slice(0,64)],now,future.length<=64);
 }
-export async function evaluateOfferAvailability(tx:Tx,userId:string,listingId:string,addressId:string,qty:Prisma.Decimal,now:Date){
+export async function evaluateOfferAvailability(tx:Tx,userId:string,listingId:string,addressId:string,qty:Prisma.Decimal,now:Date,areaId?:string){
  const address=await tx.address.findFirst({where:{id:addressId,userId,deletedAt:null},select:{id:true,city:{select:{active:true}}}});
  if(!address)throw new ApiError(404,'NOT_FOUND','Delivery address not found.');
  const ids=await activeCategoryIds(tx);
@@ -55,7 +56,7 @@ export async function evaluateOfferAvailability(tx:Tx,userId:string,listingId:st
  const stockRows=listing.balances.filter(b=>b.warehouse.supplierId===listing.supplierId);
  const available=stockRows.reduce((sum,b)=>sum.plus(b.onHandQty.minus(b.reservedQty)),new Prisma.Decimal(0));
  const stockStatus=stockRows.length===0?'UNVERIFIED':available.gte(qty)?'SUFFICIENT':'OUT_OF_STOCK';
- const [serviceability,store]=await Promise.all([coverage(tx,userId,addressId,listing.supplierId,now),supplierOperatingHours(tx,listing.supplierId,now)]);
+ const [serviceability,store]=await Promise.all([coverage(tx,userId,addressId,listing.supplierId,now,areaId),supplierOperatingHours(tx,listing.supplierId,now)]);
  const reasons:string[]=[];
  if(serviceability.status==='NOT_SERVICEABLE')reasons.push('NOT_SERVICEABLE');
  if(stockStatus==='OUT_OF_STOCK')reasons.push('OUT_OF_STOCK');
@@ -91,7 +92,7 @@ export async function evaluateOfferAvailability(tx:Tx,userId:string,listingId:st
   canAdd:checksPass&&serviceability.rateMode==='FLAT',requiresDeliveryConfirmation:checksPass,
   checkedAt:now.toISOString()};
 }
-export async function offerAvailability(db:PrismaClient,userId:string,listingId:string,addressId:string,requested:unknown){
- uuid(listingId,'listingId');uuid(addressId,'addressId');const qty=quantity(requested);
- return serializable(db,tx=>evaluateOfferAvailability(tx,userId,listingId,addressId,qty,new Date()));
+export async function offerAvailability(db:PrismaClient,userId:string,listingId:string,addressId:string,requested:unknown,areaId?:string){
+ uuid(listingId,'listingId');uuid(addressId,'addressId');const qty=quantity(requested);if(areaId!==undefined)uuid(areaId,'areaId');
+ return serializable(db,tx=>evaluateOfferAvailability(tx,userId,listingId,addressId,qty,new Date(),areaId));
 }

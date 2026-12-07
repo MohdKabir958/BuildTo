@@ -374,11 +374,16 @@ class CustomerApi {
   Future<Data> offerAvailability(
     String listingId,
     String addressId,
-    String quantity,
-  ) async =>
+    String quantity, {
+    String? areaId,
+  }) async =>
       object(await call(
         '/api/v2/me/offers/$listingId/availability',
-        query: {'addressId': addressId, 'quantity': quantity},
+        query: {
+          'addressId': addressId,
+          'quantity': quantity,
+          if (areaId != null) 'areaId': areaId,
+        },
       ));
   Future<Data> cart() async => object(await call('/api/v2/cart'));
   Future<Data> setLine(String id, String quantity, int version) async => object(
