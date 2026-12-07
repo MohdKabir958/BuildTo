@@ -15,11 +15,13 @@ const u={},tokens={},state={};
 const paymentProvider={id:'rfnd_1234567890abcdefgh',amount:11800n,currency:'INR',
  paymentId:'',status:'pending'};
 let lookupCalled=0;
+let replacementHistory=null;
 const gateway={publicKey:'rzp_test_mockRefunds',createOrder:async()=>{throw Error('PROVIDER_POST_FORBIDDEN')},
  lookupRefund:async providerId=>{
   lookupCalled++;
+  if(replacementHistory)return replacementHistory.find(r=>r.id===providerId)??(()=>{throw new ApiError(404,'NOT_FOUND','Provider refund unavailable.');})();
   return {...paymentProvider,id:providerId};
- }};
+ },listPaymentRefunds:async paymentId=>replacementHistory?.filter(r=>r.paymentId===paymentId)??[]};
 const api=request(createV21App({db,allowedOrigins:[],proxyHops:0,
  limiter:new InMemoryTestLimiter(),log:()=>{},paymentGateway:gateway,
  identityVerifier:{verify:async token=>{
@@ -364,4 +366,46 @@ test('S10: legacy receipt recovery requires independent support and actual physi
  assert.equal(await db.refundRequest.count({where:{returnRequestId:fixture.ret.id}}),0);
  assert.equal(await db.taxInvoice.count({where:{returnRequestId:fixture.ret.id}}),0);
  assert.equal(await db.auditEvent.count({where:{entityType:'ReturnRequest',entityId:fixture.ret.id,action:'LEGACY_RETURN_RECEIPT_REOPENED'}}),1);
+});
+
+test('A08: reconcile a processed replacement only after complete original-failure evidence',async()=>{
+ const f=await orderWithReturn({});
+ assert.equal((await send('post',credit(f.ret),'issuer',{})).status,201);
+ const created=await send('post',finance('/refunds/requests/'+f.ret.id),'maker',{},key());
+ assert.equal(created.status,201,JSON.stringify(created.body));
+ const refundId=created.body.data.id;
+ assert.equal((await send('post',finance('/refunds/'+refundId+'/approve'),'checker',{})).status,200);
+ const endpoint=finance('/refunds/'+refundId+'/reconcile');
+ const original={id:'rfnd_'+id().replaceAll('-').slice(0,22),paymentId:f.payment.providerPayRef,amount:11800n,currency:'INR',status:'failed'};
+ const successor={...original,id:'rfnd_'+id().replaceAll('-').slice(0,22),status:'processed'};
+ const body={providerRefundId:successor.id,replacementOf:original.id,reviewNote:'Provider support confirmed replacement for failed original refund'};
+ replacementHistory=[original];
+ try{
+  assert.equal((await send('post',endpoint,'checker',{providerRefundId:original.id})).body.data.refund.status,'MANUAL_REVIEW');
+  assert.equal((await send('post',endpoint,'checker',body)).status,404);
+  replacementHistory=[{...original,status:'pending'},successor];
+  assert.equal((await send('post',endpoint,'checker',body)).status,409);
+  replacementHistory=[original,{...successor,status:'pending'}];
+  assert.equal((await send('post',endpoint,'checker',body)).status,409);
+  replacementHistory=[original,successor,{...successor,id:'rfnd_'+id().replaceAll('-').slice(0,22),status:'pending'}];
+  assert.equal((await send('post',endpoint,'checker',body)).status,409);
+  replacementHistory=[original,successor];
+  assert.equal((await send('post',endpoint,'outsider',body)).status,403);
+  assert.equal((await send('post',endpoint,'conflicted',body)).status,403);
+  assert.equal((await send('post',endpoint,'checker',{providerRefundId:successor.id})).status,409);
+  assert.equal(await db.ledgerJournal.count({where:{referenceKey:'refund:processed:'+refundId}}),0);
+  assert.equal((await db.refundRequest.findUniqueOrThrow({where:{id:refundId}})).providerRefundRef,original.id);
+  const result=await send('post',endpoint,'checker',body);
+  assert.equal(result.status,200,JSON.stringify(result.body));
+  assert.equal(result.body.data.refund.status,'SUCCEEDED');
+  assert.equal(result.body.data.refund.providerRefundId,successor.id);
+  const refs=await db.refundProviderReference.findMany({where:{refundId}});
+  assert.equal(refs.length,2);
+  assert.equal(refs.find(x=>x.providerRef===successor.id).supersedesRef,original.id);
+  assert.equal(refs.find(x=>x.providerRef===successor.id).reviewerId,u.checker.id);
+  assert.equal((await send('post',endpoint,'checker',body)).body.data.replayed,true);
+  assert.equal(await db.ledgerJournal.count({where:{referenceKey:'refund:processed:'+refundId}}),1);
+  await assert.rejects(db.refundProviderReference.delete({where:{providerRef:original.id}}));
+  await assert.rejects(db.refundRequest.update({where:{id:refundId},data:{providerRefundRef:original.id}}));
+ }finally{replacementHistory=null;}
 });
