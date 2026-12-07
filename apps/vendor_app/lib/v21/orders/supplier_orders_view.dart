@@ -215,6 +215,8 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
               Text('Order materials and recorded terms',
                   style: Theme.of(context).textTheme.titleLarge),
               SelectableText('Purchase order: ${order.purchaseOrderId}'),
+              if (order.siteAccessNotes?.trim().isNotEmpty == true)
+                Text('Site access: ${order.siteAccessNotes}'),
               const Text(
                   'Terms are the original order snapshots, not current catalog policies.'),
               for (final line in order.items) ...[

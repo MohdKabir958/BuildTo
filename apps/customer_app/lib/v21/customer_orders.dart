@@ -813,16 +813,21 @@ class InvoicesPage extends StatelessWidget {
                     const SizedBox(height: 10),
                     StatusPill(field(p, 'kind')),
                     const SizedBox(height: 16),
-                    Text(addressText(object(p['seller']))),
+                    Text(field(object(p['seller']), 'legalName')),
+                    Text(addressText(object(object(p['seller'])['address']))),
                     AmountRow('Taxable amount', p['taxablePaise']),
                     AmountRow('Tax', p['taxPaise']),
                     AmountRow('Total', p['totalPaise'], total: true),
-                    ...rows(p['lines']).map(
-                      (l) => Text(
-                        '${l['name'] ?? l['description'] ?? ''} · ${l['quantity'] ?? ''}',
-                        style: const TextStyle(color: muted, fontSize: 12),
-                      ),
-                    ),
+                    for (final l in rows(p['lines'] is List ? p['lines'] : object(p['lines'])['items'])) ...[
+                      const Divider(),
+                      Text('${l['name'] ?? l['description'] ?? ''} · ${l['quantity'] ?? ''} ${l['unitCode'] ?? ''}'),
+                      if (l['unitPrice'] != null) Text('Unit price: ₹${l['unitPrice']}'),
+                      if (l['discountPaise'] != null) AmountRow('Discount', l['discountPaise']),
+                      if (l['taxPaise'] != null) AmountRow('Tax', l['taxPaise']),
+                      if (l['lineTotalPaise'] != null) AmountRow('Line total', l['lineTotalPaise']),
+                    ],
+                    if (object(object(p['lines'])['delivery'])['amountPaise'] != null)
+                      AmountRow('Delivery charge', object(object(p['lines'])['delivery'])['amountPaise']),
                   ],
                 ),
               ),

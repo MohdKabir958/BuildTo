@@ -152,11 +152,12 @@ export async function supplierOrders(db:PrismaClient,userId:string,supplierId:st
  await requireSupplierPermission(db,userId,supplierId,'SUPPLIER_READ');
  const rows=await db.supplierOrder.findMany({where:{supplierId},
   select:{id:true,purchaseOrderId:true,status:true,totalPaise:true,createdAt:true,
-   purchaseOrder:{select:{status:true,currency:true,totalPaise:true,payments:{select:{provider:true,paymentMethod:true,status:true,amountPaise:true,capturedPaise:true,verifiedAt:true,providerPayRef:true}}}},
+   purchaseOrder:{select:{status:true,currency:true,totalPaise:true,addressSnapshot:true,payments:{select:{provider:true,paymentMethod:true,status:true,amountPaise:true,capturedPaise:true,verifiedAt:true,providerPayRef:true}}}},
    items:{select:{id:true,skuSnapshot:true,nameSnapshot:true,listingId:true,quantity:true,unitCode:true,unitPrice:true,discountPaise:true,lineTotalPaise:true,dailyDealId:true,returnPolicyVersionId:true,returnPolicySnapshot:true,reservations:{select:{state:true,quantity:true}}}}},
   orderBy:{createdAt:'desc'},take:100});
  return rows.map(s=>({id:s.id,purchaseOrderId:s.purchaseOrderId,status:s.status,
   totalPaise:s.totalPaise.toString(),createdAt:s.createdAt.toISOString(),
+  siteAccessNotes:s.purchaseOrder.addressSnapshot&&typeof s.purchaseOrder.addressSnapshot==='object'&&!Array.isArray(s.purchaseOrder.addressSnapshot)&&typeof s.purchaseOrder.addressSnapshot.siteAccessNotes==='string'?s.purchaseOrder.addressSnapshot.siteAccessNotes:null,
   canAccept:s.status==='PENDING_ACCEPTANCE'&&['CONFIRMED','PARTIALLY_FULFILLED','FULFILLED'].includes(s.purchaseOrder.status)&&s.purchaseOrder.currency==='INR'&&verifiedFulfillmentPayment(s.purchaseOrder.payments,s.purchaseOrder.totalPaise)&&s.items.length>0&&s.items.every(i=>!!i.listingId&&i.reservations.filter(r=>r.state==='COMMITTED').reduce((sum,r)=>sum.plus(r.quantity),zero()).eq(i.quantity)),
   canRejectUnpaid:s.status==='PENDING_ACCEPTANCE'&&!s.purchaseOrder.payments.length,
   acceptanceBlockReason:s.status==='PENDING_ACCEPTANCE'&&s.items.some(i=>!i.listingId)?'Custom materials need a verified warehouse-backed fulfillment plan. Contact support.':null,

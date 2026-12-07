@@ -125,7 +125,7 @@ void main() {
     await tapKey(tester, kLocationDetectKey);
     expect(capture.detects, 1);
     expect(tester.widget<Text>(find.byKey(kLocationCoordsKey)).data,
-        '23.074100, 76.856700');
+        'Store location detected');
     expect(tester.widget<Text>(find.byKey(kLocationAccuracyKey)).data,
         contains('about 12 m'));
     expect(find.byKey(kLocationWeakKey), findsNothing);
