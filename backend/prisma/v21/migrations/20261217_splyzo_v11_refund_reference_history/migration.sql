@@ -18,7 +18,7 @@ CREATE INDEX "RefundProviderReference_refundId_idx" ON "RefundProviderReference"
 CREATE UNIQUE INDEX "RefundProviderReference_supersedesRef_key" ON "RefundProviderReference"("supersedesRef");
 INSERT INTO "RefundProviderReference"("providerRef","refundId")
  SELECT "providerRefundRef",id FROM "RefundRequest" WHERE "providerRefundRef" IS NOT NULL;
-CREATE FUNCTION buildto_check_refund_reference_insert() RETURNS trigger LANGUAGE plpgsql AS $
+CREATE FUNCTION buildto_check_refund_reference_insert() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
  IF NEW."supersedesRef" IS NOT NULL THEN
   IF NOT EXISTS(
@@ -30,7 +30,7 @@ BEGIN
   THEN RAISE EXCEPTION 'Initial provider evidence must match its refund' USING ERRCODE='23514'; END IF;
  END IF;
  RETURN NEW;
-END; $;
+END; $$;
 CREATE TRIGGER buildto_refund_reference_insert BEFORE INSERT ON "RefundProviderReference"
  FOR EACH ROW EXECUTE FUNCTION buildto_check_refund_reference_insert();
 CREATE FUNCTION buildto_immutable_refund_reference() RETURNS trigger LANGUAGE plpgsql AS $$
