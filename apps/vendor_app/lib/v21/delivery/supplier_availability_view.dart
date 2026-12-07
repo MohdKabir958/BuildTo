@@ -381,6 +381,72 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
               enabled: !busy && !uncertain,
               keyboardType: numeric ? TextInputType.number : TextInputType.text,
               decoration: InputDecoration(labelText: label)));
+  String clockText(int minutes) =>
+      '${(minutes ~/ 60).toString().padLeft(2, '0')}:${(minutes % 60).toString().padLeft(2, '0')}';
+
+  Future<void> addHours(int day) async {
+    if (!canEdit) return;
+    final start = await showTimePicker(
+      context: context,
+      initialTime: const TimeOfDay(hour: 9, minute: 0),
+      helpText: 'Choose opening time (IST)',
+    );
+    if (!mounted || !canEdit || start == null) return;
+    final end = await showTimePicker(
+      context: context,
+      initialTime: const TimeOfDay(hour: 18, minute: 0),
+      helpText: 'Choose closing time (midnight means end of day)',
+    );
+    if (!mounted || !canEdit || end == null) return;
+    final startMinutes = start.hour * 60 + start.minute;
+    final endMinutes = end.hour == 0 && end.minute == 0
+        ? 1440
+        : end.hour * 60 + end.minute;
+    try {
+      final intervals = [
+        ...parseOpeningWindows(hours[day].text),
+        [startMinutes, endMinutes],
+      ]..sort((a, b) => a.first.compareTo(b.first));
+      final value = intervals
+          .map((w) => '${clockText(w.first)}-${clockText(w.last)}')
+          .join(', ');
+      parseOpeningWindows(value);
+      setState(() {
+        hours[day].text = value;
+        error = null;
+      });
+    } on FormatException {
+      setState(() => error =
+          'Choose non-overlapping shop hours with closing after opening.');
+    }
+  }
+
+  Future<void> addHoliday() async {
+    if (!canEdit) return;
+    final now = DateTime.now();
+    final selected = await showDatePicker(
+      context: context,
+      initialDate: now,
+      firstDate: DateTime(now.year, now.month, now.day),
+      lastDate: now.add(const Duration(days: 365)),
+      helpText: 'Choose a day the shop is closed',
+    );
+    if (!mounted || !canEdit || selected == null) return;
+    try {
+      final dates = parseHolidayClosures(holidays.text).keys.toSet();
+      dates.add(selected.toIso8601String().substring(0, 10));
+      final sorted = dates.toList()..sort();
+      final value = sorted.join(', ');
+      parseHolidayClosures(value);
+      setState(() {
+        holidays.text = value;
+        error = null;
+      });
+    } on FormatException {
+      setState(() => error = 'Review the selected closure dates.');
+    }
+  }
+
   String displayDate(DateTime? d) => d == null
       ? 'Choose date'
       : d
@@ -429,7 +495,7 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
             'Stock remains managed in Inventory. Opening hours and delivery estimates require admin approval. All dates and times are IST.'),
         SegmentedButton<String>(
             segments: const [
-              ButtonSegment(value: 'schedules', label: Text('Hours')),
+              ButtonSegment(value: 'schedules', label: Text('Shop hours')),
               ButtonSegment(value: 'slas', label: Text('Delivery ETA'))
             ],
             selected: {
@@ -447,8 +513,8 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
         const SizedBox(height: 12),
         if (kind == 'schedules') ...[
           const Text(
-              'Enter HH:mm-HH:mm intervals separated by commas. Blank means closed. Use 24:00 only as a closing time.'),
-          for (var i = 0; i < 7; i++)
+              'Choose the shop’s opening and closing times. Add more than one interval for breaks. Blank means closed.'),
+          for (var i = 0; i < 7; i++) ...[
             field(
                 [
                   'Monday',
@@ -460,7 +526,33 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
                   'Sunday'
                 ][i],
                 hours[i]),
-          field('Holiday closures (YYYY-MM-DD, comma separated)', holidays),
+            Wrap(children: [
+              TextButton.icon(
+                onPressed: canEdit ? () => unawaited(addHours(i)) : null,
+                icon: const Icon(Icons.schedule),
+                label: const Text('Add opening hours'),
+              ),
+              TextButton(
+                onPressed: canEdit
+                    ? () => setState(() => hours[i].clear())
+                    : null,
+                child: const Text('Closed all day'),
+              ),
+            ]),
+          ],
+          field('Holiday closures', holidays),
+          Wrap(children: [
+            TextButton.icon(
+              onPressed: canEdit ? () => unawaited(addHoliday()) : null,
+              icon: const Icon(Icons.calendar_today_outlined),
+              label: const Text('Add closure date'),
+            ),
+            TextButton(
+              onPressed:
+                  canEdit ? () => setState(() => holidays.clear()) : null,
+              child: const Text('Clear closure dates'),
+            ),
+          ]),
         ] else ...[
           DropdownButtonFormField<String>(
               isExpanded: true,
