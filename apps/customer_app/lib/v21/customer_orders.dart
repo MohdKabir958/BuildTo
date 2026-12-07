@@ -1120,86 +1120,138 @@ class _ReviewPageState extends State<ReviewPage> {
   @override
   Widget build(BuildContext c) {
     final api = CustomerScope.of(c).api;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Review your supplier')),
-      body: ListView(
-        padding: const EdgeInsets.all(22),
-        children: [
-          Text(
-            'Help others build better.',
-            style: Theme.of(c).textTheme.headlineSmall,
-          ),
-          const SizedBox(height: 18),
-          DropdownButtonFormField<String>(
-            isExpanded: true,
-            decoration: const InputDecoration(
-              label: RequiredLabel('Delivered supplier order'),
+    return RemotePage<List<Data>>(
+      title: 'Review your supplier',
+      beforeRefresh: () => supplierOrder = null,
+      load: () async {
+        final order = await api.order(widget.orderId);
+        final delivered = rows(order['suppliers'])
+            .where((s) => s['status'] == 'DELIVERED')
+            .toList();
+        if (delivered.any((s) => !s.containsKey('reviewStatus'))) {
+          final reviews = rows(
+            await api.call('/api/v2/orders/${widget.orderId}/reviews'),
+          );
+          final statuses = {
+            for (final review in reviews)
+              field(review, 'supplierOrderId'): field(review, 'status'),
+          };
+          return [
+            for (final supplier in delivered)
+              {
+                ...supplier,
+                'reviewStatus': supplier['reviewStatus'] ??
+                    statuses[field(supplier, 'id')],
+              },
+          ];
+        }
+        return delivered;
+      },
+      builder: (delivered, reload) {
+        final eligible = delivered
+            .where((s) => s['reviewStatus'] == null)
+            .toList();
+        String shop(Data supplier) => field(
+              supplier,
+              'supplierName',
+              'Supplier order ${delivered.indexOf(supplier) + 1}',
+            );
+        return ListView(
+          padding: const EdgeInsets.all(22),
+          children: [
+            Text(
+              'Help others build better.',
+              style: Theme.of(c).textTheme.headlineSmall,
             ),
-            items: widget.suppliers
-                .asMap()
-                .entries
-                .where((e) => e.value['status'] == 'DELIVERED')
-                .map(
-                  (e) => DropdownMenuItem(
-                    value: field(e.value, 'id'),
-                    child: Text('Supplier order ${e.key + 1}'),
-                  ),
-                )
-                .toList(),
-            onChanged: (v) => supplierOrder = v,
-          ),
-          const SizedBox(height: 20),
-          Wrap(
-            children: List.generate(
-              5,
-              (i) => IconButton(
-                tooltip: '${i + 1} stars',
-                onPressed: () => setState(() => rating = i + 1),
-                icon: Icon(
-                  i < rating ? Icons.star_rounded : Icons.star_border_rounded,
-                  color: accent,
-                  size: 32,
+            const SizedBox(height: 18),
+            for (final supplier in delivered)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(shop(supplier)),
+                subtitle: Text(
+                  supplier['reviewStatus'] == null
+                      ? 'Ready to review'
+                      : 'Review submitted · ${field(supplier, 'reviewStatus')}',
                 ),
               ),
-            ),
-          ),
-          const SizedBox(height: 20),
-          TextField(
-            controller: comment,
-            maxLength: 1500,
-            maxLines: 4,
-            decoration: const InputDecoration(
-              labelText: 'Your experience (optional, 8+ characters)',
-            ),
-          ),
-          const SizedBox(height: 20),
-          ActionButton('Submit review', () async {
-            if (supplierOrder == null) {
-              throw const CustomerProblem('Choose a delivered supplier order.');
-            }
-            if (comment.text.trim().isNotEmpty &&
-                comment.text.trim().length < 8) {
-              throw const CustomerProblem(
-                'Use at least 8 characters for your review.',
-              );
-            }
-            await api.call(
-              '/api/v2/orders/${widget.orderId}/reviews',
-              method: 'POST',
-              body: {
-                'supplierOrderId': supplierOrder,
-                'rating': rating,
-                if (comment.text.trim().isNotEmpty)
-                  'comment': comment.text.trim(),
-              },
-            );
-            if (c.mounted) {
-              notice(c, 'Review submitted for moderation.');
-              Navigator.pop(c);
-            }
-          }),
-        ],
-      ),
+            if (eligible.isEmpty)
+              const EmptyState(
+                'No new reviews available',
+                'Only delivered supplier orders that have not been reviewed '
+                    'can be reviewed.',
+              )
+            else ...[
+              DropdownButtonFormField<String>(
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  label: RequiredLabel('Delivered supplier order'),
+                ),
+                items: eligible
+                    .map(
+                      (supplier) => DropdownMenuItem(
+                        value: field(supplier, 'id'),
+                        child: Text(shop(supplier)),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (v) => supplierOrder = v,
+              ),
+              const SizedBox(height: 20),
+              Wrap(
+                children: List.generate(
+                  5,
+                  (i) => IconButton(
+                    tooltip: '${i + 1} stars',
+                    onPressed: () => setState(() => rating = i + 1),
+                    icon: Icon(
+                      i < rating ? Icons.star_rounded : Icons.star_border_rounded,
+                      color: accent,
+                      size: 32,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+              TextField(
+                controller: comment,
+                maxLength: 1500,
+                maxLines: 4,
+                decoration: const InputDecoration(
+                  labelText: 'Your experience (optional, 8+ characters)',
+                ),
+              ),
+              const SizedBox(height: 20),
+              ActionButton('Submit review', () async {
+                if (!eligible.any((s) => s['id'] == supplierOrder)) {
+                  throw const CustomerProblem(
+                    'Choose an unreviewed delivered supplier order.',
+                  );
+                }
+                if (comment.text.trim().isNotEmpty &&
+                    comment.text.trim().length < 8) {
+                  throw const CustomerProblem(
+                    'Use at least 8 characters for your review.',
+                  );
+                }
+                await api.call(
+                  '/api/v2/orders/${widget.orderId}/reviews',
+                  method: 'POST',
+                  body: {
+                    'supplierOrderId': supplierOrder,
+                    'rating': rating,
+                    if (comment.text.trim().isNotEmpty)
+                      'comment': comment.text.trim(),
+                  },
+                );
+                if (c.mounted) {
+                  notice(c, 'Review submitted for moderation.');
+                  Navigator.pop(c);
+                }
+              }),
+            ],
+          ],
+        );
+      },
     );
   }
 }
