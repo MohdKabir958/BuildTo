@@ -119,8 +119,9 @@ class SplyzoReferenceBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final largeText = MediaQuery.textScalerOf(context).scale(14) / 14;
     return AspectRatio(
-      aspectRatio: auth ? 3.12 : 3.8,
+      aspectRatio: (auth ? 3.12 : 3.8) / math.max(1.0, largeText),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(15),
         child: LayoutBuilder(
@@ -193,7 +194,7 @@ class SplyzoReferenceBanner extends StatelessWidget {
                                   ),
                                 ],
                         ),
-                        maxLines: auth ? 3 : 2,
+                        maxLines: largeText > 1.3 ? null : (auth ? 3 : 2),
                         style: TextStyle(
                           fontSize:
                               auth ? (compact ? 15 : 18) : (compact ? 14 : 16),
@@ -344,51 +345,36 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 13, 13, 9),
-              child: Row(
-                children: [
-                  const Expanded(child: SplyzoReferenceLogo()),
-                  Flexible(
-                    flex: 2,
-                    child: Material(
-                    color: Colors.white,
-                    shape: const StadiumBorder(
-                      side: BorderSide(color: SplyzoReferenceColors.border),
-                    ),
-                    child: InkWell(
-                      key: const Key('reference-location'),
-                      customBorder: const StadiumBorder(),
-                      onTap: () => push(context, const AddressesPage()),
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(minHeight: 48),
-                        child: Padding(
+              child: LayoutBuilder(builder: (context, constraints) {
+                final stacked = constraints.maxWidth < 340 ||
+                    MediaQuery.textScalerOf(context).scale(12) > 17;
+                final location = Material(
+                  color: Colors.white,
+                  shape: const StadiumBorder(
+                    side: BorderSide(color: SplyzoReferenceColors.border),
+                  ),
+                  child: InkWell(
+                    key: const Key('reference-location'),
+                    customBorder: const StadiumBorder(),
+                    onTap: () => push(context, const AddressesPage()),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 48),
+                      child: Padding(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 9,
+                          horizontal: 12,
                           vertical: 8,
                         ),
                         child: Row(
-                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(
-                              Icons.location_on_rounded,
-                              color: SplyzoReferenceColors.orange,
-                              size: 20,
-                            ),
-                            const SizedBox(width: 3),
-                            Flexible(
+                            const Icon(Icons.location_on_rounded,
+                                color: SplyzoReferenceColors.orange, size: 20),
+                            const SizedBox(width: 6),
+                            Expanded(
                               child: Text(
                                 scope.address == null
                                     ? 'Choose area'
-                                    : field(
-                                        scope.address!,
-                                        'locality',
-                                        field(
-                                          scope.address!,
-                                          'label',
-                                          'Your site',
-                                        ),
-                                      ),
-                                maxLines: 3,
-                                overflow: TextOverflow.ellipsis,
+                                    : field(scope.address!, 'locality',
+                                        field(scope.address!, 'label', 'Your site')),
                                 style: const TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w700,
@@ -396,30 +382,40 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                                 ),
                               ),
                             ),
-                            const Icon(
-                              Icons.keyboard_arrow_down_rounded,
-                              size: 16,
-                              color: SplyzoReferenceColors.navy,
-                            ),
+                            const Icon(Icons.keyboard_arrow_down_rounded,
+                                size: 18, color: SplyzoReferenceColors.navy),
                           ],
                         ),
                       ),
                     ),
                   ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  IconButton(
-                    tooltip: 'Notifications',
-                    onPressed: () => push(context, const NotificationsPage()),
-                    icon: const Icon(
-                      Icons.notifications_none_rounded,
-                      color: SplyzoReferenceColors.navy,
-                      size: 26,
-                    ),
-                  ),
-                ],
-              ),
+                );
+                final notifications = IconButton(
+                  tooltip: 'Notifications',
+                  onPressed: () => push(context, const NotificationsPage()),
+                  icon: const Icon(Icons.notifications_none_rounded,
+                      color: SplyzoReferenceColors.navy, size: 26),
+                );
+                if (stacked) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(children: [
+                        const Expanded(child: SplyzoReferenceLogo()),
+                        notifications,
+                      ]),
+                      const SizedBox(height: 6),
+                      location,
+                    ],
+                  );
+                }
+                return Row(children: [
+                  const Expanded(child: SplyzoReferenceLogo()),
+                  const SizedBox(width: 8),
+                  Expanded(child: location),
+                  notifications,
+                ]);
+              }),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 0, 14, 13),
@@ -633,7 +629,6 @@ class _SectionTitle extends StatelessWidget {
             Expanded(
               child: Text(
                 title,
-                maxLines: 1,
                 style: const TextStyle(
                   color: SplyzoReferenceColors.navy,
                   fontSize: 17,
@@ -645,8 +640,8 @@ class _SectionTitle extends StatelessWidget {
             TextButton(
               onPressed: onTap,
               style: TextButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-                foregroundColor: SplyzoReferenceColors.orange,
+                minimumSize: const Size(48, 48),
+                foregroundColor: const Color(0xFFAA4300),
                 padding: const EdgeInsets.only(left: 4),
               ),
               child: Row(
