@@ -105,7 +105,7 @@ async function orderWithReturn({received=true,returnedQty=2,method='RAZORPAY'}={
  return {purchaseOrder,child,item,shipment,payment,invoice,ret};
 }
 test('fixture: approved GST supplier, verified payment, independent roles and physical return',async()=>{
- for(const role of ['customer','outsider','issuer','receiver','maker','checker','conflicted','viewer']){
+ for(const role of ['customer','outsider','issuer','receiver','maker','checker','conflicted','viewer','support','linkedSupport']){
   const user=await db.user.create({data:{clerkUserId:uid(),displayName:'Refund '+role}});
   u[role]=user;tokens[role]=user.clerkUserId;
  }
@@ -118,12 +118,15 @@ test('fixture: approved GST supplier, verified payment, independent roles and ph
   {supplierId:state.supplier.id,userId:u.issuer.id,role:'FINANCE',active:true},
   {supplierId:state.supplier.id,userId:u.receiver.id,role:'FULFILLMENT',active:true},
   {supplierId:state.supplier.id,userId:u.conflicted.id,role:'OWNER',active:true},
-  {supplierId:state.supplier.id,userId:u.viewer.id,role:'VIEWER',active:true}
+  {supplierId:state.supplier.id,userId:u.viewer.id,role:'VIEWER',active:true},
+  {supplierId:state.supplier.id,userId:u.linkedSupport.id,role:'OWNER',active:true}
  ]});
  await db.adminMembership.createMany({data:[
   {userId:u.maker.id,role:'FINANCE',active:true},
   {userId:u.checker.id,role:'FINANCE',active:true},
-  {userId:u.conflicted.id,role:'FINANCE',active:true}
+  {userId:u.conflicted.id,role:'FINANCE',active:true},
+  {userId:u.support.id,role:'SUPPORT',active:true},
+  {userId:u.linkedSupport.id,role:'SUPPORT',active:true}
  ]});
  state.online=await orderWithReturn({});
  paymentProvider.paymentId=state.online.payment.providerPayRef;
@@ -337,4 +340,28 @@ test('refund evidence selects captured payment despite a failed earlier attempt'
  const saved=await db.refundRequest.findUniqueOrThrow({where:{id:requested.body.data.id}});
  assert.equal(saved.paymentAttemptId,order.payment.id,
   'refund must link the actual captured attempt, never the failed attempt');
+});
+
+test('S10: legacy receipt recovery requires independent support and actual physical quantities',async()=>{
+ const fixture=await orderWithReturn({});
+ await db.returnItem.updateMany({where:{returnId:fixture.ret.id},data:{receivedQuantity:null,receiptCondition:null}});
+ const review='/api/v2/admin/returns/'+fixture.ret.id+'/review';
+ const receive='/api/v2/suppliers/'+state.supplier.id+'/returns/'+fixture.ret.id+'/receive';
+ const reopen={decision:'RECOVER_RECEIPT',note:'Legacy receipt has no recorded physical quantity; inspect returned goods again.'};
+ const line=(receivedQuantity,condition)=>({lines:[{orderItemId:fixture.item.id,receivedQuantity,condition}]});
+ assert.equal((await send('post',credit(fixture.ret),'issuer',{})).status,409);
+ assert.equal((await send('post',review,'outsider',reopen)).status,403);
+ assert.equal((await send('post',review,'linkedSupport',reopen)).status,403);
+ assert.equal((await send('post',review,'support',reopen)).status,200);
+ assert.equal((await send('post',review,'support',reopen)).status,409);
+ assert.equal((await send('post',receive,'receiver',line('0','Nothing physically received'))).body.data.status,'APPROVED');
+ assert.equal((await send('post',receive,'receiver',line('1','One bag physically inspected'))).body.data.status,'IN_TRANSIT');
+ assert.equal((await send('post',credit(fixture.ret),'issuer',{})).status,409);
+ assert.equal((await send('post',receive,'receiver',line('3','Excess quantity'))).status,409);
+ assert.equal((await send('post',receive,'receiver',line('0','Cannot reduce quantity'))).status,409);
+ assert.equal((await send('post',receive,'receiver',line('2','Both bags physically inspected'))).body.data.status,'RECEIVED');
+ assert.equal((await send('post',review,'support',reopen)).status,409);
+ assert.equal(await db.refundRequest.count({where:{returnRequestId:fixture.ret.id}}),0);
+ assert.equal(await db.taxInvoice.count({where:{returnRequestId:fixture.ret.id}}),0);
+ assert.equal(await db.auditEvent.count({where:{entityType:'ReturnRequest',entityId:fixture.ret.id,action:'LEGACY_RETURN_RECEIPT_REOPENED'}}),1);
 });
