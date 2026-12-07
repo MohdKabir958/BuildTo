@@ -5,7 +5,6 @@
 // Vendor delivery is supplier-managed: no platform rider network.
 generator client {
   provider = "prisma-client-js"
-  output   = "../../generated/buildto-v21"
 }
 
 datasource db {
