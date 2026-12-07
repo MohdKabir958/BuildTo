@@ -334,6 +334,7 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
       for (final item in shipment.items)
         item.orderItemId: TextEditingController(text: item.quantity)
     };
+    final rejectionReasons = <String, String>{};
     bool busy = false;
     bool uncertain = false;
     String? notice;
@@ -367,7 +368,7 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                 const SizedBox(height: 12),
                 const Text(
                     'Enter the quantity actually accepted for each material. The remaining shipped quantity is recorded as rejected.'),
-                for (final item in shipment.items)
+                for (final item in shipment.items) ...[
                   TextField(
                       controller: accepted[item.orderItemId],
                       enabled: !busy && !uncertain,
@@ -376,6 +377,22 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                       decoration: InputDecoration(
                           labelText:
                               'Accepted: ${widget.order.items.firstWhere((line) => line.id == item.orderItemId).name} (shipped ${item.quantity})')),
+                  DropdownButtonFormField<String>(
+                    initialValue: rejectionReasons[item.orderItemId],
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Reason if any quantity rejected'),
+                    items: const [
+                      DropdownMenuItem(value: 'DAMAGED', child: Text('Damaged')),
+                      DropdownMenuItem(value: 'WRONG_MATERIAL', child: Text('Wrong material')),
+                      DropdownMenuItem(value: 'SHORT_DELIVERY', child: Text('Short delivery')),
+                      DropdownMenuItem(value: 'CUSTOMER_REFUSED', child: Text('Customer refused')),
+                      DropdownMenuItem(value: 'OTHER', child: Text('Other')),
+                    ],
+                    onChanged: busy || uncertain ? null : (value) {
+                      if (value != null) change(() => rejectionReasons[item.orderItemId] = value);
+                    },
+                  ),
+                ],
                 if (notice != null)
                   Text(notice!,
                       style: const TextStyle(color: BuildToPalette.danger)),
@@ -401,6 +418,7 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                             receivedBy: recipient.text,
                             acceptedQuantities: accepted.map((id, controller) =>
                                 MapEntry(id, controller.text.trim())),
+                            rejectionReasons: rejectionReasons,
                           );
                           if (dialog.mounted) Navigator.pop(dialog, true);
                         } catch (e) {
@@ -411,7 +429,9 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                                   e.problem == SupplierV21Problem.network;
                               notice = uncertain
                                   ? 'Outcome uncertain. Close and refresh before any retry.'
-                                  : 'Verification failed, expired or locked. Use a valid customer-issued code. Never guess.';
+                                  : e is FormatException
+                                      ? e.message.toString()
+                                      : 'Verification failed, expired or locked. Use a valid customer-issued code. Never guess.';
                             });
                           }
                         }
