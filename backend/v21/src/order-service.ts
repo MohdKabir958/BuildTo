@@ -117,7 +117,8 @@ export async function getCheckoutQuote(db:PrismaClient,userId:string,id:string){
  uuid(id,'quoteId');
  const quote=await db.checkoutQuote.findFirst({where:{id,customerId:userId},select:quoteSelect});
  if(!quote)throw new ApiError(404,'NOT_FOUND','Checkout quote not found.');
- return quoteDTO(quote);
+ const order=await db.purchaseOrder.findFirst({where:{checkoutQuoteId:id,customerId:userId},select:{id:true}});
+ return {...quoteDTO(quote),placedOrderId:order?.id??null};
 }
 async function ensureOrder(db:PrismaClient,userId:string,id:string){
  const row=await db.purchaseOrder.findFirst({where:{id,customerId:userId},select:orderSelect});

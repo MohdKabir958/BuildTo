@@ -912,6 +912,16 @@ class _CheckoutPageState extends State<CheckoutPage> {
                                 field(quote ?? {}, 'id') != id) {
                               return;
                             }
+                            if (field(fresh, 'id') == id &&
+                                field(fresh, 'placedOrderId').isNotEmpty) {
+                              Navigator.of(context).pushReplacement(
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      OrderPage(field(fresh, 'placedOrderId')),
+                                ),
+                              );
+                              return;
+                            }
                             if (field(fresh, 'id') != id ||
                                 fresh['status'] != 'OPEN') {
                               setState(invalidateQuote);
@@ -975,6 +985,30 @@ class _CheckoutPageState extends State<CheckoutPage> {
                             ));
                           }
                         } on CustomerProblem catch (problem) {
+                          if (mounted) {
+                            // The server may already have placed the order.
+                            // Never infer failure from a lost response.
+                            Data? recovered;
+                            try {
+                              recovered = await s.api.checkoutQuote(
+                                field(activeQuote, 'id'),
+                              );
+                            } catch (_) {
+                              // Keep the original request identity for retry.
+                            }
+                            if (!context.mounted) return;
+                            final existingId =
+                                field(recovered ?? {}, 'placedOrderId');
+                            if (existingId.isNotEmpty) {
+                              s.selectedDeals.clear();
+                              Navigator.of(context).pushReplacement(
+                                MaterialPageRoute(
+                                  builder: (_) => OrderPage(existingId),
+                                ),
+                              );
+                              return;
+                            }
+                          }
                           if (mounted &&
                               [
                                 'CHECKOUT_CHANGED',

@@ -24,7 +24,7 @@ export async function reconcileRefund(db:PrismaClient,userId:string,
    providerRefundRef:true,purchaseOrderId:true,
    paymentAttempt:{select:{providerPayRef:true,provider:true,status:true}}}});
  if(!before?.returnRequestId)throw new ApiError(404,'NOT_FOUND','Refund unavailable.');
- if(!['APPROVED','PROCESSING','SUCCEEDED'].includes(before.status))
+ if(!['APPROVED','PROCESSING','SUCCEEDED','MANUAL_REVIEW'].includes(before.status))
   throw new ApiError(409,'REFUND_NOT_APPROVED','Refund requires independent approval.');
  if(before.providerRefundRef&&before.providerRefundRef!==b.providerRefundId)
   throw new ApiError(409,'REFUND_PROVIDER_REF_CONFLICT','Provider refund identity is immutable.');
@@ -48,14 +48,16 @@ export async function reconcileRefund(db:PrismaClient,userId:string,
    state.paymentAttemptId!==proof.paymentId||
    state.purchaseOrderId!==proof.purchaseOrderId)
    throw new ApiError(409,'REFUND_SNAPSHOT_CHANGED','Source payment or invoice changed.');
-  if(state.providerRefundRef&&state.providerRefundRef!==provider.id)
+  if(state.status==='MANUAL_REVIEW'&&state.providerRefundRef!==provider.id)
+  throw new ApiError(409,'REFUND_PROVIDER_REF_CONFLICT','Manual review may recheck only the recorded provider reference.');
+ if(state.providerRefundRef&&state.providerRefundRef!==provider.id)
    throw new ApiError(409,'REFUND_PROVIDER_REF_CONFLICT','Refund belongs to another provider reference.');
   if(state.status==='SUCCEEDED'){
    if(state.providerRefundRef!==provider.id||provider.status!=='processed')
     throw new ApiError(409,'REFUND_FINALIZED','Verified refund status is immutable.');
    return {refund:refundDTO(state),replayed:true,providerStatus:'processed'};
   }
-  if(!['APPROVED','PROCESSING'].includes(state.status))
+  if(!['APPROVED','PROCESSING','MANUAL_REVIEW'].includes(state.status))
    throw new ApiError(409,'REFUND_NOT_APPROVED','Invalid refund reconciliation transition.');
   const next=provider.status==='processed'?'SUCCEEDED':
    provider.status==='pending'?'PROCESSING':'MANUAL_REVIEW';

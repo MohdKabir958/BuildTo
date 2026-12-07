@@ -114,7 +114,7 @@ Future<void> launchCustomerPayment(Data payment) async {
   }
   if (payment['providerOrderId'] == null || field(payment, 'keyId').isEmpty) {
     throw const CustomerProblem(
-      'Payment is being prepared. Refresh and retry shortly.',
+      'Payment not confirmed yet. Check status before trying again.',
     );
   }
   final result = Completer<void>();
@@ -263,7 +263,18 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                     'No active payment window was found. Refresh this order for its latest status.',
                   );
                 }
-                await launchCustomerPayment(active.first);
+                if (active.length != 1) {
+                  throw const CustomerProblem(
+                    'Payment status is unclear. Contact support before paying again.',
+                  );
+                }
+                final payment = object(await api.call(
+                  '/api/v2/orders/${widget.id}/payments/${field(active.single, 'id')}/resume',
+                  method: 'POST',
+                  body: {},
+                ));
+                if (!context.mounted) return;
+                await launchCustomerPayment(payment);
                 if (context.mounted) refresh();
               }, icon: Icons.lock_outline),
               const SizedBox(height: 10),

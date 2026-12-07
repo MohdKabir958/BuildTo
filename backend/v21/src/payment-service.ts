@@ -87,33 +87,7 @@ export async function startPayment(db:PrismaClient,userId:string,orderId:string,
   return {id:created.id,created:true};
  });
  if(!state.created){
-  let previous=await db.paymentAttempt.findUniqueOrThrow({where:{id:state.id}});
-  if(previous.status==='CREATED'&&!previous.providerOrderRef&&gateway.lookupOrderByReceipt){
-   // A previous timeout may have created the gateway order. Read-only lookup
-   // by unique receipt, not a second create request.
-   let found;
-   try{found=await gateway.lookupOrderByReceipt('BT'+state.id.replaceAll('-',''));}
-   catch(error){
-    if(error instanceof ApiError && error.code==='PAYMENT_PROVIDER_MISMATCH')throw error;
-    found=null; // Provider unavailable => conservative 202, no new charge.
-   }
-   if(found){
-    previous=await serializable(db,async tx=>{
-     await lockOrder(tx,orderId);
-     const p=await tx.paymentAttempt.findUniqueOrThrow({where:{id:state.id}});
-     if(found!.amount!==p.amountPaise||found!.currency!=='INR'||
-      found!.receipt!=='BT'+p.id.replaceAll('-',''))
-      throw new ApiError(503,'PAYMENT_PROVIDER_MISMATCH','Receipt amount did not match.');
-     if(p.status==='CREATED'&&!p.providerOrderRef)
-      return tx.paymentAttempt.update({where:{id:p.id},data:{
-       providerOrderRef:found!.id,status:'PENDING'
-      }});
-     return p;
-    });
-   }
-  }
-  return {payment:dto(previous,gateway.publicKey),replayed:true,
-   initializing:previous.status==='CREATED'};
+  return recoverPaymentAttempt(db,orderId,state.id,gateway);
  }
  // Provider creation is deliberately OUTSIDE the transaction.
  const receipt='BT'+state.id.replaceAll('-','');
@@ -143,6 +117,52 @@ export async function startPayment(db:PrismaClient,userId:string,orderId:string,
   return tx.paymentAttempt.findUniqueOrThrow({where:{id:attempt.id}});
  });
  return {payment:dto(stored,gateway.publicKey),replayed:false,initializing:false};
+}
+async function recoverPaymentAttempt(db:PrismaClient,orderId:string,attemptId:string,gateway:PaymentGateway){
+  let previous=await db.paymentAttempt.findUniqueOrThrow({where:{id:attemptId}});
+  if(previous.status==='CREATED'&&!previous.providerOrderRef&&gateway.lookupOrderByReceipt){
+   // A previous timeout may have created the gateway order. Read-only lookup
+   // by unique receipt, not a second create request.
+   let found;
+   try{found=await gateway.lookupOrderByReceipt('BT'+attemptId.replaceAll('-',''));}
+   catch(error){
+    if(error instanceof ApiError && error.code==='PAYMENT_PROVIDER_MISMATCH')throw error;
+    found=null; // Provider unavailable => conservative 202, no new charge.
+   }
+   if(found){
+    previous=await serializable(db,async tx=>{
+     await lockOrder(tx,orderId);
+     const p=await tx.paymentAttempt.findUniqueOrThrow({where:{id:attemptId}});
+     if(found!.amount!==p.amountPaise||found!.currency!=='INR'||
+      found!.receipt!=='BT'+p.id.replaceAll('-',''))
+      throw new ApiError(503,'PAYMENT_PROVIDER_MISMATCH','Receipt amount did not match.');
+     if(p.status==='CREATED'&&!p.providerOrderRef)
+      return tx.paymentAttempt.update({where:{id:p.id},data:{
+       providerOrderRef:found!.id,status:'PENDING'
+      }});
+     return p;
+    });
+   }
+  }
+  return {payment:dto(previous,gateway.publicKey),replayed:true,
+   initializing:previous.status==='CREATED'};
+}
+/** Recover only an existing owned attempt. Never create an external payment order. */
+export async function resumeCustomerPayment(db:PrismaClient,userId:string,orderId:string,attemptId:string,gateway:PaymentGateway){
+ if(!validUuid(orderId)||!validUuid(attemptId))throw new ApiError(400,'INVALID_ORDER_ID','Invalid payment reference.');
+ const owned=await db.paymentAttempt.findFirst({where:{id:attemptId,purchaseOrderId:orderId,provider:'RAZORPAY',purchaseOrder:{customerId:userId,status:'PLACED'}},select:{id:true}});
+ if(!owned)throw new ApiError(404,'NOT_FOUND','Payment is not available for this order.');
+ const recovered=await recoverPaymentAttempt(db,orderId,owned.id,gateway);
+ if(recovered.payment.status!=='PENDING'||!recovered.payment.providerOrderId)
+  throw new ApiError(409,'PAYMENT_NOT_READY','Payment is not confirmed yet. Check status again.');
+ if(!gateway.inspectOrderPayments)
+  throw new ApiError(503,'PAYMENT_STATUS_UNAVAILABLE','Payment status could not be checked.');
+ const inspection=await gateway.inspectOrderPayments(recovered.payment.providerOrderId);
+ if(inspection.status!=='NO_ACTIVE_PAYMENT')
+  throw new ApiError(409,'PAYMENT_ALREADY_IN_PROGRESS','Payment is being verified. Do not start another payment.');
+ const current=await db.paymentAttempt.findFirst({where:{id:attemptId,status:'PENDING',providerOrderRef:recovered.payment.providerOrderId,purchaseOrder:{id:orderId,customerId:userId,status:'PLACED'}}});
+ if(!current)throw new ApiError(409,'PAYMENT_ALREADY_IN_PROGRESS','Payment status changed. Refresh your order.');
+ return dto(current,gateway.publicKey);
 }
 export async function customerPayments(db:PrismaClient,userId:string,orderId:string,publicKey:string){
  if(!validUuid(orderId))throw new ApiError(400,'INVALID_ORDER_ID','Invalid order reference.');

@@ -106,7 +106,7 @@ export async function createReturn(db:PrismaClient,customerId:string,orderId:str
     const item=owned.get(line.orderItemId);
     if(!item)throw new ApiError(404,'NOT_FOUND','Return line does not belong to this supplier order.');
     const delivered=item.shipmentLines
-      .filter(s=>s.shipment.status==='DELIVERED')
+      .filter(s=>s.shipment.status==='DELIVERED'||s.shipment.status==='PARTIALLY_DELIVERED')
       .reduce((sum,s)=>sum.plus(s.deliveredQty.minus(s.returnedQty)),new Prisma.Decimal(0));
     if(delivered.lt(line.quantity.plus(allocated.get(line.orderItemId)??new Prisma.Decimal(0))))
      throw new ApiError(409,'RETURN_QUANTITY_EXCEEDED','Requested units exceed available delivered, unclaimed quantities.');
