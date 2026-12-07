@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter/foundation.dart';
 import 'package:kraveo_ui/kraveo_ui.dart' show ClerkIdentity;
 import '../api/supplier_v21_api.dart';
@@ -80,7 +81,10 @@ class SupplierAuthController extends ChangeNotifier {
       SupplierInventoryRepository(_api);
 
   late final SupplierDeliveryRepository deliveryRepository =
-      SupplierDeliveryRepository(_api);
+      SupplierDeliveryRepository(_api, pendingStore: AvailabilityPendingStore(const FlutterSecureStorage(), () {
+        final actor = _clerk.identity.value.userId;
+        return _fingerprint == null || actor == null ? null : '${_api.origin.origin}|$actor';
+      }));
 
   late final SupplierRfqRepository rfqRepository = SupplierRfqRepository(_api);
 

@@ -1,12 +1,32 @@
+import 'dart:convert';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../api/supplier_v21_api.dart';
 import '../catalog/supplier_catalog_models.dart';
 import 'supplier_delivery_models.dart';
 
+class AvailabilityPendingStore {
+  const AvailabilityPendingStore(this.storage, this.scope);
+  final FlutterSecureStorage storage;
+  final String? Function() scope;
+  String key(String supplier) {
+    final actor = scope();
+    if (actor == null || actor.isEmpty) throw StateError('Account not verified');
+    return 'splyzo.availability.v1.${base64Url.encode(utf8.encode('$actor|$supplier'))}';
+  }
+  Future<Map<String, dynamic>?> read(String key) async {
+    final raw = await storage.read(key: key);
+    return raw == null ? null : catalogObject(jsonDecode(raw));
+  }
+  Future<void> write(String key, Map<String, Object?> value) => storage.write(key: key, value: jsonEncode(value));
+  Future<void> clear(String key) => storage.delete(key: key);
+}
+
 /// A supplier can enable only an admin-approved city/PIN area. The server
 /// remains authoritative for serviceability and final checkout freight.
 class SupplierDeliveryRepository {
-  const SupplierDeliveryRepository(this.client);
+  const SupplierDeliveryRepository(this.client, {this.pendingStore});
   final SupplierV21Api client;
+  final AvailabilityPendingStore? pendingStore;
 
   String _scope(String supplierId) =>
       '/api/v2/suppliers/${catalogId(supplierId)}/delivery';

@@ -57,10 +57,11 @@ class SupplierAvailabilityView extends StatefulWidget {
       {super.key,
       required this.repository,
       required this.supplierId,
-      required this.coverage});
+      required this.coverage, this.pendingStore});
   final SupplierDeliveryRepository repository;
   final String supplierId;
   final List<SupplierCoverage> coverage;
+  final AvailabilityPendingStore? pendingStore;
   @override
   State<SupplierAvailabilityView> createState() =>
       _SupplierAvailabilityViewState();
@@ -85,14 +86,39 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
   bool retrySupported = false, historyVerified = false;
   bool get canEdit => !busy && !uncertain;
   bool get canSubmit =>
-      historyVerified && retrySupported && !loading && canEdit;
-  String? pendingKey;
+      historyVerified && retrySupported && storageVerified && !loading && canEdit;
+  String? pendingKey, storageKey;
+  DateTime? pendingCreated;
+  bool storageVerified = true;
   Map<String, Object?>? pendingBody;
 
   @override
   void initState() {
     super.initState();
-    unawaited(load());
+    unawaited(restorePending());
+  }
+
+  Future<void> restorePending() async {
+    final store = widget.pendingStore;
+    if (store != null) {
+      try {
+        storageKey = store.key(widget.supplierId);
+        final saved = await store.read(storageKey!);
+        if (!mounted) return;
+        if (saved != null) {
+          final savedKind = saved['kind'];
+          if (!['schedules','slas'].contains(savedKind) || saved['key'] is! String || saved['body'] is! Map || saved['createdAt'] is! String) throw const FormatException('Invalid saved revision');
+          kind = savedKind as String;
+          pendingKey = saved['key'] as String;
+          pendingBody = Map<String, Object?>.from(saved['body'] as Map);
+          pendingCreated = DateTime.parse(saved['createdAt'] as String);
+          uncertain = true;
+        }
+      } catch (_) {
+        storageVerified = false;
+      }
+    }
+    if (mounted) await load();
   }
 
   @override
@@ -245,6 +271,7 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
     pendingKey =
         'availability-${List.generate(24, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join()}';
     pendingBody = body;
+    pendingCreated = DateTime.now().toUtc();
     await submitPending();
   }
 
@@ -252,14 +279,24 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
     if (busy || pendingBody == null || pendingKey == null) return;
     final wasUncertain = uncertain;
     if (wasUncertain && !retrySupported) return;
+    if (pendingCreated != null && DateTime.now().difference(pendingCreated!) >= const Duration(days: 6)) {
+      setState(() => error = 'This saved revision is too old to retry safely. Contact support to check its review history.');
+      return;
+    }
     setState(() {
       busy = true;
       error = null;
       notice = null;
     });
     try {
+      final store = widget.pendingStore;
+      if (store != null) {
+        if (storageKey == null || store.key(widget.supplierId) != storageKey) throw StateError('Account changed');
+        await store.write(storageKey!, {'kind': kind, 'key': pendingKey, 'body': pendingBody, 'createdAt': pendingCreated!.toIso8601String()});
+      }
       await widget.repository.submitAvailability(
           widget.supplierId, kind, pendingBody!, pendingKey!);
+      if (widget.pendingStore != null && storageKey != null) await widget.pendingStore!.clear(storageKey!);
       if (!mounted) return;
       setState(() {
         pendingBody = null;
@@ -280,6 +317,15 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
             SupplierV21Problem.notFound,
             SupplierV21Problem.rateLimited,
           ].contains(e.problem);
+      if (rejected && widget.pendingStore != null && storageKey != null) {
+        try {
+          await widget.pendingStore!.clear(storageKey!);
+        } catch (_) {
+          if (mounted) setState(() => uncertain = true);
+          return;
+        }
+      }
+      if (!mounted) return;
       setState(() {
         uncertain = !rejected;
         if (rejected) {
@@ -287,7 +333,7 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
           pendingKey = null;
         }
         error = rejected
-            ? 'Revision rejected (${e.code ?? e.problem.name}). Correct the input or access and retry.'
+            ? 'Revision rejected. Check the details or your permissions and try again.'
             : retrySupported
                 ? 'Submission not confirmed. Retry the same revision safely.'
                 : 'Submission not confirmed. Refresh history before leaving this screen.';
@@ -329,7 +375,7 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
           builder: (d) => AlertDialog(
                   title: const Text('Leave unconfirmed submission?'),
                   content: const Text(
-                      'The revision may already exist. Refresh review history before submitting again. Leaving discards the current retry key.'),
+                      'The revision may already exist. Your saved request can be reopened and retried safely on this device.'),
                   actions: [
                     TextButton(
                         onPressed: () => Navigator.pop(d, false),
@@ -443,6 +489,10 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
           Text(error!,
               style: TextStyle(color: Theme.of(context).colorScheme.error)),
         if (notice != null) Text(notice!),
+        if (!storageVerified)
+          const Text('Could not verify saved revisions on this device. Reopen this screen before submitting.'),
+        if (uncertain && pendingBody != null)
+          const Text('An earlier revision is awaiting confirmation. Retry the same saved request; do not enter another one.'),
         if (!loading && historyVerified && !retrySupported)
           const Text(
               'This server does not support safe revision submission. History is read-only.'),

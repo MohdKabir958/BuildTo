@@ -537,6 +537,7 @@ class _SupplierDeliveryViewState extends State<SupplierDeliveryView> {
                         child: SupplierAvailabilityView(
                             repository: widget.repository,
                             supplierId: widget.supplierId,
+                            pendingStore: widget.repository.pendingStore,
                             coverage: coverage))),
                 icon: const Icon(Icons.schedule_outlined),
                 label: const Text('Opening hours and delivery estimates')),
