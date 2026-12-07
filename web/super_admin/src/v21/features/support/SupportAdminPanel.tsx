@@ -20,6 +20,7 @@ export function SupportAdminPanel(){
  const [cases,setCases]=useState<Case[]>([]);
  const [returns,setReturns]=useState<Return[]>([]);
  const [reviews,setReviews]=useState<Review[]>([]);
+ const [reviewStatus,setReviewStatus]=useState<'PENDING'|'PUBLISHED'>('PENDING');
  const [detailId,setDetailId]=useState('');
  const selectedCase=useRef('');
  const saveLock=useRef(false);
@@ -35,16 +36,21 @@ export function SupportAdminPanel(){
  const load=useCallback(async(signal?:AbortSignal)=>{
   setLoading(true);setError('');
   try{
-   const [a,b,c]=await Promise.all([
+   const [a,b,c]=await Promise.allSettled([
     api.get<Case[]>('/api/v2/admin/support/cases',signal),
     api.get<Return[]>('/api/v2/admin/returns',signal),
-    api.get<Review[]>('/api/v2/admin/reviews',signal)
+    api.get<Review[]>('/api/v2/admin/reviews?status='+reviewStatus,signal)
    ]);
-   if(!Array.isArray(a.data)||!Array.isArray(b.data)||!Array.isArray(c.data))throw new Error('Invalid admin queues');
-   if(!signal?.aborted){setCases(a.data);setReturns(b.data);setReviews(c.data);}
+   if(!signal?.aborted){
+    const failures:string[]=[];
+    if(a.status==='fulfilled'&&Array.isArray(a.value.data))setCases(a.value.data);else{setCases([]);failures.push('Support cases');}
+    if(b.status==='fulfilled'&&Array.isArray(b.value.data))setReturns(b.value.data);else{setReturns([]);failures.push('Return claims');}
+    if(c.status==='fulfilled'&&Array.isArray(c.value.data))setReviews(c.value.data);else{setReviews([]);failures.push('Supplier reviews');}
+    if(failures.length)setError(failures.join(', ')+' could not load. Refresh to retry.');
+   }
   }catch(e){if(!signal?.aborted)setError(show(e));}
   finally{if(!signal?.aborted)setLoading(false);}
- },[api]);
+ },[api,reviewStatus]);
  const loadDetail=useCallback(async(id:string,signal?:AbortSignal)=>{
   try{
    const response=await api.get<CaseDetail>('/api/v2/admin/support/cases/'+encodeURIComponent(id),signal);
@@ -107,11 +113,11 @@ export function SupportAdminPanel(){
      <div className="flex flex-wrap justify-between gap-3"><div><b className="text-sm">Return {r.id.slice(0,8)}… · {r.status}</b><p className="mt-2 text-sm">{r.reason}</p><p className="mt-1 text-xs text-slate-500">Units: {r.items.map(i=>i.quantity).join(', ')} · {r.financialStatus}</p></div>
       <div className="flex flex-wrap gap-2">{['REQUESTED','UNDER_REVIEW'].includes(r.status)&&(['REVIEW','APPROVE','REJECT'] as const).map(decision=><button key={decision} type="button" className="rounded-lg border px-3 py-2 text-xs font-bold" onClick={()=>setPending({kind:'returns',id:r.id,decision,note:''})}>{decision}</button>)}</div>
      </div></article>)}{returns.length===0&&<p className="py-5 text-sm text-slate-500">No return claims awaiting support.</p>}</div>}
-    {tab==='reviews'&&<div className="mt-4 space-y-3">{reviews.map(r=><article key={r.id} className="rounded-xl border border-slate-200 p-4">
+    {tab==='reviews'&&<div className="mt-4 space-y-3"><label className="text-sm font-semibold">Review status <select disabled={busy||loading} value={reviewStatus} onChange={e=>{setReviews([]);setPending(null);setReviewStatus(e.target.value==='PUBLISHED'?'PUBLISHED':'PENDING');}} className="rounded-lg border p-2"><option value="PENDING">Pending</option><option value="PUBLISHED">Published</option></select></label>{reviews.map(r=><article key={r.id} className="rounded-xl border border-slate-200 p-4">
      <p className="text-sm font-bold">{r.rating} / 5 · Supplier {r.supplierId.slice(0,8)}…</p>
      <p className="mt-2 whitespace-pre-wrap text-sm">{r.comment||'No written comment.'}</p>
-     <div className="mt-3 flex flex-wrap gap-2">{(['PUBLISH','REJECT'] as const).map(decision=><button type="button" key={decision} onClick={()=>setPending({kind:'reviews',id:r.id,decision,note:''})} className="rounded-lg border px-3 py-2 text-xs font-bold">{decision==='PUBLISH'?'Publish review':'Reject review'}</button>)}</div>
-    </article>)}{reviews.length===0&&<p className="py-5 text-sm text-slate-500">No pending customer reviews.</p>}</div>}
+     <div className="mt-3 flex flex-wrap gap-2">{(r.status==='PUBLISHED'?['HIDE']:['PUBLISH','REJECT']).map(decision=><button type="button" key={decision} onClick={()=>setPending({kind:'reviews',id:r.id,decision,note:''})} className="rounded-lg border px-3 py-2 text-xs font-bold">{decision==='PUBLISH'?'Publish review':decision==='HIDE'?'Hide review':'Reject review'}</button>)}</div>
+    </article>)}{reviews.length===0&&<p className="py-5 text-sm text-slate-500">No reviews in this status.</p>}</div>}
    </>}
    <p className="mt-4 text-xs text-slate-500">These existing queues show up to 100 entries each. Queue totals displayed here are visible-item counts, not platform-wide totals.</p>
   </div>

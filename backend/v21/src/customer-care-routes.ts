@@ -71,7 +71,7 @@ export function registerReturnsSupportReviews(app:Express,db:PrismaClient,auth:R
   customerReviews(db,actor(res),req.params.orderId)));
  app.get('/api/v2/suppliers/:supplierId/reviews/manage',auth,go((req,res)=>
   supplierOwnReviews(db,actor(res),req.params.supplierId)));
- app.get('/api/v2/admin/reviews',auth,go((_req,res)=>adminReviewQueue(db,actor(res))));
+ app.get('/api/v2/admin/reviews',auth,go((req,res)=>adminReviewQueue(db,actor(res),req.query.status)));
  app.post('/api/v2/admin/reviews/:reviewId/moderate',auth,go((req,res)=>
   moderateReview(db,actor(res),req.params.reviewId,req.body)));
 }

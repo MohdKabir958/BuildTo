@@ -91,9 +91,10 @@ export async function publicSupplierReviews(db:PrismaClient,supplierId:string){
   select:fields,orderBy:{createdAt:'desc'},take:100});
  return rows.map(r=>dto(r,true));
 }
-export async function adminReviewQueue(db:PrismaClient,adminId:string){
+export async function adminReviewQueue(db:PrismaClient,adminId:string,status:unknown='PENDING'){
  await requireAdminPermission(db,adminId,'SUPPORT_MANAGE');
- const rows=await db.review.findMany({where:{status:'PENDING'},
+ if(status!=='PENDING'&&status!=='PUBLISHED')throw new ApiError(400,'INVALID_REVIEW_STATUS','Choose pending or published reviews.');
+ const rows=await db.review.findMany({where:{status},
   select:fields,orderBy:{createdAt:'asc'},take:100});
  return rows.map(r=>dto(r));
 }
