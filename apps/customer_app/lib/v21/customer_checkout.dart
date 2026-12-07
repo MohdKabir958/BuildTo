@@ -1140,11 +1140,12 @@ class _CheckoutPageState extends State<CheckoutPage> {
                             if (mounted) {
                               setState(() {
                                 deliveryAccepted = false;
-                                if (recovered != null &&
-                                    recovered!['status'] == 'OPEN' &&
-                                    field(recovered!, 'id') ==
+                                final latest = recovered;
+                                if (latest != null &&
+                                    latest['status'] == 'OPEN' &&
+                                    field(latest, 'id') ==
                                         field(activeQuote, 'id')) {
-                                  quote = recovered;
+                                  quote = latest;
                                 }
                                 deliveryNotice =
                                     'Delivery confirmation is no longer valid. '
