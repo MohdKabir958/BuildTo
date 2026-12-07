@@ -1,0 +1,36 @@
+name: Phase 4 formatting diagnostic
+on:
+  push:
+    branches: [diagnostic/phase4-format-32a747]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [customer_app, vendor_app]
+    defaults:
+      run:
+        working-directory: apps/${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 32a74727523db5409c2414a97bd9a07665c293a9
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.9'
+          channel: stable
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - run: |
+          dart format lib/v21 test/v21
+          echo FORMAT_PATCH_START
+          git diff -- lib/v21 test/v21
+          echo FORMAT_PATCH_END
+          dart format --output=none --set-exit-if-changed lib/v21 test/v21
+      - run: flutter analyze --no-pub lib/v21 test/v21
+      - if: always()
+        run: flutter test --no-pub --concurrency=2 test/v21
