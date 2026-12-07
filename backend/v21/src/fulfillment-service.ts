@@ -320,7 +320,9 @@ function otpHash(secret:string,shipmentId:string,time:Date,otp:string){
 }
 export async function issueCustomerHandoverOtp(db:PrismaClient,customerId:string,
  orderId:string,shipmentId:string,body:unknown,secret:string|undefined){
- uuid(orderId,'orderId');uuid(shipmentId,'shipmentId');record(body,[]);
+ uuid(orderId,'orderId');uuid(shipmentId,'shipmentId');
+ const input=record(body,['replace']);
+ if(input.replace!==undefined&&typeof input.replace!=='boolean')throw new ApiError(400,'INVALID_OTP_REPLACEMENT','Invalid replacement request.');
  if(!secret||Buffer.byteLength(secret)<32)
   throw new ApiError(503,'OTP_SERVICE_NOT_CONFIGURED','Delivery verification is unavailable.');
  return serializable(db,async tx=>{
@@ -331,23 +333,28 @@ export async function issueCustomerHandoverOtp(db:PrismaClient,customerId:string
   const found=await tx.shipment.findFirst({where:{
    id:shipmentId,supplierOrder:{purchaseOrderId:orderId}},
    select:{id:true,status:true,otpIssuedAt:true,otpExpiresAt:true,
-    otpAttempts:true,otpLockedUntil:true}});
+    otpAttempts:true,otpLockedUntil:true,deliveryOtpHash:true}});
   if(!found)throw new ApiError(404,'NOT_FOUND','Shipment not found.');
   if(found.status!=='OUT_FOR_DELIVERY')
    throw new ApiError(409,'OTP_NOT_AVAILABLE','Shipment is not ready for handover.');
   const now=new Date();
   if(found.otpLockedUntil&&found.otpLockedUntil>now)
    throw new ApiError(429,'OTP_LOCKED','Too many delivery OTP attempts.');
-  if(found.otpExpiresAt&&found.otpExpiresAt>now)
-   throw new ApiError(409,'OTP_ALREADY_ISSUED','Existing delivery code is still valid.');
-  const otp=String(randomInt(0,1000000)).padStart(6,'0');
+  const active=Boolean(found.otpExpiresAt&&found.otpExpiresAt>now);
+  if(active&&input.replace!==true)
+   throw new ApiError(409,'OTP_ALREADY_ISSUED','Existing delivery code is still valid. Request a replacement if lost.');
+  if(active&&(!found.otpIssuedAt||now.getTime()-found.otpIssuedAt.getTime()<60000))
+   throw new ApiError(429,'OTP_REPLACEMENT_COOLDOWN','Wait one minute after issuing a delivery code before replacing it.');
+  let otp:string;
+  do{otp=String(randomInt(0,1000000)).padStart(6,'0');}
+  while(found.otpIssuedAt&&found.deliveryOtpHash===otpHash(secret,shipmentId,found.otpIssuedAt,otp));
   const expiresAt=new Date(now.getTime()+5*60000);
   await tx.shipment.update({where:{id:shipmentId},data:{
    deliveryOtpHash:otpHash(secret,shipmentId,now,otp),
    otpIssuedAt:now,otpExpiresAt:expiresAt,otpVerifiedAt:null,
-   otpAttempts:0,otpLockedUntil:null
+   otpAttempts:active?found.otpAttempts:0,otpLockedUntil:null
   }});
-  await audit(tx,orderId,customerId,'CUSTOMER_DELIVERY_OTP_ISSUED','CUSTOMER');
+  await audit(tx,orderId,customerId,active?'CUSTOMER_DELIVERY_OTP_REPLACED':'CUSTOMER_DELIVERY_OTP_ISSUED','CUSTOMER');
   // Returned to the authenticated CUSTOMER exactly once, NEVER to supplier.
   return {shipmentId,otp,expiresAt:expiresAt.toISOString()};
  });

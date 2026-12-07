@@ -715,13 +715,23 @@ class ShipmentsPage extends StatelessWidget {
                     if (p['status'] == 'OUT_FOR_DELIVERY') ...[
                       const SizedBox(height: 15),
                       ActionButton('Get delivery confirmation code', () async {
-                        final otp = object(
-                          await api.call(
-                            '/api/v2/orders/$id/shipments/${p['id']}/otp',
-                            method: 'POST',
-                            body: {},
-                          ),
-                        );
+                        final path =
+                            '/api/v2/orders/$id/shipments/${p['id']}/otp';
+                        Data otp;
+                        try {
+                          otp = object(await api.call(path,
+                              method: 'POST', body: {}));
+                        } on CustomerProblem catch (error) {
+                          if (error.code != 'OTP_ALREADY_ISSUED') rethrow;
+                          if (!c.mounted) return;
+                          if (!await confirm(
+                            c,
+                            'Replace lost delivery code?',
+                            'The previous code will stop working. You can replace a code one minute after it was issued.',
+                          )) return;
+                          otp = object(await api.call(path,
+                              method: 'POST', body: {'replace': true}));
+                        }
                         if (!c.mounted) return;
                         await showDialog<void>(
                           context: c,
@@ -742,6 +752,7 @@ class ShipmentsPage extends StatelessWidget {
                                     letterSpacing: 5,
                                   ),
                                 ),
+                                Text('Expires: ${DateTime.tryParse(field(otp, 'expiresAt'))?.toLocal().toString().split('.').first ?? '5 minutes after issue'}'),
                               ],
                             ),
                             actions: [
