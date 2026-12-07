@@ -1612,8 +1612,23 @@ class OfferCard extends StatefulWidget {
   State<OfferCard> createState() => _OfferCardState();
 }
 
+Future<Data> _availability(
+  CustomerApi api,
+  String listingId,
+  String addressId,
+  String quantity,
+) async {
+  if (!await api.supports('catalog.offer-availability')) {
+    return {'legacy': true};
+  }
+  if (addressId.isEmpty) return {'addressRequired': true};
+  return api.offerAvailability(listingId, addressId, quantity);
+}
+
 class _OfferCardState extends State<OfferCard> {
   late String quantity;
+  String? availabilityKey;
+  Future<Data>? availability;
   @override
   void initState() {
     super.initState();
@@ -1624,6 +1639,12 @@ class _OfferCardState extends State<OfferCard> {
   Widget build(BuildContext context) {
     final o = widget.offer;
     final s = CustomerScope.of(context);
+    final addressId = s.address == null ? '' : field(s.address!, 'id');
+    final key = '${s.epoch}|$addressId|${field(o, 'id')}|$quantity';
+    if (key != availabilityKey) {
+      availabilityKey = key;
+      availability = _availability(s.api, field(o, 'id'), addressId, quantity);
+    }
     return Panel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1692,6 +1713,62 @@ class _OfferCardState extends State<OfferCard> {
               ),
             ),
           ],
+          const SizedBox(height: 12),
+          FutureBuilder<Data>(
+            future: availability,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState != ConnectionState.done) {
+                return const Text('Checking stock and delivery…');
+              }
+              if (snapshot.hasError) {
+                return TextButton(
+                  onPressed: () => setState(() => availabilityKey = null),
+                  child: const Text('Could not check availability. Try again'),
+                );
+              }
+              final data = snapshot.data ?? {};
+              if (data['legacy'] == true) {
+                return const Text('Delivery is confirmed at checkout.');
+              }
+              if (data['addressRequired'] == true) {
+                return TextButton(
+                  onPressed: () => push(context, const AddressesPage()),
+                  child: const Text(
+                      'Choose delivery address to check availability'),
+                );
+              }
+              final opening = DateTime.tryParse(field(data, 'nextOpening'));
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(switch (data['stockStatus']) {
+                    'SUFFICIENT' => 'In stock for this quantity',
+                    'OUT_OF_STOCK' => 'Not enough stock',
+                    _ => 'Stock not verified',
+                  }),
+                  Text(switch (data['storeStatus']) {
+                    'OPEN' => 'Open now',
+                    'CLOSED' => 'Store closed',
+                    _ => 'Opening hours not verified',
+                  }),
+                  if (opening != null) Text('Opens ${opening.toLocal()}'),
+                  Text(switch (data['serviceability']) {
+                    'SERVICEABLE' => 'Delivers to selected address',
+                    'NOT_SERVICEABLE' => 'Does not deliver to selected address',
+                    _ => 'Delivery area not verified',
+                  }),
+                  if (data['deliveryMode'] == 'FREIGHT_QUOTE')
+                    const Text('Ask the supplier for a delivery quotation'),
+                  const Text(
+                      'Delivery time must be confirmed by the supplier.'),
+                  TextButton(
+                    onPressed: () => setState(() => availabilityKey = null),
+                    child: const Text('Check again'),
+                  ),
+                ],
+              );
+            },
+          ),
           const SizedBox(height: 18),
           Wrap(
             spacing: 12,
@@ -1757,6 +1834,9 @@ class _OfferCardState extends State<OfferCard> {
                 if (!s.signedIn) await s.signIn();
                 if (!s.signedIn) return;
                 final selectedQuantity = quantity;
+                final selectedAddress =
+                    s.address == null ? '' : field(s.address!, 'id');
+                final selectedEpoch = s.epoch;
                 final cart = await s.api.cart();
                 if (!context.mounted) return;
                 final listingId = field(o, 'id');
@@ -1786,6 +1866,27 @@ class _OfferCardState extends State<OfferCard> {
                     ),
                   );
                   if (confirm != true || !context.mounted) return;
+                }
+                final current = await _availability(
+                  s.api,
+                  listingId,
+                  selectedAddress,
+                  selectedQuantity,
+                );
+                if (!context.mounted || selectedEpoch != s.epoch) return;
+                if ((s.address == null ? '' : field(s.address!, 'id')) !=
+                    selectedAddress) {
+                  throw const CustomerProblem(
+                      'Delivery address changed. Please check again.');
+                }
+                if (current['legacy'] != true && current['canAdd'] != true) {
+                  throw CustomerProblem(
+                    current['addressRequired'] == true
+                        ? 'Choose your delivery address first.'
+                        : current['deliveryMode'] == 'FREIGHT_QUOTE'
+                            ? 'Request a supplier quotation for this delivery.'
+                            : 'This quantity is not available for direct delivery. Check stock, store hours and address.',
+                  );
                 }
                 await s.api.setLine(
                   listingId,
