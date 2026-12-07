@@ -1213,59 +1213,158 @@ class CatalogPage extends StatefulWidget {
 
 class _CatalogPageState extends State<CatalogPage> {
   final List<Data> products = [];
+  late final TextEditingController query =
+      TextEditingController(text: widget.search ?? '');
+  String search = '';
   String? cursor;
-  bool first = true;
+  String? error;
+  bool loading = false;
+  bool started = false;
+  int generation = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!started) {
+      started = true;
+      search = query.text.trim();
+      load();
+    }
+  }
+
+  @override
+  void dispose() {
+    query.dispose();
+    super.dispose();
+  }
+
+  Future<void> load({bool more = false}) async {
+    final request = ++generation;
+    final scope = CustomerScope.of(context);
+    final epoch = scope.epoch;
+    final requestedCursor = more ? cursor : null;
+    setState(() {
+      loading = true;
+      error = null;
+    });
+    try {
+      final page = await scope.api.products(
+        category: widget.category,
+        supplier: widget.supplier,
+        search: search,
+        cursor: requestedCursor,
+      );
+      if (!mounted || request != generation || scope.epoch != epoch) return;
+      setState(() {
+        if (!more) products.clear();
+        for (final product in rows(page)) {
+          if (!products.any((p) => p['id'] == product['id'])) {
+            products.add(product);
+          }
+        }
+        cursor = page['nextCursor']?.toString();
+        loading = false;
+      });
+    } catch (problem) {
+      if (!mounted || request != generation || scope.epoch != epoch) return;
+      setState(() {
+        loading = false;
+        error = problem is CustomerProblem
+            ? problem.message
+            : 'Could not load materials. Try again.';
+        if (!more) cursor = null;
+      });
+    }
+  }
+
+  void submit(String value) {
+    search = value.trim();
+    load();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final api = CustomerScope.of(context).api;
-    return RemotePage<Data>(
-      title: widget.supplierName ?? 'Materials',
-      load: () async {
-        final page = await api.products(
-          category: widget.category,
-          supplier: widget.supplier,
-          search: widget.search,
-          cursor: cursor,
-        );
-        if (first) {
-          products.clear();
-          first = false;
-        }
-        for (final p in rows(page)) {
-          if (!products.any((x) => x['id'] == p['id'])) products.add(p);
-        }
-        return page;
-      },
-      builder: (page, reload) => ListView(
-        padding: const EdgeInsets.all(22),
-        physics: const AlwaysScrollableScrollPhysics(),
-        children: [
-          ProductGrid(
-            products: products,
-            empty: 'No materials match this search.',
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.supplierName ?? 'Materials'),
+        actions: [
+          IconButton(
+            tooltip: 'Refresh',
+            onPressed: () => load(),
+            icon: const Icon(Icons.refresh),
           ),
-          if (products.isEmpty)
-            ActionButton(
-              'Suggest a product',
-              () async => push(
-                  context,
-                  SuggestProductPage(
-                    search: widget.search ?? '',
-                    categoryId: widget.category,
-                  )),
-            ),
-          if (page['nextCursor'] != null)
+        ],
+      ),
+      body: SafeArea(
+        child: Column(
+          children: [
             Padding(
-              padding: const EdgeInsets.only(top: 20),
-              child: OutlinedButton(
-                onPressed: () {
-                  cursor = field(page, 'nextCursor');
-                  reload();
-                },
-                child: const Text('Load more'),
+              padding: const EdgeInsets.all(16),
+              child: TextField(
+                controller: query,
+                textInputAction: TextInputAction.search,
+                onSubmitted: submit,
+                decoration: InputDecoration(
+                  hintText: 'Search materials',
+                  prefixIcon: const Icon(Icons.search),
+                  suffixIcon: IconButton(
+                    tooltip: 'Clear search',
+                    onPressed: () {
+                      query.clear();
+                      submit('');
+                    },
+                    icon: const Icon(Icons.close),
+                  ),
+                ),
               ),
             ),
-        ],
+            if (loading) const LinearProgressIndicator(),
+            Expanded(
+              child: RefreshIndicator(
+                onRefresh: () => load(),
+                child: ListView(
+                  padding: const EdgeInsets.all(22),
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  children: [
+                    if (error != null) ...[
+                      Text(error!),
+                      if (products.isNotEmpty)
+                        const Text('Showing previously loaded results.'),
+                      TextButton(
+                        onPressed: () => load(),
+                        child: const Text('Retry'),
+                      ),
+                    ],
+                    if (products.isNotEmpty || (!loading && error == null))
+                      ProductGrid(
+                        products: products,
+                        empty: 'No materials match this search.',
+                      ),
+                    if (!loading && error == null && products.isEmpty)
+                      ActionButton(
+                        'Suggest a product',
+                        () async => push(
+                          context,
+                          SuggestProductPage(
+                            search: search,
+                            categoryId: widget.category,
+                          ),
+                        ),
+                      ),
+                    if (cursor != null && !loading && error == null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 20),
+                        child: OutlinedButton(
+                          onPressed: () => load(more: true),
+                          child: const Text('Load more'),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
