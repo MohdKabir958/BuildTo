@@ -996,21 +996,117 @@ class ProjectsPage extends StatelessWidget {
                   'Bring your sites together',
                   'Create a site linked to a delivery address and project.',
                 ),
-              ...rows(data['sites']).map(
-                (p) => Padding(
+              ...rows(data['sites']).map((p) {
+                final active = p['active'] == true;
+                final missingAddress = p['addressAvailable'] == false;
+                return Padding(
                   padding: const EdgeInsets.only(bottom: 10),
                   child: Panel(
-                    child: Row(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(Icons.apartment_outlined, color: accent),
-                        const SizedBox(width: 12),
-                        Expanded(child: Text(field(p, 'name'))),
-                        StatusPill(p['active'] == true ? 'ACTIVE' : 'ARCHIVED'),
+                        Row(
+                          children: [
+                            const Icon(Icons.apartment_outlined, color: accent),
+                            const SizedBox(width: 12),
+                            Expanded(child: Text(field(p, 'name'))),
+                            if (!active)
+                              const StatusPill('ARCHIVED')
+                            else if (!missingAddress)
+                              const StatusPill('ACTIVE'),
+                          ],
+                        ),
+                        if (active && missingAddress) ...[
+                          const SizedBox(height: 8),
+                          const Text(
+                            'Delivery address unavailable. Choose a new address '
+                            'before using this site at checkout.',
+                          ),
+                          const SizedBox(height: 8),
+                          ActionButton('Relink address', () async {
+                            final epoch = s.epoch;
+                            final addresses = await s.api.addresses();
+                            if (!c.mounted || epoch != s.epoch) return;
+                            if (addresses.isEmpty) {
+                              notice(c, 'Add a delivery address first.');
+                              await Navigator.push(
+                                c,
+                                MaterialPageRoute(
+                                  builder: (_) => const AddressesPage(),
+                                ),
+                              );
+                              if (c.mounted && epoch == s.epoch) reload();
+                              return;
+                            }
+                            final addressId = await showDialog<String>(
+                              context: c,
+                              builder: (dialogContext) => SimpleDialog(
+                                title: const Text('Choose delivery address'),
+                                children: addresses
+                                    .map(
+                                      (a) => SimpleDialogOption(
+                                        onPressed: () => Navigator.pop(
+                                          dialogContext,
+                                          field(a, 'id'),
+                                        ),
+                                        child: Text(field(a, 'label')),
+                                      ),
+                                    )
+                                    .toList(),
+                              ),
+                            );
+                            if (addressId == null ||
+                                !c.mounted ||
+                                epoch != s.epoch) {
+                              return;
+                            }
+                            await s.api.call(
+                              '/api/v2/me/sites/${p['id']}',
+                              method: 'PATCH',
+                              body: {'addressId': addressId},
+                            );
+                            if (c.mounted && epoch == s.epoch) reload();
+                          }, tonal: true),
+                          ActionButton('Deactivate site', () async {
+                            final epoch = s.epoch;
+                            final confirm = await showDialog<bool>(
+                              context: c,
+                              builder: (dialogContext) => AlertDialog(
+                                title: const Text('Deactivate this site?'),
+                                content: const Text(
+                                  'It will no longer be available at checkout.',
+                                ),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () =>
+                                        Navigator.pop(dialogContext, false),
+                                    child: const Text('Cancel'),
+                                  ),
+                                  FilledButton(
+                                    onPressed: () =>
+                                        Navigator.pop(dialogContext, true),
+                                    child: const Text('Deactivate'),
+                                  ),
+                                ],
+                              ),
+                            );
+                            if (confirm != true ||
+                                !c.mounted ||
+                                epoch != s.epoch) {
+                              return;
+                            }
+                            await s.api.call(
+                              '/api/v2/me/sites/${p['id']}',
+                              method: 'DELETE',
+                            );
+                            if (c.mounted && epoch == s.epoch) reload();
+                          }, tonal: true),
+                        ],
                       ],
                     ),
                   ),
-                ),
-              ),
+                );
+              }),
               const SizedBox(height: 15),
               ActionButton('Add a construction site', () async {
                 await Navigator.push(
