@@ -76,10 +76,13 @@ export async function reconcileRefund(db:PrismaClient,userId:string,
    state.paymentAttemptId!==proof.paymentId||
    state.purchaseOrderId!==proof.purchaseOrderId)
    throw new ApiError(409,'REFUND_SNAPSHOT_CHANGED','Source payment or invoice changed.');
+  const associated=await tx.refundProviderReference.findUnique({where:{providerRef:provider.id}});
+  if(associated&&associated.refundId!==refundId)
+   throw new ApiError(409,'REFUND_PROVIDER_REF_CONFLICT','Provider reference belongs to another refund.');
   if(replacing){
    if(state.status!=='MANUAL_REVIEW'||state.providerRefundRef!==before.providerRefundRef)
     throw new ApiError(409,'REFUND_RECOVERY_STATE_CHANGED','Refund changed during verification; reload before reviewing again.');
-   if(await tx.refundProviderReference.findUnique({where:{providerRef:provider.id}}))
+   if(associated)
     throw new ApiError(409,'REFUND_PROVIDER_REF_CONFLICT','Replacement reference has already been associated with a refund.');
    const others=await tx.refundRequest.findMany({where:{paymentAttemptId:proof.paymentId,id:{not:refundId}},select:{providerRefundRef:true,amountPaise:true,status:true}});
    for(const attempt of history.filter(x=>x.id!==provider.id&&x.status!=='failed')){
