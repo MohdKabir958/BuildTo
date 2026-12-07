@@ -112,6 +112,8 @@ class DailyDealCard extends StatelessWidget {
                           ...deal,
                           'addressId': address
                         };
+                        await session.persistShopping();
+                        if (!context.mounted) return;
                         push(context, const CartPage());
                       }),
           ],

@@ -77,6 +77,7 @@ class _CartContentsState extends State<_CartContents> {
       if (mounted) {
         if (quantity == null) session.selectedDeals.remove(id);
         setState(() => updated = result);
+        await session.persistShopping();
       }
     } on CustomerProblem catch (problem) {
       if (!mounted) return;
@@ -118,7 +119,7 @@ class _CartContentsState extends State<_CartContents> {
       (sum, item) => sum + estimatedLinePaise(item),
     );
     final canCheckout =
-        pending == null && items.every((item) => item['available'] == true);
+        pending == null && session.pendingCheckout == null && items.every((item) => item['available'] == true);
     return Column(
       children: [
         Expanded(
@@ -157,6 +158,34 @@ class _CartContentsState extends State<_CartContents> {
                   ),
                 ),
               ],
+              if (session.shoppingNotice != null) Text(session.shoppingNotice!),
+              if (session.pendingCheckout != null)
+                ActionButton('Check previous order', () async {
+                  final attempt = session.pendingCheckout!;
+                  final saved = await session.api.checkoutQuote(field(attempt, 'quoteId'));
+                  if (!context.mounted) return;
+                  String orderId = field(saved, 'placedOrderId');
+                  if (orderId.isEmpty) {
+                    if (!await confirm(context, 'Recover previous checkout?', 'Check the same order request for ${money(saved['totalPaise'])}. No new order request will be created.')) return;
+                    if (!context.mounted) return;
+                    try {
+                      final order = await session.api.place(field(attempt, 'quoteId'), field(attempt, 'key'), deliveryConfirmationIds: (attempt['confirmationIds'] as List).whereType<String>().toList());
+                      orderId = field(order, 'id');
+                    } on CustomerProblem catch (problem) {
+                      final checked = await session.api.checkoutQuote(field(attempt, 'quoteId'));
+                      orderId = field(checked, 'placedOrderId');
+                      if (orderId.isEmpty && ['CHECKOUT_QUOTE_EXPIRED','CHECKOUT_CHANGED','DELIVERY_CONFIRMATION_REQUIRED','DEAL_UNAVAILABLE','DEAL_CUSTOMER_LIMIT','DEAL_GLOBAL_LIMIT'].contains(problem.code)) {
+                        await session.clearPendingCheckout();
+                        if (context.mounted) notice(context, 'No order was placed. Review a new price and delivery confirmation.');
+                        return;
+                      }
+                      if (orderId.isEmpty) rethrow;
+                    }
+                  }
+                  if (orderId.isEmpty) throw const CustomerProblem('Order not confirmed. Check again.');
+                  await session.clearPendingCheckout(placed: true);
+                  if (context.mounted) push(context, OrderPage(orderId));
+                }),
               if (error != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 12),
@@ -241,7 +270,7 @@ class _CartContentsState extends State<_CartContents> {
                 children: [
                   AmountRow('Materials subtotal', subtotal, total: true),
                   const Text(
-                    'Delivery and taxes are calculated at checkout.',
+                    'Delivery, taxes and any active deal discounts are confirmed in the final price. Only discounts shown at checkout apply.',
                     style: TextStyle(color: muted, fontSize: 11),
                   ),
                   const SizedBox(height: 10),
@@ -990,11 +1019,14 @@ class _CheckoutPageState extends State<CheckoutPage> {
                         }
                         setState(() => placing = true);
                         try {
+                          await s.savePendingCheckout({'quoteId': field(activeQuote, 'id'), 'key': placeKey, 'confirmationIds': ids});
+                          if (!context.mounted) return;
                           final order = await s.api.place(
                               field(activeQuote, 'id'), placeKey,
                               deliveryConfirmationIds: ids);
                           if (context.mounted) {
-                            s.selectedDeals.clear();
+                            await s.clearPendingCheckout(placed: true);
+                            if (!context.mounted) return;
                             Navigator.of(context)
                                 .pushReplacement(MaterialPageRoute(
                               builder: (_) => OrderPage(field(order, 'id')),
@@ -1016,7 +1048,8 @@ class _CheckoutPageState extends State<CheckoutPage> {
                             final existingId =
                                 field(recovered ?? {}, 'placedOrderId');
                             if (existingId.isNotEmpty) {
-                              s.selectedDeals.clear();
+                              await s.clearPendingCheckout(placed: true);
+                              if (!context.mounted) return;
                               Navigator.of(context).pushReplacement(
                                 MaterialPageRoute(
                                   builder: (_) => OrderPage(existingId),
@@ -1033,11 +1066,13 @@ class _CheckoutPageState extends State<CheckoutPage> {
                                 'DEAL_CUSTOMER_LIMIT',
                                 'DEAL_GLOBAL_LIMIT'
                               ].contains(problem.code)) {
-                            setState(invalidateQuote);
+                            await s.clearPendingCheckout();
+                            if (mounted) setState(invalidateQuote);
                           } else if (mounted &&
                               problem.code ==
                                   'DELIVERY_CONFIRMATION_REQUIRED') {
-                            setState(() => deliveryAccepted = false);
+                            await s.clearPendingCheckout();
+                            if (mounted) setState(() => deliveryAccepted = false);
                           }
                           rethrow;
                         } finally {
