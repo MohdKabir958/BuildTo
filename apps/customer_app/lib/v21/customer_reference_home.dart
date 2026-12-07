@@ -347,7 +347,9 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
               child: Row(
                 children: [
                   const Expanded(child: SplyzoReferenceLogo()),
-                  Material(
+                  Flexible(
+                    flex: 2,
+                    child: Material(
                     color: Colors.white,
                     shape: const StadiumBorder(
                       side: BorderSide(color: SplyzoReferenceColors.border),
@@ -356,7 +358,9 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                       key: const Key('reference-location'),
                       customBorder: const StadiumBorder(),
                       onTap: () => push(context, const AddressesPage()),
-                      child: Padding(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 48),
+                        child: Padding(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 9,
                           vertical: 8,
@@ -370,8 +374,7 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                               size: 20,
                             ),
                             const SizedBox(width: 3),
-                            ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 84),
+                            Flexible(
                               child: Text(
                                 scope.address == null
                                     ? 'Choose area'
@@ -384,10 +387,10 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                                           'Your site',
                                         ),
                                       ),
-                                maxLines: 1,
+                                maxLines: 3,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
-                                  fontSize: 11,
+                                  fontSize: 12,
                                   fontWeight: FontWeight.w700,
                                   color: SplyzoReferenceColors.navy,
                                 ),
@@ -401,6 +404,8 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                           ],
                         ),
                       ),
+                    ),
+                  ),
                     ),
                   ),
                   const SizedBox(width: 6),
