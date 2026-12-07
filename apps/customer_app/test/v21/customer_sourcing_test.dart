@@ -14,12 +14,14 @@ class SourcingFixture extends CustomerFixture {
   @override
   Future<http.Response> handle(http.Request r) async {
     if (r.url.path == '/api/v2/system') {
-      return http.Response(jsonEncode({
-        'data': {
-          'apiVersion': 'v2',
-          'capabilities': ['sourcing.requests'],
-        },
-      }), 200);
+      return http.Response(
+          jsonEncode({
+            'data': {
+              'apiVersion': 'v2',
+              'capabilities': ['sourcing.requests'],
+            },
+          }),
+          200);
     }
     if (r.url.path == '/api/v2/me/product-suggestions' && r.method == 'POST') {
       writes.add(r);
@@ -54,7 +56,6 @@ void main() {
     await pumpCustomer(tester, fixture,
         SuggestProductPage(search: 'AAC block', categoryId: id(13)));
     final send = find.text('Send suggestion');
-    await tester.scrollUntilVisible(send, 200);
     await tester.ensureVisible(send);
     await tester.tap(send);
     await tester.pumpAndSettle();
