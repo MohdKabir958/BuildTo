@@ -726,8 +726,23 @@ class _CheckoutPageState extends State<CheckoutPage> {
                   ? 'Link a construction site (optional)'
                   : 'Construction site linked',
               () async {
-                final sites = rows(await s.api.call('/api/v2/me/sites'));
-                if (!context.mounted) return;
+                final chosenAddress = addressId!;
+                final sites = <Data>[];
+                final seen = <String>{};
+                String? cursor;
+                do {
+                  final page = object(await s.api.call('/api/v2/me/sites',
+                      query: {
+                        'addressId': chosenAddress,
+                        if (cursor != null) 'cursor': cursor,
+                      }));
+                  if (!context.mounted || addressId != chosenAddress) return;
+                  sites.addAll(rows(page));
+                  cursor = page['nextCursor']?.toString();
+                  if (cursor != null && !seen.add(cursor)) {
+                    throw const CustomerProblem('Could not load all sites. Try again.');
+                  }
+                } while (cursor != null);
                 final selected = await showDialog<Data>(
                   context: context,
                   builder: (c) => SimpleDialog(

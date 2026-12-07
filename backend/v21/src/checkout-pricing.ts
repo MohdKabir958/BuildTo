@@ -103,18 +103,20 @@ export async function priceCheckout(tx:Tx,customerId:string,opts:{
   city:{select:{name:true,stateCode:true}}
  }});
  if(!addr)throw new ApiError(404,'ADDRESS_NOT_FOUND','Delivery address not found.');
+ let siteAccessNotes='';
  if(opts.siteId){
   const site=await tx.constructionSite.findFirst({where:{
    id:opts.siteId,customerId,active:true,addressId:addr.id,OR:[{projectId:null},{project:{status:"ACTIVE",customerId}}]
-  },select:{id:true}});
+  },select:{id:true,accessNotes:true}});
   if(!site)throw new ApiError(404,'SITE_NOT_FOUND','Site is not available at this address.');
+  siteAccessNotes=site.accessNotes??'';
  }
  const addressSnapshot:Prisma.InputJsonObject={
   cityId:addr.cityId,city:addr.city.name,stateCode:addr.city.stateCode,
   recipientName:addr.recipientName,phoneE164:addr.phoneE164,line1:addr.line1,
   line2:addr.line2??'',locality:addr.locality,postalCode:addr.postalCode,
   latitude:addr.latitude?.toString()??'',longitude:addr.longitude?.toString()??'',
-  instructions:addr.instructions??''
+  instructions:addr.instructions??'',siteAccessNotes
  };
  const listingIds=cart.lines.map(x=>x.listingId);
  const deals=await selectedDeals(tx,opts.dailyDealIds??[],listingIds,opts.promotionCode);

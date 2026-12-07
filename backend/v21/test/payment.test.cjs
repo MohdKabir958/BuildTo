@@ -231,12 +231,18 @@ test('unconfirmed gateway creation uses receipt lookup, never blindly repeats PO
  gateway.lookupOrderByReceipt=async receipt=>({
   id:reference,amount:7500n,currency:'INR',receipt
  });
- const retry=await call('post','/api/v2/orders/'+order.id+'/payments','customer',
-  {paymentMethod:'UPI'},idem);
+ const resumeUrl='/api/v2/orders/'+order.id+'/payments/'+attempt.id+'/resume';
+ assert.equal((await call('post',resumeUrl,'outsider',{})).status,404);
+ const retry=await call('post',resumeUrl,'customer',{});
  assert.equal(retry.status,200,JSON.stringify(retry.body));
  assert.equal(retry.body.data.providerOrderId,reference);
  assert.equal(retry.body.data.status,'PENDING');
  assert.equal(attempted,1,'gateway create POST must not be retried');
+ state.providerInspection='ACTIVE_PAYMENT';
+ try {
+  assert.equal((await call('post',resumeUrl,'customer',{})).status,409);
+  assert.equal(attempted,1);
+ }finally{state.providerInspection='NO_ACTIVE_PAYMENT';}
  }finally{
  gateway.createOrder=originalCreate;
  delete gateway.lookupOrderByReceipt;

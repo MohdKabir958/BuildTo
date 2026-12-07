@@ -39,6 +39,7 @@ class CustomerSession extends ChangeNotifier {
   final CustomerIdentity auth;
   Data? user;
   Data? address;
+  String? homeAreaId;
   final selectedDeals = <String, Data>{};
   int epoch = 0;
   bool busy = false;
@@ -58,6 +59,7 @@ class CustomerSession extends ChangeNotifier {
     epoch++;
     user = null;
     address = null;
+    homeAreaId = null;
     selectedDeals.clear();
     _notify();
   }
@@ -157,8 +159,17 @@ class CustomerSession extends ChangeNotifier {
   }
 
   void chooseAddress(Data? value) {
-    if (address?['id'] != value?['id']) selectedDeals.clear();
+    if (address?['id'] != value?['id']) {
+      selectedDeals.clear();
+      homeAreaId = null;
+    }
     address = value;
+    _notify();
+  }
+
+  void chooseHomeArea(String? value) {
+    if (homeAreaId == value) return;
+    homeAreaId = value;
     _notify();
   }
 
