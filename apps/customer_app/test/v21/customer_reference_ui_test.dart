@@ -13,6 +13,7 @@ Future<void> pumpCustomer(
   CustomerFixture fixture,
   Widget child, {
   Size size = const Size(393, 852),
+  double textScale = 1,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -23,6 +24,10 @@ Future<void> pumpCustomer(
       session: fixture.session,
       child: MaterialApp(
         theme: customerTheme(),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child!,
+        ),
         home: Scaffold(body: SafeArea(child: child)),
       ),
     ),
@@ -77,6 +82,24 @@ void main() {
       size: const Size(320, 680),
     );
     expect(find.text('Nearby Suppliers'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('U06 narrow home at 200 percent text keeps address and touch target', (
+    tester,
+  ) async {
+    final fixture = CustomerFixture();
+    fixture.session.chooseAddress({
+      ...fixture.address,
+      'locality': 'Long construction site locality name',
+    });
+    addTearDown(fixture.dispose);
+    await pumpCustomer(tester, fixture, const SplyzoReferenceHome(),
+        size: const Size(320, 680), textScale: 2);
+    final location = find.byKey(const Key('reference-location'));
+    expect(tester.getSize(location).height, greaterThanOrEqualTo(48));
+    expect(tester.getSize(location).width, greaterThanOrEqualTo(48));
+    expect(find.text('Long construction site locality name'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
