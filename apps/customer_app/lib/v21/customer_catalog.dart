@@ -1733,7 +1733,8 @@ class _OfferCardState extends State<OfferCard> {
               if (data['addressRequired'] == true) {
                 return TextButton(
                   onPressed: () => push(context, const AddressesPage()),
-                  child: const Text('Choose delivery address to check availability'),
+                  child: const Text(
+                      'Choose delivery address to check availability'),
                 );
               }
               final opening = DateTime.tryParse(field(data, 'nextOpening'));
@@ -1750,8 +1751,7 @@ class _OfferCardState extends State<OfferCard> {
                     'CLOSED' => 'Store closed',
                     _ => 'Opening hours not verified',
                   }),
-                  if (opening != null)
-                    Text('Opens ${opening.toLocal()}'),
+                  if (opening != null) Text('Opens ${opening.toLocal()}'),
                   Text(switch (data['serviceability']) {
                     'SERVICEABLE' => 'Delivers to selected address',
                     'NOT_SERVICEABLE' => 'Does not deliver to selected address',
@@ -1759,7 +1759,8 @@ class _OfferCardState extends State<OfferCard> {
                   }),
                   if (data['deliveryMode'] == 'FREIGHT_QUOTE')
                     const Text('Ask the supplier for a delivery quotation'),
-                  const Text('Delivery time must be confirmed by the supplier.'),
+                  const Text(
+                      'Delivery time must be confirmed by the supplier.'),
                   TextButton(
                     onPressed: () => setState(() => availabilityKey = null),
                     child: const Text('Check again'),
@@ -1833,7 +1834,8 @@ class _OfferCardState extends State<OfferCard> {
                 if (!s.signedIn) await s.signIn();
                 if (!s.signedIn) return;
                 final selectedQuantity = quantity;
-                final selectedAddress = s.address == null ? '' : field(s.address!, 'id');
+                final selectedAddress =
+                    s.address == null ? '' : field(s.address!, 'id');
                 final selectedEpoch = s.epoch;
                 final cart = await s.api.cart();
                 if (!context.mounted) return;
@@ -1866,12 +1868,16 @@ class _OfferCardState extends State<OfferCard> {
                   if (confirm != true || !context.mounted) return;
                 }
                 final current = await _availability(
-                  s.api, listingId, selectedAddress, selectedQuantity,
+                  s.api,
+                  listingId,
+                  selectedAddress,
+                  selectedQuantity,
                 );
                 if (!context.mounted || selectedEpoch != s.epoch) return;
                 if ((s.address == null ? '' : field(s.address!, 'id')) !=
                     selectedAddress) {
-                  throw const CustomerProblem('Delivery address changed. Please check again.');
+                  throw const CustomerProblem(
+                      'Delivery address changed. Please check again.');
                 }
                 if (current['legacy'] != true && current['canAdd'] != true) {
                   throw CustomerProblem(

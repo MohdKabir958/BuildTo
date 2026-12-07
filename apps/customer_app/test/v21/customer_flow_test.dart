@@ -123,25 +123,31 @@ void main() {
     final f = CustomerFixture();
     addTearDown(f.dispose);
     await f.api.setLine(id(12), '25', 3);
-    await page(t, f, Scaffold(body: OfferCard({
-      'id': id(12),
-      'supplierName': 'Shree Shyam Enterprises',
-      'unitCode': 'BAG',
-      'unitPrice': '390.00',
-      'minOrderQty': '10',
-      'stepQty': '5',
-      'maxOrderQty': '1000',
-      'taxInclusive': true,
-    })));
+    await page(
+        t,
+        f,
+        Scaffold(
+            body: OfferCard({
+          'id': id(12),
+          'supplierName': 'Shree Shyam Enterprises',
+          'unitCode': 'BAG',
+          'unitPrice': '390.00',
+          'minOrderQty': '10',
+          'stepQty': '5',
+          'maxOrderQty': '1000',
+          'taxInclusive': true,
+        })));
     await t.tap(find.text('Add to cart'));
-    await t.pumpAndSettle();
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
     expect(find.text('Update cart quantity?'), findsOneWidget);
     await t.tap(find.text('Cancel'));
     await t.pumpAndSettle();
     expect(f.cartItems.single['quantity'], '25');
     expect(f.version, 4);
     await t.tap(find.text('Add to cart'));
-    await t.pumpAndSettle();
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
     await t.tap(find.text('Update quantity'));
     await t.pumpAndSettle();
     expect(f.cartItems.single['quantity'], '10');

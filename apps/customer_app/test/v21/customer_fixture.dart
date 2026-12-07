@@ -295,9 +295,8 @@ class CustomerFixture {
       }
       version++;
       final listingId = path.split('/').last;
-      cartItems = cartItems
-          .where((item) => item['listingId'] != listingId)
-          .toList();
+      cartItems =
+          cartItems.where((item) => item['listingId'] != listingId).toList();
       if (r.method != 'DELETE') {
         cartItems = [
           ...cartItems,
