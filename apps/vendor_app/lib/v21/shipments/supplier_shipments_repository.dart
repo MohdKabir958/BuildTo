@@ -310,6 +310,7 @@ class SupplierShipmentsRepository {
     required String otp,
     String? receivedBy,
     Map<String, String>? acceptedQuantities,
+    Map<String, String> rejectionReasons = const {},
   }) async {
     if (shipment.supplierId != supplierId ||
         shipment.status != SupplierShipmentStatus.outForDelivery ||
@@ -348,12 +349,18 @@ class SupplierShipmentsRepository {
           throw const FormatException('Accepted quantity exceeds shipment');
         }
         final rejected = shipped - amount;
+        final reason = rejectionReasons[item.orderItemId];
+        if (rejected > BigInt.zero &&
+            !const {'DAMAGED', 'WRONG_MATERIAL', 'SHORT_DELIVERY', 'CUSTOMER_REFUSED', 'OTHER'}.contains(reason)) {
+          throw const FormatException('Choose a rejection reason for each partially accepted material.');
+        }
         received += amount;
         partial = partial || rejected > BigInt.zero;
         lines.add({
           'orderItemId': item.orderItemId,
           'deliveredQty': exact(amount),
-          'rejectedQty': exact(rejected)
+          'rejectedQty': exact(rejected),
+          if (rejected > BigInt.zero) 'rejectionReason': reason!,
         });
       }
       if (received == BigInt.zero) {
