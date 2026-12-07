@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:customer_app/v21/customer_sourcing.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
@@ -22,8 +21,7 @@ class SourcingFixture extends CustomerFixture {
         },
       }), 200);
     }
-    if (r.url.path == '/api/v2/me/product-suggestions' &&
-        r.method == 'POST') {
+    if (r.url.path == '/api/v2/me/product-suggestions' && r.method == 'POST') {
       writes.add(r);
       stored ??= {
         ...jsonDecode(r.body) as Map<String, dynamic>,
