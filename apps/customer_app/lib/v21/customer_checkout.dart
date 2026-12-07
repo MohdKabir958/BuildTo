@@ -655,6 +655,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
   String previewKey = requestKey(), placeKey = requestKey();
   final promo = TextEditingController();
   bool applyDeals = true, deliveryAccepted = false, placing = false;
+  String? deliveryNotice;
   List<Data> get eligibleDeals =>
       widget.deals.where((d) => d['addressId'] == addressId).toList();
   List<Data> get deliverySuppliers =>
@@ -681,8 +682,17 @@ class _CheckoutPageState extends State<CheckoutPage> {
               .length ==
           1);
 
+  bool get deliveryRestartRequired => rows(quote?['deliveryConfirmations']).any(
+        (c) => c['revokedAt'] != null ||
+            (DateTime.tryParse(field(c, 'deliveryFrom'))?.isAfter(
+                  DateTime.now(),
+                ) ==
+                false),
+      );
+
   void invalidateQuote() {
     quote = null;
+    deliveryNotice = null;
     deliveryAccepted = false;
     previewKey = requestKey();
     placeKey = requestKey();
@@ -939,6 +949,16 @@ class _CheckoutPageState extends State<CheckoutPage> {
                 const Section('Confirm delivery'),
                 const Text(
                     'Each supplier must confirm a delivery window before you can place the order.'),
+                if (deliveryRestartRequired)
+                  const Panel(
+                    child: Text(
+                      'A delivery window was withdrawn or has expired. '
+                      'Start a new price check. All suppliers must confirm '
+                      'again because confirmations belong to the original quote.',
+                    ),
+                  ),
+                if (deliveryNotice != null)
+                  Panel(child: Text(deliveryNotice!)),
                 for (final supplier in deliverySuppliers)
                   Builder(builder: (context) {
                     final matches = currentConfirmations
@@ -962,7 +982,21 @@ class _CheckoutPageState extends State<CheckoutPage> {
                               style:
                                   const TextStyle(fontWeight: FontWeight.w700)),
                           if (confirmation == null)
-                            const Text('Waiting for supplier confirmation')
+                            Text(
+                              rows(quote!['deliveryConfirmations']).any(
+                                (c) =>
+                                    c['supplierId'] == supplier['supplierId'] &&
+                                    c['revokedAt'] != null,
+                              )
+                                  ? 'Delivery window withdrawn by supplier'
+                                  : rows(quote!['deliveryConfirmations']).any(
+                                      (c) =>
+                                          c['supplierId'] ==
+                                          supplier['supplierId'],
+                                    )
+                                      ? 'Delivery window no longer valid'
+                                      : 'Waiting for supplier confirmation',
+                            )
                           else
                             Text(
                                 '${deliveryDate(context, confirmation['deliveryFrom'])} – ${deliveryDate(context, confirmation['deliveryUntil'])}'),
@@ -1002,6 +1036,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
                             setState(() {
                               quote = fresh;
                               deliveryAccepted = false;
+                              deliveryNotice = null;
                             });
                           },
                     tonal: true),
@@ -1063,10 +1098,10 @@ class _CheckoutPageState extends State<CheckoutPage> {
                             ));
                           }
                         } on CustomerProblem catch (problem) {
+                          Data? recovered;
                           if (mounted) {
                             // The server may already have placed the order.
                             // Never infer failure from a lost response.
-                            Data? recovered;
                             try {
                               recovered = await s.api.checkoutQuote(
                                 field(activeQuote, 'id'),
@@ -1103,7 +1138,20 @@ class _CheckoutPageState extends State<CheckoutPage> {
                                   'DELIVERY_CONFIRMATION_REQUIRED') {
                             await s.clearPendingCheckout();
                             if (mounted) {
-                              setState(() => deliveryAccepted = false);
+                              setState(() {
+                                deliveryAccepted = false;
+                                if (recovered != null &&
+                                    recovered!['status'] == 'OPEN' &&
+                                    field(recovered!, 'id') ==
+                                        field(activeQuote, 'id')) {
+                                  quote = recovered;
+                                }
+                                deliveryNotice =
+                                    'Delivery confirmation is no longer valid. '
+                                    'Check the latest windows. If a window was '
+                                    'withdrawn or expired, start a new price '
+                                    'check and confirm all suppliers again.';
+                              });
                             }
                           }
                           rethrow;
