@@ -11,6 +11,15 @@ type City={id:string;code:string;name:string;stateCode:string;active:boolean};
 type Zone={id:string;cityId:string;name:string;postalCodes:string[];active:boolean;centerLat:string|null;centerLng:string|null;radiusKm:string|null};
 type Promo={id:string;code:string|null;title:string;type:string;startsAt:string;endsAt:string;active:boolean;amountPaise:string|null;percentageBps:number|null};
 const cls='v21-input';
+// Convert exact decimal input to the API's integer hundredths without
+// floating-point multiplication. Keep the amount as a string for large values.
+export function promotionHundredths(value:string,percentage:boolean):string|null{
+ const match=/^(\d{1,15})(?:\.(\d{1,2}))?$/.exec(value.trim());
+ if(!match)return null;
+ const amount=(match[1]+(match[2]??'').padEnd(2,'0')).replace(/^0+(?=\d)/,'');
+ if(amount==='0'||(percentage&&(amount.length>5||Number(amount)>10000)))return null;
+ return amount;
+}
 const msg=(e:unknown)=>e instanceof V21ApiError?
  e.status===403?'Operations permission is required.':e.status===409?'A linked area or business state prevents this change. Resolve dependencies first.':e.message:
  'Could not load delivery configuration.';
@@ -77,12 +86,16 @@ export function DeliveryAdminPanel(){
  }
  function addPromo(e:FormEvent<HTMLFormElement>){
   e.preventDefault();
-  const startIso=new Date(start).toISOString(),endIso=new Date(end).toISOString();
+  const from=new Date(start),until=new Date(end);
+  if(!Number.isFinite(from.getTime())||!Number.isFinite(until.getTime())||until<=from){setError('Choose a valid start and end time; the end must be after the start.');return;}
+  const startIso=from.toISOString(),endIso=until.toISOString();
+  const hundredths=promoType==='FREE_DELIVERY'?null:promotionHundredths(promoValue,promoType==='PERCENTAGE');
+  if(promoType!=='FREE_DELIVERY'&&hundredths===null){setError(promoType==='PERCENTAGE'?'Enter a discount from 0.01% to 100%, with at most two decimal places.':'Enter an amount greater than ₹0, with at most two decimal places.');return;}
   const body={
    code:code.trim().toUpperCase(),title:name.trim(),type:promoType,
    startsAt:startIso,endsAt:endIso,
-   ...(promoType==='PERCENTAGE'?{percentageBps:Number(promoValue)}:{}),
-   ...(promoType==='FIXED_PAISE'?{amountPaise:promoValue.trim()}:{}),
+   ...(promoType==='PERCENTAGE'?{percentageBps:Number(hundredths)}:{}),
+   ...(promoType==='FIXED_PAISE'?{amountPaise:hundredths}:{}),
   };
   void save(async()=>{await api.write('POST','/api/v2/admin/promotions',body);setName('');setCode('');setPromoValue('');},'Promotion created inactive; it cannot grant an unchecked discount.');
  }
@@ -124,12 +137,12 @@ export function DeliveryAdminPanel(){
    {tab==='bestSelling'&&rankingSupported&&<BestSellingPanel/>}
    {tab==='returnPolicies'&&policySupported&&<ReturnPolicyPanel/>}
    {tab==='promotions'&&<>
-    <div className="flex items-center gap-2"><TicketPercent size={18}/><p className="text-sm">Promotions remain inactive until explicitly approved. Money amounts are exact paise strings.</p></div>
+    <div className="flex items-center gap-2"><TicketPercent size={18}/><p className="text-sm">Promotions remain inactive until explicitly approved. Enter discounts in rupees or percentages.</p></div>
     <form onSubmit={addPromo} className="grid gap-3 rounded-xl bg-slate-50 p-4 sm:grid-cols-3">
      <label className="text-xs font-bold">Code<input required value={code} onChange={e=>setCode(e.target.value)} pattern="[a-zA-Z0-9_-]{3,60}" className={cls+' mt-1'}/></label>
      <label className="text-xs font-bold">Title<input required value={name} onChange={e=>setName(e.target.value)} className={cls+' mt-1'}/></label>
-     <label className="text-xs font-bold">Type<select value={promoType} onChange={e=>setPromoType(e.target.value as typeof promoType)} className={cls+' mt-1'}><option value="FREE_DELIVERY">Free delivery</option><option value="FIXED_PAISE">Fixed paise</option><option value="PERCENTAGE">Percentage (basis points)</option></select></label>
-     {promoType!=='FREE_DELIVERY'&&<label className="text-xs font-bold">{promoType==='PERCENTAGE'?'Percentage BPS':'Amount in paise'}<input required inputMode="numeric" pattern="[0-9]+" value={promoValue} onChange={e=>setPromoValue(e.target.value)} className={cls+' mt-1'}/></label>}
+     <label className="text-xs font-bold">Type<select value={promoType} onChange={e=>{setPromoType(e.target.value as typeof promoType);setPromoValue('');}} className={cls+' mt-1'}><option value="FREE_DELIVERY">Free delivery</option><option value="FIXED_PAISE">Fixed amount (₹)</option><option value="PERCENTAGE">Percentage (%)</option></select></label>
+     {promoType!=='FREE_DELIVERY'&&<label className="text-xs font-bold">{promoType==='PERCENTAGE'?'Discount percentage (%)':'Discount amount (₹)'}<input required inputMode="decimal" pattern="[0-9]+([.][0-9]{1,2})?" placeholder={promoType==='PERCENTAGE'?'10.5':'250.00'} value={promoValue} onChange={e=>setPromoValue(e.target.value)} className={cls+' mt-1'}/></label>}
      <label className="text-xs font-bold">Start (local time)<input required type="datetime-local" value={start} onChange={e=>setStart(e.target.value)} className={cls+' mt-1'}/></label>
      <label className="text-xs font-bold">End (local time)<input required type="datetime-local" value={end} onChange={e=>setEnd(e.target.value)} className={cls+' mt-1'}/></label>
      <button disabled={busy} className="self-end rounded-lg bg-[#174C86] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Create inactive promotion</button>
