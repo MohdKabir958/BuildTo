@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import '../api/supplier_v21_api.dart';
 import '../catalog/supplier_catalog_models.dart';
+import '../catalog/catalog_search_sheet.dart';
 import '../catalog/supplier_catalog_repository.dart';
 import 'supplier_delivery_models.dart';
 import 'supplier_delivery_repository.dart';
@@ -554,19 +555,34 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
             ),
           ]),
         ] else ...[
-          DropdownButtonFormField<String>(
-              isExpanded: true,
-              initialValue:
-                  listings.any((x) => x.id == listing) ? listing : null,
-              decoration: const InputDecoration(labelText: 'Approved offer'),
-              items: [
-                for (final x in listings)
-                  DropdownMenuItem(
-                      value: x.id,
-                      child: Text('${x.productName ?? x.sku} · ${x.unitCode}',
-                          overflow: TextOverflow.ellipsis))
-              ],
-              onChanged: canEdit ? (v) => setState(() => listing = v) : null),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Approved offer'),
+            subtitle: Text(listings.where((x) => x.id == listing).map((x) =>
+                '${x.productName ?? x.sku} · ${x.sku} · ${x.unitCode}')
+                .firstOrNull ?? 'Choose an approved material offer'),
+            trailing: const Icon(Icons.search),
+            onTap: !canEdit || loading ? null : () async {
+              final selected = await showModalBottomSheet<String>(
+                context: context,
+                isScrollControlled: true,
+                useSafeArea: true,
+                builder: (_) => CatalogSearchSheet(
+                  title: 'Search approved offers',
+                  selected: listing,
+                  options: [
+                    for (final x in listings)
+                      CatalogSearchOption(x.id,
+                          '${x.productName ?? x.sku} · ${x.sku} · ${x.unitCode}'),
+                  ],
+                ),
+              );
+              if (mounted && canEdit && selected != null &&
+                  listings.any((x) => x.id == selected)) {
+                setState(() => listing = selected);
+              }
+            },
+          ),
           DropdownButtonFormField<String>(
               isExpanded: true,
               initialValue: widget.coverage
