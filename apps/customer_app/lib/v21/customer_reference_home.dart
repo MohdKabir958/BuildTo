@@ -545,8 +545,10 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                         else
                           for (final supplier in data.suppliers!.take(3))
                             NearbySupplierCard(supplier),
-                        const HomeFeedSection(kind: 'featured', title: 'Featured Products'),
-                        const HomeFeedSection(kind: 'deals', title: 'Deal of the Day'),
+                        const HomeFeedSection(
+                            kind: 'featured', title: 'Featured Products'),
+                        const HomeFeedSection(
+                            kind: 'deals', title: 'Deal of the Day'),
                         _SectionTitle(
                           title: 'Explore Materials',
                           action: 'See All',

@@ -38,7 +38,8 @@ class _HomeFeed extends StatefulWidget {
 class _HomeFeedState extends State<_HomeFeed> {
   Future<Data>? request;
   String? area;
-  String get capability => widget.kind == 'deals' ? 'home.daily-deals' : 'home.${widget.kind}';
+  String get capability =>
+      widget.kind == 'deals' ? 'home.daily-deals' : 'home.${widget.kind}';
 
   @override
   void didChangeDependencies() {
@@ -54,7 +55,9 @@ class _HomeFeedState extends State<_HomeFeed> {
     ));
     final selected = areas.any((a) => a['id'] == area)
         ? area
-        : areas.length == 1 ? field(areas.single, 'id') : null;
+        : areas.length == 1
+            ? field(areas.single, 'id')
+            : null;
     if (selected == null) return {'areas': areas};
     final page = await homeFeed(api, widget.kind, widget.address, selected);
     return {'areas': areas, 'area': selected, 'page': page};
@@ -91,7 +94,9 @@ class _HomeFeedState extends State<_HomeFeed> {
             const SizedBox(height: 12),
             Text(widget.title, style: Theme.of(context).textTheme.titleLarge),
             if (snapshot.hasError)
-              TextButton(onPressed: reload, child: const Text('Could not load. Try again'))
+              TextButton(
+                  onPressed: reload,
+                  child: const Text('Could not load. Try again'))
             else ...[
               if (areas.length > 1)
                 DropdownButton<String>(
@@ -102,7 +107,8 @@ class _HomeFeedState extends State<_HomeFeed> {
                     for (final a in areas)
                       DropdownMenuItem(
                         value: field(a, 'id'),
-                        child: Text(field(a, 'name'), overflow: TextOverflow.ellipsis),
+                        child: Text(field(a, 'name'),
+                            overflow: TextOverflow.ellipsis),
                       ),
                   ],
                   onChanged: (value) {
@@ -114,9 +120,14 @@ class _HomeFeedState extends State<_HomeFeed> {
                 const Text('No verified delivery area for this address.')
               else if (selected != null) ...[
                 if (products.isEmpty)
-                  Text('No ${widget.title.toLowerCase()} available for this area right now.')
+                  Text(
+                      'No ${widget.title.toLowerCase()} available for this area right now.')
                 else
-                  FeedProducts(kind: widget.kind, address: widget.address, area: selected, products: products.take(4).toList()),
+                  FeedProducts(
+                      kind: widget.kind,
+                      address: widget.address,
+                      area: selected,
+                      products: products.take(4).toList()),
                 if (products.isNotEmpty)
                   TextButton(
                     onPressed: () => push(
@@ -146,15 +157,16 @@ Future<Data> homeFeed(
   String address,
   String area, {
   String? cursor,
-}) async => object(await api.call(
-  '/api/v2/me/home/$kind',
-  query: {
-    'addressId': address,
-    'areaId': area,
-    'limit': '12',
-    if (cursor != null) 'cursor': cursor,
-  },
-));
+}) async =>
+    object(await api.call(
+      '/api/v2/me/home/$kind',
+      query: {
+        'addressId': address,
+        'areaId': area,
+        'limit': '12',
+        if (cursor != null) 'cursor': cursor,
+      },
+    ));
 
 class HomeFeedPage extends StatefulWidget {
   const HomeFeedPage({
@@ -179,19 +191,28 @@ class _HomeFeedPageState extends State<HomeFeedPage> {
     if (!session.signedIn || session.address?['id'] != widget.address) {
       return Scaffold(
         appBar: AppBar(title: Text(widget.title)),
-        body: const Center(child: Text('Delivery address changed. Open this section again.')),
+        body: const Center(
+            child: Text('Delivery address changed. Open this section again.')),
       );
     }
     return RemotePage<Data>(
       title: widget.title,
       key: ValueKey('${session.epoch}|$cursor'),
       load: () => homeFeed(
-        session.api, widget.kind, widget.address, widget.area, cursor: cursor,
+        session.api,
+        widget.kind,
+        widget.address,
+        widget.area,
+        cursor: cursor,
       ),
       builder: (data, reload) => ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          FeedProducts(kind: widget.kind, address: widget.address, area: widget.area, products: rows(data)),
+          FeedProducts(
+              kind: widget.kind,
+              address: widget.address,
+              area: widget.area,
+              products: rows(data)),
           if (previous.isNotEmpty)
             OutlinedButton(
               onPressed: () => setState(() => cursor = previous.removeLast()),
@@ -212,16 +233,24 @@ class _HomeFeedPageState extends State<HomeFeedPage> {
 }
 
 class FeedProducts extends StatelessWidget {
-  const FeedProducts({super.key, required this.kind, required this.address, required this.area, required this.products});
+  const FeedProducts(
+      {super.key,
+      required this.kind,
+      required this.address,
+      required this.area,
+      required this.products});
   final String kind, address, area;
   final List<Data> products;
 
   @override
   Widget build(BuildContext context) {
     if (kind != 'deals') {
-      return ProductGrid(products: products, empty: 'No materials available right now.');
+      return ProductGrid(
+          products: products, empty: 'No materials available right now.');
     }
-    if (products.isEmpty) return const EmptyState('No deals right now', 'Check again later.');
+    if (products.isEmpty) {
+      return const EmptyState('No deals right now', 'Check again later.');
+    }
     return Column(
       children: [
         for (final deal in products)

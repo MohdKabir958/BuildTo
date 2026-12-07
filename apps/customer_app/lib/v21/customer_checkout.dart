@@ -217,8 +217,10 @@ class _CartContentsState extends State<_CartContents> {
                             onEdit: () => edit(item),
                             onRemove: () => change(item),
                           ),
-                          if (session.selectedDeals.containsKey(field(item, 'listingId')))
-                            const Text('Deal selected. Final discount checked at checkout.'),
+                          if (session.selectedDeals
+                              .containsKey(field(item, 'listingId')))
+                            const Text(
+                                'Deal selected. Final discount checked at checkout.'),
                         ],
                       ],
                     ),
@@ -250,7 +252,13 @@ class _CartContentsState extends State<_CartContents> {
                               MaterialPageRoute<void>(
                                 builder: (_) => CheckoutPage(
                                   cartVersion: cart['version'] as int,
-                                  deals: [for (final item in items) if (session.selectedDeals.containsKey(field(item, 'listingId'))) session.selectedDeals[field(item, 'listingId')]!],
+                                  deals: [
+                                    for (final item in items)
+                                      if (session.selectedDeals.containsKey(
+                                          field(item, 'listingId')))
+                                        session.selectedDeals[
+                                            field(item, 'listingId')]!
+                                  ],
                                 ),
                               ),
                             );
@@ -592,7 +600,8 @@ class _CheckoutPageState extends State<CheckoutPage> {
   String previewKey = requestKey(), placeKey = requestKey();
   final promo = TextEditingController();
   bool applyDeals = true;
-  List<Data> get eligibleDeals => widget.deals.where((d) => d['addressId'] == addressId).toList();
+  List<Data> get eligibleDeals =>
+      widget.deals.where((d) => d['addressId'] == addressId).toList();
   @override
   void dispose() {
     promo.dispose();
@@ -721,11 +730,13 @@ class _CheckoutPageState extends State<CheckoutPage> {
             if (widget.deals.isNotEmpty) ...[
               const Section('Daily deals'),
               if (eligibleDeals.isEmpty)
-                const Text('Selected deals apply only to their original delivery address.')
+                const Text(
+                    'Selected deals apply only to their original delivery address.')
               else
                 SwitchListTile(
                   title: const Text('Apply selected daily deals'),
-                  subtitle: const Text('Final price and quantity limits are verified at checkout. Coupons cannot be combined.'),
+                  subtitle: const Text(
+                      'Final price and quantity limits are verified at checkout. Coupons cannot be combined.'),
                   value: applyDeals,
                   onChanged: (value) => setState(() {
                     applyDeals = value;
@@ -763,8 +774,14 @@ class _CheckoutPageState extends State<CheckoutPage> {
                           widget.cartVersion,
                           requestedKey,
                           site: siteId,
-                          promotion: applyDeals && eligibleDeals.isNotEmpty ? null : promo.text.trim(),
-                          dailyDealIds: applyDeals ? eligibleDeals.map((d) => field(d, 'dailyDealId')).toList() : const [],
+                          promotion: applyDeals && eligibleDeals.isNotEmpty
+                              ? null
+                              : promo.text.trim(),
+                          dailyDealIds: applyDeals
+                              ? eligibleDeals
+                                  .map((d) => field(d, 'dailyDealId'))
+                                  .toList()
+                              : const [],
                         );
                       } on CustomerProblem catch (problem) {
                         if (!context.mounted || requestedKey != previewKey) {
