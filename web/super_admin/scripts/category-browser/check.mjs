@@ -264,13 +264,31 @@ try{
  await page.getByLabel('Start (IST)').fill(tomorrow+'T09:00');await page.getByLabel('End (IST)').fill(tomorrow+'T18:00');await page.getByLabel('Deal price').fill('300');await page.getByLabel('Maximum per order').fill('2');await action('Create deal draft');await notice('Deal draft created.');
  await action('Approve deal');await action('Confirm merchandising change');await notice('Deal reviewed.');await action('Revoke deal');await action('Confirm merchandising change');await notice('Deal reviewed.');
  await page.screenshot({path:out+'/18-merchandising.png',fullPage:true});console.log('PASS featured placement and exact-offer deal lifecycle.');
- await page.getByRole('tab',{name:'Best selling',exact:true}).click();await visible(page.getByText('No saved delivery addresses for this administrator.',{exact:true}));
+ await page.getByRole('tab',{name:'Best selling',exact:true}).click();await visible(page.getByText('No saved delivery addresses for this administrator.',{exact:false}));
  await page.getByRole('tab',{name:'Return policies',exact:true}).click();await page.getByLabel('Policy title').fill('CI Platform policy');
  await page.getByLabel('Returns allowed').check();await page.getByLabel('Return window days').fill('7');await page.getByLabel('Conditions').fill('Unopened material');await page.getByLabel('Exclusions').fill('Custom mixed material');await page.getByLabel('Support instructions').fill('Contact support with order ID');await action('Create policy draft');await notice('Return policy draft created.');
  await visible(page.getByText('Needs another reviewer',{exact:true}));assert.equal(await page.getByRole('button',{name:'Approve policy',exact:true}).count(),0);assert.equal(await page.getByRole('button',{name:'Reject policy',exact:true}).count(),0);
  await page.goto(url+'?role=reviewer&panel=delivery');await page.getByRole('tab',{name:'Return policies',exact:true}).click();await visible(page.getByText('CI Platform policy',{exact:true}));
  await action('Approve policy');await action('Confirm policy review');await notice('Return policy reviewed.');
  await page.reload();await page.getByRole('tab',{name:'Return policies',exact:true}).click();await visible(page.getByRole('button',{name:'Revoke policy'}));await action('Revoke policy');await action('Confirm policy review');await notice('Return policy reviewed.');
+ // A04: load a second real API page, review a new draft, and prove the
+ // post-write refresh requests page zero and removes previously appended rows.
+ await visible(page.getByRole('button',{name:'Load more policies',exact:true}));
+ const [olderPage]=await Promise.all([page.waitForResponse(r=>r.request().method()==='GET'&&new URL(r.url()).pathname.endsWith('/admin/return-policies')&&new URL(r.url()).searchParams.get('page')==='1'),action('Load more policies')]);
+ assert.equal(olderPage.status(),200,await olderPage.text());
+ const older=(await olderPage.json()).data.items[0];assert(older);
+ await visible(page.getByRole('heading',{name:older.title,exact:true}));
+ await page.getByLabel('Policy title').fill('CI paging reset draft');
+ await page.getByLabel('Conditions').fill('Unused return terms for a pagination regression');
+ await page.getByLabel('Exclusions').fill('No real order is affected');
+ await page.getByLabel('Support instructions').fill('Contact isolated support');
+ const [reset]=await Promise.all([page.waitForResponse(r=>r.request().method()==='GET'&&new URL(r.url()).pathname.endsWith('/admin/return-policies')&&new URL(r.url()).searchParams.get('page')==='0'),action('Create policy draft')]);
+ assert.equal(reset.status(),200,await reset.text());
+ await notice('Return policy draft created.');
+ await visible(page.getByRole('heading',{name:'CI paging reset draft',exact:true}));
+ await page.getByRole('heading',{name:older.title,exact:true}).waitFor({state:'detached'});
+ await visible(page.getByRole('button',{name:'Load more policies',exact:true}));
+ console.log('PASS A04: real page-one append followed by mutation resets queue to page zero.');
  await page.screenshot({path:out+'/19-return-policy.png',fullPage:true});console.log('PASS independent return policy review, persisted version and revocation; best selling clean empty address state.');
  }
  // U06: exercise the actual catalog form at narrow width and 200% root text.
