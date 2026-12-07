@@ -62,7 +62,8 @@ class _CartContentsState extends State<_CartContents> {
   Future<void> change(Data item, {String? quantity}) async {
     if (pending != null) return;
     final id = field(item, 'listingId');
-    final api = CustomerScope.of(context).api;
+    final session = CustomerScope.of(context);
+    final api = session.api;
     final version = cart['version'] as int;
     setState(() {
       pending = id;
@@ -72,7 +73,10 @@ class _CartContentsState extends State<_CartContents> {
       final result = quantity == null
           ? await api.removeLine(id, version)
           : await api.setLine(id, quantity, version);
-      if (mounted) setState(() => updated = result);
+      if (mounted) {
+        if (quantity == null) session.selectedDeals.remove(id);
+        setState(() => updated = result);
+      }
     } on CustomerProblem catch (problem) {
       if (!mounted) return;
       setState(() => error = problem.message);
@@ -213,6 +217,10 @@ class _CartContentsState extends State<_CartContents> {
                             onEdit: () => edit(item),
                             onRemove: () => change(item),
                           ),
+                          if (session.selectedDeals
+                              .containsKey(field(item, 'listingId')))
+                            const Text(
+                                'Deal selected. Final discount checked at checkout.'),
                         ],
                       ],
                     ),
@@ -244,6 +252,13 @@ class _CartContentsState extends State<_CartContents> {
                               MaterialPageRoute<void>(
                                 builder: (_) => CheckoutPage(
                                   cartVersion: cart['version'] as int,
+                                  deals: [
+                                    for (final item in items)
+                                      if (session.selectedDeals.containsKey(
+                                          field(item, 'listingId')))
+                                        session.selectedDeals[
+                                            field(item, 'listingId')]!
+                                  ],
                                 ),
                               ),
                             );
@@ -570,9 +585,11 @@ class CheckoutPage extends StatefulWidget {
     required this.cartVersion,
     this.rfqId,
     this.acceptedQuoteId,
+    this.deals = const [],
   });
   final int cartVersion;
   final String? rfqId, acceptedQuoteId;
+  final List<Data> deals;
   @override
   State<CheckoutPage> createState() => _CheckoutPageState();
 }
@@ -582,6 +599,9 @@ class _CheckoutPageState extends State<CheckoutPage> {
   String? addressId, siteId;
   String previewKey = requestKey(), placeKey = requestKey();
   final promo = TextEditingController();
+  bool applyDeals = true;
+  List<Data> get eligibleDeals =>
+      widget.deals.where((d) => d['addressId'] == addressId).toList();
   @override
   void dispose() {
     promo.dispose();
@@ -707,9 +727,29 @@ class _CheckoutPageState extends State<CheckoutPage> {
             ),
           ],
           if (widget.rfqId == null) ...[
+            if (widget.deals.isNotEmpty) ...[
+              const Section('Daily deals'),
+              if (eligibleDeals.isEmpty)
+                const Text(
+                    'Selected deals apply only to their original delivery address.')
+              else
+                SwitchListTile(
+                  title: const Text('Apply selected daily deals'),
+                  subtitle: const Text(
+                      'Final price and quantity limits are verified at checkout. Coupons cannot be combined.'),
+                  value: applyDeals,
+                  onChanged: (value) => setState(() {
+                    applyDeals = value;
+                    if (value) promo.clear();
+                    quote = null;
+                    previewKey = requestKey();
+                  }),
+                ),
+            ],
             const Section('Promotion'),
             TextField(
               controller: promo,
+              enabled: !applyDeals || eligibleDeals.isEmpty,
               onChanged: (_) => setState(() {
                 quote = null;
                 previewKey = requestKey();
@@ -734,7 +774,14 @@ class _CheckoutPageState extends State<CheckoutPage> {
                           widget.cartVersion,
                           requestedKey,
                           site: siteId,
-                          promotion: promo.text.trim(),
+                          promotion: applyDeals && eligibleDeals.isNotEmpty
+                              ? null
+                              : promo.text.trim(),
+                          dailyDealIds: applyDeals
+                              ? eligibleDeals
+                                  .map((d) => field(d, 'dailyDealId'))
+                                  .toList()
+                              : const [],
                         );
                       } on CustomerProblem catch (problem) {
                         if (!context.mounted || requestedKey != previewKey) {
@@ -783,6 +830,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
                     placeKey,
                   );
                   if (context.mounted) {
+                    s.selectedDeals.clear();
                     Navigator.of(context).pushReplacement(
                       MaterialPageRoute(
                         builder: (_) => OrderPage(field(order, 'id')),

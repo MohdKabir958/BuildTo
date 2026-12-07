@@ -407,6 +407,7 @@ class CustomerApi {
     String key, {
     String? site,
     String? promotion,
+    List<String> dailyDealIds = const [],
   }) async =>
       object(
         await call(
@@ -419,6 +420,7 @@ class CustomerApi {
             if (site != null) 'siteId': site,
             if (promotion != null && promotion.isNotEmpty)
               'promotionCode': promotion,
+            if (dailyDealIds.isNotEmpty) 'dailyDealIds': dailyDealIds,
           },
         ),
       );

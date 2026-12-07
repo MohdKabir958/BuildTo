@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'customer_api.dart';
 import 'customer_catalog.dart';
 import 'customer_design.dart';
+import 'customer_deals.dart';
 
 class HomeFeedSection extends StatelessWidget {
   const HomeFeedSection({super.key, required this.kind, required this.title});
@@ -37,7 +38,8 @@ class _HomeFeed extends StatefulWidget {
 class _HomeFeedState extends State<_HomeFeed> {
   Future<Data>? request;
   String? area;
-  String get capability => 'home.${widget.kind}';
+  String get capability =>
+      widget.kind == 'deals' ? 'home.daily-deals' : 'home.${widget.kind}';
 
   @override
   void didChangeDependencies() {
@@ -121,7 +123,11 @@ class _HomeFeedState extends State<_HomeFeed> {
                   Text(
                       'No ${widget.title.toLowerCase()} available for this area right now.')
                 else
-                  ProductGrid(products: products.take(4).toList(), empty: ''),
+                  FeedProducts(
+                      kind: widget.kind,
+                      address: widget.address,
+                      area: selected,
+                      products: products.take(4).toList()),
                 if (products.isNotEmpty)
                   TextButton(
                     onPressed: () => push(
@@ -202,8 +208,11 @@ class _HomeFeedPageState extends State<HomeFeedPage> {
       builder: (data, reload) => ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          ProductGrid(
-              products: rows(data), empty: 'No materials available right now.'),
+          FeedProducts(
+              kind: widget.kind,
+              address: widget.address,
+              area: widget.area,
+              products: rows(data)),
           if (previous.isNotEmpty)
             OutlinedButton(
               onPressed: () => setState(() => cursor = previous.removeLast()),
@@ -219,6 +228,34 @@ class _HomeFeedPageState extends State<HomeFeedPage> {
             ),
         ],
       ),
+    );
+  }
+}
+
+class FeedProducts extends StatelessWidget {
+  const FeedProducts(
+      {super.key,
+      required this.kind,
+      required this.address,
+      required this.area,
+      required this.products});
+  final String kind, address, area;
+  final List<Data> products;
+
+  @override
+  Widget build(BuildContext context) {
+    if (kind != 'deals') {
+      return ProductGrid(
+          products: products, empty: 'No materials available right now.');
+    }
+    if (products.isEmpty) {
+      return const EmptyState('No deals right now', 'Check again later.');
+    }
+    return Column(
+      children: [
+        for (final deal in products)
+          DailyDealCard(deal: deal, address: address, area: area),
+      ],
     );
   }
 }
