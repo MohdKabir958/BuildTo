@@ -192,9 +192,12 @@ class SupplierEvidenceReview {
 }
 
 class SupplierApplicationDetail {
-  const SupplierApplicationDetail(this.summary, this.documents);
+  const SupplierApplicationDetail(this.summary, this.documents,
+      {this.supplierFeedback, this.canResubmit = false});
   final SupplierApplicationSummary summary;
   final List<SupplierEvidenceReview> documents;
+  final String? supplierFeedback;
+  final bool canResubmit;
 
   factory SupplierApplicationDetail.fromJson(Object? source) {
     if (source is! Map<String, dynamic>) {
@@ -207,6 +210,10 @@ class SupplierApplicationDetail {
     return SupplierApplicationDetail(
       SupplierApplicationSummary.fromJson(source),
       List.unmodifiable(docs.map(SupplierEvidenceReview.fromJson)),
+      supplierFeedback: source['supplierFeedback'] is String
+          ? source['supplierFeedback'] as String
+          : null,
+      canResubmit: source['canResubmit'] == true,
     );
   }
 }
