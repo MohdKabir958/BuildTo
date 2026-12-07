@@ -178,8 +178,17 @@ test('independent admin finance posts balanced immutable journal before COD veri
  assert.equal((await call('post',endpoint,'fulfillment',{decision:'VERIFY',externalReference:'CASHBATCH-12345'})).status,403);
  assert.equal((await call('post',endpoint,'conflicted',{decision:'VERIFY',externalReference:'CASHBATCH-12345'})).status,403);
  assert.equal((await call('post',endpoint,'admin',{decision:'VERIFY'})).status,400);
+ const disputed=await call('post',endpoint,'admin',{decision:'DISPUTE',reason:'Cash receipt evidence needs reconciliation'});
+ assert.equal(disputed.status,200,JSON.stringify(disputed.body));
+ assert.equal(disputed.body.data.status,'DISPUTED');
+ const queue=await call('get','/api/v2/admin/finance/cod?status=DISPUTED','admin');
+ assert.equal(queue.status,200);
+ assert.equal(queue.body.data.items.find(x=>x.id===store.receiptId)?.dispute.reason,'Cash receipt evidence needs reconciliation');
+ assert.equal((await db.supplierOrder.findUniqueOrThrow({where:{id:store.child.id}})).codVerifiedPaise,0n);
+ assert.equal((await call('post',endpoint,'admin',{decision:'VERIFY',externalReference:'CASHBATCH-12345'})).status,400);
+ assert.equal((await call('post',endpoint,'conflicted',{decision:'VERIFY',externalReference:'CASHBATCH-12345',resolutionReason:'Receipt evidence was independently confirmed'})).status,403);
  const verified=await call('post',endpoint,'admin',{
-  decision:'VERIFY',externalReference:'CASHBATCH-12345'
+  decision:'VERIFY',externalReference:'CASHBATCH-12345',resolutionReason:'Receipt evidence was independently confirmed'
  });
  assert.equal(verified.status,200,JSON.stringify(verified.body));
  assert.equal(verified.body.data.status,'VERIFIED');
