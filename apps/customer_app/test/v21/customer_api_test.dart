@@ -76,6 +76,15 @@ void main() {
       'dailyDealIds': [id(99)],
     });
   });
+  test('placement sends exactly accepted delivery confirmation ids', () async {
+    final f = CustomerFixture();
+    addTearDown(f.dispose);
+    await f.api.place(id(15), 'confirmed-placement', deliveryConfirmationIds: [id(90), id(91)]);
+    expect(jsonDecode(f.requests.last.body), {
+      'clientRequestId': 'confirmed-placement',
+      'deliveryConfirmationIds': [id(90), id(91)],
+    });
+  });
   test('checkout and placement retain supplied idempotency keys', () async {
     final f = CustomerFixture();
     addTearDown(f.dispose);

@@ -424,12 +424,19 @@ class CustomerApi {
           },
         ),
       );
-  Future<Data> place(String quote, String key) async => object(
+  Future<Data> checkoutQuote(String quote) async =>
+      object(await call('/api/v2/checkouts/$quote'));
+
+  Future<Data> place(String quote, String key, {List<String> deliveryConfirmationIds = const []}) async => object(
         await call(
           '/api/v2/checkouts/$quote/place',
           method: 'POST',
           key: key,
-          body: {'clientRequestId': key},
+          body: {
+            'clientRequestId': key,
+            if (deliveryConfirmationIds.isNotEmpty)
+              'deliveryConfirmationIds': deliveryConfirmationIds,
+          },
         ),
       );
   void close() => client.close();
