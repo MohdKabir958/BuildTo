@@ -106,7 +106,7 @@ export function registerProtectedCatalog(app:Express,db:PrismaClient,auth:Reques
   try{const photo=await read(req,res);res.setHeader('Cache-Control','private, no-store');res.setHeader('X-Content-Type-Options','nosniff');res.type(photo.mimeType).send(Buffer.from(photo.bytes));}catch(e){next(e);}
  };
  app.get(photos,auth,handlers((req,res)=>supplierPhotos(db,owned(res),req.params.supplierId)));
- app.get(photos+'/page',auth,handlers((req,res)=>supplierPhotoPage(db,owned(res),req.params.supplierId,queryString(req.query.listingId,'listingId')??'',queryString(req.query.cursor,'cursor'))));
+ app.get(photos+'/page',auth,handlers((req,res)=>supplierPhotoPage(db,owned(res),req.params.supplierId,queryString(req.query.listingId,'listingId'),queryString(req.query.cursor,'cursor'),queryString(req.query.productId,'productId'))));
  app.get(photos+'/:imageId/preview',auth,handlers((req,res)=>supplierPhotoPreview(db,owned(res),req.params.supplierId,req.params.imageId)));
  app.post(photos+'/:imageId/submit',auth,handlers((req,res)=>submitSupplierGalleryPhoto(db,owned(res),req.params.supplierId,req.params.imageId,req.body)));
  app.get(photos+'/:imageId',auth,sendPhoto((req,res)=>supplierPhoto(db,owned(res),req.params.supplierId,req.params.imageId)));
