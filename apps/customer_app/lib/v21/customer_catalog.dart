@@ -1371,9 +1371,10 @@ class _CatalogPageState extends State<CatalogPage> {
 }
 
 class ProductPage extends StatefulWidget {
-  const ProductPage(this.product, {super.key, this.initialOfferId});
+  const ProductPage(this.product,
+      {super.key, this.initialOfferId, this.initialQuantity});
   final Data product;
-  final String? initialOfferId;
+  final String? initialOfferId, initialQuantity;
 
   @override
   State<ProductPage> createState() => _ProductPageState();
@@ -1453,6 +1454,9 @@ class _ProductPageState extends State<ProductPage> {
                 legacy: data['legacy'] == true,
                 initialOfferId: productId == widget.product['id']
                     ? widget.initialOfferId
+                    : null,
+                initialQuantity: productId == widget.product['id']
+                    ? widget.initialQuantity
                     : null,
                 onSelect: (value) => setState(() => selected = value),
               ),
@@ -1555,10 +1559,11 @@ class _ProductDetailBody extends StatefulWidget {
     required this.legacy,
     required this.onSelect,
     this.initialOfferId,
+    this.initialQuantity,
   });
   final Data product, optionsPage, offersPage;
   final bool legacy;
-  final String? initialOfferId;
+  final String? initialOfferId, initialQuantity;
   final ValueChanged<Data> onSelect;
 
   @override
@@ -1753,7 +1758,14 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
           ActionButton('More suppliers', moreOffers, tonal: true),
         if (chosen.isNotEmpty) ...[
           const SizedBox(height: 12),
-          OfferCard(chosen.single, key: ValueKey(selectedOffer)),
+          OfferCard(
+            chosen.single,
+            key: ValueKey(selectedOffer),
+            product: product,
+            initialQuantity: selectedOffer == widget.initialOfferId
+                ? widget.initialQuantity
+                : null,
+          ),
         ],
         if (widget.legacy)
           const Padding(
@@ -1780,8 +1792,11 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
 }
 
 class OfferCard extends StatefulWidget {
-  const OfferCard(this.offer, {super.key});
+  const OfferCard(this.offer,
+      {super.key, this.product, this.initialQuantity});
   final Data offer;
+  final Data? product;
+  final String? initialQuantity;
   @override
   State<OfferCard> createState() => _OfferCardState();
 }
@@ -1806,7 +1821,8 @@ class _OfferCardState extends State<OfferCard> {
   @override
   void initState() {
     super.initState();
-    quantity = field(widget.offer, 'minOrderQty', '1');
+    quantity =
+        widget.initialQuantity ?? field(widget.offer, 'minOrderQty', '1');
   }
 
   @override
@@ -1888,6 +1904,11 @@ class _OfferCardState extends State<OfferCard> {
             ),
           ],
           const SizedBox(height: 12),
+          if (widget.initialQuantity != null)
+            const Text(
+              'Your selected quantity was restored. Review the supplier, '
+              'stock and delivery address before adding it to your cart.',
+            ),
           OfferReturnTerms(field(o, 'id'), key: ValueKey(field(o, 'id'))),
           const SizedBox(height: 12),
           FutureBuilder<Data>(
@@ -2007,8 +2028,24 @@ class _OfferCardState extends State<OfferCard> {
                 ),
               ),
               ActionButton('Add to cart', () async {
-                if (!s.signedIn) await s.signIn();
-                if (!s.signedIn) return;
+                if (!s.signedIn) {
+                  await s.signInForOffer(
+                    productId: field(
+                      o,
+                      'productId',
+                      field(widget.product ?? {}, 'id'),
+                    ),
+                    offerId: field(o, 'id'),
+                    quantity: quantity,
+                    name: field(
+                      widget.product ?? {},
+                      'name',
+                      field(o, 'productName', 'Material'),
+                    ),
+                  );
+                  return;
+                }
+                if (!context.mounted) return;
                 var selectedQuantity = quantity;
                 final selectedAddress =
                     s.address == null ? '' : field(s.address!, 'id');
