@@ -161,7 +161,7 @@ export async function listSupplierCod(db:PrismaClient,userId:string,supplierId:s
  */
 export async function reviewCod(db:PrismaClient,adminId:string,receiptId:string,body:unknown){
  if(!isUuid(receiptId))throw new ApiError(404,'NOT_FOUND','COD receipt not found.');
- const input=record(body,['decision','externalReference']);
+ const input=record(body,['decision','externalReference','reason']);
  const decision=input.decision;
  if(decision!=='VERIFY'&&decision!=='DISPUTE')
   throw new ApiError(400,'INVALID_COD_DECISION','Use VERIFY or DISPUTE.');
@@ -169,6 +169,8 @@ export async function reviewCod(db:PrismaClient,adminId:string,receiptId:string,
   requiredText(input.externalReference,'external_reference',8,100,/^[A-Za-z0-9][A-Za-z0-9._:/-]{7,99}$/):null;
  if(decision==='DISPUTE'&&input.externalReference!==undefined)
   throw new ApiError(400,'INVALID_COD_REQUEST','Dispute does not accept a verification reference.');
+ const reason=decision==='DISPUTE'&&input.reason!==undefined?requiredText(input.reason,'reason',8,300,/^[^\x00-\x1f\x7f]{8,300}$/):null;
+ if(decision==='VERIFY'&&input.reason!==undefined)throw new ApiError(400,'INVALID_COD_REQUEST','Verification does not accept a dispute reason.');
  return serializable(db,async tx=>{
   await requireAdminPermission(tx,adminId,'FINANCE_MANAGE');
   const lookup=await tx.codCollection.findUnique({where:{id:receiptId},
@@ -196,6 +198,7 @@ export async function reviewCod(db:PrismaClient,adminId:string,receiptId:string,
    const updated=await tx.codCollection.update({where:{id:r.id},data:{
     status:'DISPUTED'
    },select:receiptSelect});
+   await tx.auditEvent.create({data:{actorUserId:adminId,actorRole:'ADMIN_FINANCE',action:'COD_DISPUTE_CONTEXT',entityType:'CodCollection',entityId:r.id,afterState:{reason}}});
    await event(tx,lookup.supplierOrder.purchaseOrderId,adminId,
     'COD_COLLECTION_DISPUTED','ADMIN_FINANCE');
    return {receipt:receiptDTO(updated),replayed:false};
