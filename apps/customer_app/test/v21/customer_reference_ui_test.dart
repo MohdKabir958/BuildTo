@@ -294,6 +294,17 @@ void main() {
     expect(tester.getTopLeft(find.text('TMT steel bars 12 mm')).dx, lessThan(tester.getTopLeft(find.text('UltraTech Cement 50 kg')).dx));
   });
 
+  testWidgets('similar materials use exact product route and exclude current product', (tester) async {
+    final fixture = CustomerFixture();
+    fixture.similar = [fixture.products.first, fixture.products.last];
+    addTearDown(fixture.dispose);
+    await pumpCustomer(tester, fixture, SimilarMaterials(productId: id(2)));
+    expect(find.text('Similar materials'), findsOneWidget);
+    expect(find.text('TMT steel bars 12 mm'), findsOneWidget);
+    expect(find.text('UltraTech Cement 50 kg'), findsNothing);
+    expect(fixture.requests.any((r) => r.url.path == '/api/v2/catalog/products/${id(2)}/similar'), isTrue);
+  });
+
   testWidgets('auth entry switches to signup and requires accepted terms', (
     tester,
   ) async {
