@@ -415,7 +415,7 @@ class _CartItem extends StatelessWidget {
 }
 
 class QuantitySheet extends StatefulWidget {
-  const QuantitySheet(this.item);
+  const QuantitySheet(this.item, {super.key});
   final Data item;
 
   @override
@@ -833,4 +833,3 @@ class _CheckoutPageState extends State<CheckoutPage> {
     );
   }
 }
-
