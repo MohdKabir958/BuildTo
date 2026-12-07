@@ -139,6 +139,9 @@ export async function publicProducts(db:PrismaClient,params:ProductQuery){
  checkCursor(params.cursor);
  if(params.search!==undefined&&(params.search.length>80||/[\x00-\x1f\x7f]/.test(params.search)))throw new ApiError(400,'INVALID_SEARCH','Invalid search filter.');
  const search=params.search?.trim();
+ const weight=search?.match(/^(?:(.*?)\s+)?(\d{1,10}(?:\.\d{1,3})?)\s*(?:kg|kilograms?)$/i);
+ const label=weight?.[1]?.trim();
+ const searchable=(term:string)=>[{name:{contains:term,mode:'insensitive' as const}},{code:{contains:term,mode:'insensitive' as const}},{optionLabel:{contains:term,mode:'insensitive' as const}},{optionKey:{contains:term,mode:'insensitive' as const}},{brand:{name:{contains:term,mode:'insensitive' as const}}}];
  return serializable(db,async tx=>{
   const ids=await activeCategoryIds(tx,params.categoryId);
   const now=new Date();
@@ -146,11 +149,8 @@ export async function publicProducts(db:PrismaClient,params:ProductQuery){
    ...(params.brandId?{brandId:params.brandId}:{}),
    ...(params.supplierId?{listings:{some:discoveredListing(now,params.supplierId)}}:{}),
    ...(search?{AND:[{OR:[
-    {name:{contains:search,mode:'insensitive' as const}},
-    {code:{contains:search,mode:'insensitive' as const}},
-    {optionLabel:{contains:search,mode:'insensitive' as const}},
-    {optionKey:{contains:search,mode:'insensitive' as const}},
-    {brand:{name:{contains:search,mode:'insensitive' as const}}}
+    ...searchable(search),
+    ...(weight?[{netWeightKg:new Prisma.Decimal(weight[2]),...(label?{OR:searchable(label)}:{})}]:[])
    ]}]}:{}),
    ...(params.cursor?{id:{gt:params.cursor}}:{})},
    select:productSelect(now,params.supplierId),orderBy:{id:'asc'},take:26});
