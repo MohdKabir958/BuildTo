@@ -116,7 +116,14 @@ export async function adminPhotos(db:PrismaClient,actorId:string,cursor?:string)
 export async function proposeCatalogImage(tx:Tx,imageUrl:string,supplierId:string,productId:string){
  const id=imageUrl.split('/').pop()??'';
  if(!isUuid(id))throw missing();
- const saved=await tx.catalogImage.updateMany({where:{id,uploadedBySupplierId:supplierId,reviewStatus:'DRAFT',OR:[{proposedProductId:null},{proposedProductId:productId}]},data:{proposedProductId:productId}});
+ await tx.$queryRaw`SELECT id FROM "Product" WHERE id=${productId}::uuid FOR UPDATE`;
+ const row=await tx.catalogImage.findFirst({where:{id,uploadedBySupplierId:supplierId,reviewStatus:'DRAFT',OR:[{proposedProductId:null},{proposedProductId:productId}]},select:{proposedProductId:true}});
+ if(!row)throw missing();
+ if(row.proposedProductId===productId)return;
+ const used=await tx.productGalleryImage.count({where:{productId}});
+ const queued=await tx.catalogImage.count({where:{proposedProductId:productId,reviewStatus:'DRAFT',galleryEntries:{none:{productId}}}});
+ if(used+queued>=12)throw new ApiError(409,'GALLERY_FULL','All 12 gallery slots are occupied or awaiting review.');
+ const saved=await tx.catalogImage.updateMany({where:{id,uploadedBySupplierId:supplierId,reviewStatus:'DRAFT',proposedProductId:null},data:{proposedProductId:productId}});
  if(!saved.count)throw missing();
 }
 // Called inside the same serializable transaction as the photo status/audit
@@ -269,13 +276,6 @@ export async function submitSupplierGalleryPhoto(db:PrismaClient,actorId:string,
   await seller(tx,actorId,supplierId);
   const listing=await tx.supplierListing.findFirst({where:{id:listingId,supplierId,deletedAt:null,status:{not:'ARCHIVED'}},select:{productId:true}});
   if(!listing)throw missing();
-  await tx.$queryRaw`SELECT id FROM "Product" WHERE id=${listing.productId}::uuid FOR UPDATE`;
-  const row=await tx.catalogImage.findFirst({where:{id,uploadedBySupplierId:supplierId,reviewStatus:'DRAFT'},select:{proposedProductId:true}});
-  if(!row||row.proposedProductId&&row.proposedProductId!==listing.productId)throw missing();
-  if(row.proposedProductId===listing.productId)return {id,reviewStatus:'DRAFT',proposedProductId:listing.productId};
-  const used=await tx.productGalleryImage.count({where:{productId:listing.productId}});
-  const queued=await tx.catalogImage.count({where:{proposedProductId:listing.productId,reviewStatus:'DRAFT',galleryEntries:{none:{productId:listing.productId}}}});
-  if(used+queued>=12)throw new ApiError(409,'GALLERY_FULL','All 12 gallery slots are occupied or awaiting review.');
   await proposeCatalogImage(tx,pathFor(id),supplierId,listing.productId);
   return {id,reviewStatus:'DRAFT',proposedProductId:listing.productId};
  });
