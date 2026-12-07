@@ -253,3 +253,18 @@
 .v21-admin tbody tr:hover {background:#f5f8fd;}
 .v21-admin :where(section,article,div)[role=alert] {overflow-wrap:anywhere;}
 @media (prefers-reduced-motion:reduce) { .v21-admin button {transition:none!important;transform:none!important;} }
+
+/* U06: wrap operator labels and preserve 44px controls at narrow widths. */
+.v21-admin :where(button, [role="tab"], input:not([type="checkbox"]):not([type="radio"]), select) {
+  min-height: 44px;
+  max-width: 100%;
+}
+.v21-admin :where(button, label, p, h1, h2, h3, h4) {
+  overflow-wrap: anywhere;
+}
+.v21-admin :where(label, input, select, textarea) { min-width: 0; }
+.v21-admin button { white-space: normal; }
+.v21-admin [role="dialog"] { overflow-y: auto; }
+.v21-admin [role="dialog"] > form, .v21-admin [role="dialog"] > div { max-height: 100%; overflow-y: auto; }
+.v21-admin .v21-outline-button { min-height: 44px; }
+.v21-admin .v21-input { border-color: #8496ad; }
