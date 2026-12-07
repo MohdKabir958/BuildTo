@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../api/supplier_v21_api.dart';
 import '../catalog/supplier_catalog_models.dart';
+import '../catalog/catalog_search_sheet.dart';
 import '../catalog/supplier_catalog_repository.dart';
 import '../design/buildto_components.dart';
 import '../design/buildto_theme.dart';
@@ -678,31 +679,44 @@ class _QuoteEditorState extends State<_QuoteEditor> {
                   Text(
                       '${widget.request.items[i].quantity} ${widget.request.items[i].unitCode}'),
                   const SizedBox(height: 12),
-                  DropdownButton<String>(
-                    isExpanded: true,
-                    value: matchingOffers(widget.request.items[i]).any(
-                            (offer) =>
-                                offer.id ==
-                                selectedOffers[widget.request.items[i].id])
-                        ? selectedOffers[widget.request.items[i].id]
-                        : null,
-                    hint: const Text('No approved offer linked (provisional)'),
-                    items: [
-                      const DropdownMenuItem<String>(
-                          value: null, child: Text('Provisional / not linked')),
-                      for (final offer
-                          in matchingOffers(widget.request.items[i]))
-                        DropdownMenuItem(
-                            value: offer.id,
-                            child: Text(
-                                '${offer.productName ?? offer.sku} · ${offer.sku} · ${offer.unitCode}',
-                                overflow: TextOverflow.ellipsis)),
-                    ],
-                    onChanged: saving || offersLoading || offersError != null
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Approved offer'),
+                    subtitle: Text(matchingOffers(widget.request.items[i])
+                        .where((offer) => offer.id == selectedOffers[widget.request.items[i].id])
+                        .map((offer) => '${offer.productName ?? offer.sku} · ${offer.sku} · ${offer.unitCode}')
+                        .firstOrNull ?? 'No approved offer linked (provisional)'),
+                    trailing: const Icon(Icons.search),
+                    onTap: saving || offersLoading || offersError != null
                         ? null
-                        : (v) => setState(() =>
-                            selectedOffers[widget.request.items[i].id] = v),
+                        : () async {
+                            final item = widget.request.items[i];
+                            final selected = await showModalBottomSheet<String>(
+                              context: context,
+                              isScrollControlled: true,
+                              useSafeArea: true,
+                              builder: (_) => CatalogSearchSheet(
+                                title: 'Search approved offers',
+                                selected: selectedOffers[item.id],
+                                options: [
+                                  for (final offer in matchingOffers(item))
+                                    CatalogSearchOption(offer.id,
+                                        '${offer.productName ?? offer.sku} · ${offer.sku} · ${offer.unitCode}'),
+                                ],
+                              ),
+                            );
+                            if (mounted && !saving && selected != null &&
+                                matchingOffers(item).any((offer) => offer.id == selected)) {
+                              setState(() => selectedOffers[item.id] = selected);
+                            }
+                          },
                   ),
+                  if (selectedOffers[widget.request.items[i].id] != null)
+                    TextButton(
+                      onPressed: saving ? null : () => setState(() =>
+                          selectedOffers[widget.request.items[i].id] = null),
+                      child: const Text('Remove offer link (provisional)'),
+                    ),
                   TextField(
                     controller: prices[i],
                     keyboardType:
