@@ -18,6 +18,21 @@ CREATE INDEX "RefundProviderReference_refundId_idx" ON "RefundProviderReference"
 CREATE UNIQUE INDEX "RefundProviderReference_supersedesRef_key" ON "RefundProviderReference"("supersedesRef");
 INSERT INTO "RefundProviderReference"("providerRef","refundId")
  SELECT "providerRefundRef",id FROM "RefundRequest" WHERE "providerRefundRef" IS NOT NULL;
+CREATE FUNCTION buildto_check_refund_reference_insert() RETURNS trigger LANGUAGE plpgsql AS $
+BEGIN
+ IF NEW."supersedesRef" IS NOT NULL THEN
+  IF NOT EXISTS(
+   SELECT 1 FROM "RefundRequest" r JOIN "RefundProviderReference" old ON old."providerRef"=NEW."supersedesRef" AND old."refundId"=r.id
+   WHERE r.id=NEW."refundId" AND r.status='MANUAL_REVIEW' AND r."providerRefundRef"=old."providerRef" AND r."approvedById" IS NOT NULL
+  ) THEN RAISE EXCEPTION 'Recovery evidence must refer to current failed refund association' USING ERRCODE='23514'; END IF;
+ ELSE
+  IF NOT EXISTS(SELECT 1 FROM "RefundRequest" r WHERE r.id=NEW."refundId" AND r."providerRefundRef"=NEW."providerRef")
+  THEN RAISE EXCEPTION 'Initial provider evidence must match its refund' USING ERRCODE='23514'; END IF;
+ END IF;
+ RETURN NEW;
+END; $;
+CREATE TRIGGER buildto_refund_reference_insert BEFORE INSERT ON "RefundProviderReference"
+ FOR EACH ROW EXECUTE FUNCTION buildto_check_refund_reference_insert();
 CREATE FUNCTION buildto_immutable_refund_reference() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN RAISE EXCEPTION 'Refund provider reference evidence is append-only' USING ERRCODE='23514'; END; $$;
 CREATE TRIGGER buildto_refund_reference_immutable BEFORE UPDATE OR DELETE ON "RefundProviderReference"
@@ -86,6 +101,8 @@ BEGIN
    IF NEW.status='SUCCEEDED' AND NOT EXISTS (
       SELECT 1 FROM "LedgerJournal" j WHERE j."referenceKey"='refund:processed:'||NEW.id::text
       AND j."postedAt" IS NOT NULL AND j."eventType"='RAZORPAY_REFUND_PROCESSED_MEMORANDUM'
+      AND (SELECT coalesce(sum(l."debitPaise"),0) FROM "LedgerLine" l WHERE l."journalId"=j.id)=NEW."amountPaise"
+      AND (SELECT coalesce(sum(l."creditPaise"),0) FROM "LedgerLine" l WHERE l."journalId"=j.id)=NEW."amountPaise"
    ) THEN RAISE EXCEPTION 'Refund recovery requires posted journal' USING ERRCODE='23514'; END IF;
   END IF;
  END IF;
