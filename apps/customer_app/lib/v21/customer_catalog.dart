@@ -1243,6 +1243,14 @@ class _CatalogPageState extends State<CatalogPage> {
     final scope = CustomerScope.of(context);
     final epoch = scope.epoch;
     final requestedCursor = more ? cursor : null;
+    if (search.length > 80) {
+      setState(() {
+        loading = false;
+        error = 'Use 80 characters or fewer to search materials.';
+        cursor = null;
+      });
+      return;
+    }
     setState(() {
       loading = true;
       error = null;
