@@ -1,0 +1,54 @@
+name: Phase 3 Customer stack diagnostics
+on:
+  push:
+    branches: [diagnostic/phase3-customer-stack]
+permissions:
+  contents: read
+jobs:
+  verify:
+    name: PR ${{ matrix.pr }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pr: '114'
+            sha: 'e6bcc86931e05cb3da3d36efcaee6eb73fd0f090'
+          - pr: '115'
+            sha: '3746972e048caa07e370835b53cfb6e8e7f81588'
+          - pr: '116'
+            sha: '94bb2ac1703ac5780b9705ba81198d597cc5fd0c'
+          - pr: '117'
+            sha: 'c7634252e90ea9667071623a0b7dca68e68d34eb'
+          - pr: '118'
+            sha: '530cd20745ee397b562bd0798a01139ac6b7c7ca'
+          - pr: '119'
+            sha: '113b732b52fd9a5418f4bf6e33d3119353dea3f9'
+          - pr: '120'
+            sha: '45b9911620b697ac99d6c274b467da88c4906cc1'
+    defaults:
+      run:
+        working-directory: apps/customer_app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.9'
+          channel: stable
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - name: Canonical formatter
+        run: |
+          dart format lib/v21 test/v21
+          echo FORMAT_PATCH_START
+          git diff -- lib/v21 test/v21
+          echo FORMAT_PATCH_END
+          dart format --output=none --set-exit-if-changed lib/v21 test/v21
+      - name: Analyze
+        run: flutter analyze --no-pub lib/v21 test/v21
+      - name: Customer regression
+        if: always()
+        run: flutter test --no-pub --concurrency=2 test/v21
