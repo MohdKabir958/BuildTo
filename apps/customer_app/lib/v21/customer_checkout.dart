@@ -600,9 +600,48 @@ class _CheckoutPageState extends State<CheckoutPage> {
   String? addressId, siteId;
   String previewKey = requestKey(), placeKey = requestKey();
   final promo = TextEditingController();
-  bool applyDeals = true;
+  bool applyDeals = true, deliveryAccepted = false, placing = false;
   List<Data> get eligibleDeals =>
       widget.deals.where((d) => d['addressId'] == addressId).toList();
+  List<Data> get deliverySuppliers =>
+      rows(object(quote?['breakdown'])['suppliers']);
+  bool get requiresDelivery =>
+      object(quote?['breakdown'])['deliveryConfirmationRequired'] == true;
+  List<Data> get currentConfirmations =>
+      rows(quote?['deliveryConfirmations']).where((c) {
+        final from = DateTime.tryParse(field(c, 'deliveryFrom'));
+        final until = DateTime.tryParse(field(c, 'deliveryUntil'));
+        return field(c, 'id').isNotEmpty &&
+            c['revokedAt'] == null &&
+            from != null &&
+            from.isAfter(DateTime.now()) &&
+            until != null &&
+            until.isAfter(from);
+      }).toList();
+  bool get deliveryReady =>
+      deliverySuppliers.isNotEmpty &&
+      currentConfirmations.length == deliverySuppliers.length &&
+      deliverySuppliers.every((s) =>
+          currentConfirmations
+              .where((c) => c['supplierId'] == s['supplierId'])
+              .length ==
+          1);
+
+  void invalidateQuote() {
+    quote = null;
+    deliveryAccepted = false;
+    previewKey = requestKey();
+    placeKey = requestKey();
+  }
+
+  String deliveryDate(BuildContext context, Object? raw) {
+    final date = DateTime.tryParse('$raw');
+    if (date == null) return 'Not confirmed';
+    final ist = date.toUtc().add(const Duration(hours: 5, minutes: 30));
+    final labels = MaterialLocalizations.of(context);
+    return '${labels.formatMediumDate(ist)}, ${labels.formatTimeOfDay(TimeOfDay.fromDateTime(ist))} IST';
+  }
+
   @override
   void dispose() {
     promo.dispose();
@@ -635,12 +674,14 @@ class _CheckoutPageState extends State<CheckoutPage> {
             ),
           RadioGroup<String>(
             groupValue: addressId,
-            onChanged: (value) => setState(() {
-              addressId = value;
-              siteId = null;
-              quote = null;
-              previewKey = requestKey();
-            }),
+            onChanged: (value) {
+              if (placing) return;
+              setState(() {
+                addressId = value;
+                siteId = null;
+                invalidateQuote();
+              });
+            },
             child: Column(
               children: addresses
                   .map(
@@ -717,10 +758,10 @@ class _CheckoutPageState extends State<CheckoutPage> {
                   ),
                 );
                 if (selected != null) {
+                  if (placing || !mounted) return;
                   setState(() {
                     siteId = selected['id']?.toString();
-                    quote = null;
-                    previewKey = requestKey();
+                    invalidateQuote();
                   });
                 }
               },
@@ -739,22 +780,20 @@ class _CheckoutPageState extends State<CheckoutPage> {
                   subtitle: const Text(
                       'Final price and quantity limits are verified at checkout. Coupons cannot be combined.'),
                   value: applyDeals,
-                  onChanged: (value) => setState(() {
-                    applyDeals = value;
-                    if (value) promo.clear();
-                    quote = null;
-                    previewKey = requestKey();
-                  }),
+                  onChanged: placing
+                      ? null
+                      : (value) => setState(() {
+                            applyDeals = value;
+                            if (value) promo.clear();
+                            invalidateQuote();
+                          }),
                 ),
             ],
             const Section('Promotion'),
             TextField(
               controller: promo,
-              enabled: !applyDeals || eligibleDeals.isEmpty,
-              onChanged: (_) => setState(() {
-                quote = null;
-                previewKey = requestKey();
-              }),
+              enabled: !placing && (!applyDeals || eligibleDeals.isEmpty),
+              onChanged: (_) => setState(invalidateQuote),
               textCapitalization: TextCapitalization.characters,
               decoration: const InputDecoration(
                 labelText: 'Promotion code (optional)',
@@ -764,7 +803,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
             const SizedBox(height: 20),
             ActionButton(
               'Check delivery & final price',
-              addressId == null
+              addressId == null || placing
                   ? null
                   : () async {
                       final requestedKey = previewKey;
@@ -803,6 +842,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
                             placeKey = requestKey();
                           }
                           quote = result;
+                          deliveryAccepted = false;
                         });
                       }
                     },
@@ -825,29 +865,135 @@ class _CheckoutPageState extends State<CheckoutPage> {
                 style: const TextStyle(fontSize: 11, color: muted),
               ),
               const SizedBox(height: 20),
+              if (requiresDelivery) ...[
+                const Section('Confirm delivery'),
+                const Text(
+                    'Each supplier must confirm a delivery window before you can place the order.'),
+                for (final supplier in deliverySuppliers)
+                  Builder(builder: (context) {
+                    final matches = currentConfirmations
+                        .where((c) => c['supplierId'] == supplier['supplierId'])
+                        .toList();
+                    final confirmation =
+                        matches.length == 1 ? matches.single : null;
+                    final materials = rows(object(quote!['breakdown'])['items'])
+                        .where((i) => i['supplierId'] == supplier['supplierId'])
+                        .map((i) => field(i, 'productName'))
+                        .where((name) => name.isNotEmpty)
+                        .join(', ');
+                    return Panel(
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                          Text(
+                              materials.isEmpty
+                                  ? 'Supplier delivery'
+                                  : materials,
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w700)),
+                          if (confirmation == null)
+                            const Text('Waiting for supplier confirmation')
+                          else
+                            Text(
+                                '${deliveryDate(context, confirmation['deliveryFrom'])} – ${deliveryDate(context, confirmation['deliveryUntil'])}'),
+                        ]));
+                  }),
+                ActionButton(
+                    'Check delivery confirmations',
+                    placing
+                        ? null
+                        : () async {
+                            final id = field(quote!, 'id');
+                            final key = previewKey;
+                            final fresh = await s.api.checkoutQuote(id);
+                            if (!mounted ||
+                                placing ||
+                                key != previewKey ||
+                                field(quote ?? {}, 'id') != id) {
+                              return;
+                            }
+                            if (field(fresh, 'id') != id ||
+                                fresh['status'] != 'OPEN') {
+                              setState(invalidateQuote);
+                              throw const CustomerProblem(
+                                  'Checkout is no longer open. Check the latest price.');
+                            }
+                            setState(() {
+                              quote = fresh;
+                              deliveryAccepted = false;
+                            });
+                          },
+                    tonal: true),
+                CheckboxListTile(
+                  title: const Text('I accept the confirmed delivery windows'),
+                  value: deliveryAccepted && deliveryReady,
+                  onChanged: deliveryReady && !placing
+                      ? (value) =>
+                          setState(() => deliveryAccepted = value == true)
+                      : null,
+                ),
+              ],
+              OutlinedButton(
+                onPressed: placing ? null : () => setState(invalidateQuote),
+                child: const Text('Start a new price check'),
+              ),
               ActionButton(
                 'Place order · ${money(quote!['totalPaise'])}',
-                () async {
-                  final expiry = DateTime.tryParse(field(quote!, 'expiresAt'));
-                  if (expiry == null || !expiry.isAfter(DateTime.now())) {
-                    setState(() => quote = null);
-                    throw const CustomerProblem(
-                      'Your price quote expired. Check the latest price.',
-                    );
-                  }
-                  final order = await s.api.place(
-                    field(quote!, 'id'),
-                    placeKey,
-                  );
-                  if (context.mounted) {
-                    s.selectedDeals.clear();
-                    Navigator.of(context).pushReplacement(
-                      MaterialPageRoute(
-                        builder: (_) => OrderPage(field(order, 'id')),
-                      ),
-                    );
-                  }
-                },
+                placing ||
+                        (requiresDelivery &&
+                            (!deliveryReady || !deliveryAccepted))
+                    ? null
+                    : () async {
+                        final activeQuote = quote!;
+                        final expiry =
+                            DateTime.tryParse(field(activeQuote, 'expiresAt'));
+                        if (expiry == null || !expiry.isAfter(DateTime.now())) {
+                          setState(invalidateQuote);
+                          throw const CustomerProblem(
+                              'Your price quote expired. Check the latest price.');
+                        }
+                        final ids = requiresDelivery
+                            ? currentConfirmations
+                                .map((c) => field(c, 'id'))
+                                .toList()
+                            : <String>[];
+                        if (requiresDelivery &&
+                            (!deliveryReady || !deliveryAccepted)) {
+                          throw const CustomerProblem(
+                              'Check and accept the current delivery windows.');
+                        }
+                        setState(() => placing = true);
+                        try {
+                          final order = await s.api.place(
+                              field(activeQuote, 'id'), placeKey,
+                              deliveryConfirmationIds: ids);
+                          if (context.mounted) {
+                            s.selectedDeals.clear();
+                            Navigator.of(context)
+                                .pushReplacement(MaterialPageRoute(
+                              builder: (_) => OrderPage(field(order, 'id')),
+                            ));
+                          }
+                        } on CustomerProblem catch (problem) {
+                          if (mounted &&
+                              [
+                                'CHECKOUT_CHANGED',
+                                'CHECKOUT_QUOTE_EXPIRED',
+                                'DEAL_UNAVAILABLE',
+                                'DEAL_CUSTOMER_LIMIT',
+                                'DEAL_GLOBAL_LIMIT'
+                              ].contains(problem.code)) {
+                            setState(invalidateQuote);
+                          } else if (mounted &&
+                              problem.code ==
+                                  'DELIVERY_CONFIRMATION_REQUIRED') {
+                            setState(() => deliveryAccepted = false);
+                          }
+                          rethrow;
+                        } finally {
+                          if (mounted) setState(() => placing = false);
+                        }
+                      },
                 icon: Icons.lock_outline_rounded,
               ),
             ],
