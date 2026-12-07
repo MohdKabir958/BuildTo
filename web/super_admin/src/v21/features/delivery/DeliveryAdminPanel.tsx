@@ -34,6 +34,9 @@ export function DeliveryAdminPanel(){
  const [promos,setPromos]=useState<Promo[]>([]);
  const [selectedCity,setSelectedCity]=useState('');
  const [loading,setLoading]=useState(true);
+ const [pending,setPending]=useState<string[]>(['cities','promotions','system']);
+ const [readErrors,setReadErrors]=useState<Record<string,string>>({});
+ const [areasLoading,setAreasLoading]=useState(false);
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
  const [notice,setNotice]=useState('');
@@ -47,25 +50,27 @@ export function DeliveryAdminPanel(){
  const [end,setEnd]=useState('');
  const [confirm,setConfirm]=useState<{type:'city'|'area'|'promo';id:string;active:boolean;name:string}|null>(null);
  const load=useCallback(async(signal?:AbortSignal)=>{
-  setLoading(true);setError('');
-  try{
-   const [c,p,system]=await Promise.all([
-    api.get<City[]>('/api/v2/admin/delivery/cities',signal),
-    api.get<Promo[]>('/api/v2/admin/promotions',signal),
-    api.get<{apiVersion?:unknown;capabilities?:unknown}>('/api/v2/system',signal).catch(()=>null)
-   ]);
-   if(!Array.isArray(c.data)||!Array.isArray(p.data))throw new Error('Invalid delivery config response');
-   if(!signal?.aborted){setCities(c.data);setPromos(p.data);setAvailabilitySupported(system?.data?.apiVersion==='v2'&&Array.isArray(system.data.capabilities)&&system.data.capabilities.includes('availability.admin-review'));setMerchandisingSupported(system?.data?.apiVersion==='v2'&&Array.isArray(system.data.capabilities)&&system.data.capabilities.includes('home.merchandising-admin'));setRankingSupported(system?.data?.apiVersion==='v2'&&Array.isArray(system.data.capabilities)&&system.data.capabilities.includes('home.best-selling-admin'));setPolicySupported(system?.data?.apiVersion==='v2'&&Array.isArray(system.data.capabilities)&&system.data.capabilities.includes('returns.policy-admin'));}
-  }catch(e){if(!signal?.aborted)setError(msg(e));}
-  finally{if(!signal?.aborted)setLoading(false);}
+  setLoading(true);setPending(['cities','promotions','system']);setError('');setReadErrors(old=>({zones:old.zones||''}));
+  const run=async(kind:string,work:()=>Promise<void>)=>{
+   try{await work();}catch(e){if(!signal?.aborted)setReadErrors(old=>({...old,[kind]:msg(e)}));}
+   finally{if(!signal?.aborted)setPending(old=>old.filter(x=>x!==kind));}
+  };
+  await Promise.all([
+   run('cities',async()=>{const c=await api.get<City[]>('/api/v2/admin/delivery/cities',signal);if(!Array.isArray(c.data))throw new Error('Invalid city response');if(!signal?.aborted)setCities(c.data);}),
+   run('promotions',async()=>{const p=await api.get<Promo[]>('/api/v2/admin/promotions',signal);if(!Array.isArray(p.data))throw new Error('Invalid promotion response');if(!signal?.aborted)setPromos(p.data);}),
+   run('system',async()=>{const system=await api.get<{apiVersion?:unknown;capabilities?:unknown}>('/api/v2/system',signal);if(!signal?.aborted){const caps=system.data?.apiVersion==='v2'&&Array.isArray(system.data.capabilities)?system.data.capabilities:[];setAvailabilitySupported(caps.includes('availability.admin-review'));setMerchandisingSupported(caps.includes('home.merchandising-admin'));setRankingSupported(caps.includes('home.best-selling-admin'));setPolicySupported(caps.includes('returns.policy-admin'));}})
+  ]);
+  if(!signal?.aborted)setLoading(false);
  },[api]);
  const loadAreas=useCallback(async(cityId:string,signal?:AbortSignal)=>{
-  if(!cityId){setAreas([]);return;}
+  setAreas([]);setReadErrors(old=>({...old,zones:''}));setAreasLoading(Boolean(cityId));
+  if(!cityId)return;
   try{
    const response=await api.get<Zone[]>('/api/v2/admin/delivery/areas?cityId='+encodeURIComponent(cityId),signal);
    if(!Array.isArray(response.data))throw new Error('Invalid delivery area response');
    if(!signal?.aborted)setAreas(response.data);
-  }catch(e){if(!signal?.aborted)setError(msg(e));}
+  }catch(e){if(!signal?.aborted)setReadErrors(old=>({...old,zones:msg(e)}));}
+  finally{if(!signal?.aborted)setAreasLoading(false);}
  },[api]);
  useEffect(()=>{const c=new AbortController();void load(c.signal);return ()=>c.abort();},[load]);
  useEffect(()=>{const c=new AbortController();void loadAreas(selectedCity,c.signal);return ()=>c.abort();},[selectedCity,loadAreas]);
@@ -112,7 +117,8 @@ export function DeliveryAdminPanel(){
   </div>
   {error&&<p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
   {notice&&<p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</p>}
-  {loading?<p role="status">Loading configuration…</p>:<>
+  {readErrors.system&&<p role="alert">Advanced delivery settings could not be verified. <button type="button" disabled={loading||busy} onClick={()=>void load()} className="underline">Retry</button></p>}
+  {(tab==='cities'||tab==='zones'?pending.includes('cities'):tab==='promotions'?pending.includes('promotions'):pending.includes('system'))?<p role="status">Loading selected configuration…</p>:(tab==='cities'||tab==='zones'?readErrors.cities:tab==='promotions'?readErrors.promotions:readErrors.system)?<p role="alert">{tab==='cities'||tab==='zones'?readErrors.cities:tab==='promotions'?readErrors.promotions:readErrors.system} <button type="button" disabled={loading||busy} onClick={()=>void load()} className="underline">Retry</button></p>:<>
    {tab==='cities'&&<>
     <form onSubmit={addCity} className="grid gap-3 rounded-xl bg-slate-50 p-4 sm:grid-cols-4">
      <label className="text-xs font-bold">City name<input required maxLength={120} value={name} onChange={e=>setName(e.target.value)} className={cls+' mt-1'}/></label>
@@ -123,14 +129,14 @@ export function DeliveryAdminPanel(){
     <ul className="divide-y">{cities.map(c=><li key={c.id} className="flex flex-wrap items-center justify-between gap-3 py-4 text-sm"><span><b>{c.name}</b> · {c.code} · {c.stateCode}</span><span>{c.active?'Active':'Inactive'} <button type="button" onClick={()=>setConfirm({type:'city',id:c.id,active:c.active,name:c.name})} className="ml-3 rounded-lg border px-3 py-2 font-bold">{c.active?'Deactivate':'Activate'}</button></span></li>)}</ul>
    </>}
    {tab==='zones'&&<>
-    <label className="block text-sm font-bold">City<select className={cls+' mt-2'} value={selectedCity} onChange={e=>setSelectedCity(e.target.value)}><option value="">Choose a city</option>{cities.map(c=><option key={c.id} value={c.id}>{c.name} {c.active?'(active)':'(inactive)'}</option>)}</select></label>
-    {selectedCity&&<form onSubmit={addArea} className="grid gap-3 rounded-xl bg-slate-50 p-4 sm:grid-cols-3">
+    <label className="block text-sm font-bold">City<select className={cls+' mt-2'} value={selectedCity} onChange={e=>{setAreas([]);setSelectedCity(e.target.value);}}><option value="">Choose a city</option>{cities.map(c=><option key={c.id} value={c.id}>{c.name} {c.active?'(active)':'(inactive)'}</option>)}</select></label>
+    {selectedCity&&!areasLoading&&!readErrors.zones&&<form onSubmit={addArea} className="grid gap-3 rounded-xl bg-slate-50 p-4 sm:grid-cols-3">
      <label className="text-xs font-bold">Zone name<input required value={name} onChange={e=>setName(e.target.value)} className={cls+' mt-1'} maxLength={150}/></label>
      <label className="text-xs font-bold">PIN codes (comma separated)<input required value={pins} onChange={e=>setPins(e.target.value)} placeholder="500001,500002" className={cls+' mt-1'}/></label>
      <button disabled={busy} className="self-end rounded-lg bg-[#174C86] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Add inactive zone</button>
     </form>}
     {areas.map(a=><div key={a.id} className="flex flex-wrap items-center justify-between gap-3 border-b py-4 text-sm"><div><b>{a.name}</b><p className="text-xs text-slate-500">PIN {a.postalCodes.join(', ')}{a.radiusKm?' · Radius '+a.radiusKm+' km':''}</p></div><div>{a.active?'Active':'Inactive'} <button type="button" className="ml-3 rounded-lg border px-3 py-2 font-semibold" onClick={()=>setConfirm({type:'area',id:a.id,active:a.active,name:a.name})}>{a.active?'Deactivate':'Activate'}</button></div></div>)}
-    {selectedCity&&areas.length===0&&<p className="text-sm text-slate-500">No configured zones for this city yet.</p>}
+    {areasLoading&&<p role="status">Loading delivery zones…</p>}{readErrors.zones&&<p role="alert">{readErrors.zones} <button type="button" disabled={busy||areasLoading} onClick={()=>void loadAreas(selectedCity)} className="underline">Retry zones</button></p>}{selectedCity&&!areasLoading&&!readErrors.zones&&areas.length===0&&<p className="text-sm text-slate-500">No configured zones for this city yet.</p>}
    </>}
    {tab==='availability'&&availabilitySupported&&<AvailabilityReviewPanel/>}
    {tab==='merchandising'&&merchandisingSupported&&<MerchandisingPanel/>}
