@@ -1612,6 +1612,11 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
           () async => push(context, NewRfqPage(product: product)),
           tonal: true,
         ),
+        if (!widget.legacy)
+          SimilarMaterials(
+            key: ValueKey(field(product, 'id')),
+            productId: field(product, 'id'),
+          ),
       ],
     );
   }
@@ -2013,6 +2018,89 @@ class _SupplierStripState extends State<SupplierStrip> {
                 );
               },
             ),
+          );
+        },
+      );
+}
+
+class SimilarMaterials extends StatefulWidget {
+  const SimilarMaterials({super.key, required this.productId});
+  final String productId;
+
+  @override
+  State<SimilarMaterials> createState() => _SimilarMaterialsState();
+}
+
+class _SimilarMaterialsState extends State<SimilarMaterials> {
+  Future<Data>? request;
+  String? cursor;
+  final previous = <String?>[];
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    request ??= load();
+  }
+
+  Future<Data> load() async {
+    final api = CustomerScope.of(context).api;
+    return object(await api.call(
+      '/api/v2/catalog/products/${widget.productId}/similar',
+      authenticated: false,
+      query: {if (cursor != null) 'cursor': cursor!},
+    ));
+  }
+
+  void reload() {
+    final next = load();
+    setState(() {
+      request = next;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Data>(
+        future: request,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Padding(
+                padding: EdgeInsets.all(12),
+                child: Text('Checking similar materials…'));
+          }
+          if (snapshot.hasError) {
+            return TextButton(
+                onPressed: reload,
+                child:
+                    const Text('Could not load similar materials. Try again'));
+          }
+          final products = rows(snapshot.data)
+              .where((p) => p['id'] != widget.productId)
+              .toList();
+          if (products.isEmpty && previous.isEmpty) {
+            return const SizedBox.shrink();
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Section('Similar materials'),
+              ProductGrid(
+                  products: products, empty: 'No more similar materials.'),
+              if (previous.isNotEmpty)
+                TextButton(
+                    onPressed: () {
+                      cursor = previous.removeLast();
+                      reload();
+                    },
+                    child: const Text('Previous similar materials')),
+              if (snapshot.data?['nextCursor'] != null)
+                TextButton(
+                    onPressed: () {
+                      previous.add(cursor);
+                      cursor = field(snapshot.data!, 'nextCursor');
+                      reload();
+                    },
+                    child: const Text('More similar materials')),
+            ],
           );
         },
       );

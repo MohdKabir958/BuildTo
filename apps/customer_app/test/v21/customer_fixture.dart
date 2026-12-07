@@ -49,7 +49,7 @@ class CustomerFixture {
   bool exactCatalog = true, multipleOffers = false, multipleOptions = false;
   bool availabilitySupported = false, offerCanAdd = true;
   bool featuredSupported = false, bestSellingSupported = false;
-  List<Data> featured = [], bestSelling = [];
+  List<Data> featured = [], bestSelling = [], similar = [];
   List<Data> categories = [
     {'id': id(3), 'name': 'Cement & concrete', 'popularOrder': 2},
     {'id': id(5), 'name': 'Steel & TMT', 'popularOrder': 1},
@@ -171,6 +171,8 @@ class CustomerFixture {
           {'key': 'grade', 'label': 'Cement grade'},
         ],
       };
+    } else if (path.endsWith('/similar')) {
+      data = {'items': similar, 'nextCursor': null};
     } else if (path.endsWith('/options')) {
       data = {
         'items': [
