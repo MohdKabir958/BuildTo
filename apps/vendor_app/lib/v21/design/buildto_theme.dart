@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 abstract final class BuildToPalette {
   static const navy = Color(0xFF0B2D67);
   static const navyDeep = Color(0xFF061B3B);
-  static const blue = Color(0xFF168CD4);
+  static const blue = Color(0xFF126AA2);
   static const sky = Color(0xFFEAF6FF);
   static const orange = Color(0xFFF15A24);
   static const canvas = Color(0xFFF5F8FC);
@@ -151,7 +151,7 @@ abstract final class BuildToTheme {
               color: states.contains(WidgetState.selected)
                   ? BuildToPalette.navy
                   : BuildToPalette.muted,
-              fontSize: 11,
+              fontSize: 12,
               fontWeight: states.contains(WidgetState.selected)
                   ? FontWeight.w800
                   : FontWeight.w600,
