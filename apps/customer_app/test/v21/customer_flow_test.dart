@@ -328,6 +328,48 @@ void main() {
       expect(t.takeException(), isNull);
     },
   );
+  testWidgets('review picker excludes reviewed and undelivered suppliers',
+      (t) async {
+    final f = CustomerFixture();
+    addTearDown(f.dispose);
+    f.order['suppliers'] = [
+      {
+        'id': id(10),
+        'supplierName': 'Reviewed shop',
+        'status': 'DELIVERED',
+        'reviewStatus': 'PENDING',
+      },
+      {
+        'id': id(14),
+        'supplierName': 'Eligible shop',
+        'status': 'DELIVERED',
+        'reviewStatus': null,
+      },
+      {
+        'id': id(15),
+        'supplierName': 'Undelivered shop',
+        'status': 'PENDING',
+        'reviewStatus': null,
+      },
+    ];
+    await page(t, f, ReviewPage(orderId: id(9), suppliers: const []));
+    expect(find.text('Reviewed shop'), findsOneWidget);
+    expect(find.text('Review submitted · PENDING'), findsOneWidget);
+    expect(find.text('Undelivered shop'), findsNothing);
+    final picker = t.widget<DropdownButton<String>>(
+      find.byType(DropdownButton<String>),
+    );
+    expect(picker.items!.map((item) => item.value).toList(), [id(14)]);
+    expect(find.text('Submit review'), findsOneWidget);
+    (f.order['suppliers'] as List)[1]['reviewStatus'] = 'PUBLISHED';
+    await t.tap(find.byTooltip('Refresh'));
+    await t.pumpAndSettle();
+    expect(find.text('Review submitted · PUBLISHED'), findsOneWidget);
+    expect(find.text('No new reviews available'), findsOneWidget);
+    expect(find.text('Submit review'), findsNothing);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('support sends the actual backend message field', (t) async {
     final f = CustomerFixture();
     addTearDown(f.dispose);
