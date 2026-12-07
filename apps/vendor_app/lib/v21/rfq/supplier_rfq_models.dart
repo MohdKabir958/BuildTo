@@ -211,6 +211,7 @@ class SupplierQuote {
     required this.createdAt,
     this.validUntil,
     this.deliveryTerms,
+    this.revisionRequested = false,
     this.freightSnapshot,
   });
   final String id, rfqId, supplierId, quoteNumber;
@@ -218,6 +219,7 @@ class SupplierQuote {
   final SupplierQuoteStatus status;
   final String subtotalPaise, taxPaise, deliveryPaiseValue, totalPaise;
   final String? deliveryTerms;
+  final bool revisionRequested;
   final Map<String, dynamic>? freightSnapshot;
   final DateTime createdAt;
   final DateTime? validUntil;
@@ -250,6 +252,7 @@ class SupplierQuote {
       quoteNumber: catalogString(data['quoteNumber'], max: 40),
       version: version,
       status: SupplierQuoteStatus.parse(data['status']),
+      revisionRequested: data['revisionRequested'] == true,
       subtotalPaise: subtotal,
       taxPaise: tax,
       deliveryPaiseValue: delivery,
