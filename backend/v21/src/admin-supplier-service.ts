@@ -163,12 +163,35 @@ export async function ownSupplierApplicationDetail(db:PrismaClient,actor:string,
  }});
  if(found===null)throw new ApiError(404,'NOT_FOUND','Supplier application not found.');
  const {documents,...supplier}=found;
- return {...summary(supplier),documents:documents.map(d=>({
+ const rejection=supplier.approval==='REJECTED'?await db.auditEvent.findFirst({where:{entityType:'Supplier',entityId:id,action:'SUPPLIER_APPROVAL_CHANGED'},orderBy:{createdAt:'desc'},select:{afterState:true}}):null;
+ const state=rejection?.afterState as Record<string,unknown>|null;
+ const supplierFeedback=state?.approval==='REJECTED'&&typeof state.supplierFeedback==='string'?state.supplierFeedback:null;
+ return {...summary(supplier),supplierFeedback,canResubmit:supplier.approval==='REJECTED',documents:documents.map(d=>({
   id:d.id,documentType:d.documentType,status:d.status,
   reviewNote:d.reviewNote,createdAt:d.createdAt.toISOString()
  }))};
 }
 
+export async function resubmitSupplierApplication(db:PrismaClient,actor:string,id:string,input:unknown){
+ uuid(id);const d=obj(input);only(d,['correctionNote']);
+ const correctionNote=text(d.correctionNote,'correction note',8,400);
+ return serializable(db,async tx=>{
+  await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${actor}, 54117)) IS NULL AS locked`);
+  await lockSupplier(tx,id);
+  const member=await tx.supplierMember.findUnique({where:{supplierId_userId:{supplierId:id,userId:actor}}});
+  if(!member||member.role!=='OWNER'||member.revokedAt)no('NOT_FOUND','Supplier not found.',404);
+  const old=await tx.supplier.findUniqueOrThrow({where:{id}});
+  if(old.approval!=='REJECTED')no('ILLEGAL_TRANSITION','Only rejected applications may be resubmitted.',409);
+  const user=await tx.user.findUnique({where:{id:actor},select:{email:true,clerkUserId:true,status:true,deletedAt:true}});
+  if(!user||user.status!=='ACTIVE'||!user.clerkUserId||user.deletedAt||user.email?.toLowerCase()!==old.contactEmail?.toLowerCase())
+   no('VERIFIED_CONTACT_REQUIRED','Use your verified applicant account.',403);
+  const open=await tx.supplierMember.findFirst({where:{userId:actor,role:'OWNER',supplierId:{not:id},supplier:{approval:{in:['PENDING','UNDER_REVIEW']}}}});
+  if(open)no('APPLICATION_ALREADY_OPEN','Finish your existing application first.',409);
+  const saved=await tx.supplier.update({where:{id},data:{approval:'PENDING'}});
+  await tx.auditEvent.create({data:{actorUserId:actor,actorRole:'SUPPLIER_APPLICANT',action:'SUPPLIER_APPLICATION_RESUBMITTED',entityType:'Supplier',entityId:id,beforeState:{approval:old.approval},afterState:{approval:'PENDING',correctionNote}}});
+  return summary(saved);
+ });
+}
 export async function adminSupplierQueue(db:PrismaClient,actor:string,query:{status?:string;cursor?:string;limit?:number}){
  await requireAdminPermission(db,actor,'SUPPLIER_APPROVE');
  const limit=query.limit??25;
@@ -194,8 +217,11 @@ export async function adminSupplierDetail(db:PrismaClient,actor:string,id:string
  }});
  if(!found)throw new ApiError(404,'NOT_FOUND','Supplier not found.');
  const {members,documents,businessType,contactEmail,contactPhone,billingAddress,...base}=found;
+ const resubmission=await db.auditEvent.findFirst({where:{entityType:'Supplier',entityId:id,action:'SUPPLIER_APPLICATION_RESUBMITTED'},orderBy:{createdAt:'desc'},select:{afterState:true}});
+ const correction=(resubmission?.afterState as Record<string,unknown>|null)?.correctionNote;
  return {...summary(base),businessType,contactEmail,contactPhone,billingAddress,
-  reviewPolicy:{stagingTestWithoutDocuments:await stagingDocumentBypassEnabled(db)},
+  applicantCorrectionNote:typeof correction==='string'?correction:null,
+  reviewPolicy:{stagingTestWithoutDocuments:await stagingDocumentBypassEnabled(db),supplierFeedback:true},
   owners:members.map(x=>({userId:x.userId,active:x.active,displayName:x.user.displayName,email:x.user.email})),
   documents:documents.map(x=>({id:x.id,documentType:x.documentType,status:x.status,reviewNote:x.reviewNote,
    expiresAt:iso(x.expiresAt),createdAt:x.createdAt.toISOString(),
@@ -223,11 +249,13 @@ export async function reviewSupplierDocument(db:PrismaClient,actor:string,id:str
  });
 }
 export async function reviewSupplierApplication(db:PrismaClient,actor:string,id:string,input:unknown){
- uuid(id);const d=obj(input);only(d,['decision','reason']);
+ uuid(id);const d=obj(input);only(d,['decision','reason','supplierFeedback']);
  const decision=d.decision as State;
  if(decision!=='UNDER_REVIEW'&&decision!=='APPROVED'&&decision!=='REJECTED'&&decision!=='SUSPENDED')
   no('INVALID_DECISION','Unsupported supplier transition.');
  const why=reason(d.reason);
+ if(d.supplierFeedback!==undefined&&decision!=='REJECTED')no('INVALID_INPUT','Supplier feedback is only accepted for rejection.');
+ const supplierFeedback=d.supplierFeedback===undefined?null:text(d.supplierFeedback,'supplier feedback',8,400);
  return serializable(db,async tx=>{
   await lockSupplier(tx,id);await reviewer(tx,actor,id);
   const old=await tx.supplier.findUniqueOrThrow({where:{id}});
@@ -268,6 +296,7 @@ export async function reviewSupplierApplication(db:PrismaClient,actor:string,id:
   },data:{active:true}});
   await audit(tx,actor,id,'SUPPLIER_APPROVAL_CHANGED',
    {approval:old.approval},{approval:decision,reason:why,
+    ...(supplierFeedback?{supplierFeedback}:{}),
     stagingUnverifiedDocumentsBypass:stagingDocumentBypassUsed});
   if(stagingDocumentBypassUsed)
    await audit(tx,actor,id,'STAGING_SUPPLIER_APPROVAL_WITHOUT_DOCUMENTS',
