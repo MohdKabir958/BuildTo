@@ -138,6 +138,35 @@ class SupplierCatalogRepository {
         (CatalogListing listing) => listing.id);
   }
 
+  Future<List<CatalogListing>> approvedListings(String supplierId) async {
+    final items = <CatalogListing>[];
+    final seen = <String>{};
+    String? cursor;
+    try {
+      do {
+        final response = await client.get('${_scope(supplierId)}/approved',
+            query: {if (cursor != null) 'cursor': cursor});
+        final data = response.requireObject();
+        final page = catalogList(data['items'],
+            (value) => CatalogListing.fromJson(value, supplierId),
+            (CatalogListing listing) => listing.id, max: 50);
+        items.addAll(page.where((x) => x.active && x.status == CatalogListingStatus.approved));
+        cursor = data['nextCursor'] == null ? null : catalogId(data['nextCursor']);
+        if (cursor != null && !seen.add(cursor)) {
+          throw const FormatException('Repeated offer page.');
+        }
+      } while (cursor != null);
+      return items;
+    } on SupplierV21Exception catch (e) {
+      if (e.problem != SupplierV21Problem.notFound || items.isNotEmpty) rethrow;
+      final legacy = await listings(supplierId);
+      if (legacy.length >= 100) {
+        throw const FormatException('Update the server to load all approved offers.');
+      }
+      return legacy.where((x) => x.active && x.status == CatalogListingStatus.approved).toList();
+    }
+  }
+
   Future<CatalogMasters> masters() async {
     final responses = await Future.wait([
       client.get('/api/v2/catalog/categories'),

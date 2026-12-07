@@ -156,7 +156,7 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
           await widget.repository.availability(widget.supplierId, kind, page);
       final offers = kind == 'slas'
           ? await SupplierCatalogRepository(widget.repository.client)
-              .listings(widget.supplierId)
+              .approvedListings(widget.supplierId)
           : <CatalogListing>[];
       if (!mounted || ticket != generation) return;
       setState(() {

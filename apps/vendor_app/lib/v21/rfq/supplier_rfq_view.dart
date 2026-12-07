@@ -484,7 +484,7 @@ class _QuoteEditorState extends State<_QuoteEditor> {
     });
     try {
       final offers = await SupplierCatalogRepository(widget.repository.client)
-          .listings(widget.supplierId);
+          .approvedListings(widget.supplierId);
       if (!mounted) return;
       setState(() {
         availableOffers = offers
