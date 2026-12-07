@@ -161,7 +161,7 @@ export async function listSupplierCod(db:PrismaClient,userId:string,supplierId:s
  */
 export async function reviewCod(db:PrismaClient,adminId:string,receiptId:string,body:unknown){
  if(!isUuid(receiptId))throw new ApiError(404,'NOT_FOUND','COD receipt not found.');
- const input=record(body,['decision','externalReference','reason']);
+ const input=record(body,['decision','externalReference','reason','resolutionReason']);
  const decision=input.decision;
  if(decision!=='VERIFY'&&decision!=='DISPUTE')
   throw new ApiError(400,'INVALID_COD_DECISION','Use VERIFY or DISPUTE.');
@@ -171,6 +171,8 @@ export async function reviewCod(db:PrismaClient,adminId:string,receiptId:string,
   throw new ApiError(400,'INVALID_COD_REQUEST','Dispute does not accept a verification reference.');
  const reason=decision==='DISPUTE'&&input.reason!==undefined?requiredText(input.reason,'reason',8,300,/^[^\x00-\x1f\x7f]{8,300}$/):null;
  if(decision==='VERIFY'&&input.reason!==undefined)throw new ApiError(400,'INVALID_COD_REQUEST','Verification does not accept a dispute reason.');
+ if(decision==='DISPUTE'&&input.resolutionReason!==undefined)throw new ApiError(400,'INVALID_COD_REQUEST','Dispute cannot contain a resolution.');
+ const resolutionReason=input.resolutionReason===undefined?null:requiredText(input.resolutionReason,'resolution_reason',12,300,/^[^\x00-\x1f\x7f]{12,300}$/);
  return serializable(db,async tx=>{
   await requireAdminPermission(tx,adminId,'FINANCE_MANAGE');
   const lookup=await tx.codCollection.findUnique({where:{id:receiptId},
@@ -182,18 +184,17 @@ export async function reviewCod(db:PrismaClient,adminId:string,receiptId:string,
     supplierOrderId:true,collectedPaise:true,
     supplierOrder:{select:{totalPaise:true,status:true,codRecordedPaise:true,codVerifiedPaise:true}},
     receiptNumber:true,shipmentId:true,receivedAt:true,verifiedAt:true}});
-  if(r.status==='VERIFIED'&&decision==='VERIFY')
-   return {receipt:receiptDTO(r),replayed:true};
-  if(r.status==='DISPUTED'&&decision==='DISPUTE')
-   return {receipt:receiptDTO(r),replayed:true};
-  if(r.status!=='RECORDED')
-   throw new ApiError(409,'COD_RECEIPT_FINALIZED','COD receipt cannot be changed after review.');
   const member=await tx.supplierMember.findUnique({where:{
    supplierId_userId:{supplierId:r.supplierId,userId:adminId}
   },select:{active:true,revokedAt:true}});
   if(r.collectedByUserId===adminId||(member?.active&&!member.revokedAt))
    throw new ApiError(403,'COD_REQUIRES_INDEPENDENT_REVIEW',
     'Supplier collection and finance verification must be independently staffed.');
+  if(r.status==='VERIFIED'&&decision==='VERIFY')return {receipt:receiptDTO(r),replayed:true};
+  if(r.status==='DISPUTED'&&decision==='DISPUTE')return {receipt:receiptDTO(r),replayed:true};
+  if(r.status!=='RECORDED'&&!(r.status==='DISPUTED'&&decision==='VERIFY'))throw new ApiError(409,'COD_RECEIPT_FINALIZED','COD receipt cannot be changed after review.');
+  if(r.status==='DISPUTED'&&!resolutionReason)throw new ApiError(400,'COD_RESOLUTION_REQUIRED','Record why the dispute was resolved and provide independently verified evidence.');
+  if(r.status==='RECORDED'&&resolutionReason)throw new ApiError(400,'INVALID_COD_REQUEST','Resolution applies only to disputed receipts.');
   if(decision==='DISPUTE'){
    const updated=await tx.codCollection.update({where:{id:r.id},data:{
     status:'DISPUTED'
@@ -234,6 +235,7 @@ export async function reviewCod(db:PrismaClient,adminId:string,receiptId:string,
    status:'VERIFIED',verifiedByUserId:adminId,verifiedAt:new Date(),
    journalReference:referenceKey
   },select:receiptSelect});
+  if(r.status==='DISPUTED')await tx.auditEvent.create({data:{actorUserId:adminId,actorRole:'ADMIN_FINANCE',action:'COD_DISPUTE_RESOLVED',entityType:'CodCollection',entityId:r.id,beforeState:{status:'DISPUTED'},afterState:{status:'VERIFIED',resolutionReason}}});
   await event(tx,lookup.supplierOrder.purchaseOrderId,adminId,
    'COD_COLLECTION_INDEPENDENTLY_VERIFIED','ADMIN_FINANCE');
   return {receipt:receiptDTO(updated),replayed:false};
