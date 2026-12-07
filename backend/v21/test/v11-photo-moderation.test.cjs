@@ -136,7 +136,7 @@ test('full 12-slot gallery: revoke one photo, preserve private review history, a
  const productId=listing.productId;
  assert.equal((await H(api.patch('/api/v2/admin/catalog/products/'+productId),'admin').send({active:true})).status,200);
  const photos=[first];
- for(let i=1;i<13;i++){
+ for(let i=1;i<12;i++){
   const next=await upload(supplier,'a');photos.push(next);
   const proposed=await H(api.patch(l(supplier)+'/'+listing.id),'a').send({expectedVersion:listing.version,imageUrl:next.imageUrl});
   assert.equal(proposed.status,200,JSON.stringify(proposed.body));listing=proposed.body.data;
@@ -147,9 +147,11 @@ test('full 12-slot gallery: revoke one photo, preserve private review history, a
  const slots=()=>db.productGalleryImage.findMany({where:{productId},orderBy:{position:'asc'}});
  const full=await slots();
  assert.equal(full.length,12);assert.deepEqual(full.map(x=>x.position),Array.from({length:12},(_,i)=>i));
- const replacement=photos[12];
- const blocked=await review(replacement,'admin','APPROVED');
+ const replacement=await upload(supplier,'a');
+ const blocked=await H(api.patch(l(supplier)+'/'+listing.id),'a').send({expectedVersion:listing.version,imageUrl:replacement.imageUrl});
  assert.equal(blocked.status,409);assert.equal(blocked.body.error.code,'GALLERY_FULL');
+ const blockedDedicated=await H(api.post(p(supplier)+'/'+replacement.id+'/submit'),'a').send({listingId:listing.id});
+ assert.equal(blockedDedicated.status,409);assert.equal(blockedDedicated.body.error.code,'GALLERY_FULL');
  assert.equal((await db.catalogImage.findUniqueOrThrow({where:{id:replacement.id}})).reviewStatus,'DRAFT');
  assert.equal((await api.get(replacement.imageUrl)).status,404);
  // Revoke the original cover in a genuinely full gallery.
@@ -171,6 +173,8 @@ test('full 12-slot gallery: revoke one photo, preserve private review history, a
  assert.equal(history[1].actorUserId,state.admin.id);
  assert.equal(history[1].beforeState.reviewStatus,'APPROVED');
  assert.deepEqual(history[1].afterState.releasedSlots,[{productId,position:0}]);
+ const proposedReplacement=await H(api.patch(l(supplier)+'/'+listing.id),'a').send({expectedVersion:listing.version,imageUrl:replacement.imageUrl});
+ assert.equal(proposedReplacement.status,200,JSON.stringify(proposedReplacement.body));
  const approved=await review(replacement,'admin','APPROVED');assert.equal(approved.status,200,JSON.stringify(approved.body));
  const final=await slots();assert.equal(final.length,12);assert.equal(final[0].imageId,replacement.id);
  assert.deepEqual(final.slice(1).map(x=>x.imageId),full.slice(1).map(x=>x.imageId));
