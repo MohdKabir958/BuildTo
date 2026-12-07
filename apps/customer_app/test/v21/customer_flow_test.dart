@@ -140,17 +140,32 @@ void main() {
     await t.tap(find.text('Add to cart'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 400));
-    expect(find.text('Update cart quantity?'), findsOneWidget);
-    await t.tap(find.text('Cancel'));
+    expect(find.byType(QuantitySheet), findsOneWidget);
+    expect(
+      t.widget<TextFormField>(find.byType(TextFormField)).controller!.text,
+      '25',
+    );
+    await t.binding.handlePopRoute();
     await t.pumpAndSettle();
     expect(f.cartItems.single['quantity'], '25');
     expect(f.version, 4);
     await t.tap(find.text('Add to cart'));
-    await t.pump();
-    await t.pump(const Duration(milliseconds: 400));
-    await t.tap(find.text('Update quantity'));
     await t.pumpAndSettle();
-    expect(f.cartItems.single['quantity'], '10');
+    expect(
+      t.widget<TextFormField>(find.byType(TextFormField)).controller!.text,
+      '25',
+    );
+    await t.enterText(find.byType(TextFormField), '17');
+    await t.ensureVisible(find.text('Save quantity'));
+    await t.tap(find.text('Save quantity'));
+    await t.pumpAndSettle();
+    expect(f.cartItems.single['quantity'], '25');
+    expect(f.version, 4);
+    await t.enterText(find.byType(TextFormField), '30');
+    await t.ensureVisible(find.text('Save quantity'));
+    await t.tap(find.text('Save quantity'));
+    await t.pumpAndSettle();
+    expect(f.cartItems.single['quantity'], '30');
     expect(f.version, 5);
   });
 
