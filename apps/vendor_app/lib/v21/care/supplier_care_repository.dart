@@ -69,7 +69,9 @@ class SupplierReturnLine {
   factory SupplierReturnLine.parse(Object? raw) {
     final row = catalogObject(raw);
     final received = row['receivedQuantity']?.toString();
-    if (received != null && catalogScaled(received, whole: 15, scale: 3, positive: false) > catalogScaled(catalogQty(row['quantity']), whole: 15, scale: 3)) {
+    if (received != null &&
+        catalogScaled(received, whole: 15, scale: 3, positive: false) >
+            catalogScaled(catalogQty(row['quantity']), whole: 15, scale: 3)) {
       throw const FormatException('Invalid receipt quantity');
     }
     return SupplierReturnLine(
@@ -218,9 +220,12 @@ class SupplierCareRepository {
     final lines = <Map<String, String>>[];
     for (final line in item.items) {
       final quantity = quantities[line.orderItemId] ?? '';
-      final amount = catalogScaled(quantity, whole: 15, scale: 3, positive: false);
-      final previous = catalogScaled(line.receivedQuantity ?? '0', whole: 15, scale: 3, positive: false);
-      if (amount < previous || amount > catalogScaled(line.quantity, whole: 15, scale: 3)) {
+      final amount =
+          catalogScaled(quantity, whole: 15, scale: 3, positive: false);
+      final previous = catalogScaled(line.receivedQuantity ?? '0',
+          whole: 15, scale: 3, positive: false);
+      if (amount < previous ||
+          amount > catalogScaled(line.quantity, whole: 15, scale: 3)) {
         throw const FormatException('Check the cumulative received quantities');
       }
       lines.add({

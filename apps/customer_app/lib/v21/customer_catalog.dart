@@ -1311,6 +1311,7 @@ class _ProductPageState extends State<ProductPage> {
                     return {'failed': true};
                   }
                 }
+
                 final results = await Future.wait<Data>([
                   safe(api.productOptions(productId)),
                   safe(api.productOfferPage(productId)),
@@ -1514,7 +1515,8 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
         if (product['netWeightKg'] != null)
           Text('Weight: ${product['netWeightKg']} kg'),
         if (optionsFailed)
-          ActionButton('Could not load sizes. Try again', moreOptions, tonal: true),
+          ActionButton('Could not load sizes. Try again', moreOptions,
+              tonal: true),
         if (options.length > 1 || optionCursor != null) ...[
           const Section('Choose size or type'),
           Wrap(
@@ -1580,7 +1582,8 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
         ],
         const Section('Choose a supplier offer'),
         if (offersFailed)
-          ActionButton('Could not load offers. Try again', moreOffers, tonal: true),
+          ActionButton('Could not load offers. Try again', moreOffers,
+              tonal: true),
         const Text(
           'Each supplier has its own price, pack size and order quantity. Delivery is checked separately.',
           style: TextStyle(color: muted, fontSize: 12),

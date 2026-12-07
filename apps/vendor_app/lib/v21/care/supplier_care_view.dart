@@ -111,21 +111,40 @@ class _SupplierCareViewState extends State<SupplierCareView> {
 
   Future<void> receive(SupplierReturn item) async {
     if (!widget.canReceive || !item.status.canReceive) return;
-    final quantities = {for (final line in item.items) line.orderItemId: TextEditingController(text: line.receivedQuantity ?? '0')};
-    final conditions = {for (final line in item.items) line.orderItemId: TextEditingController(text: line.condition ?? '')};
+    final quantities = {
+      for (final line in item.items)
+        line.orderItemId:
+            TextEditingController(text: line.receivedQuantity ?? '0')
+    };
+    final conditions = {
+      for (final line in item.items)
+        line.orderItemId: TextEditingController(text: line.condition ?? '')
+    };
     final yes = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
         title: const Text('Record physical receipt'),
-        content: SingleChildScrollView(child: Column(
+        content: SingleChildScrollView(
+            child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text('Enter cumulative quantities actually received, including zero for missing goods, and their condition. This never issues a refund or restocks materials.'),
+            const Text(
+                'Enter cumulative quantities actually received, including zero for missing goods, and their condition. This never issues a refund or restocks materials.'),
             for (final line in item.items) ...[
               const SizedBox(height: 12),
-              Text('Material ${line.orderItemId.substring(line.orderItemId.length - 8)} · approved ${line.quantity}'),
-              TextField(controller: quantities[line.orderItemId], keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Total received')),
-              TextField(controller: conditions[line.orderItemId], maxLength: 500, decoration: const InputDecoration(labelText: 'Condition / missing goods')),
+              Text(
+                  'Material ${line.orderItemId.substring(line.orderItemId.length - 8)} · approved ${line.quantity}'),
+              TextField(
+                  controller: quantities[line.orderItemId],
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration:
+                      const InputDecoration(labelText: 'Total received')),
+              TextField(
+                  controller: conditions[line.orderItemId],
+                  maxLength: 500,
+                  decoration: const InputDecoration(
+                      labelText: 'Condition / missing goods')),
             ],
           ],
         )),
@@ -146,7 +165,11 @@ class _SupplierCareViewState extends State<SupplierCareView> {
     }
     if (!mounted || yes != true) return;
     try {
-      await widget.repository.receive(supplierId: widget.supplierId, item: item, quantities: actual, conditions: notes);
+      await widget.repository.receive(
+          supplierId: widget.supplierId,
+          item: item,
+          quantities: actual,
+          conditions: notes);
       if (mounted) await refresh();
     } catch (e) {
       if (!mounted) return;

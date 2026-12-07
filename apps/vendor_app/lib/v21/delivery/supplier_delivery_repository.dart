@@ -10,14 +10,19 @@ class AvailabilityPendingStore {
   final String? Function() scope;
   String key(String supplier) {
     final actor = scope();
-    if (actor == null || actor.isEmpty) throw StateError('Account not verified');
+    if (actor == null || actor.isEmpty) {
+      throw StateError('Account not verified');
+    }
     return 'splyzo.availability.v1.${base64Url.encode(utf8.encode('$actor|$supplier'))}';
   }
+
   Future<Map<String, dynamic>?> read(String key) async {
     final raw = await storage.read(key: key);
     return raw == null ? null : catalogObject(jsonDecode(raw));
   }
-  Future<void> write(String key, Map<String, Object?> value) => storage.write(key: key, value: jsonEncode(value));
+
+  Future<void> write(String key, Map<String, Object?> value) =>
+      storage.write(key: key, value: jsonEncode(value));
   Future<void> clear(String key) => storage.delete(key: key);
 }
 

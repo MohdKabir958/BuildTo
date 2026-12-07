@@ -719,8 +719,8 @@ class ShipmentsPage extends StatelessWidget {
                             '/api/v2/orders/$id/shipments/${p['id']}/otp';
                         Data otp;
                         try {
-                          otp = object(await api.call(path,
-                              method: 'POST', body: {}));
+                          otp = object(
+                              await api.call(path, method: 'POST', body: {}));
                         } on CustomerProblem catch (error) {
                           if (error.code != 'OTP_ALREADY_ISSUED') rethrow;
                           if (!c.mounted) return;
@@ -728,7 +728,9 @@ class ShipmentsPage extends StatelessWidget {
                             c,
                             'Replace lost delivery code?',
                             'The previous code will stop working. You can replace a code one minute after it was issued.',
-                          )) return;
+                          )) {
+                            return;
+                          }
                           otp = object(await api.call(path,
                               method: 'POST', body: {'replace': true}));
                         }
@@ -752,7 +754,8 @@ class ShipmentsPage extends StatelessWidget {
                                     letterSpacing: 5,
                                   ),
                                 ),
-                                Text('Expires: ${DateTime.tryParse(field(otp, 'expiresAt'))?.toLocal().toString().split('.').first ?? '5 minutes after issue'}'),
+                                Text(
+                                    'Expires: ${DateTime.tryParse(field(otp, 'expiresAt'))?.toLocal().toString().split('.').first ?? '5 minutes after issue'}'),
                               ],
                             ),
                             actions: [
@@ -924,10 +927,14 @@ class _ReturnEditorState extends State<ReturnEditor> {
             initialValue: claimKind,
             decoration: const InputDecoration(labelText: 'Reason for return'),
             items: const [
-              DropdownMenuItem(value: 'STANDARD', child: Text('Standard return')),
-              DropdownMenuItem(value: 'DAMAGED_OR_WRONG', child: Text('Damaged or incorrect materials')),
+              DropdownMenuItem(
+                  value: 'STANDARD', child: Text('Standard return')),
+              DropdownMenuItem(
+                  value: 'DAMAGED_OR_WRONG',
+                  child: Text('Damaged or incorrect materials')),
             ],
-            onChanged: (value) => setState(() => claimKind = value ?? 'STANDARD'),
+            onChanged: (value) =>
+                setState(() => claimKind = value ?? 'STANDARD'),
           ),
           const SizedBox(height: 20),
           ...rows(widget.supplier['items']).map(

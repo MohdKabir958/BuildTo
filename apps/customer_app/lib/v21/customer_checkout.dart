@@ -118,8 +118,9 @@ class _CartContentsState extends State<_CartContents> {
       BigInt.zero,
       (sum, item) => sum + estimatedLinePaise(item),
     );
-    final canCheckout =
-        pending == null && session.pendingCheckout == null && items.every((item) => item['available'] == true);
+    final canCheckout = pending == null &&
+        session.pendingCheckout == null &&
+        items.every((item) => item['available'] == true);
     return Column(
       children: [
         Expanded(
@@ -162,27 +163,51 @@ class _CartContentsState extends State<_CartContents> {
               if (session.pendingCheckout != null)
                 ActionButton('Check previous order', () async {
                   final attempt = session.pendingCheckout!;
-                  final saved = await session.api.checkoutQuote(field(attempt, 'quoteId'));
+                  final saved = await session.api
+                      .checkoutQuote(field(attempt, 'quoteId'));
                   if (!context.mounted) return;
                   String orderId = field(saved, 'placedOrderId');
                   if (orderId.isEmpty) {
-                    if (!await confirm(context, 'Recover previous checkout?', 'Check the same order request for ${money(saved['totalPaise'])}. No new order request will be created.')) return;
+                    if (!await confirm(context, 'Recover previous checkout?',
+                        'Check the same order request for ${money(saved['totalPaise'])}. No new order request will be created.')) {
+                      return;
+                        }
                     if (!context.mounted) return;
                     try {
-                      final order = await session.api.place(field(attempt, 'quoteId'), field(attempt, 'key'), deliveryConfirmationIds: (attempt['confirmationIds'] as List).whereType<String>().toList());
+                      final order = await session.api.place(
+                          field(attempt, 'quoteId'), field(attempt, 'key'),
+                          deliveryConfirmationIds:
+                              (attempt['confirmationIds'] as List)
+                                  .whereType<String>()
+                                  .toList());
                       orderId = field(order, 'id');
                     } on CustomerProblem catch (problem) {
-                      final checked = await session.api.checkoutQuote(field(attempt, 'quoteId'));
+                      final checked = await session.api
+                          .checkoutQuote(field(attempt, 'quoteId'));
                       orderId = field(checked, 'placedOrderId');
-                      if (orderId.isEmpty && ['CHECKOUT_QUOTE_EXPIRED','CHECKOUT_CHANGED','DELIVERY_CONFIRMATION_REQUIRED','DEAL_UNAVAILABLE','DEAL_CUSTOMER_LIMIT','DEAL_GLOBAL_LIMIT'].contains(problem.code)) {
+                      if (orderId.isEmpty &&
+                          [
+                            'CHECKOUT_QUOTE_EXPIRED',
+                            'CHECKOUT_CHANGED',
+                            'DELIVERY_CONFIRMATION_REQUIRED',
+                            'DEAL_UNAVAILABLE',
+                            'DEAL_CUSTOMER_LIMIT',
+                            'DEAL_GLOBAL_LIMIT'
+                          ].contains(problem.code)) {
                         await session.clearPendingCheckout();
-                        if (context.mounted) notice(context, 'No order was placed. Review a new price and delivery confirmation.');
+                        if (context.mounted) {
+                          notice(context,
+                              'No order was placed. Review a new price and delivery confirmation.');
+                        }
                         return;
                       }
                       if (orderId.isEmpty) rethrow;
                     }
                   }
-                  if (orderId.isEmpty) throw const CustomerProblem('Order not confirmed. Check again.');
+                  if (orderId.isEmpty) {
+                    throw const CustomerProblem(
+                        'Order not confirmed. Check again.');
+                  }
                   await session.clearPendingCheckout(placed: true);
                   if (context.mounted) push(context, OrderPage(orderId));
                 }),
@@ -760,16 +785,17 @@ class _CheckoutPageState extends State<CheckoutPage> {
                 final seen = <String>{};
                 String? cursor;
                 do {
-                  final page = object(await s.api.call('/api/v2/me/sites',
-                      query: {
-                        'addressId': chosenAddress,
-                        if (cursor != null) 'cursor': cursor,
-                      }));
+                  final page =
+                      object(await s.api.call('/api/v2/me/sites', query: {
+                    'addressId': chosenAddress,
+                    if (cursor != null) 'cursor': cursor,
+                  }));
                   if (!context.mounted || addressId != chosenAddress) return;
                   sites.addAll(rows(page));
                   cursor = page['nextCursor']?.toString();
                   if (cursor != null && !seen.add(cursor)) {
-                    throw const CustomerProblem('Could not load all sites. Try again.');
+                    throw const CustomerProblem(
+                        'Could not load all sites. Try again.');
                   }
                 } while (cursor != null);
                 final selected = await showDialog<Data>(
@@ -1019,7 +1045,11 @@ class _CheckoutPageState extends State<CheckoutPage> {
                         }
                         setState(() => placing = true);
                         try {
-                          await s.savePendingCheckout({'quoteId': field(activeQuote, 'id'), 'key': placeKey, 'confirmationIds': ids});
+                          await s.savePendingCheckout({
+                            'quoteId': field(activeQuote, 'id'),
+                            'key': placeKey,
+                            'confirmationIds': ids
+                          });
                           if (!context.mounted) return;
                           final order = await s.api.place(
                               field(activeQuote, 'id'), placeKey,
@@ -1072,7 +1102,9 @@ class _CheckoutPageState extends State<CheckoutPage> {
                               problem.code ==
                                   'DELIVERY_CONFIRMATION_REQUIRED') {
                             await s.clearPendingCheckout();
-                            if (mounted) setState(() => deliveryAccepted = false);
+                            if (mounted) {
+                              setState(() => deliveryAccepted = false);
+                            }
                           }
                           rethrow;
                         } finally {

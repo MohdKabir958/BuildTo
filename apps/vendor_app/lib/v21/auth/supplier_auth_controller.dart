@@ -81,10 +81,14 @@ class SupplierAuthController extends ChangeNotifier {
       SupplierInventoryRepository(_api);
 
   late final SupplierDeliveryRepository deliveryRepository =
-      SupplierDeliveryRepository(_api, pendingStore: AvailabilityPendingStore(const FlutterSecureStorage(), () {
-        final actor = _clerk.identity.value.userId;
-        return _fingerprint == null || actor == null ? null : '${_api.origin.origin}|$actor';
-      }));
+      SupplierDeliveryRepository(_api,
+          pendingStore:
+              AvailabilityPendingStore(const FlutterSecureStorage(), () {
+            final actor = _clerk.identity.value.userId;
+            return _fingerprint == null || actor == null
+                ? null
+                : '${_api.origin.origin}|$actor';
+          }));
 
   late final SupplierRfqRepository rfqRepository = SupplierRfqRepository(_api);
 

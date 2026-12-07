@@ -30,7 +30,12 @@ class NativeCustomerIdentity implements CustomerIdentity {
 }
 
 class CustomerSession extends ChangeNotifier {
-  CustomerSession({required this.api, required this.auth, FlutterSecureStorage? storage}) : _storage = storage ?? (auth is NativeCustomerIdentity ? const FlutterSecureStorage() : null) {
+  CustomerSession(
+      {required this.api, required this.auth, FlutterSecureStorage? storage})
+      : _storage = storage ??
+            (auth is NativeCustomerIdentity
+                ? const FlutterSecureStorage()
+                : null) {
     api.onUnauthorized = () {
       _reauthenticate = true;
       _lostAccess();
@@ -54,21 +59,30 @@ class CustomerSession extends ChangeNotifier {
     final store = _storage;
     final key = _shoppingKey;
     if (store == null || key == null) return;
-    final value = jsonEncode({'addressId': address?['id'], 'deals': selectedDeals, 'pendingCheckout': pendingCheckout});
-    final write = _storageWrites.catchError((Object _) {}).then((_) => store.write(key: key, value: value));
+    final value = jsonEncode({
+      'addressId': address?['id'],
+      'deals': selectedDeals,
+      'pendingCheckout': pendingCheckout
+    });
+    final write = _storageWrites
+        .catchError((Object _) {})
+        .then((_) => store.write(key: key, value: value));
     _storageWrites = write;
     await write;
   }
 
   Future<void> savePendingCheckout(Data attempt) async {
-    if (pendingCheckout != null && pendingCheckout?['quoteId'] != attempt['quoteId']) {
-      throw const CustomerProblem('Check your previous order before placing another.');
+    if (pendingCheckout != null &&
+        pendingCheckout?['quoteId'] != attempt['quoteId']) {
+      throw const CustomerProblem(
+          'Check your previous order before placing another.');
     }
     pendingCheckout = attempt;
     try {
       await persistShopping();
     } catch (_) {
-      throw const CustomerProblem('Could not save order recovery details. Check your device storage and try again.');
+      throw const CustomerProblem(
+          'Could not save order recovery details. Check your device storage and try again.');
     }
     _notify();
   }
@@ -92,7 +106,10 @@ class CustomerSession extends ChangeNotifier {
       if (requestedEpoch != epoch || raw == null) return;
       final saved = object(jsonDecode(raw));
       final attempt = object(saved['pendingCheckout']);
-      if (field(attempt, 'quoteId').isNotEmpty && field(attempt, 'key').isNotEmpty) pendingCheckout = attempt;
+      if (field(attempt, 'quoteId').isNotEmpty &&
+          field(attempt, 'key').isNotEmpty) {
+        pendingCheckout = attempt;
+      }
       final addressId = saved['addressId'];
       if (addressId != null) {
         final addresses = await api.addresses();
@@ -102,16 +119,24 @@ class CustomerSession extends ChangeNotifier {
           address = matches.first;
           for (final entry in object(saved['deals']).entries) {
             final deal = object(entry.value);
-            if (deal['addressId'] == addressId && deal['listingId'] == entry.key) selectedDeals[entry.key] = deal;
+            if (deal['addressId'] == addressId &&
+                deal['listingId'] == entry.key) {
+              selectedDeals[entry.key] = deal;
+            }
           }
         } else {
-          shoppingNotice = 'Your saved delivery address is unavailable. Choose another address and check any deals again.';
+          shoppingNotice =
+              'Your saved delivery address is unavailable. Choose another address and check any deals again.';
         }
       }
     } catch (_) {
-      if (requestedEpoch == epoch) shoppingNotice = 'Could not restore saved checkout selections. Review your orders and discounts before paying.';
+      if (requestedEpoch == epoch) {
+        shoppingNotice =
+            'Could not restore saved checkout selections. Review your orders and discounts before paying.';
+      }
     }
   }
+
   Data? user;
   Data? address;
   String? homeAreaId;
@@ -245,7 +270,8 @@ class CustomerSession extends ChangeNotifier {
     }
     address = value;
     unawaited(persistShopping().catchError((Object _) {
-      shoppingNotice = 'Saved shopping selections could not be stored. Review discounts before paying.';
+      shoppingNotice =
+          'Saved shopping selections could not be stored. Review discounts before paying.';
       _notify();
     }));
     _notify();
