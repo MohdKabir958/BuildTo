@@ -124,6 +124,24 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('C01 category-only browser does not depend on product feed', (
+    tester,
+  ) async {
+    final fixture = CustomerFixture()..failProducts = true;
+    addTearDown(fixture.dispose);
+    await pumpCustomer(tester, fixture, const CustomerHome(categoriesOnly: true));
+    expect(find.text('Cement & concrete'), findsWidgets);
+    expect(
+      fixture.requests.any((r) => r.url.path == '/api/v2/catalog/categories'),
+      isTrue,
+    );
+    expect(
+      fixture.requests.any((r) => r.url.path == '/api/v2/catalog/products'),
+      isFalse,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('home categories reflect real records and honest empty states', (
     tester,
   ) async {
