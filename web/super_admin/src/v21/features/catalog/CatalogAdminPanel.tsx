@@ -38,7 +38,8 @@ export function CatalogAdminPanel(){
  const [units,setUnits]=useState<Unit[]>([]);
  const [page,setPage]=useState<Record<'categories'|'brands'|'products',string|null>>({categories:null,brands:null,products:null});
  const [loading,setLoading]=useState(true);
- const [loaded,setLoaded]=useState(false);
+ const [pendingSections,setPendingSections]=useState<string[]>(['categories','brands','products','listings','units','system']);
+ const [failureDetails,setFailureDetails]=useState<Record<string,string>>({});
  const [failed,setFailed]=useState<string[]>([]);
  const [featureError,setFeatureError]=useState(false);
  const [busy,setBusy]=useState(false);
@@ -53,38 +54,32 @@ export function CatalogAdminPanel(){
  const [confirm,setConfirm]=useState<{kind:'category'|'product'|'listing';id:string;name:string;active?:boolean;version?:number;decision?:'APPROVE'|'REJECT'}|null>(null);
 
  const load=useCallback(async(signal?:AbortSignal)=>{
-  setLoading(true);setLoaded(false);setSetupSupported(false);setProductSetupSupported(false);setGallerySupported(false);setOfferModerationSupported(false);setSourcingSupported(false);setError('');
-  try{
-   const [catResult,brandsResult,productResult,listResult,unitResult,systemResult]=await Promise.allSettled([
-    api.get<Page<Category>>('/api/v2/admin/catalog/categories?limit=50',signal),
-    api.get<Page<Brand>>('/api/v2/admin/catalog/brands?limit=50',signal),
-    api.get<Page<Product>>('/api/v2/admin/catalog/products?limit=50',signal),
-    api.get<Listing[]>('/api/v2/admin/catalog/listings/pending',signal),
-    api.get<Unit[]>('/api/v2/catalog/units',signal),
-    api.get<{apiVersion?:unknown;capabilities?:unknown}>('/api/v2/system',signal)
-   ]);
-   if(!signal?.aborted){
-    const failures:string[]=[];
-    const cat=catResult.status==='fulfilled'&&Array.isArray(catResult.value.data.items)?catResult.value.data:null;
-    const brandsRes=brandsResult.status==='fulfilled'&&Array.isArray(brandsResult.value.data.items)?brandsResult.value.data:null;
-    const productRes=productResult.status==='fulfilled'&&Array.isArray(productResult.value.data.items)?productResult.value.data:null;
-    const list=listResult.status==='fulfilled'&&Array.isArray(listResult.value.data)?listResult.value.data:null;
-    const unitRes=unitResult.status==='fulfilled'&&Array.isArray(unitResult.value.data)?unitResult.value.data:null;
-    const system=systemResult.status==='fulfilled'?systemResult.value:null;
-    if(!cat)failures.push('categories');if(!brandsRes)failures.push('brands');if(!productRes)failures.push('products','gallery');if(!list)failures.push('listings');if(!unitRes)failures.push('units');
-    setFailed(failures);setFeatureError(!system);
-    setCategories(cat?.items??[]);
-    setSetupSupported(system?.data?.apiVersion==='v2'&&Array.isArray(system.data.capabilities)&&system.data.capabilities.includes('catalog.category-setup'));
-    setProductSetupSupported(system?.data?.apiVersion==='v2'&&Array.isArray(system.data.capabilities)&&system.data.capabilities.includes('catalog.product-setup'));
-    setGallerySupported(system?.data?.apiVersion==='v2'&&Array.isArray(system.data.capabilities)&&system.data.capabilities.includes('catalog.gallery-admin'));
-    setOfferModerationSupported(system?.data?.apiVersion==='v2'&&Array.isArray(system.data.capabilities)&&system.data.capabilities.includes('catalog.offer-moderation'));
-    setSourcingSupported(system?.data?.apiVersion==='v2'&&Array.isArray(system.data.capabilities)&&system.data.capabilities.includes('catalog.sourcing-admin'));
-    setBrands(brandsRes?.items??[]);setProducts(productRes?.items??[]);
-    setListings(list??[]);setUnits(unitRes??[]);
-    setPage({categories:cat?.nextCursor??null,brands:brandsRes?.nextCursor??null,products:productRes?.nextCursor??null});setLoaded(true);
-   }
-  }catch(e){if(!signal?.aborted)setError(err(e));}
-  finally{if(!signal?.aborted)setLoading(false);}
+  setLoading(true);setPendingSections(['categories','brands','products','listings','units','system']);setFailed([]);setFailureDetails({});setFeatureError(false);setError('');
+  setSetupSupported(false);setProductSetupSupported(false);setGallerySupported(false);setOfferModerationSupported(false);setSourcingSupported(false);
+  const run=async(kind:string,work:()=>Promise<void>)=>{
+   try{await work();}catch(e){if(!signal?.aborted){
+    setFailed(old=>[...old,kind,...(kind==='products'?['gallery']:[])]);
+    setFailureDetails(old=>({...old,[kind]:err(e),...(kind==='products'?{gallery:err(e)}:{})}));
+    if(kind==='system')setFeatureError(true);
+   }}finally{if(!signal?.aborted)setPendingSections(old=>old.filter(x=>x!==kind));}
+  };
+  const pageRead=async<T,>(kind:'categories'|'brands'|'products',apply:(items:T[])=>void)=>{
+   const r=await api.get<Page<T>>('/api/v2/admin/catalog/'+kind+'?limit=50',signal);
+   if(!Array.isArray(r.data.items))throw new Error('Invalid catalog page');
+   if(!signal?.aborted){apply(r.data.items);setPage(old=>({...old,[kind]:r.data.nextCursor}));}
+  };
+  await Promise.all([
+   run('categories',()=>pageRead<Category>('categories',setCategories)),
+   run('brands',()=>pageRead<Brand>('brands',setBrands)),
+   run('products',()=>pageRead<Product>('products',setProducts)),
+   run('listings',async()=>{const r=await api.get<Listing[]>('/api/v2/admin/catalog/listings/pending',signal);if(!Array.isArray(r.data))throw new Error('Invalid listings');if(!signal?.aborted)setListings(r.data);}),
+   run('units',async()=>{const r=await api.get<Unit[]>('/api/v2/catalog/units',signal);if(!Array.isArray(r.data))throw new Error('Invalid units');if(!signal?.aborted)setUnits(r.data);}),
+   run('system',async()=>{const r=await api.get<{apiVersion?:unknown;capabilities?:unknown}>('/api/v2/system',signal);if(!signal?.aborted){
+    const caps=r.data?.apiVersion==='v2'&&Array.isArray(r.data.capabilities)?r.data.capabilities:[];
+    setSetupSupported(caps.includes('catalog.category-setup'));setProductSetupSupported(caps.includes('catalog.product-setup'));setGallerySupported(caps.includes('catalog.gallery-admin'));setOfferModerationSupported(caps.includes('catalog.offer-moderation'));setSourcingSupported(caps.includes('catalog.sourcing-admin'));
+   }})
+  ]);
+  if(!signal?.aborted)setLoading(false);
  },[api]);
  useEffect(()=>{const c=new AbortController();void load(c.signal);return ()=>c.abort();},[load]);
 
@@ -136,7 +131,7 @@ export function CatalogAdminPanel(){
    <div className="flex flex-wrap justify-between gap-3"><div className="flex items-center gap-3">
     <Layers3 className="text-[#174C86]"/><div><h2 className="text-xl font-extrabold tracking-tight text-[#173251]">Construction materials catalog</h2>
      <p className="text-sm text-slate-500">Suppliers add their own products. Categories and brands are managed here.</p></div>
-   </div><button type="button" disabled={loading} onClick={()=>void load()} className="v21-outline-button disabled:opacity-50"><RefreshCw size={16} className="mr-2 inline"/>Refresh</button></div>
+   </div><button type="button" disabled={loading||busy} onClick={()=>void load()} className="v21-outline-button disabled:opacity-50"><RefreshCw size={16} className="mr-2 inline"/>Refresh</button></div>
    <div className="mt-5 flex flex-wrap gap-2" role="tablist" aria-label="Catalog modules">
     {(Object.keys(LABELS) as Tab[]).filter(t=>(t!=='gallery'||gallerySupported)&&(t!=='sourcing'||sourcingSupported)).map(t=><button type="button" key={t} role="tab" aria-selected={tab===t}
      className={'rounded-lg px-4 py-2 text-sm font-bold '+(tab===t?'bg-[#174C86] text-white':'border border-slate-200 text-slate-700')}
@@ -145,8 +140,8 @@ export function CatalogAdminPanel(){
    {error&&<p role="alert" className="mt-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
    {notice&&<p role="status" className="mt-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</p>}
    {featureError&&<p role="alert">Could not verify advanced catalog features. Refresh to try again.</p>}
-   {loading?<p role="status" className="mt-5 text-sm text-slate-500">Loading catalog…</p>:failed.includes(tab)&&!(tab==='listings'&&offerModerationSupported)||tab==='categories'&&setupSupported&&failed.includes('units')?<p role="alert">Could not load this section. <button type="button" className="v21-outline-button" onClick={()=>void load()}>Try again</button></p>:
-   loaded&&<>
+   {(pendingSections.includes(tab==='gallery'?'products':tab)||tab!=='brands'&&pendingSections.includes('system')||tab==='categories'&&setupSupported&&pendingSections.includes('units'))?<p role="status" className="mt-5 text-sm text-slate-500">Loading selected catalog section…</p>:failed.includes(tab)&&!(tab==='listings'&&offerModerationSupported)||tab==='categories'&&setupSupported&&failed.includes('units')?<p role="alert">{failureDetails[tab]||failureDetails.units||'Could not load this section.'} <button type="button" disabled={loading||busy} className="v21-outline-button" onClick={()=>void load()}>Try again</button></p>:
+   <>
     {(tab==='brands'||(tab==='categories'&&!setupSupported))&&<form onSubmit={create} className="mt-5 flex flex-wrap items-end gap-3 rounded-xl bg-slate-50 p-4">
      <label className="min-w-[180px] flex-1 text-xs font-bold">Name<input className={fieldClass+' mt-1'} value={newName} onChange={e=>setNewName(e.target.value)} required maxLength={240}/></label>
      <label className="min-w-[160px] flex-1 text-xs font-bold">Slug<input className={fieldClass+' mt-1'} value={newSlug} onChange={e=>setNewSlug(e.target.value)} required maxLength={140} pattern="[a-z0-9]+(-[a-z0-9]+)*"/></label>
@@ -172,7 +167,7 @@ export function CatalogAdminPanel(){
     {tab!=='sourcing'&&tab!=='gallery'&&tab!=='listings'&&(tab!=='categories'||!setupSupported)&&page[tab]&&<button type="button" onClick={()=>void more(tab)} disabled={busy} className="mt-3 rounded-lg border px-4 py-2 text-sm font-semibold disabled:opacity-50">Load more {tab}</button>}
    </>}
   </section>
-  {tab==='products'&&!failed.includes('products')&&!failed.includes('units')&&<form onSubmit={conversion} className="v21-surface rounded-[24px] border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+  {tab==='products'&&!pendingSections.includes('products')&&!pendingSections.includes('units')&&!failed.includes('products')&&!failed.includes('units')&&<form onSubmit={conversion} className="v21-surface rounded-[24px] border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
    <div className="flex items-center gap-2"><PackageCheck size={18}/><h3 className="font-bold">Exact product unit conversion</h3></div>
    <p className="mt-2 text-xs text-slate-500">This only converts units for a product that already exists, such as bag to kg.</p>
    <div className="mt-4 grid gap-3 sm:grid-cols-4">
