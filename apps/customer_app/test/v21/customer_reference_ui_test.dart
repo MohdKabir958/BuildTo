@@ -281,6 +281,19 @@ void main() {
     expect(find.text('UltraTech Cement 50 kg'), findsOneWidget);
   });
 
+  testWidgets('best selling preserves server ranking without fabricated sales', (tester) async {
+    final fixture = CustomerFixture()..bestSellingSupported = true;
+    fixture.bestSelling = [fixture.products.last, fixture.products.first];
+    fixture.session.chooseAddress(fixture.address);
+    addTearDown(fixture.dispose);
+    await pumpCustomer(tester, fixture, const HomeFeedSection(kind: 'best-selling', title: 'Best Selling Products'));
+    expect(find.text('Based on verified delivered orders in the last 30 days.'), findsOneWidget);
+    expect(find.text('TMT steel bars 12 mm'), findsOneWidget);
+    expect(find.text('UltraTech Cement 50 kg'), findsOneWidget);
+    expect(fixture.requests.any((r) => r.url.path == '/api/v2/me/home/best-selling'), isTrue);
+    expect(tester.getTopLeft(find.text('TMT steel bars 12 mm')).dx, lessThan(tester.getTopLeft(find.text('UltraTech Cement 50 kg')).dx));
+  });
+
   testWidgets('auth entry switches to signup and requires accepted terms', (
     tester,
   ) async {
