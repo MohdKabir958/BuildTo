@@ -268,33 +268,53 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('featured feed uses exact address and area and no filler', (tester) async {
+  testWidgets('featured feed uses exact address and area and no filler',
+      (tester) async {
     final fixture = CustomerFixture()..featuredSupported = true;
     fixture.session.chooseAddress(fixture.address);
     addTearDown(fixture.dispose);
-    await pumpCustomer(tester, fixture, const HomeFeedSection(kind: 'featured', title: 'Featured Products'));
-    expect(find.text('No featured products available for this area right now.'), findsOneWidget);
-    expect(fixture.requests.any((r) => r.url.path == '/api/v2/me/home/featured' && r.url.queryParameters['areaId'] == id(80) && r.url.queryParameters['addressId'] == fixture.address['id']), isTrue);
+    await pumpCustomer(tester, fixture,
+        const HomeFeedSection(kind: 'featured', title: 'Featured Products'));
+    expect(find.text('No featured products available for this area right now.'),
+        findsOneWidget);
+    expect(
+        fixture.requests.any((r) =>
+            r.url.path == '/api/v2/me/home/featured' &&
+            r.url.queryParameters['areaId'] == id(80) &&
+            r.url.queryParameters['addressId'] == fixture.address['id']),
+        isTrue);
     fixture.featured = [fixture.products.first];
     await tester.tap(find.text('Refresh'));
     await tester.pumpAndSettle();
     expect(find.text('UltraTech Cement 50 kg'), findsOneWidget);
   });
 
-  testWidgets('best selling preserves server ranking without fabricated sales', (tester) async {
+  testWidgets('best selling preserves server ranking without fabricated sales',
+      (tester) async {
     final fixture = CustomerFixture()..bestSellingSupported = true;
     fixture.bestSelling = [fixture.products.last, fixture.products.first];
     fixture.session.chooseAddress(fixture.address);
     addTearDown(fixture.dispose);
-    await pumpCustomer(tester, fixture, const HomeFeedSection(kind: 'best-selling', title: 'Best Selling Products'));
-    expect(find.text('Based on verified delivered orders in the last 30 days.'), findsOneWidget);
+    await pumpCustomer(
+        tester,
+        fixture,
+        const HomeFeedSection(
+            kind: 'best-selling', title: 'Best Selling Products'));
+    expect(find.text('Based on verified delivered orders in the last 30 days.'),
+        findsOneWidget);
     expect(find.text('TMT steel bars 12 mm'), findsOneWidget);
     expect(find.text('UltraTech Cement 50 kg'), findsOneWidget);
-    expect(fixture.requests.any((r) => r.url.path == '/api/v2/me/home/best-selling'), isTrue);
-    expect(tester.getTopLeft(find.text('TMT steel bars 12 mm')).dx, lessThan(tester.getTopLeft(find.text('UltraTech Cement 50 kg')).dx));
+    expect(
+        fixture.requests
+            .any((r) => r.url.path == '/api/v2/me/home/best-selling'),
+        isTrue);
+    expect(tester.getTopLeft(find.text('TMT steel bars 12 mm')).dx,
+        lessThan(tester.getTopLeft(find.text('UltraTech Cement 50 kg')).dx));
   });
 
-  testWidgets('similar materials use exact product route and exclude current product', (tester) async {
+  testWidgets(
+      'similar materials use exact product route and exclude current product',
+      (tester) async {
     final fixture = CustomerFixture();
     fixture.similar = [fixture.products.first, fixture.products.last];
     addTearDown(fixture.dispose);
@@ -302,7 +322,10 @@ void main() {
     expect(find.text('Similar materials'), findsOneWidget);
     expect(find.text('TMT steel bars 12 mm'), findsOneWidget);
     expect(find.text('UltraTech Cement 50 kg'), findsNothing);
-    expect(fixture.requests.any((r) => r.url.path == '/api/v2/catalog/products/${id(2)}/similar'), isTrue);
+    expect(
+        fixture.requests.any(
+            (r) => r.url.path == '/api/v2/catalog/products/${id(2)}/similar'),
+        isTrue);
   });
 
   testWidgets('auth entry switches to signup and requires accepted terms', (

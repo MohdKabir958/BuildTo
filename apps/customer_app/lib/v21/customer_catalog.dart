@@ -1238,9 +1238,12 @@ class _CatalogPageState extends State<CatalogPage> {
           if (products.isEmpty)
             ActionButton(
               'Suggest a product',
-              () async => push(context, SuggestProductPage(
-                search: widget.search ?? '', categoryId: widget.category,
-              )),
+              () async => push(
+                  context,
+                  SuggestProductPage(
+                    search: widget.search ?? '',
+                    categoryId: widget.category,
+                  )),
             ),
           if (page['nextCursor'] != null)
             Padding(
@@ -2050,39 +2053,55 @@ class _SimilarMaterialsState extends State<SimilarMaterials> {
 
   void reload() {
     final next = load();
-    setState(() { request = next; });
+    setState(() {
+      request = next;
+    });
   }
 
   @override
   Widget build(BuildContext context) => FutureBuilder<Data>(
-    future: request,
-    builder: (context, snapshot) {
-      if (snapshot.connectionState != ConnectionState.done) {
-        return const Padding(padding: EdgeInsets.all(12), child: Text('Checking similar materials…'));
-      }
-      if (snapshot.hasError) {
-        return TextButton(onPressed: reload, child: const Text('Could not load similar materials. Try again'));
-      }
-      final products = rows(snapshot.data).where((p) => p['id'] != widget.productId).toList();
-      if (products.isEmpty && previous.isEmpty) return const SizedBox.shrink();
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Section('Similar materials'),
-          ProductGrid(products: products, empty: 'No more similar materials.'),
-          if (previous.isNotEmpty)
-            TextButton(onPressed: () {
-              cursor = previous.removeLast();
-              reload();
-            }, child: const Text('Previous similar materials')),
-          if (snapshot.data?['nextCursor'] != null)
-            TextButton(onPressed: () {
-              previous.add(cursor);
-              cursor = field(snapshot.data!, 'nextCursor');
-              reload();
-            }, child: const Text('More similar materials')),
-        ],
+        future: request,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Padding(
+                padding: EdgeInsets.all(12),
+                child: Text('Checking similar materials…'));
+          }
+          if (snapshot.hasError) {
+            return TextButton(
+                onPressed: reload,
+                child:
+                    const Text('Could not load similar materials. Try again'));
+          }
+          final products = rows(snapshot.data)
+              .where((p) => p['id'] != widget.productId)
+              .toList();
+          if (products.isEmpty && previous.isEmpty) {
+            return const SizedBox.shrink();
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Section('Similar materials'),
+              ProductGrid(
+                  products: products, empty: 'No more similar materials.'),
+              if (previous.isNotEmpty)
+                TextButton(
+                    onPressed: () {
+                      cursor = previous.removeLast();
+                      reload();
+                    },
+                    child: const Text('Previous similar materials')),
+              if (snapshot.data?['nextCursor'] != null)
+                TextButton(
+                    onPressed: () {
+                      previous.add(cursor);
+                      cursor = field(snapshot.data!, 'nextCursor');
+                      reload();
+                    },
+                    child: const Text('More similar materials')),
+            ],
+          );
+        },
       );
-    },
-  );
 }

@@ -224,7 +224,9 @@ class CustomerFixture {
         'nextCursor': null,
       };
     } else if (path.endsWith('/areas')) {
-      data = [{'id': id(80), 'name': 'Jubilee Hills'}];
+      data = [
+        {'id': id(80), 'name': 'Jubilee Hills'}
+      ];
     } else if (path == '/api/v2/me/home/featured') {
       data = {'items': featured, 'nextCursor': null};
     } else if (path == '/api/v2/me/home/best-selling') {
