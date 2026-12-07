@@ -4,9 +4,15 @@ import 'package:customer_app/v21/customer_return_terms.dart';
 
 void main() {
   testWidgets('unknown and saved return terms are distinct', (tester) async {
-    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: ReturnTerms(policy: {}, saved: true))));
-    expect(find.text('Return terms were not recorded for this item. Contact support for help.'), findsOneWidget);
-    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: ReturnTerms(policy: {
+    await tester.pumpWidget(const MaterialApp(
+        home: Scaffold(body: ReturnTerms(policy: {}, saved: true))));
+    expect(
+        find.text(
+            'Return terms were not recorded for this item. Contact support for help.'),
+        findsOneWidget);
+    await tester.pumpWidget(const MaterialApp(
+        home: Scaffold(
+            body: ReturnTerms(policy: {
       'title': 'Reviewed policy',
       'returnsAllowed': true,
       'exchangeAllowed': false,

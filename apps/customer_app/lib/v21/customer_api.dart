@@ -427,7 +427,9 @@ class CustomerApi {
   Future<Data> checkoutQuote(String quote) async =>
       object(await call('/api/v2/checkouts/$quote'));
 
-  Future<Data> place(String quote, String key, {List<String> deliveryConfirmationIds = const []}) async => object(
+  Future<Data> place(String quote, String key,
+          {List<String> deliveryConfirmationIds = const []}) async =>
+      object(
         await call(
           '/api/v2/checkouts/$quote/place',
           method: 'POST',

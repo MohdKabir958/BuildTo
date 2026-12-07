@@ -653,11 +653,13 @@ class _NotificationsPageState extends State<NotificationsPage> {
                                 },
                           tonal: true,
                         ),
-                        if (field(object(n['payload']), 'sourcingRequestId').isNotEmpty)
+                        if (field(object(n['payload']), 'sourcingRequestId')
+                            .isNotEmpty)
                           TextButton(
                             onPressed: () => push(
                               c,
-                              SuggestionDetailPage(field(object(n['payload']), 'sourcingRequestId')),
+                              SuggestionDetailPage(field(
+                                  object(n['payload']), 'sourcingRequestId')),
                             ),
                             child: const Text('View suggestion'),
                           ),
