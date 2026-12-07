@@ -393,6 +393,12 @@ class _RfqDetailsState extends State<_RfqDetails> {
                                           ? BuildToStatus.pending
                                           : BuildToStatus.neutral),
                         ]),
+                        if (quote.revisionRequested &&
+                            quote.status == SupplierQuoteStatus.submitted)
+                          const Text(
+                            'Customer requested an update. Link every material to an approved stocked offer and submit a revision.',
+                            style: TextStyle(fontWeight: FontWeight.w700),
+                          ),
                         const SizedBox(height: 7),
                         Text(
                             'Quoted total (provisional): ${rfqMoney(quote.totalPaise)}',
