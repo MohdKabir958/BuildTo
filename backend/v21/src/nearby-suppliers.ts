@@ -99,8 +99,8 @@ export async function nearbySuppliers(db:PrismaClient,userId:string,addressInput
     ORDER BY os."effectiveFrom" DESC LIMIT 1) h ON true
    CROSS JOIN (SELECT ${now}::timestamptz AT TIME ZONE 'Asia/Kolkata' AS t) clock
   )
-  SELECT * FROM ranked WHERE (${cursor?.rank??null}::int IS NULL OR (rank,id)>(${cursor?.rank??null}::int,${cursor?.id??null}::uuid))
-  ORDER BY rank,id LIMIT 21`;
+  SELECT * FROM ranked WHERE (${cursor?.id??null}::uuid IS NULL OR id>${cursor?.id??null}::uuid)
+  ORDER BY id LIMIT 21`;
   const page=rows.slice(0,20),last=page[page.length-1];
   const items=await Promise.all(page.map(async ({rank,...row})=>{
    const hours=await supplierOperatingHours(tx,row.id,now);

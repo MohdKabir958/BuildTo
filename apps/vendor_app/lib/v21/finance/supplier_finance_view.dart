@@ -48,6 +48,7 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
   String? chosenOrder;
   String? error;
   bool loading = true, orderLoading = false, actionBusy = false;
+  bool invoicesVerified = false;
   int generation = 0, orderGeneration = 0, tab = 0;
 
   @override
@@ -138,6 +139,7 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
     setState(() {
       chosenOrder = orderId;
       orderLoading = true;
+      invoicesVerified = false;
       invoices = const [];
       cod = const [];
       returns = const [];
@@ -168,6 +170,7 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
           : <SupplierShipment>[];
       setState(() {
         invoices = nextInvoices;
+        invoicesVerified = widget.canRead;
         cod = nextCod;
         returns = nextReturns;
         shipments = nextShipments;
@@ -604,7 +607,12 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
                 tab == 1) ...[
               Text('Server-priced invoices',
                   style: Theme.of(context).textTheme.titleMedium),
-              if (invoices.isEmpty) const Text('No issued GST document yet.'),
+              if (!invoicesVerified)
+                OutlinedButton(
+                    onPressed: () => unawaited(loadOrder(order.id)),
+                    child: const Text('Could not check invoices. Try again'))
+              else if (invoices.isEmpty)
+                const Text('No issued GST document yet.'),
               ...invoices.map((invoice) => BuildToCard(
                       child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -621,6 +629,7 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
                     ],
                   ))),
               if (widget.canIssue &&
+                  invoicesVerified &&
                   invoices.isEmpty &&
                   {
                     DashboardOrderStatus.dispatched,

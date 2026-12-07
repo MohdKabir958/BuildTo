@@ -39,6 +39,8 @@ export function CatalogAdminPanel(){
  const [page,setPage]=useState<Record<'categories'|'brands'|'products',string|null>>({categories:null,brands:null,products:null});
  const [loading,setLoading]=useState(true);
  const [loaded,setLoaded]=useState(false);
+ const [failed,setFailed]=useState<string[]>([]);
+ const [featureError,setFeatureError]=useState(false);
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
  const [notice,setNotice]=useState('');
@@ -53,26 +55,33 @@ export function CatalogAdminPanel(){
  const load=useCallback(async(signal?:AbortSignal)=>{
   setLoading(true);setLoaded(false);setSetupSupported(false);setProductSetupSupported(false);setGallerySupported(false);setOfferModerationSupported(false);setSourcingSupported(false);setError('');
   try{
-   const [cat,brandsRes,productRes,list,unitRes,system]=await Promise.all([
+   const [catResult,brandsResult,productResult,listResult,unitResult,systemResult]=await Promise.allSettled([
     api.get<Page<Category>>('/api/v2/admin/catalog/categories?limit=50',signal),
     api.get<Page<Brand>>('/api/v2/admin/catalog/brands?limit=50',signal),
     api.get<Page<Product>>('/api/v2/admin/catalog/products?limit=50',signal),
     api.get<Listing[]>('/api/v2/admin/catalog/listings/pending',signal),
     api.get<Unit[]>('/api/v2/catalog/units',signal),
-    api.get<{apiVersion?:unknown;capabilities?:unknown}>('/api/v2/system',signal).catch(()=>null)
+    api.get<{apiVersion?:unknown;capabilities?:unknown}>('/api/v2/system',signal)
    ]);
-   if(!Array.isArray(cat.data.items)||!Array.isArray(brandsRes.data.items)||!Array.isArray(productRes.data.items)||
-      !Array.isArray(list.data)||!Array.isArray(unitRes.data))throw new Error('Invalid V2.1 catalog response');
    if(!signal?.aborted){
-    setCategories(cat.data.items);
+    const failures:string[]=[];
+    const cat=catResult.status==='fulfilled'&&Array.isArray(catResult.value.data.items)?catResult.value.data:null;
+    const brandsRes=brandsResult.status==='fulfilled'&&Array.isArray(brandsResult.value.data.items)?brandsResult.value.data:null;
+    const productRes=productResult.status==='fulfilled'&&Array.isArray(productResult.value.data.items)?productResult.value.data:null;
+    const list=listResult.status==='fulfilled'&&Array.isArray(listResult.value.data)?listResult.value.data:null;
+    const unitRes=unitResult.status==='fulfilled'&&Array.isArray(unitResult.value.data)?unitResult.value.data:null;
+    const system=systemResult.status==='fulfilled'?systemResult.value:null;
+    if(!cat)failures.push('categories');if(!brandsRes)failures.push('brands');if(!productRes)failures.push('products','gallery');if(!list)failures.push('listings');if(!unitRes)failures.push('units');
+    setFailed(failures);setFeatureError(!system);
+    setCategories(cat?.items??[]);
     setSetupSupported(system?.data?.apiVersion==='v2'&&Array.isArray(system.data.capabilities)&&system.data.capabilities.includes('catalog.category-setup'));
     setProductSetupSupported(system?.data?.apiVersion==='v2'&&Array.isArray(system.data.capabilities)&&system.data.capabilities.includes('catalog.product-setup'));
     setGallerySupported(system?.data?.apiVersion==='v2'&&Array.isArray(system.data.capabilities)&&system.data.capabilities.includes('catalog.gallery-admin'));
     setOfferModerationSupported(system?.data?.apiVersion==='v2'&&Array.isArray(system.data.capabilities)&&system.data.capabilities.includes('catalog.offer-moderation'));
     setSourcingSupported(system?.data?.apiVersion==='v2'&&Array.isArray(system.data.capabilities)&&system.data.capabilities.includes('catalog.sourcing-admin'));
-    setBrands(brandsRes.data.items);setProducts(productRes.data.items);
-    setListings(list.data);setUnits(unitRes.data);
-    setPage({categories:cat.data.nextCursor,brands:brandsRes.data.nextCursor,products:productRes.data.nextCursor});setLoaded(true);
+    setBrands(brandsRes?.items??[]);setProducts(productRes?.items??[]);
+    setListings(list??[]);setUnits(unitRes??[]);
+    setPage({categories:cat?.nextCursor??null,brands:brandsRes?.nextCursor??null,products:productRes?.nextCursor??null});setLoaded(true);
    }
   }catch(e){if(!signal?.aborted)setError(err(e));}
   finally{if(!signal?.aborted)setLoading(false);}
@@ -135,7 +144,8 @@ export function CatalogAdminPanel(){
    </div>
    {error&&<p role="alert" className="mt-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
    {notice&&<p role="status" className="mt-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</p>}
-   {loading?<p role="status" className="mt-5 text-sm text-slate-500">Loading catalog…</p>:
+   {featureError&&<p role="alert">Could not verify advanced catalog features. Refresh to try again.</p>}
+   {loading?<p role="status" className="mt-5 text-sm text-slate-500">Loading catalog…</p>:failed.includes(tab)&&!(tab==='listings'&&offerModerationSupported)||tab==='categories'&&setupSupported&&failed.includes('units')?<p role="alert">Could not load this section. <button type="button" className="v21-outline-button" onClick={()=>void load()}>Try again</button></p>:
    loaded&&<>
     {(tab==='brands'||(tab==='categories'&&!setupSupported))&&<form onSubmit={create} className="mt-5 flex flex-wrap items-end gap-3 rounded-xl bg-slate-50 p-4">
      <label className="min-w-[180px] flex-1 text-xs font-bold">Name<input className={fieldClass+' mt-1'} value={newName} onChange={e=>setNewName(e.target.value)} required maxLength={240}/></label>
@@ -162,7 +172,7 @@ export function CatalogAdminPanel(){
     {tab!=='sourcing'&&tab!=='gallery'&&tab!=='listings'&&(tab!=='categories'||!setupSupported)&&page[tab]&&<button type="button" onClick={()=>void more(tab)} disabled={busy} className="mt-3 rounded-lg border px-4 py-2 text-sm font-semibold disabled:opacity-50">Load more {tab}</button>}
    </>}
   </section>
-  {tab==='products'&&<form onSubmit={conversion} className="v21-surface rounded-[24px] border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+  {tab==='products'&&!failed.includes('products')&&!failed.includes('units')&&<form onSubmit={conversion} className="v21-surface rounded-[24px] border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
    <div className="flex items-center gap-2"><PackageCheck size={18}/><h3 className="font-bold">Exact product unit conversion</h3></div>
    <p className="mt-2 text-xs text-slate-500">This only converts units for a product that already exists, such as bag to kg.</p>
    <div className="mt-4 grid gap-3 sm:grid-cols-4">

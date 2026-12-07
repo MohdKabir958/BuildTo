@@ -1303,15 +1303,22 @@ class _ProductPageState extends State<ProductPage> {
                     'legacy': true,
                   };
                 }
+                final detail = await api.productDetail(productId);
+                Future<Data> safe(Future<Data> request) async {
+                  try {
+                    return await request;
+                  } catch (_) {
+                    return {'failed': true};
+                  }
+                }
                 final results = await Future.wait<Data>([
-                  api.productDetail(productId),
-                  api.productOptions(productId),
-                  api.productOfferPage(productId),
+                  safe(api.productOptions(productId)),
+                  safe(api.productOfferPage(productId)),
                 ]);
                 return {
-                  'product': results[0],
-                  'options': results[1],
-                  'offers': results[2],
+                  'product': detail,
+                  'options': results[0],
+                  'offers': results[1],
                   'legacy': false,
                 };
               },
@@ -1438,6 +1445,8 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
   late List<Data> offers = rows(widget.offersPage)
       .where((o) => o['productId'] == widget.product['id'])
       .toList();
+  late bool optionsFailed = widget.optionsPage['failed'] == true;
+  late bool offersFailed = widget.offersPage['failed'] == true;
   late String? optionCursor = widget.optionsPage['nextCursor']?.toString();
   late String? offerCursor = widget.offersPage['nextCursor']?.toString();
   late String? selectedOffer = offers.length == 1 && offerCursor == null
@@ -1455,6 +1464,7 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
       for (final option in rows(page)) {
         if (!options.any((p) => p['id'] == option['id'])) options.add(option);
       }
+      optionsFailed = false;
       optionCursor = page['nextCursor']?.toString();
     });
   }
@@ -1473,6 +1483,7 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
           offers.add(offer);
         }
       }
+      offersFailed = false;
       offerCursor = page['nextCursor']?.toString();
     });
   }
@@ -1502,6 +1513,8 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
         ),
         if (product['netWeightKg'] != null)
           Text('Weight: ${product['netWeightKg']} kg'),
+        if (optionsFailed)
+          ActionButton('Could not load sizes. Try again', moreOptions, tonal: true),
         if (options.length > 1 || optionCursor != null) ...[
           const Section('Choose size or type'),
           Wrap(
@@ -1566,6 +1579,8 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
           ),
         ],
         const Section('Choose a supplier offer'),
+        if (offersFailed)
+          ActionButton('Could not load offers. Try again', moreOffers, tonal: true),
         const Text(
           'Each supplier has its own price, pack size and order quantity. Delivery is checked separately.',
           style: TextStyle(color: muted, fontSize: 12),
