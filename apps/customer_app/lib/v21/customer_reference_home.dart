@@ -120,6 +120,33 @@ class SplyzoReferenceBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final largeText = MediaQuery.textScalerOf(context).scale(14) / 14;
+    if (largeText > 1.3) {
+      return Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: SplyzoReferenceColors.deepBlue,
+          borderRadius: BorderRadius.circular(15),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              auth
+                  ? 'India’s Trusted Building Materials Marketplace'
+                  : 'Building Materials From Trusted Suppliers',
+              style: const TextStyle(
+                fontSize: 16,
+                color: Colors.white,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text('Verified Suppliers · On-time Delivery',
+                style: TextStyle(color: Colors.white, fontSize: 12)),
+          ],
+        ),
+      );
+    }
     return AspectRatio(
       aspectRatio: (auth ? 3.12 : 3.8) / math.max(1.0, largeText),
       child: ClipRRect(
@@ -670,7 +697,7 @@ class _EmptyRow extends StatelessWidget {
   final IconData icon;
   @override
   Widget build(BuildContext context) => Container(
-        height: 105,
+        constraints: const BoxConstraints(minHeight: 105),
         padding: const EdgeInsets.all(13),
         decoration: BoxDecoration(
           color: SplyzoReferenceColors.field,
