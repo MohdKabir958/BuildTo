@@ -82,9 +82,9 @@ export function AdminShell({apiBaseUrl,administrator,onSignOut}:Props) {
                   type="button"
                   onClick={()=>navigate(section.id)}
                   aria-current={active===section.id?'page':undefined}
-                  className={`group flex min-h-[46px] w-full items-center gap-3 rounded-xl px-3.5 text-left text-[13px] font-semibold transition-all ${active===section.id?'bg-white text-[#122f58] shadow-[0_6px_18px_rgba(3,18,41,0.17)]':'text-slate-300 hover:bg-white/10 hover:text-white'}`}>
-                  <Icon size={18} aria-hidden="true"/>
-                  <span>{section.label}</span>
+                  className={`group flex min-h-[48px] w-full items-center gap-3 rounded-xl px-3.5 text-left text-sm font-semibold transition-all ${active===section.id?'bg-white text-[#122f58] shadow-[0_6px_18px_rgba(3,18,41,0.17)]':'text-slate-300 hover:bg-white/10 hover:text-white'}`}>
+                  <Icon size={18} className="shrink-0" aria-hidden="true"/>
+                  <span className="min-w-0 break-words">{section.label}</span>
                 </button>;
               })}
             </div>
@@ -115,8 +115,8 @@ export function AdminShell({apiBaseUrl,administrator,onSignOut}:Props) {
       </div>}
       <div className="min-w-0 flex-1">
         <header className="sticky top-0 z-20 flex min-h-[84px] flex-wrap items-center justify-between gap-2 py-2 border-b border-slate-200/80 bg-white/95 px-4 shadow-[0_1px_15px_rgba(10,40,76,0.035)] backdrop-blur-xl sm:px-8">
-          <div className="flex items-center gap-4">
-            <button type="button" className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 lg:hidden" aria-label="Open navigation" onClick={()=>setMobileOpen(true)}><Menu size={21}/></button>
+          <div className="flex min-w-0 items-center gap-3">
+            <button type="button" className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 lg:hidden" aria-label="Open navigation" onClick={()=>setMobileOpen(true)}><Menu size={21}/></button>
             <div>
               <p className="text-xs font-extrabold uppercase tracking-[0.18em] text-[#36577d]">Splyzo / Administration</p>
               <h1 className="mt-1 text-2xl font-extrabold tracking-[-0.035em] text-[#152f50] sm:text-[27px]">{current.label}</h1>
@@ -131,7 +131,7 @@ export function AdminShell({apiBaseUrl,administrator,onSignOut}:Props) {
         <main id="main-content" className="mx-auto max-w-[1480px] px-4 py-7 sm:px-8 sm:py-9">
           <div className="mb-7 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/70 pb-5">
             <p className="text-sm text-slate-500">{current.caption}</p>
-            <div className="flex items-center gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
               <span role="status" className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${connection.state==='connected'?'border-emerald-200 bg-emerald-50 text-emerald-800':connection.state==='failed'?'border-rose-200 bg-rose-50 text-rose-700':'border-slate-200 bg-white text-slate-600'}`}>{statusText}</span>
               {origin&&<button type="button" aria-label="Recheck staging API" onClick={()=>setRefresh(n=>n+1)} className="flex h-11 w-11 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-slate-950"><RefreshCw size={17}/></button>}
             </div>
