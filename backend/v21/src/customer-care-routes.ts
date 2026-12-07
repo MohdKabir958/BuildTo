@@ -54,12 +54,12 @@ export function registerReturnsSupportReviews(app:Express,db:PrismaClient,auth:R
  });
  app.get('/api/v2/support/cases',auth,go((req,res)=>customerCases(db,actor(res),req.query.orderId)));
  app.get('/api/v2/support/cases/:caseId',auth,go((req,res)=>
-  getSupportCase(db,actor(res),req.params.caseId)));
+  getSupportCase(db,actor(res),req.params.caseId,false,req.query.before)));
  app.post('/api/v2/support/cases/:caseId/messages',auth,go((req,res)=>
   postSupportMessage(db,actor(res),req.params.caseId,req.body)));
- app.get('/api/v2/admin/support/cases',auth,go((_req,res)=>adminCases(db,actor(res))));
+ app.get('/api/v2/admin/support/cases',auth,go((req,res)=>adminCases(db,actor(res),req.query.page,req.query.cursor)));
  app.get('/api/v2/admin/support/cases/:caseId',auth,go((req,res)=>
-  getSupportCase(db,actor(res),req.params.caseId,true)));
+  getSupportCase(db,actor(res),req.params.caseId,true,req.query.before)));
  app.post('/api/v2/admin/support/cases/:caseId/messages',auth,go((req,res)=>
   postSupportMessage(db,actor(res),req.params.caseId,req.body,true)));
  app.patch('/api/v2/admin/support/cases/:caseId',auth,go((req,res)=>
