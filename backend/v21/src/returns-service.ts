@@ -192,8 +192,8 @@ export async function adminReviewReturn(db:PrismaClient,adminId:string,returnId:
  uuid(returnId);
  const input=inputRecord(body,['decision','note']);
  const decision=input.decision;
- if(typeof decision!=='string'||!['REVIEW','APPROVE','REJECT'].includes(decision))
-  throw new ApiError(400,'INVALID_RETURN_DECISION','Use REVIEW, APPROVE or REJECT.');
+ if(typeof decision!=='string'||!['REVIEW','APPROVE','REJECT','RECOVER_RECEIPT'].includes(decision))
+  throw new ApiError(400,'INVALID_RETURN_DECISION','Use REVIEW, APPROVE, REJECT or RECOVER_RECEIPT.');
  const note=text(input.note,12,500);
  return serializable(db,async tx=>{
   await requireAdminPermission(tx,adminId,'SUPPORT_MANAGE');
@@ -202,13 +202,33 @@ export async function adminReviewReturn(db:PrismaClient,adminId:string,returnId:
   if(!found)throw new ApiError(404,'NOT_FOUND','Return not found.');
   await lockParent(tx,found.supplierOrder.purchaseOrderId);
   const current=await tx.returnRequest.findUniqueOrThrow({where:{id:returnId}});
-  if(!['REQUESTED','UNDER_REVIEW'].includes(current.status))
-   throw new ApiError(409,'RETURN_ALREADY_DECIDED','Return has already been decided.');
+
   const member=await tx.supplierMember.findUnique({where:{
    supplierId_userId:{supplierId:found.supplierOrder.supplierId,userId:adminId}},
    select:{active:true,revokedAt:true}});
   if(member?.active&&!member.revokedAt)
    throw new ApiError(403,'INDEPENDENT_RETURN_REVIEW_REQUIRED','Supplier personnel cannot approve their own return claims.');
+  if(decision==='RECOVER_RECEIPT'){
+   // Legacy receipt status is not proof of physical quantities. Support may
+   // reopen it for the supplier to inspect and record actual evidence, never
+   // manufacture quantities or rewrite a completed financial document.
+   const receipt=await tx.returnRequest.findUniqueOrThrow({where:{id:returnId},select:{
+    status:true,items:{select:{quantity:true,receivedQuantity:true,receiptCondition:true}},
+    creditNote:{select:{id:true}},refundRequest:{select:{id:true}}
+   }});
+   if(receipt.status!=='RECEIVED'||!receipt.items.length||
+      receipt.items.every(i=>i.receivedQuantity?.eq(i.quantity)&&i.receiptCondition?.trim()))
+    throw new ApiError(409,'RETURN_RECOVERY_NOT_REQUIRED','Only legacy received returns with incomplete physical evidence can be reopened.');
+   if(receipt.creditNote||receipt.refundRequest)
+    throw new ApiError(409,'RETURN_FINANCIAL_RECORD_EXISTS','Existing financial evidence requires separate finance investigation; receipt cannot be reopened.');
+   const status=receipt.items.some(i=>i.receivedQuantity?.gt(0))?'IN_TRANSIT':'APPROVED';
+   await tx.returnRequest.update({where:{id:returnId},data:{status}});
+   await tx.auditEvent.create({data:{entityType:'ReturnRequest',entityId:returnId,actorUserId:adminId,actorRole:'ADMIN_SUPPORT',action:'LEGACY_RETURN_RECEIPT_REOPENED',beforeState:{status:'RECEIVED'},afterState:{status,note}}});
+   await publishOutbox(tx,{eventKey:'return:'+randomUUID(),eventType:'LEGACY_RETURN_RECEIPT_REOPENED',aggregateType:'ReturnRequest',aggregateId:returnId,payload:{returnId}});
+   return {id:returnId,status,financialStatus:'NOT_REFUNDED'};
+  }
+  if(!['REQUESTED','UNDER_REVIEW'].includes(current.status))
+   throw new ApiError(409,'RETURN_ALREADY_DECIDED','Return has already been decided.');
   const next=decision==='REVIEW'?'UNDER_REVIEW':decision==='APPROVE'?'APPROVED':'REJECTED';
   await tx.returnRequest.update({where:{id:returnId},data:{status:next,resolutionNote:note}});
   await event(tx,returnId,adminId,'RETURN_'+next,'ADMIN_SUPPORT');
