@@ -43,8 +43,10 @@ export function registerProjects(app:Express,db:PrismaClient,auth:RequestHandler
   const addressId=req.query.addressId===undefined?null:uuid(req.query.addressId,'addressId');
   const rows=await db.constructionSite.findMany({where:{customerId:actor,
    ...(addressId?{addressId,active:true,address:{userId:actor,deletedAt:null,city:{active:true}},OR:[{projectId:null},{project:{customerId:actor,status:'ACTIVE'}}]}:{}),
-   ...(cursor?{id:{gt:cursor}}:{})},select:siteSelect,orderBy:{id:'asc'},take:26});
-  return {items:rows.slice(0,25),nextCursor:rows.length>25?rows[24].id:null};
+   ...(cursor?{id:{gt:cursor}}:{})},select:{...siteSelect,address:{select:{userId:true,deletedAt:true,city:{select:{active:true}}}}},orderBy:{id:'asc'},take:26});
+  const items=rows.slice(0,25).map(({address,...site})=>({...site,
+   addressAvailable:address?.userId===actor&&address.deletedAt===null&&address.city.active===true}));
+  return {items,nextCursor:rows.length>25?rows[24].id:null};
  }));
  const editSite=async(actor:string,req:any,create=false,remove=false)=>{
   const o=record(req.body??{},remove?[]:['name','projectId','addressId','contactName','contactPhone','accessNotes','active']);
