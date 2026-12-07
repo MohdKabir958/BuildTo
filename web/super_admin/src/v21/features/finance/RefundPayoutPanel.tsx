@@ -17,7 +17,7 @@ type Supplier={id:string;displayName:string;approval:string;suspended:boolean};
 type Settlement={id:string;settlementKey:string;status:string;payablePaise:string};
 type SupplierFinance={orders:unknown[];settlements:Settlement[]};
 type Action={type:'refundRequest'|'refundApprove'|'refundReconcile'|'bankRegister'|'bankApprove'|'payoutIntent'|'payoutReconcile'|'bankAttest';
- id:string;label:string;providerRef:string;secondRef:string;selectedBank:string;manualReview?:boolean};
+ id:string;label:string;providerRef:string;secondRef:string;selectedBank:string;manualReview?:boolean;replacementOf?:string};
 const errors=(e:unknown)=>e instanceof V21ApiError?
  e.status===403?'A different authorized FINANCE reviewer is required for this action.':
  e.status===409?'Evidence or state changed. Refresh; independent verification requirements still apply.':
@@ -92,7 +92,7 @@ export function RefundPayoutPanel(){
    case 'refundRequest':call=()=>api.write('POST','/api/v2/admin/finance/refunds/requests/'+a.id,{},{
     idempotencyKey:crypto.randomUUID()});break;
    case 'refundApprove':call=()=>api.write('POST','/api/v2/admin/finance/refunds/'+a.id+'/approve',{});break;
-   case 'refundReconcile':call=()=>api.write('POST','/api/v2/admin/finance/refunds/'+a.id+'/reconcile',{providerRefundId:ref,...(a.manualReview?{reviewNote:secondary}:{})});break;
+   case 'refundReconcile':call=()=>api.write('POST','/api/v2/admin/finance/refunds/'+a.id+'/reconcile',{providerRefundId:ref,...(a.manualReview?{reviewNote:secondary}:{}),...(a.replacementOf?{replacementOf:a.replacementOf}:{})});break;
    case 'bankRegister':call=()=>api.write('POST','/api/v2/admin/finance/suppliers/'+a.id+'/beneficiaries',{
     fundAccountId:ref,validationId:secondary});break;
    case 'bankApprove':call=()=>api.write('POST','/api/v2/admin/finance/beneficiaries/'+a.id+'/approve',{});break;
@@ -152,9 +152,9 @@ export function RefundPayoutPanel(){
       <b>{r.status} · {money(r.amountPaise)}</b>
       <p className="mt-1 text-xs text-slate-500">Refund {r.id.slice(0,8)}… · Razorpay {r.providerRefundId||'not linked'}</p>
       <p className="mt-1 text-xs text-amber-900">Bank credit: NOT VERIFIED {r.providerCompletedAt?'· provider processed '+new Date(r.providerCompletedAt).toLocaleString():''}</p></div>
-      {r.status==='MANUAL_REVIEW'&&<p className="text-sm text-amber-900">Contact the provider about the recorded refund. Recheck the same ID after investigation. If still failed, funds remain reserved; do not create a replacement refund here.</p>}
+      {r.status==='MANUAL_REVIEW'&&<p className="text-sm text-amber-900">Contact the provider about the recorded refund. Recheck the same ID after investigation. If still failed, funds remain reserved. If the provider has independently resolved the failure with an already processed replacement, reconcile its evidence below. Do not create a new refund here.</p>}
       <div className="flex flex-wrap gap-2">{r.status==='REQUESTED'&&<button type="button" onClick={()=>setAction({type:'refundApprove',id:r.id,label:'Refund '+r.id,providerRef:'',secondRef:'',selectedBank:''})} className="rounded-lg border px-3 py-2 text-xs font-bold">Second finance approval</button>}
-       {(['APPROVED','PROCESSING','SUCCEEDED'].includes(r.status)||(r.status==='MANUAL_REVIEW'&&!!r.providerRefundId))&&<button type="button" onClick={()=>setAction({type:'refundReconcile',id:r.id,label:'Refund '+r.id,providerRef:r.providerRefundId||'',secondRef:'',selectedBank:'',manualReview:r.status==='MANUAL_REVIEW'})} className="rounded-lg border px-3 py-2 text-xs font-bold" >{r.status==='MANUAL_REVIEW'?'Review and recheck recorded refund':'Check provider status'}</button>}</div></div>
+       {(['APPROVED','PROCESSING','SUCCEEDED'].includes(r.status)||(r.status==='MANUAL_REVIEW'&&!!r.providerRefundId))&&<button type="button" onClick={()=>setAction({type:'refundReconcile',id:r.id,label:'Refund '+r.id,providerRef:r.providerRefundId||'',secondRef:'',selectedBank:'',manualReview:r.status==='MANUAL_REVIEW'})} className="rounded-lg border px-3 py-2 text-xs font-bold" >{r.status==='MANUAL_REVIEW'?'Review and recheck recorded refund':'Check provider status'}</button>}{r.status==='MANUAL_REVIEW'&&r.providerRefundId&&<button type="button" disabled={busy} onClick={()=>setAction({type:'refundReconcile',id:r.id,label:'Refund '+r.id,providerRef:'',secondRef:'',selectedBank:'',manualReview:true,replacementOf:r.providerRefundId!})} className="rounded-lg border px-3 py-2 text-sm font-bold">Reconcile processed replacement evidence</button>}</div></div>
      </article>)}{refunds.length===0&&<p className="text-sm text-slate-500">No refund requests awaiting finance review.</p>}</div>
      <p className="mt-3 text-xs text-slate-500">Refund queue is bounded to 100 records. Do not infer total count from the visible page.</p>
     </>}
@@ -196,8 +196,9 @@ export function RefundPayoutPanel(){
     <h3 className="text-lg font-black">{prompts[action.type]}</h3>
     <p className="mt-2 break-all text-xs text-slate-500">{action.label}</p>
     <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">This action requires current backend permission, independent review and exact provider evidence. No automatic outgoing money POST is permitted.</p>
+    {action.replacementOf&&<p className="mt-3 break-all text-sm">Original reference: {action.replacementOf}. Only a provider-confirmed failed original and a processed replacement for the same exact payment and amount are accepted. This cannot create a refund.</p>}
     {requiresRef&&<label className="mt-4 block text-sm font-bold">{action.type==='refundReconcile'?'Razorpay refund ID (rfnd_...)':action.type==='bankRegister'?'RazorpayX fund account ID (fa_...)':action.type==='payoutReconcile'?'RazorpayX payout ID (pout_...)':'External bank statement reference'}
-     <input className={cls+' mt-1'} value={action.providerRef} readOnly={action.manualReview} required minLength={8} maxLength={120} onChange={e=>setAction({...action,providerRef:e.target.value})}/></label>}
+     <input className={cls+' mt-1'} value={action.providerRef} readOnly={action.manualReview&&!action.replacementOf} required minLength={8} maxLength={120} onChange={e=>setAction({...action,providerRef:e.target.value})}/></label>}
     {requiresSecond&&<label className="mt-4 block text-sm font-bold">{action.manualReview?'Provider investigation / support reference and reason':action.type==='bankRegister'?'Fund-account validation ID (fav_...)':'Provider-verified UTR'}
      <input className={cls+' mt-1'} required minLength={action.manualReview?12:8} maxLength={action.manualReview?500:100} value={action.secondRef} onChange={e=>setAction({...action,secondRef:e.target.value})}/></label>}
     <div className="mt-5 flex gap-3"><button type="submit" disabled={busy||!valid} className="rounded-lg bg-[#174C86] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Confirm independent check</button>
