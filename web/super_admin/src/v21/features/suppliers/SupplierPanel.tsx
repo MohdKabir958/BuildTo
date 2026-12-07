@@ -17,10 +17,11 @@ type Detail=Supplier&{
  contactEmail:string|null;contactPhone:string|null;businessType:string|null;
  billingAddress:unknown;owners:{userId:string;active:boolean;displayName:string;email:string|null}[];
  documents:Doc[];
- reviewPolicy?:{stagingTestWithoutDocuments:boolean};
+ reviewPolicy?:{stagingTestWithoutDocuments:boolean;supplierFeedback?:boolean};
+ applicantCorrectionNote?:string|null;
 };
 type Page={items:Supplier[];nextCursor:string|null};
-type Review={type:'supplier'|'document';decision:string;documentId?:string;reason:string};
+type Review={type:'supplier'|'document';decision:string;documentId?:string;reason:string;supplierFeedback?:string};
 
 const STATUSES:readonly Approval[]=['PENDING','UNDER_REVIEW','APPROVED','REJECTED','SUSPENDED'];
 export const supplierReviewMessage=(error:unknown):string=>{
@@ -146,12 +147,14 @@ export function SupplierPanel({currentAdminId}:{currentAdminId:string}){
  const self=detail?.owners.some(owner=>owner.userId===currentAdminId) ?? false;
  async function submitReview(event:FormEvent<HTMLFormElement>){
   event.preventDefault();if(!detail||!review||busy||review.reason.trim().length<8)return;
+  const publicFeedback=detail.reviewPolicy?.supplierFeedback===true&&review.type==='supplier'&&review.decision==='REJECTED';
+  if(publicFeedback&&(review.supplierFeedback??'').trim().length<8)return;
   setBusy(true);setError('');setInfo('');setLastRequestId('');
   try{
    const base='/api/v2/admin/suppliers/'+encodeURIComponent(detail.id);
    const path=review.type==='document'
     ?base+'/documents/'+encodeURIComponent(review.documentId||'')+'/review':base+'/review';
-   await api.write('POST',path,{decision:review.decision,reason:review.reason.trim()});
+   await api.write('POST',path,{decision:review.decision,reason:review.reason.trim(),...(publicFeedback?{supplierFeedback:review.supplierFeedback!.trim()}:{})});
    setReview(null);
    setInfo(stagingTestApproval&&review.type==='supplier'&&review.decision==='APPROVED'
     ?'Test approval saved on staging without document verification. This supplier is NOT KYC-verified. The exception is recorded in the audit log.'
@@ -237,6 +240,7 @@ export function SupplierPanel({currentAdminId}:{currentAdminId:string}){
       </div>
      </div>
     </div>
+    {detail.applicantCorrectionNote&&<div className="mt-6 rounded-xl border border-slate-200 p-4 text-sm"><h4 className="font-bold">Applicant correction note</h4><p className="mt-2 whitespace-pre-wrap">{detail.applicantCorrectionNote}</p></div>}
     <h4 className="mt-7 text-sm font-extrabold uppercase tracking-wide text-slate-700">Business details</h4>
     <dl className="mt-4 grid gap-3 rounded-2xl border border-slate-100 bg-slate-50/70 p-5 text-sm sm:grid-cols-2">
      <div><dt className="text-slate-500">Approval</dt><dd className="font-bold">{detail.approval}</dd></div>
@@ -290,7 +294,8 @@ export function SupplierPanel({currentAdminId}:{currentAdminId:string}){
      <p className="mt-2 text-sm text-slate-600">{review.type==='supplier'&&review.decision==='APPROVED'&&stagingTestApproval?'Staging testing mode: your approval will bypass document checks and be flagged as unverified in the audit log.':'This action will be recorded in the audit log. Verify the business evidence before confirming.'}</p>
      <label htmlFor="review-reason" className="mt-4 block text-sm font-semibold">Mandatory audit reason (8–400 characters)</label>
      <textarea id="review-reason" value={review.reason} onChange={e=>setReview({...review,reason:e.target.value})} rows={3} maxLength={400} minLength={8} required placeholder="Explain the evidence reviewed and the reason for this decision…" className="v21-input mt-2 min-h-[110px] w-full resize-y p-3 text-sm"/>
-     <div className="mt-4 flex flex-wrap gap-3"><button type="submit" disabled={busy||review.reason.trim().length<8||(review.type==='supplier'&&review.decision==='APPROVED'&&!approvalReady)} className="v21-primary-button disabled:opacity-50">{busy?'Saving review…':'Confirm reviewed decision'}</button>
+     {detail.reviewPolicy?.supplierFeedback===true&&review.type==='supplier'&&review.decision==='REJECTED'&&<><label htmlFor="supplier-feedback" className="mt-4 block text-sm font-semibold">Feedback visible to supplier (8–400 characters)</label><textarea id="supplier-feedback" value={review.supplierFeedback??''} onChange={e=>setReview({...review,supplierFeedback:e.target.value})} minLength={8} maxLength={400} required rows={3} placeholder="Explain what the applicant must correct; do not include private notes." className="v21-input mt-2 w-full p-3 text-sm"/></>}
+     <div className="mt-4 flex flex-wrap gap-3"><button type="submit" disabled={busy||review.reason.trim().length<8||(detail.reviewPolicy?.supplierFeedback===true&&review.type==='supplier'&&review.decision==='REJECTED'&&(review.supplierFeedback??'').trim().length<8)||(review.type==='supplier'&&review.decision==='APPROVED'&&!approvalReady)} className="v21-primary-button disabled:opacity-50">{busy?'Saving review…':'Confirm reviewed decision'}</button>
       <button type="button" onClick={()=>setReview(null)} className="v21-outline-button">Cancel</button></div>
     </form>}
    </>}
