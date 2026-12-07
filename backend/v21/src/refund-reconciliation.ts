@@ -13,9 +13,11 @@ import {uuid,input,refundSelect,refundDTO,lockParent,independent,
 export async function reconcileRefund(db:PrismaClient,userId:string,
  refundId:string,body:unknown,gateway:PaymentGateway|undefined){
  uuid(refundId);
- const b=input(body,['providerRefundId']);
+ const b=input(body,['providerRefundId','reviewNote']);
  if(typeof b.providerRefundId!=='string'||!/^rfnd_[A-Za-z0-9]{8,60}$/.test(b.providerRefundId))
   throw new ApiError(400,'INVALID_PROVIDER_REFUND_ID','Valid Razorpay refund ID required.');
+ const note=b.reviewNote;
+ if(note!==undefined&&(typeof note!=='string'||note.trim().length<12||note.trim().length>500||/[\x00-\x1f\x7f]/.test(note)))throw new ApiError(400,'INVALID_REVIEW_NOTE','Enter a review note of 12–500 characters.');
  await requireAdminPermission(db,userId,'FINANCE_MANAGE');
  if(!gateway?.lookupRefund)
   throw new ApiError(503,'REFUND_PROVIDER_LOOKUP_REQUIRED','Configured read-only Razorpay refund lookup is mandatory.');
@@ -59,6 +61,7 @@ export async function reconcileRefund(db:PrismaClient,userId:string,
   }
   if(!['APPROVED','PROCESSING','MANUAL_REVIEW'].includes(state.status))
    throw new ApiError(409,'REFUND_NOT_APPROVED','Invalid refund reconciliation transition.');
+  if(state.status==='MANUAL_REVIEW'&&typeof note!=='string')throw new ApiError(400,'REFUND_REVIEW_NOTE_REQUIRED','Record the provider investigation before rechecking this refund.');
   const next=provider.status==='processed'?'SUCCEEDED':
    provider.status==='pending'?'PROCESSING':'MANUAL_REVIEW';
   if(next==='SUCCEEDED')await postRefundMemo(tx,refundId,proof.supplierId,
@@ -72,7 +75,7 @@ export async function reconcileRefund(db:PrismaClient,userId:string,
    'RAZORPAY_REFUND_PENDING':'RAZORPAY_REFUND_MANUAL_REVIEW',{
    providerRefundId:provider.id,providerStatus:provider.status,
    amountPaise:provider.amount.toString(),customerBankCreditVerified:false,
-   refundCreatedByBuildto:false});
+   refundCreatedByBuildto:false,...(state.status==='MANUAL_REVIEW'?{reviewNote:(note as string).trim(),previousStatus:state.status}:{})});
   return {refund:refundDTO(saved),replayed:false,providerStatus:provider.status};
  });
 }
