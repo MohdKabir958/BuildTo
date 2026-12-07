@@ -157,3 +157,35 @@ test('S03: only applicant sees document review feedback without private media se
  assert(!JSON.stringify(detail.body).includes(media.id),'Media asset ID must stay private');
  assert.equal((await auth(api,'get','/api/v2/me/supplier-applications/'+id,'stranger')).status,404);
 });
+
+test('S02: rejection feedback is separate from audit and only the owner can resubmit',async()=>{
+ const applicant=await user('retry-applicant'),stranger=await user('retry-stranger'),reviewer=await user('retry-reviewer');
+ await db.adminMembership.create({data:{userId:reviewer.id,role:'OPERATIONS',active:true}});
+ const api=request(app({applicant:applicant.clerkUserId,stranger:stranger.clerkUserId,reviewer:reviewer.clerkUserId}));
+ const submitted=await auth(api,'post','/api/v2/supplier-applications','applicant',apply(applicant));
+ assert.equal(submitted.status,201,JSON.stringify(submitted.body));
+ const id=submitted.body.data.id,path='/api/v2/me/supplier-applications/'+id;
+ const correction={correctionNote:'Corrected the registration evidence'};
+ assert.equal((await auth(api,'post',path,'applicant',correction)).status,409);
+ const rejected=await auth(api,'post','/api/v2/admin/suppliers/'+id+'/review','reviewer',
+  {decision:'REJECTED',reason:'Private internal reviewer note',supplierFeedback:'Upload a readable registration certificate'});
+ assert.equal(rejected.status,200,JSON.stringify(rejected.body));
+ const detail=await auth(api,'get',path,'applicant');
+ assert.equal(detail.body.data.supplierFeedback,'Upload a readable registration certificate');
+ assert.equal(detail.body.data.canResubmit,true);
+ assert(!JSON.stringify(detail.body).includes('Private internal reviewer note'));
+ assert.equal((await auth(api,'get',path,'stranger')).status,404);
+ assert.equal((await auth(api,'post',path,'stranger',correction)).status,404);
+ assert.equal((await auth(api,'post',path,'applicant',{correctionNote:'x'})).status,400);
+ const result=await auth(api,'post',path,'applicant',correction);
+ assert.equal(result.status,200,JSON.stringify(result.body));
+ assert.equal(result.body.data.id,id);
+ assert.equal(result.body.data.approval,'PENDING');
+ assert.equal((await auth(api,'post',path,'applicant',correction)).status,409);
+ assert.equal((await auth(api,'get','/api/v2/suppliers/'+id+'/access','applicant')).status,404);
+ const updated=await auth(api,'get',path,'applicant');
+ assert.equal(updated.body.data.canResubmit,false);
+ assert.equal(updated.body.data.supplierFeedback,null);
+ const admin=await auth(api,'get','/api/v2/admin/suppliers/'+id,'reviewer');
+ assert.equal(admin.body.data.applicantCorrectionNote,correction.correctionNote);
+});
