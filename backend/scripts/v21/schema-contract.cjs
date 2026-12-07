@@ -382,11 +382,11 @@ const PRE_V11={
 };
 
 const LATEST={...PRE_V11,
- tables:PRE_V11.tables.concat(V11_CATALOG.tables),
- columns:PRE_V11.columns.concat(V11_CATALOG.columns,['ReturnRequest.claimKind','ReturnItem.receivedQuantity','ReturnItem.receiptCondition']),
- constraints:PRE_V11.constraints.concat(V11_CATALOG.constraints,['ReturnItem_receipt_quantity_check']),
- indexes:PRE_V11.indexes.concat(V11_CATALOG.indexes),
- triggers:PRE_V11.triggers.concat(V11_CATALOG.triggers)
+ tables:PRE_V11.tables.concat(V11_CATALOG.tables,['RefundProviderReference']),
+ columns:PRE_V11.columns.concat(V11_CATALOG.columns,['ReturnRequest.claimKind','ReturnItem.receivedQuantity','ReturnItem.receiptCondition','RefundProviderReference.providerRef','RefundProviderReference.refundId','RefundProviderReference.supersedesRef','RefundProviderReference.reviewerId','RefundProviderReference.reviewNote','RefundProviderReference.createdAt']),
+ constraints:PRE_V11.constraints.concat(V11_CATALOG.constraints,['ReturnItem_receipt_quantity_check','RefundProviderReference_pkey','RefundProviderReference_refundId_fkey','RefundProviderReference_supersedesRef_fkey','RefundProviderReference_evidence_check']),
+ indexes:PRE_V11.indexes.concat(V11_CATALOG.indexes,['RefundProviderReference_refundId_idx','RefundProviderReference_supersedesRef_key']),
+ triggers:PRE_V11.triggers.concat(V11_CATALOG.triggers,['buildto_refund_reference_immutable','buildto_refund_reference_register'])
 };
 
 async function verifyExistingSchema(prisma,{baselineOnly=false}={}) {
