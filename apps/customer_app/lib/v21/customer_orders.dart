@@ -385,7 +385,24 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                                         fontSize: 12,
                                       ),
                                     ),
-                                    TextButton(onPressed: () => showDialog<void>(context: context, builder: (c) => AlertDialog(title: Text(field(i, 'name')), content: SingleChildScrollView(child: ReturnTerms(policy: object(i['returnPolicySnapshot']), saved: true)), actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Close'))])), child: const Text('Return terms')),
+                                    TextButton(
+                                        onPressed: () => showDialog<void>(
+                                            context: context,
+                                            builder: (c) => AlertDialog(
+                                                    title: Text(field(i, 'name')),
+                                                    content: SingleChildScrollView(
+                                                        child: ReturnTerms(
+                                                            policy: object(i[
+                                                                'returnPolicySnapshot']),
+                                                            saved: true)),
+                                                    actions: [
+                                                      TextButton(
+                                                          onPressed: () =>
+                                                              Navigator.pop(c),
+                                                          child: const Text(
+                                                              'Close'))
+                                                    ])),
+                                        child: const Text('Return terms')),
                                   ],
                                 ),
                               ),
@@ -897,7 +914,8 @@ class _ReturnEditorState extends State<ReturnEditor> {
                   }),
                 ),
                 if (selected.contains(i['id']))
-                  ReturnTerms(policy: object(i['returnPolicySnapshot']), saved: true),
+                  ReturnTerms(
+                      policy: object(i['returnPolicySnapshot']), saved: true),
                 if (selected.contains(i['id']))
                   TextField(
                     controller: quantities[i['id']],

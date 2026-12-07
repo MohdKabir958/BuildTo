@@ -1238,9 +1238,12 @@ class _CatalogPageState extends State<CatalogPage> {
           if (products.isEmpty)
             ActionButton(
               'Suggest a product',
-              () async => push(context, SuggestProductPage(
-                search: widget.search ?? '', categoryId: widget.category,
-              )),
+              () async => push(
+                  context,
+                  SuggestProductPage(
+                    search: widget.search ?? '',
+                    categoryId: widget.category,
+                  )),
             ),
           if (page['nextCursor'] != null)
             Padding(
