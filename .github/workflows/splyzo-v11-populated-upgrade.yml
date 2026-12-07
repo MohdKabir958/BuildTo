@@ -1,0 +1,85 @@
+name: Splyzo V1.1 populated upgrade rehearsal
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  populated-upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: buildto_v21_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d buildto_v21_test"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/buildto_v21_test
+      PGPASSWORD: postgres
+      NODE_ENV: test
+      BUILDTO_V21_ENV: local
+      BUILDTO_V21_BASELINE_CONFIRM: ci-test
+      BUILDTO_V21_DELIVERY_OTP_HMAC_SECRET: ci-only-hmac-secret-0123456789abcdefghijklmnop
+    steps:
+      - name: Exact PR candidate
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Exact previously deployed seven-migration source
+        uses: actions/checkout@v4
+        with:
+          ref: d740de3ced2a33f211769cc43805c6b9db93f697
+          path: baseline
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Create populated legacy test database using old real HTTP tests
+        working-directory: baseline/backend
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = d740de3ced2a33f211769cc43805c6b9db93f697
+          test "$DATABASE_URL" = postgresql://postgres:postgres@127.0.0.1:5432/buildto_v21_test
+          npm ci
+          npm run db:v21:deploy-empty
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../architecture/buildto-schema-v2.1/sql/reference-seed.sql
+          npm run build:v21
+          node --test --test-concurrency=1 v21/test/catalog.test.cjs v21/test/refunds.test.cjs
+      - name: Snapshot existing business identities and immutable values
+        run: |
+          set -euo pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -At -f backend/v21/scripts/upgrade-snapshot.sql > /tmp/upgrade-before
+          test -s /tmp/upgrade-before
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'SELECT count(*) AS existing_orders FROM "PurchaseOrder"; SELECT count(*) AS existing_products FROM "Product"; SELECT count(*) AS existing_images FROM "CatalogImage"; SELECT count(*) AS existing_returns FROM "ReturnRequest"; SELECT count(*) AS existing_refunds FROM "RefundRequest";'
+      - name: Apply pending reviewed migrations via official Prisma deploy
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          npm ci
+          npm run db:v21:parity
+          npm run db:v21:validate
+          npm run db:v21:deploy
+          npm run build:v21
+          npm run db:v21:verify
+      - name: Verify retained records, no invented legacy receipt, immutable reference mapping and checksums
+        run: |
+          set -euo pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -At -f backend/v21/scripts/upgrade-snapshot.sql > /tmp/upgrade-after
+          cmp /tmp/upgrade-before /tmp/upgrade-after
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/v21/scripts/upgrade-verify.sql
+          cd backend
+          node <<'NODE'
+          const {PrismaClient}=require('./generated/buildto-v21');
+          const {assertV21ReleaseIntegrity}=require('./v21/dist/release-integrity.js');
+          const db=new PrismaClient();
+          (async()=>{await assertV21ReleaseIntegrity(db);console.log('PASS: exact candidate migration ledger and release integrity');})()
+          .catch(e=>{console.error(e.message);process.exitCode=1;}).finally(()=>db.$disconnect());
+          NODE
