@@ -212,7 +212,16 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
                 onPressed: () => unawaited(refresh()),
                 icon: const Icon(Icons.refresh_rounded)),
           ]),
-          const SizedBox(height: 16),
+          const SizedBox(height: 8),
+          TextField(
+              key: const Key('catalog-sku-search'),
+              controller: search,
+              decoration: const InputDecoration(
+                  prefixIcon: Icon(Icons.search_rounded),
+                  labelText: 'Search your products',
+                  hintText: 'e.g. cement, steel, sand'),
+              onChanged: (_) => setState(() {})),
+          const SizedBox(height: 12),
           if (widget.canWrite) ...[
             BuildToPrimaryButton(
               key: const Key('catalog-create'),
@@ -227,40 +236,15 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
             style: Theme.of(context).textTheme.titleMedium,
           ),
           const SizedBox(height: 8),
-          Row(children: [
-            Expanded(
-                child: _CatalogCount(
-                    'Approved',
-                    count(CatalogListingStatus.approved),
-                    bounded,
-                    Icons.verified_outlined,
-                    BuildToPalette.success)),
-            const SizedBox(width: 8),
-            Expanded(
-                child: _CatalogCount(
-                    'In review',
-                    count(CatalogListingStatus.pending),
-                    bounded,
-                    Icons.hourglass_top_rounded,
-                    BuildToPalette.blue)),
-            const SizedBox(width: 8),
-            Expanded(
-                child: _CatalogCount(
-                    'Drafts',
-                    count(CatalogListingStatus.draft),
-                    bounded,
-                    Icons.edit_note_rounded,
-                    BuildToPalette.orange)),
-          ]),
-          const SizedBox(height: 19),
-          TextField(
-              key: const Key('catalog-sku-search'),
-              controller: search,
-              decoration: const InputDecoration(
-                  prefixIcon: Icon(Icons.search_rounded),
-                  labelText: 'Search your products',
-                  hintText: 'e.g. cement, steel, sand'),
-              onChanged: (_) => setState(() {})),
+          Wrap(
+            spacing: 12,
+            runSpacing: 4,
+            children: [
+              Text('${count(CatalogListingStatus.approved)}${bounded ? '+' : ''} approved'),
+              Text('${count(CatalogListingStatus.pending)}${bounded ? '+' : ''} in review'),
+              Text('${count(CatalogListingStatus.draft)}${bounded ? '+' : ''} drafts'),
+            ],
+          ),
           const SizedBox(height: 10),
           SizedBox(
               height: 44,
@@ -345,28 +329,4 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
       ),
     );
   }
-}
-
-class _CatalogCount extends StatelessWidget {
-  const _CatalogCount(
-      this.label, this.value, this.bounded, this.icon, this.accent);
-  final String label;
-  final int value;
-  final bool bounded;
-  final IconData icon;
-  final Color accent;
-  @override
-  Widget build(BuildContext context) => BuildToCard(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 12),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Icon(icon, color: accent, size: 22),
-          const SizedBox(height: 10),
-          Text(bounded ? '$value+' : '$value',
-              style: Theme.of(context).textTheme.headlineSmall),
-          Text(label,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.bodySmall),
-        ]),
-      );
 }

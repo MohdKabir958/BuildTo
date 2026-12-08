@@ -301,7 +301,7 @@ class _SupplierAccessView extends StatelessWidget {
         displayName: controller.account?.displayName,
         onSwitchSupplier: controller.showSupplierChooser,
         onSignOut: controller.signOut,
-        onRefresh: controller.refresh,
+        onRefresh: controller.revalidateOnResume,
         onOpenApplications: openApplications,
         canSwitchSupplier: (controller.account?.suppliers.length ?? 0) > 1,
       );

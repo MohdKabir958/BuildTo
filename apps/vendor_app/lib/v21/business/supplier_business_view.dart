@@ -98,7 +98,7 @@ class _SupplierBusinessViewState extends State<SupplierBusinessView> {
             context,
             icon: Icons.request_quote_outlined,
             title: 'RFQs & quotes',
-            subtitle: 'Customer requests and price quotations',
+            subtitle: 'Send prices to customers who ask for a quote',
             onTap: () => setState(() => section = 1),
           ),
           _task(
@@ -131,7 +131,7 @@ class _SupplierBusinessViewState extends State<SupplierBusinessView> {
               context,
               icon: Icons.logout,
               title: 'Sign out',
-              subtitle: 'Close your secure account session',
+              subtitle: 'Sign out of this account',
               onTap: () async {
                 final confirmed = await showDialog<bool>(
                   context: context,

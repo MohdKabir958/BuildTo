@@ -126,6 +126,10 @@ void main() {
         const Size(393, 852));
     await controller.authenticate();
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Stock'));
+    await tester.pumpAndSettle();
+    final shell = tester.state(find.byType(BuildToSupplierShell));
+    expect(tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex, 3);
     final context = tester.element(find.byType(BuildToSupplierShell));
     unawaited(showModalBottomSheet<void>(
       context: context,
@@ -141,6 +145,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(checks, initialChecks);
     expect(find.text('Cement 50 kg'), findsOneWidget);
+    expect(tester.state(find.byType(BuildToSupplierShell)), same(shell));
 
     pending = Completer<http.Response?>();
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
@@ -169,6 +174,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(controller.resumeBlocked, isFalse);
     expect(find.text('Cement 50 kg'), findsOneWidget);
+    expect(tester.state(find.byType(BuildToSupplierShell)), same(shell));
+    expect(tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex, 3);
 
     pending = Completer<http.Response?>();
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);

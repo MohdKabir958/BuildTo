@@ -143,7 +143,7 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
                               style: Theme.of(context).textTheme.titleMedium,
                             ),
                             Text(
-                              'Supplier • ${widget.verifiedSupplier!.supplierId.substring(widget.verifiedSupplier!.supplierId.length - 8)} · ${widget.verifiedSupplier!.role.name.toUpperCase()}',
+                              'Supplier account',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: Theme.of(context).textTheme.bodySmall,

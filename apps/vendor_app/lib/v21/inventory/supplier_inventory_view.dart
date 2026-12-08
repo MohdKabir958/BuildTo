@@ -115,7 +115,7 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
 
   String listingLabel(String id) {
     for (final row in listings) {
-      if (row.id == id) return row.sku;
+      if (row.id == id) return row.productName ?? row.sku;
     }
     return 'Unknown listing';
   }
@@ -318,7 +318,7 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
   Future<void> stockAction({required bool transfer}) async {
     final active = warehouses.where((w) => w.active).toList();
     if (!widget.canWrite || active.isEmpty || listings.isEmpty) return;
-    String? listingId = listings.first.id;
+    String? listingId;
     String? fromId = active.first.id;
     String? toId = active.length > 1 ? active[1].id : null;
     String kind = 'RECEIPT';
@@ -347,24 +347,28 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    transfer ? 'Transfer material' : 'Record stock movement',
+                    transfer ? 'Move stock' : 'Update stock',
                     style: Theme.of(sheet).textTheme.headlineSmall,
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    'Only server-confirmed inventory changes are recorded.',
+                    'Choose a product and enter the quantity to change.',
                   ),
                   const SizedBox(height: 16),
                   DropdownButtonFormField<String>(
                     initialValue: listingId,
                     isExpanded: true,
                     decoration: const InputDecoration(
-                      labelText: 'Material SKU',
+                      labelText: 'Product',
                     ),
                     items: listings
                         .map(
                           (l) =>
-                              DropdownMenuItem(value: l.id, child: Text(l.sku)),
+                              DropdownMenuItem(
+                            value: l.id,
+                            child: Text('${l.productName ?? l.sku} · ${l.unitCode}',
+                                overflow: TextOverflow.ellipsis),
+                          ),
                         )
                         .toList(),
                     onChanged: busy ? null : (v) => change(() => listingId = v),
@@ -409,20 +413,20 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
                     DropdownButtonFormField<String>(
                       initialValue: kind,
                       decoration: const InputDecoration(
-                        labelText: 'Movement type',
+                        labelText: 'What do you want to do?',
                       ),
                       items: const [
                         DropdownMenuItem(
                           value: 'RECEIPT',
-                          child: Text('Receipt • add stock'),
+                          child: Text('Add stock'),
                         ),
                         DropdownMenuItem(
                           value: 'DAMAGE',
-                          child: Text('Damage • remove stock'),
+                          child: Text('Remove damaged stock'),
                         ),
                         DropdownMenuItem(
                           value: 'ADJUSTMENT',
-                          child: Text('Adjustment • signed quantity'),
+                          child: Text('Correct stock quantity'),
                         ),
                       ],
                       onChanged: busy
@@ -437,8 +441,11 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
                       decimal: true,
                       signed: true,
                     ),
-                    decoration: const InputDecoration(
-                      labelText: 'Exact quantity (up to 3 decimals)',
+                    decoration: InputDecoration(
+                      labelText: 'Quantity',
+                      helperText: kind == 'ADJUSTMENT' && !transfer
+                          ? 'Use a minus sign to reduce stock.'
+                          : 'Up to 3 decimal places.',
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -446,7 +453,8 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
                     controller: reason,
                     maxLength: 300,
                     decoration: const InputDecoration(
-                      labelText: 'Audit reason',
+                      labelText: 'Reason for change',
+                      hintText: 'e.g. new delivery from wholesaler',
                     ),
                   ),
                   if (notice != null)
@@ -457,9 +465,9 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
                   const SizedBox(height: 12),
                   BuildToPrimaryButton(
                     label:
-                        transfer ? 'Confirm stock transfer' : 'Record movement',
+                        transfer ? 'Move stock' : 'Save stock entry',
                     busy: busy,
-                    onPressed: () async {
+                    onPressed: listingId == null ? null : () async {
                       change(() {
                         busy = true;
                         notice = null;
@@ -504,13 +512,13 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
                               SupplierV21Exception(
                                 problem: SupplierV21Problem.conflict,
                               ) =>
-                                'Stock changed. Close and refresh before retrying.',
+                                'Stock changed. Close this form and refresh before trying again.',
                               SupplierV21Exception(
                                 problem: SupplierV21Problem.network,
                               ) =>
-                                'Outcome uncertain. Close and refresh; do not repeat this operation blindly.',
+                                'Not sure if stock was saved. Close and refresh before trying again.',
                               FormatException() =>
-                                'Check quantity, warehouse selection and reason.',
+                                'Check the quantity, warehouse and reason.',
                               _ =>
                                 'Could not confirm stock change. Refresh before trying again.',
                             };
@@ -752,8 +760,8 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
                     spacing: 14,
                     runSpacing: 6,
                     children: [
-                      Text('On hand: ${b.onHandQty}'),
-                      Text('Reserved: ${b.reservedQty}'),
+                      Text('Total: ${b.onHandQty}'),
+                      Text('Held for orders: ${b.reservedQty}'),
                       Text(
                         'Available: ${b.availableQty}',
                         style: const TextStyle(
