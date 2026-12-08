@@ -5,6 +5,7 @@ import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {SupportAdminPanel} from './SupportAdminPanel';
 import {V21ApiProvider} from '../../lib/ApiProvider';
 import type {V21ApiClient} from '../../lib/apiClient';
+import {V21ApiError} from '../../lib/apiClient';
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
 const caseId='11111111-1111-4111-a111-111111111111';
 const returnId='22222222-2222-4222-a222-222222222222';
@@ -120,5 +121,88 @@ describe('A11 customer care',()=>{
   fireEvent.click(screen.getByRole('button',{name:'Publish review'}));
   fireEvent.click(screen.getByRole('button',{name:'Confirm'}));
   await waitFor(()=>expect(api.write).toHaveBeenCalledWith('POST','/api/v2/admin/reviews/'+reviewId+'/moderate',{decision:'PUBLISH'}));
+ });
+});
+
+describe('authorized replacement cancellation',()=>{
+ const replacementId='44444444-4444-4444-a444-444444444444';
+ const warehouseId='55555555-5555-4555-a555-555555555555';
+ const itemId='66666666-6666-4666-a666-666666666666';
+ const note='Replacement transport cannot proceed today.';
+ const custody='Verified physical stock at the original warehouse.';
+ const base='/api/v2/admin/support/cases/'+caseId;
+ function replacementSetup(mode:'success'|'stale'|'legacy'|'denied'|'uncertain'='success'){
+  let state='PACKED';let attempts=0;
+  const replacement=()=>({id:replacementId,shipmentNumber:'SH-REPLACEMENT',status:state,warehouseId,warehouseName:'Hyderabad yard',canCancel:state==='PACKED'&&mode!=='denied',
+   items:[{orderItemId:itemId,sku:'CEMENT-50',name:'Cement bag',unitCode:'BAG',quantity:'2',minSellableQty:'0',maxSellableQty:state==='PACKED'?'2':'0',...(state==='CANCELLED'?{sellableQty:'1.5',segregatedQty:'0.5'}:{})}]});
+  const get=vi.fn(async(path:string)=>{
+   if(path===base)return {data:{...entry,messages:[],shipmentReview:{shipmentId:returnId,warehouseId,disposition:'REPLACE',replacementShipmentId:replacementId,items:[{orderItemId:itemId,quantity:'2'}],...(mode==='legacy'?{}:{replacement:replacement()})}},requestId:'detail'};
+   if(path.endsWith('/support/cases?page=true'))return {data:{items:[entry],nextCursor:null},requestId:'case'};
+   return {data:[],requestId:'other'};
+  });
+  const write=vi.fn(async(_method:string,_path:string,_body?:unknown)=>{
+   attempts++;
+   if(mode==='stale'){state='DISPATCHED';throw new V21ApiError(409,'SHIPMENT_ALREADY_DISPATCHED','Shipment dispatched');}
+   if(mode==='uncertain'&&attempts===1)throw new V21ApiError(0,'NETWORK','Connection lost');
+   state='CANCELLED';return {data:{},requestId:'written'};
+  });
+  render(<V21ApiProvider client={{get,write} as unknown as V21ApiClient}><SupportAdminPanel/></V21ApiProvider>);
+  return {get,write};
+ }
+ async function open(){
+  fireEvent.click(await screen.findByRole('button',{name:'Open conversation'}));
+  await screen.findByText('Shipment disposition: REPLACE');
+ }
+ async function fill(){
+  fireEvent.click(await screen.findByRole('button',{name:'Cancel replacement',exact:true}));
+  fireEvent.change(screen.getByLabelText(/Verified sellable quantity/),{target:{value:'1.5'}});
+  fireEvent.change(screen.getByLabelText('Custody verification (internal)'),{target:{value:custody}});
+  fireEvent.change(screen.getByLabelText('Cancellation reason (internal)'),{target:{value:note}});
+  fireEvent.click(screen.getByLabelText(/I confirm the exact quantities/));
+ }
+ it('requires explicit bounded quantities and confirmation, saves and reloads actual cancelled state',async()=>{
+  const api=replacementSetup();await open();
+  expect(screen.getByText('Shipment number: SH-REPLACEMENT')).toBeTruthy();
+  expect(screen.getByText('Warehouse: Hyderabad yard')).toBeTruthy();
+  expect(screen.getByText('Replacement quantity: 2 BAG')).toBeTruthy();
+  await fill();
+  const quantity=screen.getByLabelText(/Verified sellable quantity/);
+  const confirm=screen.getByRole('button',{name:'Confirm replacement cancellation'}) as HTMLButtonElement;
+  for(const invalid of ['', '-1','2.001','1.0001','1e0']){
+   fireEvent.change(quantity,{target:{value:invalid}});expect(confirm.disabled).toBe(true);
+  }
+  fireEvent.change(quantity,{target:{value:'1.5'}});
+  fireEvent.click(screen.getByLabelText(/I confirm the exact quantities/));expect(confirm.disabled).toBe(true);
+  fireEvent.click(screen.getByLabelText(/I confirm the exact quantities/));expect(confirm.disabled).toBe(false);
+  fireEvent.click(confirm);
+  await screen.findByText('Current status: CANCELLED');
+  expect(api.write.mock.calls).toEqual([['POST',base+'/replacements/'+replacementId+'/cancel',{warehouseId,lines:[{orderItemId:itemId,sellableQty:'1.5'}],note,custody}]]);
+  expect(screen.queryByRole('button',{name:'Cancel replacement',exact:true})).toBeNull();
+  expect(screen.getByText('Shipment disposition: REPLACE')).toBeTruthy();
+  expect(screen.getByText('Verified sellable: 1.5 BAG · Segregated: 0.5 BAG')).toBeTruthy();
+ });
+ it('refreshes stale dispatched state and removes action without resubmitting',async()=>{
+  const api=replacementSetup('stale');await open();await fill();
+  fireEvent.click(screen.getByRole('button',{name:'Confirm replacement cancellation'}));
+  await screen.findByText('Current status: DISPATCHED');
+  expect(screen.queryByRole('dialog',{name:'Confirm replacement cancellation'})).toBeNull();
+  expect(screen.queryByRole('button',{name:'Cancel replacement',exact:true})).toBeNull();
+  expect(api.write.mock.calls).toHaveLength(1);
+ });
+ it('keeps an uncertain decision locked and retries the exact payload',async()=>{
+  const api=replacementSetup('uncertain');await open();await fill();
+  fireEvent.click(screen.getByRole('button',{name:'Confirm replacement cancellation'}));
+  const retry=await screen.findByRole('button',{name:'Retry exact cancellation'});
+  await waitFor(()=>expect((retry as HTMLButtonElement).disabled).toBe(false));
+  expect((screen.getByLabelText('Cancellation reason (internal)') as HTMLTextAreaElement).closest('fieldset')?.disabled).toBe(true);
+  fireEvent.click(retry);
+  await screen.findByText('Current status: CANCELLED');
+  expect(api.write.mock.calls).toHaveLength(2);
+  expect(api.write.mock.calls[1]).toEqual(api.write.mock.calls[0]);
+ });
+ for(const mode of ['legacy','denied'] as const)it('does not offer cancellation for '+mode+' responses',async()=>{
+  const api=replacementSetup(mode);await open();
+  expect(screen.queryByRole('button',{name:'Cancel replacement',exact:true})).toBeNull();
+  expect(api.write).not.toHaveBeenCalled();
  });
 });

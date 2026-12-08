@@ -5,12 +5,18 @@ import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
 type Case={id:string;publicNumber:string;orderId:string|null;subject:string;priority:string;status:string;createdAt:string;resolvedAt:string|null};
 type Message={id:string;authorId:string;body:string;internal:boolean;createdAt:string};
-type ShipmentReview={shipmentId:string;warehouseId:string|null;disposition:'PENDING'|'REPLACE'|'LEAVE_UNDELIVERED';replacementShipmentId?:string|null;note?:string;custody?:string;items:{orderItemId:string;quantity:string}[]};
+type ReplacementLine={orderItemId:string;sku:string;name:string;unitCode:string;quantity:string;minSellableQty:string;maxSellableQty:string;sellableQty?:string;segregatedQty?:string};
+type Replacement={id:string;shipmentNumber:string;status:string;warehouseId:string;warehouseName:string|null;canCancel:boolean;items:ReplacementLine[]};
+type ShipmentReview={shipmentId:string;warehouseId:string|null;disposition:'PENDING'|'REPLACE'|'LEAVE_UNDELIVERED';replacementShipmentId?:string|null;replacement?:Replacement|null;note?:string;custody?:string;items:{orderItemId:string;quantity:string}[]};
 type CaseDetail=Case&{messages:Message[];shipmentReview?:ShipmentReview|null};
 type Return={id:string;supplierOrderId:string;reason:string;status:string;financialStatus:string;resolutionNote:string|null;items:{orderItemId:string;quantity:string;receivedQuantity?:string|null;receiptCondition?:string|null}[];createdAt:string};
 type Review={id:string;supplierId:string;supplierOrderId:string;rating:number;comment:string|null;status:string;createdAt:string};
 type Tab='cases'|'returns'|'reviews';
 type Pending={kind:Tab|'shipment';id:string;decision:string;note:string;custody?:string};
+type Cancellation={caseId:string;replacement:Replacement;quantities:Record<string,string>;note:string;custody:string;confirmed:boolean;uncertain:boolean};
+const decimal=(v:string):bigint|null=>{if(!/^[0-9]{1,14}(?:\.[0-9]{1,3})?$/.test(v))return null;const [whole,fraction='']=v.split('.');return BigInt(whole)*1000n+BigInt(fraction.padEnd(3,'0'));};
+const canCancelReplacement=(r:Replacement|null|undefined):r is Replacement=>Boolean(r&&r.canCancel===true&&['PLANNED','PACKED'].includes(r.status)&&r.id&&r.warehouseId&&Array.isArray(r.items)&&r.items.length&&r.items.every(i=>typeof i.minSellableQty==='string'&&typeof i.maxSellableQty==='string'&&decimal(i.minSellableQty)!==null&&decimal(i.maxSellableQty)!==null));
+const validCancellation=(c:Cancellation)=>c.confirmed&&c.note.trim().length>=12&&c.custody.trim().length>=12&&c.replacement.items.every(i=>{const q=decimal(c.quantities[i.orderItemId]??''),min=decimal(i.minSellableQty),max=decimal(i.maxSellableQty);return q!==null&&min!==null&&max!==null&&q>=min&&q<=max;});
 const asDate=(s:string)=>new Date(s).toLocaleString();
 const show=(e:unknown)=>e instanceof V21ApiError?
  e.code==='REPLACEMENT_STOCK_UNAVAILABLE'?'Fresh eligible warehouse stock is insufficient or unavailable. Verify stock before authorizing replacement, or record the reviewed undelivered outcome.':e.status===403?'Support management permission is required.':e.status===409?'The item changed or cannot transition from its current state. Reload the queue.':e.message:
@@ -25,13 +31,14 @@ export function SupportAdminPanel(){
  const [detailId,setDetailId]=useState('');
  const selectedCase=useRef('');
  const saveLock=useRef(false);
- function selectCase(id:string){if(saveLock.current)return;selectedCase.current=id;setDetailId(id);setDetail(null);setResponseText('');setInternal(false);setPending(null);setError('');}
+ function selectCase(id:string){if(saveLock.current)return;selectedCase.current=id;setDetailId(id);setDetail(null);setResponseText('');setInternal(false);setPending(null);setCancellation(null);setError('');}
  const [detail,setDetail]=useState<CaseDetail|null>(null);
  const [loading,setLoading]=useState(true);
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
  const [notice,setNotice]=useState('');
  const [pending,setPending]=useState<Pending|null>(null);
+ const [cancellation,setCancellation]=useState<Cancellation|null>(null);
  const [responseText,setResponseText]=useState('');
  const [internal,setInternal]=useState(false);
  const [queueLoading,setQueueLoading]=useState<Record<Tab,boolean>>({cases:true,returns:true,reviews:true});
@@ -78,7 +85,7 @@ export function SupportAdminPanel(){
   try{
    const response=await api.get<CaseDetail>('/api/v2/admin/support/cases/'+encodeURIComponent(id),signal);
    if(!Array.isArray(response.data.messages))throw new Error('Invalid support detail');
-   if(!signal?.aborted&&selectedCase.current===id&&response.data.id===id)setDetail(response.data);
+   if(!signal?.aborted&&selectedCase.current===id&&response.data.id===id){setDetail(response.data);return response.data;}
   }catch(e){if(!signal?.aborted&&selectedCase.current===id){setDetail(null);setError(show(e));}}
  },[api]);
  useEffect(()=>{const c=new AbortController();void load(c.signal);return ()=>c.abort();},[load]);
@@ -97,6 +104,42 @@ export function SupportAdminPanel(){
    setNotice(success);
   }catch(e){setError(show(e));}
   finally{saveLock.current=false;setBusy(false);}
+ }
+ async function submitCancellation(e:FormEvent<HTMLFormElement>){
+  e.preventDefault();
+  const c=cancellation;
+  if(!c||!validCancellation(c)||saveLock.current||selectedCase.current!==c.caseId)return;
+  const current=detail?.shipmentReview?.replacement;
+  if(!c.uncertain&&(!canCancelReplacement(current)||current.id!==c.replacement.id))return;
+  saveLock.current=true;setBusy(true);setError('');setNotice('');
+  try{
+   await api.write('POST','/api/v2/admin/support/cases/'+encodeURIComponent(c.caseId)+'/replacements/'+encodeURIComponent(c.replacement.id)+'/cancel',
+    {warehouseId:c.replacement.warehouseId,lines:c.replacement.items.map(i=>({orderItemId:i.orderItemId,sellableQty:c.quantities[i.orderItemId]})),note:c.note.trim(),custody:c.custody.trim()});
+   setCancellation(null);
+   await load();await loadDetail(c.caseId);
+   setNotice('Replacement cancellation recorded. Review the current shipment status.');
+  }catch(e){
+   const uncertain=!(e instanceof V21ApiError)||e.status===0||e.status>=500||e.code==='INVALID_RESPONSE';
+   setCancellation(uncertain?{...c,uncertain:true}:null);
+   const refreshed=await loadDetail(c.caseId);
+   const replacement=refreshed?.shipmentReview?.replacement;
+   if(refreshed&&(!canCancelReplacement(replacement)||replacement.id!==c.replacement.id)){
+    setCancellation(null);
+    setNotice('Shipment state refreshed. Review the current status before taking further action.');
+   }else setError(uncertain?'Cancellation outcome uncertain. Retry the exact confirmed decision without changing quantities or notes, or refresh the conversation.':show(e));
+  }finally{saveLock.current=false;setBusy(false);}
+ }
+ async function refreshConversation(){
+  if(saveLock.current)return;
+  saveLock.current=true;setBusy(true);setError('');
+  try{
+   await load();
+   if(selectedCase.current){
+    const refreshed=await loadDetail(selectedCase.current);
+    const replacement=refreshed?.shipmentReview?.replacement;
+    if(refreshed&&(!canCancelReplacement(replacement)||replacement.id!==cancellation?.replacement.id))setCancellation(null);
+   }
+  }finally{saveLock.current=false;setBusy(false);}
  }
  function confirm(e:FormEvent<HTMLFormElement>){
   e.preventDefault();if(!pending)return;
@@ -125,9 +168,9 @@ export function SupportAdminPanel(){
  return <div className="space-y-5">
   <div className="v21-surface rounded-[24px] border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
    <div className="flex flex-wrap justify-between gap-3"><div className="flex items-center gap-3"><Headphones size={23} className="text-[#174C86]"/><div><h2 className="text-xl font-extrabold tracking-tight text-[#173251]">Customer care and trust</h2>
-    <p className="text-sm text-slate-500">Support cases, return decisions and independent supplier review moderation.</p></div></div><button disabled={loading||paging||busy} type="button" onClick={()=>void load()} className="rounded-lg border px-4 py-2 text-sm font-bold disabled:opacity-50"><RefreshCw size={16} className="mr-1 inline"/>Refresh</button></div>
+    <p className="text-sm text-slate-500">Support cases, return decisions and independent supplier review moderation.</p></div></div><button disabled={loading||paging||busy} type="button" onClick={()=>void refreshConversation()} className="rounded-lg border px-4 py-2 text-sm font-bold disabled:opacity-50"><RefreshCw size={16} className="mr-1 inline"/>Refresh</button></div>
    <div role="tablist" aria-label="Support queues" className="mt-5 flex flex-wrap gap-2">
-    {(['cases','returns','reviews'] as const).map(t=><button type="button" role="tab" key={t} aria-selected={tab===t} onClick={()=>{setTab(t);setPending(null);setError('');}} className={'rounded-lg px-4 py-2 text-sm font-bold '+(tab===t?'bg-[#174C86] text-white':'border')}>{t==='cases'?'Support cases':t==='returns'?'Return claims':'Supplier reviews'} ({t==='cases'?cases.length:t==='returns'?returns.length:reviews.length})</button>)}
+    {(['cases','returns','reviews'] as const).map(t=><button type="button" role="tab" key={t} aria-selected={tab===t} disabled={busy||Boolean(cancellation)} onClick={()=>{setTab(t);setPending(null);setError('');}} className={'rounded-lg px-4 py-2 text-sm font-bold '+(tab===t?'bg-[#174C86] text-white':'border')}>{t==='cases'?'Support cases':t==='returns'?'Return claims':'Supplier reviews'} ({t==='cases'?cases.length:t==='returns'?returns.length:reviews.length})</button>)}
    </div>
    {error&&<p role="alert" className="mt-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
    {notice&&<p role="status" className="mt-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</p>}
@@ -163,6 +206,22 @@ export function SupportAdminPanel(){
        <button type="button" disabled={busy} onClick={()=>setPending({kind:'shipment',id:detail.id,decision:'LEAVE_UNDELIVERED',note:'',custody:''})} className="rounded-lg border px-3 py-2 font-bold">Record reviewed undelivered outcome</button>
       </div>:<><p>{detail.shipmentReview.note}</p><p>Custody: {detail.shipmentReview.custody}</p>{detail.shipmentReview.replacementShipmentId&&<p className="break-all">Allocated replacement: {detail.shipmentReview.replacementShipmentId}</p>}</>}
      </section>}
+     {detail.shipmentReview?.replacement&&<section aria-label="Authorized replacement" className="mt-3 space-y-3 rounded-xl border p-4 text-sm">
+      <h4 className="font-bold">Authorized replacement shipment</h4>
+      <p>Shipment number: {detail.shipmentReview.replacement.shipmentNumber}</p>
+      <p>Warehouse: {detail.shipmentReview.replacement.warehouseName??'Name unavailable'}</p>
+      <p>Current status: {detail.shipmentReview.replacement.status.replace(/_/g,' ')}</p>
+      {detail.shipmentReview.replacement.items.map(i=><div key={i.orderItemId} className="rounded-lg bg-slate-50 p-3">
+       <p className="font-semibold break-words">{i.name} ({i.sku})</p><p>Replacement quantity: {i.quantity} {i.unitCode}</p>
+       {canCancelReplacement(detail.shipmentReview?.replacement)&&<p>Allowed sellable quantity: {i.minSellableQty} to {i.maxSellableQty} {i.unitCode}</p>}
+       {i.sellableQty!==undefined&&<p>Verified sellable: {i.sellableQty} {i.unitCode} · Segregated: {i.segregatedQty} {i.unitCode}</p>}
+      </div>)}
+      {canCancelReplacement(detail.shipmentReview.replacement)&&detail.shipmentReview.disposition==='REPLACE'&&detail.shipmentReview.replacementShipmentId===detail.shipmentReview.replacement.id&&<button type="button" disabled={busy||Boolean(cancellation)} className="rounded-lg border border-rose-300 px-3 py-2 font-bold text-rose-700 disabled:opacity-50" onClick={()=>{
+       const r=detail.shipmentReview?.replacement;
+       if(!canCancelReplacement(r))return;
+       setPending(null);setCancellation({caseId:detail.id,replacement:r,quantities:{},note:'',custody:'',confirmed:false,uncertain:false});
+      }}>Cancel replacement</button>}
+     </section>}
      <div className="mt-4 max-h-96 space-y-3 overflow-y-auto">{detail.messages.map(m=><article key={m.id} className={'rounded-xl border p-4 text-sm '+(m.internal?'border-amber-300 bg-amber-50':'border-slate-200 bg-slate-50')}>
      <p className="text-xs font-bold">{m.internal?'INTERNAL — not visible to customer':'Public conversation'} · {asDate(m.createdAt)}</p><p className="mt-2 whitespace-pre-wrap">{m.body}</p>
     </article>)}</div>
@@ -175,6 +234,23 @@ export function SupportAdminPanel(){
     </>}
    </>}
   </section>}
+  {cancellation&&<div role="dialog" aria-modal="true" aria-label="Confirm replacement cancellation" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
+   <form onSubmit={submitCancellation} className="max-h-[90vh] w-full max-w-lg space-y-3 overflow-y-auto rounded-xl bg-white p-6 shadow-xl">
+    <h3 className="font-extrabold">Cancel replacement {cancellation.replacement.shipmentNumber}</h3>
+    <p className="text-sm">Verify physical stock at {cancellation.replacement.warehouseName??'the recorded warehouse'}. Enter zero for stock not verified as sellable. Unverified stock remains segregated. This decision cannot be changed and does not issue a refund or authorize another replacement.</p>
+    {cancellation.uncertain&&<p role="alert" className="text-sm text-amber-800">Outcome uncertain. The original confirmed quantities and notes are locked for an exact retry.</p>}
+    {error&&<p role="alert" className="text-sm text-rose-700">{error}</p>}
+    <fieldset disabled={busy||cancellation.uncertain} className="space-y-3">
+     {cancellation.replacement.items.map(i=><label key={i.orderItemId} className="block text-sm font-semibold">Verified sellable quantity — {i.name} ({i.sku})<span className="block font-normal">{i.minSellableQty} to {i.maxSellableQty} {i.unitCode}</span><input type="text" inputMode="decimal" required value={cancellation.quantities[i.orderItemId]??''} onChange={e=>setCancellation({...cancellation,quantities:{...cancellation.quantities,[i.orderItemId]:e.target.value}})} className="mt-1 w-full rounded-lg border p-2"/></label>)}
+     <label className="block text-sm font-semibold">Custody verification (internal)<textarea required minLength={12} maxLength={500} rows={3} value={cancellation.custody} onChange={e=>setCancellation({...cancellation,custody:e.target.value})} className="mt-1 w-full rounded-lg border p-2"/></label>
+     <label className="block text-sm font-semibold">Cancellation reason (internal)<textarea required minLength={12} maxLength={500} rows={3} value={cancellation.note} onChange={e=>setCancellation({...cancellation,note:e.target.value})} className="mt-1 w-full rounded-lg border p-2"/></label>
+     <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={cancellation.confirmed} onChange={e=>setCancellation({...cancellation,confirmed:e.target.checked})}/>I confirm the exact quantities, warehouse and custody decision.</label>
+    </fieldset>
+    <div className="flex flex-wrap gap-2"><button type="submit" disabled={busy||!validCancellation(cancellation)} className="rounded-lg bg-rose-700 px-4 py-2 font-bold text-white disabled:opacity-50">{cancellation.uncertain?'Retry exact cancellation':'Confirm replacement cancellation'}</button>
+     <button type="button" disabled={busy} onClick={()=>void refreshConversation()} className="rounded-lg border px-3 py-2">Refresh conversation</button>
+     <button type="button" disabled={busy||cancellation.uncertain} onClick={()=>setCancellation(null)} className="rounded-lg border px-3 py-2">Back</button></div>
+   </form>
+  </div>}
   {pending&&<div role="dialog" aria-modal="true" aria-label="Confirm support decision" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
    <form onSubmit={confirm} className="w-full max-w-lg rounded-xl bg-white p-6 shadow-xl">
     <div className="flex items-center gap-2"><ShieldAlert size={18} className="text-[#174C86]"/><h3 className="font-extrabold">Confirm {pending.decision}</h3></div>
