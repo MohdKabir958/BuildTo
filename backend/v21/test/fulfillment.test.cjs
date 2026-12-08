@@ -689,3 +689,96 @@ test('reviewed undelivered disposition never reuses rejected stock or marks it d
  assert.equal((await db.shipment.findUniqueOrThrow({where:{id:failed}})).deliveredAt,null);
  await assertRejectedStock(f);
 });
+
+for(const scenario of [
+ {state:'PLANNED',credit:'1',segregated:'0'},
+ {state:'PACKED',credit:'0',segregated:'1'},
+ {state:'PACKED',credit:'0.5',segregated:'0.5'},
+ {state:'DISPATCHED',credit:'1',segregated:'0'}
+]){
+ test('replacement custody '+scenario.state+' verified '+scenario.credit,async()=>{
+  const f=await rejectionFixture('2');
+  const first=await f.made('1'),failed=await f.made('1');
+  await advance(ship(first));
+  assert.equal((await send('post',ship(first)+'/handover','fulfillment',{method:'OTP',otp:await f.otp(first)})).status,200);
+  await advance(ship(failed));
+  const rejected=await send('post',ship(failed)+'/handover','fulfillment',{
+   method:'OTP',otp:await f.otp(failed),lines:[{orderItemId:f.extra.item.id,deliveredQty:'0',rejectedQty:'1',rejectionReason:'DAMAGED'}]
+  });
+  assert.equal(rejected.status,200,JSON.stringify(rejected.body));
+  const caseId=rejected.body.data.failureReview.caseId;
+  const base='/api/v2/admin/support/cases/'+caseId;
+  const authorization={disposition:'REPLACE',note:'Authorize exact new replacement material.',custody:'Originally rejected stock remains segregated.'};
+  const approved=await send('post',base+'/shipment-disposition','admin',authorization);
+  assert.equal(approved.status,200,JSON.stringify(approved.body));
+  const replacement=approved.body.data.replacementShipmentId;
+  if(scenario.state!=='PLANNED')assert.equal((await send('post',ship(replacement)+'/pack','fulfillment',{})).status,200);
+  if(scenario.state==='DISPATCHED')assert.equal((await send('post',ship(replacement)+'/dispatch','fulfillment',{})).status,200);
+  const endpoint=base+'/replacements/'+replacement+'/cancel';
+  const body={warehouseId:st.warehouse.id,lines:[{orderItemId:f.extra.item.id,sellableQty:scenario.credit}],
+   note:'Replacement cannot proceed; independently reconciled quantities.',custody:'Verified sellable quantity returned to original warehouse; remainder segregated.'};
+  const before=await db.inventoryBalance.findUniqueOrThrow({where:{id:st.balance.id}});
+  const snapshot=async()=>({
+   original:await db.shipment.findUniqueOrThrow({where:{id:failed},include:{items:true,events:{orderBy:{id:'asc'}}}}),
+   delivered:await db.shipment.findUniqueOrThrow({where:{id:first},include:{items:true,events:{orderBy:{id:'asc'}}}}),
+   parent:await db.purchaseOrder.findUniqueOrThrow({where:{id:f.extra.parent.id}}),
+   order:await db.supplierOrder.findUniqueOrThrow({where:{id:f.extra.child.id}}),
+   reservation:await db.inventoryReservation.findUniqueOrThrow({where:{id:f.extra.reservationId}}),
+   payments:await db.paymentAttempt.findMany({where:{purchaseOrderId:f.extra.parent.id},orderBy:{id:'asc'}}),
+   refunds:await db.refundRequest.count({where:{purchaseOrderId:f.extra.parent.id}}),
+   settlements:await db.settlementLine.count({where:{supplierOrderId:f.extra.child.id}})
+  });
+  const unchanged=await snapshot();
+  for(const actor of ['customer','viewer','conflicted','fulfillment'])
+   assert.equal((await send('post',endpoint,actor,body)).status,403);
+  assert.equal((await send('post',base+'/replacements/'+failed+'/cancel','admin',body)).status,409);
+  assert.equal((await send('post',endpoint,'admin',{...body,warehouseId:id()})).status,409);
+  assert.equal((await send('post',endpoint,'admin',{...body,lines:[{orderItemId:f.extra.item.id,sellableQty:'1.001'}]})).status,409);
+  assert.equal((await send('post',endpoint,'admin',{...body,lines:[]})).status,400);
+  assert.equal((await send('post',ship(replacement)+'/cancel','fulfillment',{reason:'Supplier cannot decide replacement custody'})).status,409);
+  const creditKey='replacement-cancel:'+failed+':'+f.extra.item.id;
+  const debitKey='replacement:'+failed+':'+f.extra.item.id;
+  const debit=await db.stockMovement.findUniqueOrThrow({where:{referenceKey:debitKey}});
+  assert.equal(debit.delta.toString(),'-1');
+  if(scenario.state==='DISPATCHED'){
+   assert.equal((await send('post',endpoint,'admin',body)).status,409);
+   assert.equal((await db.shipment.findUniqueOrThrow({where:{id:replacement}})).status,'DISPATCHED');
+   assert.deepEqual(await db.inventoryBalance.findUniqueOrThrow({where:{id:before.id}}),before);
+   assert.deepEqual(await snapshot(),unchanged);
+   assert.equal(await db.stockMovement.count({where:{referenceKey:creditKey}}),0);
+   return;
+  }
+  const pair=await Promise.all([send('post',endpoint,'admin',body),send('post',endpoint,'admin',body)]);
+  for(const result of pair){
+   assert.equal(result.status,200,JSON.stringify(result.body));
+   assert.equal(result.body.data.status,'CANCELLED');
+   assert.equal(result.body.data.lines[0].sellableQty,scenario.credit);
+   assert.equal(result.body.data.lines[0].segregatedQty,scenario.segregated);
+   assert.equal(result.body.data.lines[0].debitId,debit.id);
+  }
+  assert.equal(pair.filter(x=>!x.body.data.replayed).length,1);
+  assert.equal(pair.filter(x=>x.body.data.replayed).length,1);
+  assert.equal((await send('post',endpoint,'admin',body)).body.data.replayed,true);
+  assert.equal((await send('post',endpoint,'admin',{...body,note:'Conflicting attempted second custody decision.'})).status,409);
+  const after=await db.inventoryBalance.findUniqueOrThrow({where:{id:before.id}});
+  assert(after.onHandQty.eq(before.onHandQty.plus(qty(scenario.credit))));
+  assert(after.reservedQty.eq(before.reservedQty));
+  assert.equal(after.version,before.version+(qty(scenario.credit).gt(0)?1:0));
+  const credit=await db.stockMovement.findUnique({where:{referenceKey:creditKey}});
+  if(qty(scenario.credit).gt(0)){
+   assert(credit);assert(credit.delta.eq(qty(scenario.credit)));assert.equal(credit.balanceId,debit.balanceId);
+  }else assert.equal(credit,null);
+  assert.deepEqual(await db.stockMovement.findUniqueOrThrow({where:{referenceKey:debitKey}}),debit);
+  const cancelled=await db.shipment.findUniqueOrThrow({where:{id:replacement},include:{items:true}});
+  assert.equal(cancelled.status,'CANCELLED');assert.equal(cancelled.deliveredAt,null);
+  assert.equal(cancelled.items[0].deliveredQty.toString(),'0');
+  assert.equal((await db.supplierOrderItem.findUniqueOrThrow({where:{id:f.extra.item.id}})).allocatedShipmentQty.toString(),'1');
+  assert.equal(await db.shipmentEvent.count({where:{shipmentId:replacement,toStatus:'CANCELLED'}}),1);
+  assert.equal(await db.auditEvent.count({where:{entityType:'Shipment',entityId:replacement,action:'REPLACEMENT_CUSTODY_CANCELLED'}}),1);
+  assert.equal((await send('post',base+'/shipment-disposition','admin',authorization)).body.data.replacementShipmentId,replacement);
+  assert.equal(await db.shipment.count({where:{supplierOrderId:f.extra.child.id}}),3);
+  assert.equal((await f.plan('1')).status,409);
+  assert.equal((await send('post',ship(replacement)+'/dispatch','fulfillment',{})).status,409);
+  assert.deepEqual(await snapshot(),unchanged);
+ });
+}

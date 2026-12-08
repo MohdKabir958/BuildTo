@@ -3,7 +3,7 @@ import type {PrismaClient} from '../../generated/buildto-v21';
 import {ApiError} from './errors';
 import {createReturn,customerReturns,supplierReturns,customerCancelReturn,
  adminReturns,adminReviewReturn,supplierReceiveReturn} from './returns-service';
-import {disposeRejectedShipment} from './fulfillment-service';
+import {disposeRejectedShipment,cancelReviewedReplacement} from './fulfillment-service';
 import {createSupportCase,customerCases,getSupportCase,
  postSupportMessage,adminCases,adminUpdateCase} from './support-service';
 import {createReview,customerReviews,supplierOwnReviews,publicSupplierReviews,
@@ -65,6 +65,8 @@ export function registerReturnsSupportReviews(app:Express,db:PrismaClient,auth:R
   postSupportMessage(db,actor(res),req.params.caseId,req.body,true)));
  app.post('/api/v2/admin/support/cases/:caseId/shipment-disposition',auth,go((req,res)=>
   disposeRejectedShipment(db,actor(res),req.params.caseId,req.body)));
+ app.post('/api/v2/admin/support/cases/:caseId/replacements/:shipmentId/cancel',auth,go((req,res)=>
+  cancelReviewedReplacement(db,actor(res),req.params.caseId,req.params.shipmentId,req.body)));
  app.patch('/api/v2/admin/support/cases/:caseId',auth,go((req,res)=>
   adminUpdateCase(db,actor(res),req.params.caseId,req.body)));
 

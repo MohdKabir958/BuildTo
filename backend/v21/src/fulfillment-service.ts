@@ -767,3 +767,111 @@ export async function disposeRejectedShipment(db:PrismaClient,adminId:string,cas
    replacementShipmentId,note,custody,replayed:false};
  });
 }
+
+/** Cancel an independently authorized replacement before dispatch. The original
+ * rejection and disposition stay immutable; no new replacement is authorized. */
+export async function cancelReviewedReplacement(db:PrismaClient,adminId:string,caseId:string,shipmentId:string,body:unknown){
+ uuid(caseId,'caseId');uuid(shipmentId,'shipmentId');
+ const input=record(body,['warehouseId','lines','note','custody']);
+ const warehouseId=uuid(input.warehouseId,'warehouseId');
+ const note=requiredText(input.note,'note',12,500);
+ const custody=requiredText(input.custody,'custody',12,500);
+ if(!Array.isArray(input.lines)||!input.lines.length||input.lines.length>40)
+  throw new ApiError(400,'SHIPMENT_LINES_REQUIRED','Reconcile every replacement line.');
+ const seen=new Set<string>();
+ const lines=input.lines.map(v=>{
+  const row=record(v,['orderItemId','sellableQty']);
+  const orderItemId=uuid(row.orderItemId,'orderItemId');
+  if(seen.has(orderItemId))throw new ApiError(400,'DUPLICATE_SHIPMENT_LINE','Repeated replacement line.');
+  seen.add(orderItemId);
+  if(typeof row.sellableQty!=='string'||!/^\d{1,14}(?:\.\d{1,3})?$/.test(row.sellableQty))
+   throw new ApiError(400,'INVALID_SHIPMENT_QUANTITY','Verified sellable quantities must be nonnegative decimal strings.');
+  return {orderItemId,sellableQty:new Prisma.Decimal(row.sellableQty)};
+ }).sort((a,b)=>a.orderItemId.localeCompare(b.orderItemId));
+ return serializable(db,async tx=>{
+  await requireAdminPermission(tx,adminId,'SUPPORT_MANAGE');
+  const c=await tx.supportCase.findUnique({where:{id:caseId}});
+  if(!c?.purchaseOrderId)throw new ApiError(404,'NOT_FOUND','Rejected shipment case not found.');
+  await lockParent(tx,c.purchaseOrderId);
+  const locked=await tx.$queryRaw<{id:string}[]>(Prisma.sql`SELECT id FROM "SupportCase" WHERE id=${caseId}::uuid FOR UPDATE`);
+  if(!locked.length)throw new ApiError(404,'NOT_FOUND','Rejected shipment case not found.');
+  const original=await linkedRejection(tx,c);
+  const disposition=original&&eventDetail(original.events,'REJECTION_DISPOSITION');
+  if(!original||disposition?.disposition!=='REPLACE'||disposition.replacementShipmentId!==shipmentId||disposition.caseId!==caseId)
+   throw new ApiError(409,'REPLACEMENT_EVIDENCE_REQUIRED','Exact authorized replacement required.');
+  const member=await tx.supplierMember.findUnique({where:{supplierId_userId:{supplierId:original.supplierId,userId:adminId}},select:{active:true,revokedAt:true}});
+  if(adminId===c.customerId||(member?.active&&!member.revokedAt))
+   throw new ApiError(403,'INDEPENDENT_REVIEW_REQUIRED','Independent Support review is required.');
+  const replacement=await tx.shipment.findFirst({where:{id:shipmentId,supplierId:original.supplierId,
+   supplierOrderId:original.supplierOrderId},select:{id:true,status:true,warehouseId:true,dispatchedAt:true,
+   deliveredAt:true,handoverMethod:true,otpVerifiedAt:true,exceptionApprovedAt:true,
+   items:{select:{supplierOrderItemId:true,quantity:true,deliveredQty:true,rejectedQty:true,returnedQty:true}},
+   events:{select:{detail:true}}}});
+  const planned=replacement&&eventDetail(replacement.events,'REPLACEMENT_PLANNED');
+  if(!replacement||planned?.failedShipmentId!==original.id||planned.caseId!==caseId||
+     replacement.warehouseId!==warehouseId||original.warehouseId!==warehouseId)
+   throw new ApiError(409,'REPLACEMENT_EVIDENCE_REQUIRED','Replacement and original warehouse evidence must match.');
+  const prior=eventDetail(replacement.events,'REPLACEMENT_CUSTODY_CANCELLED');
+  if(prior){
+   if(replacement.status!=='CANCELLED'||prior.caseId!==caseId||
+      prior.warehouseId!==warehouseId||prior.note!==note||prior.custody!==custody||
+      !Array.isArray(prior.lines)||prior.lines.length!==lines.length||
+      lines.some((x,i)=>prior.lines[i].orderItemId!==x.orderItemId||
+       prior.lines[i].sellableQty!==x.sellableQty.toString()))
+    throw new ApiError(409,'REPLACEMENT_ALREADY_REVIEWED','Recorded custody decision is immutable.');
+   return {shipmentId,status:'CANCELLED',caseId,lines:prior.lines,replayed:true};
+  }
+  if(!['PLANNED','PACKED'].includes(replacement.status)||replacement.dispatchedAt||
+     replacement.deliveredAt||replacement.handoverMethod||replacement.otpVerifiedAt||replacement.exceptionApprovedAt)
+   throw new ApiError(409,'SHIPMENT_ALREADY_DISPATCHED','Only an undispatched replacement can be cancelled.');
+  const order=await source(tx,original.supplierId,original.supplierOrderId);
+  const originalLines=original.items.filter(i=>i.rejectedQty.gt(0));
+  if(lines.length!==replacement.items.length||lines.length!==originalLines.length)
+   throw new ApiError(409,'REPLACEMENT_EVIDENCE_REQUIRED','Reconcile the exact replacement quantities.');
+  const evidence=[];
+  for(const line of lines){
+   const item=order.items.find(i=>i.id===line.orderItemId);
+   const assigned=replacement.items.find(i=>i.supplierOrderItemId===line.orderItemId);
+   const rejected=originalLines.find(i=>i.supplierOrderItemId===line.orderItemId);
+   if(!item?.listingId||!assigned||!rejected||!assigned.quantity.eq(rejected.rejectedQty)||
+      !assigned.deliveredQty.eq(0)||!assigned.rejectedQty.eq(0)||!assigned.returnedQty.eq(0)||
+      line.sellableQty.gt(assigned.quantity))
+    throw new ApiError(409,'REPLACEMENT_EVIDENCE_REQUIRED','Verified quantities must match the replacement debit.');
+   const debitKey='replacement:'+original.id+':'+item.id;
+   const creditKey='replacement-cancel:'+original.id+':'+item.id;
+   const debit=await tx.stockMovement.findUnique({where:{referenceKey:debitKey},select:{
+    id:true,kind:true,delta:true,balance:{select:{id:true,listingId:true,warehouseId:true,version:true}}}});
+   if(!debit||debit.kind!=='ADJUSTMENT'||!debit.delta.eq(assigned.quantity.neg())||
+      debit.balance.listingId!==item.listingId||debit.balance.warehouseId!==warehouseId||
+      await tx.stockMovement.findUnique({where:{referenceKey:creditKey},select:{id:true}}))
+    throw new ApiError(409,'REPLACEMENT_EVIDENCE_REQUIRED','Original replacement debit is missing or already reconciled.');
+   if(line.sellableQty.gt(0)){
+    const warehouse=await tx.warehouse.findFirst({where:{id:warehouseId,supplierId:original.supplierId,active:true},select:{id:true}});
+    const listing=await tx.supplierListing.findFirst({where:{id:item.listingId,supplierId:original.supplierId,
+     status:'APPROVED',active:true,deletedAt:null,product:{active:true,category:{active:true}}},select:{id:true}});
+    if(!warehouse||!listing)throw new ApiError(409,'REPLACEMENT_STOCK_UNAVAILABLE','Verified sellable stock needs an eligible listing and warehouse.');
+    const changed=await tx.inventoryBalance.updateMany({where:{id:debit.balance.id,version:debit.balance.version},
+     data:{onHandQty:{increment:line.sellableQty},version:{increment:1}}});
+    if(changed.count!==1)throw new ApiError(409,'STOCK_VERSION_CONFLICT','Stock changed; refresh and review.');
+    await tx.stockMovement.create({data:{balanceId:debit.balance.id,kind:'ADJUSTMENT',delta:line.sellableQty,
+     referenceKey:creditKey,actorUserId:adminId,reason:'Verified sellable replacement custody; reverses debit '+debit.id}});
+   }
+   evidence.push({orderItemId:item.id,quantity:assigned.quantity.toString(),sellableQty:line.sellableQty.toString(),
+    segregatedQty:assigned.quantity.minus(line.sellableQty).toString(),debitId:debit.id});
+  }
+  // The existing status trigger releases allocation. No reservation, delivery,
+  // order-state or financial record is written by this action.
+  await tx.shipment.update({where:{id:shipmentId},data:{status:'CANCELLED'}});
+  const detail={kind:'REPLACEMENT_CUSTODY_CANCELLED',caseId,originalShipmentId:original.id,
+   warehouseId,note,custody,lines:evidence};
+  await shipmentEvent(tx,shipmentId,replacement.status,'CANCELLED',adminId,detail);
+  await tx.auditEvent.create({data:{entityType:'Shipment',entityId:shipmentId,actorUserId:adminId,
+   actorRole:'ADMIN_SUPPORT',action:'REPLACEMENT_CUSTODY_CANCELLED',afterState:detail}});
+  await tx.supportCase.update({where:{id:caseId},data:{status:'IN_PROGRESS',assigneeId:adminId,resolvedAt:null}});
+  await tx.supportMessage.create({data:{caseId,authorId:adminId,internal:false,
+   body:'Authorized replacement cancelled before dispatch. Unverified stock remains segregated; no new replacement or financial adjustment authorized. Custody: '+custody+'. Decision: '+note}});
+  await publishOutbox(tx,{eventKey:'replacement-custody-cancel:'+shipmentId,eventType:'REPLACEMENT_CUSTODY_CANCELLED',
+   aggregateType:'Shipment',aggregateId:shipmentId,payload:{shipmentId,caseId,originalShipmentId:original.id}});
+  return {shipmentId,status:'CANCELLED',caseId,lines:evidence,replayed:false};
+ });
+}
