@@ -39,6 +39,8 @@ class _SupplierOnboardingFlowState extends State<SupplierOnboardingFlow> {
   bool loading = true, showWizard = false, linking = false;
   String? selectedId, error;
   int generation = 0;
+  bool submitting = false;
+  bool confirmingExit = false;
 
   bool get sessionOk =>
       widget.controller.sessionKey != null &&
@@ -75,6 +77,7 @@ class _SupplierOnboardingFlowState extends State<SupplierOnboardingFlow> {
   }
 
   Future<void> load({String? openId}) async {
+    if (submitting || (showWizard && openId == null)) return;
     final version = ++generation;
     final session = widget.controller.sessionKey;
     setState(() {
@@ -231,6 +234,41 @@ class _SupplierOnboardingFlowState extends State<SupplierOnboardingFlow> {
     }
   }
 
+  Future<void> leaveRegistration({bool close = false}) async {
+    if (submitting || confirmingExit) return;
+    if (showWizard) {
+      confirmingExit = true;
+      final discard = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: const Text('Discard registration?'),
+          content: const Text('Your unsaved business details will be lost.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialog, false),
+                child: const Text('Keep editing')),
+            FilledButton(onPressed: () => Navigator.pop(dialog, true),
+                child: const Text('Discard')),
+          ],
+        ),
+      );
+      confirmingExit = false;
+      if (!mounted || discard != true) return;
+      widget.registrationProgress?.clear();
+      setState(() => showWizard = false);
+    }
+    if (close && mounted) widget.onClose();
+  }
+
+  Future<SupplierApplicationSummary> submitDraft(
+      SupplierRegistrationDraft draft) async {
+    setState(() => submitting = true);
+    try {
+      return await widget.api.submit(draft);
+    } finally {
+      if (mounted) setState(() => submitting = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!sessionOk) {
@@ -252,12 +290,12 @@ class _SupplierOnboardingFlowState extends State<SupplierOnboardingFlow> {
         title: const Text('Supplier registration'),
         leading: IconButton(
             tooltip: 'Back',
-            onPressed: widget.onClose,
+            onPressed: submitting ? null : () => leaveRegistration(close: true),
             icon: const Icon(Icons.arrow_back_rounded)),
         actions: [
           IconButton(
               tooltip: 'Refresh applications',
-              onPressed: loading ? null : () => load(),
+              onPressed: loading || showWizard || submitting ? null : () => load(),
               icon: const Icon(Icons.refresh_rounded))
         ],
       ),
@@ -292,11 +330,8 @@ class _SupplierOnboardingFlowState extends State<SupplierOnboardingFlow> {
                             SupplierRegistrationWizard(
                               email: widget.controller.signedInEmail,
                               progress: widget.registrationProgress,
-                              cancel: () => setState(() {
-                                widget.registrationProgress?.clear();
-                                showWizard = false;
-                              }),
-                              submit: widget.api.submit,
+                              cancel: () => leaveRegistration(),
+                              submit: submitDraft,
                               completed: (submitted) {
                                 if (!mounted) return;
                                 widget.registrationProgress?.clear();

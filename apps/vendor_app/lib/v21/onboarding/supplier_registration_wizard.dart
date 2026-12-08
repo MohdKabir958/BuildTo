@@ -345,7 +345,9 @@ class _SupplierRegistrationWizardState
                   if (step == 3) ...[
                     _ReviewValue('Registered name', legalName.text),
                     _ReviewValue('Display name', displayName.text),
-                    _ReviewValue('Clerk email', widget.email ?? 'Unavailable'),
+                    _ReviewValue('Verified email', widget.email ?? 'Unavailable'),
+                    _ReviewValue('Mobile number',
+                        SupplierRegistrationDraft.normalizePhone(phone.text)),
                     _ReviewValue('GST registration', gst.apiValue),
                     if (gst.needsGstin)
                       _ReviewValue('GSTIN', gstin.text.toUpperCase()),

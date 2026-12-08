@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import {afterEach,describe,expect,it,vi} from 'vitest';
-import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {AdminShell} from './AdminShell';
 import {fetchPublicRelease,validateApiOrigin} from './publicRelease';
 
@@ -34,6 +34,16 @@ describe('Splyzo A01 admin shell',()=>{
     const sent=fetch.mock.calls[0][1] as RequestInit;
     expect(sent.headers).not.toHaveProperty('Authorization');
     expect(screen.getAllByText('disabled')).toHaveLength(2);
+  });
+
+  it('searches and opens a module from the quick navigation',()=>{
+    render(<AdminShell apiBaseUrl=""/>);
+    fireEvent.keyDown(document,{key:'k',ctrlKey:true});
+    const dialog=screen.getByRole('dialog',{name:'Quick workspace navigation'});
+    fireEvent.change(within(dialog).getByRole('textbox'),{target:{value:'catalog'}});
+    fireEvent.click(within(dialog).getByRole('button',{name:'Catalog'}));
+    expect(screen.queryByRole('dialog',{name:'Quick workspace navigation'})).toBeNull();
+    expect(screen.getByRole('heading',{name:'Catalog',level:1})).toBeTruthy();
   });
 
   it('opens and closes mobile navigation with Escape',()=>{

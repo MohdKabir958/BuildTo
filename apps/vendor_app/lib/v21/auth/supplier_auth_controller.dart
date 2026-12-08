@@ -234,6 +234,28 @@ class SupplierAuthController extends ChangeNotifier {
       RegExp(r'^user_[A-Za-z0-9]{6,150}$').hasMatch(identity.userId ?? '') &&
       RegExp(r'^sess_[A-Za-z0-9]{6,150}$').hasMatch(identity.sessionId ?? '');
 
+  // The signed Clerk webhook can briefly lag behind sign-up.
+  Future<SupplierV21Response> _loadAccountAfterClerkSync(
+      int generation, String? fingerprint) async {
+    for (var attempt = 0; attempt < 3; attempt++) {
+      if (!_current(generation, fingerprint)) {
+        throw StateError('Account changed during verification');
+      }
+      try {
+        return await _api.get('/api/v2/me');
+      } on SupplierV21Exception catch (error) {
+        if (error.code != 'PROFILE_NOT_PROVISIONED' ||
+            attempt == 2 ||
+            !_current(generation, fingerprint)) {
+          rethrow;
+        }
+        await Future<void>.delayed(
+            Duration(milliseconds: 400 * (attempt + 1)));
+      }
+    }
+    throw StateError('Profile verification did not complete');
+  }
+
   /// Revalidates /me and supplier-specific /access, including after resume.
   /// Previously approved permissions are not used while refresh is pending.
   Future<void> refresh() async {
@@ -250,7 +272,7 @@ class SupplierAuthController extends ChangeNotifier {
     _notice = null;
     _publish();
     try {
-      final result = await _api.get('/api/v2/me');
+      final result = await _loadAccountAfterClerkSync(generation, fingerprint);
       final account = SupplierV21Identity.fromJson(result.requireObject());
       if (!_current(generation, fingerprint)) return;
       _account = account;
