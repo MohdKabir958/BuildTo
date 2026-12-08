@@ -403,6 +403,7 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
   String? category;
   String search = '';
   bool showNearby = false, openedNearby = false;
+  bool allMaterialsSelected = false;
   final query = TextEditingController();
 
   @override
@@ -502,7 +503,8 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
               }
 
               Widget categoryTile(String? id, String name, IconData icon) {
-                final selected = active == id;
+                final selected =
+                    id == null ? allMaterialsSelected : active == id;
                 return Semantics(
                   selected: selected,
                   button: true,
@@ -510,7 +512,10 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                     color: selected ? const Color(0xFFFFF3EA) : paper,
                     child: InkWell(
                       key: ValueKey('category-rail-${id ?? 'all'}'),
-                      onTap: () => setState(() => category = id),
+                      onTap: () => setState(() {
+                        category = id;
+                        allMaterialsSelected = id == null;
+                      }),
                       child: Padding(
                         padding: const EdgeInsets.all(10),
                         child: Column(
@@ -554,34 +559,49 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                     ),
                   ),
                   const VerticalDivider(width: 1),
-                  Expanded(
-                    child: RemotePage<Data>(
-                      key: ValueKey('${scope.epoch}|$active|$search'),
-                      load: () => api.products(
-                        category: active,
-                        search: search,
-                      ),
-                      builder: (page, reload) => ListView(
-                        key: const Key('customer-category-products'),
-                        padding: const EdgeInsets.all(12),
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        children: [
-                          ProductGrid(
-                            products: rows(page),
-                            empty: 'No materials match this search.',
+                  if (active == null &&
+                      !allMaterialsSelected &&
+                      search.isEmpty)
+                    const Expanded(
+                      child: Center(
+                        child: Padding(
+                          padding: EdgeInsets.all(12),
+                          child: Text(
+                            'Choose a category or search materials.',
+                            textAlign: TextAlign.center,
                           ),
-                          if (page['nextCursor'] != null)
-                            OutlinedButton(
-                              onPressed: () => push(
-                                context,
-                                CatalogPage(category: active, search: search),
-                              ),
-                              child: const Text('See more materials'),
+                        ),
+                      ),
+                    )
+                  else
+                    Expanded(
+                      child: RemotePage<Data>(
+                        key: ValueKey('${scope.epoch}|$active|$search'),
+                        load: () => api.products(
+                          category: active,
+                          search: search,
+                        ),
+                        builder: (page, reload) => ListView(
+                          key: const Key('customer-category-products'),
+                          padding: const EdgeInsets.all(12),
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          children: [
+                            ProductGrid(
+                              products: rows(page),
+                              empty: 'No materials match this search.',
                             ),
-                        ],
+                            if (page['nextCursor'] != null)
+                              OutlinedButton(
+                                onPressed: () => push(
+                                  context,
+                                  CatalogPage(category: active, search: search),
+                                ),
+                                child: const Text('See more materials'),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
                 ],
               );
             },

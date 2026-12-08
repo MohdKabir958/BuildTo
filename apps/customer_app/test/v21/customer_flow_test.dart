@@ -137,36 +137,56 @@ void main() {
           'maxOrderQty': '1000',
           'taxInclusive': true,
         })));
-    await t.tap(find.text('Add to cart'));
-    await t.pump();
-    await t.pump(const Duration(milliseconds: 400));
-    expect(find.byType(QuantitySheet), findsOneWidget);
-    expect(
-      t.widget<TextFormField>(find.byType(TextFormField)).controller!.text,
-      '25',
-    );
+    int cartWrites() => f.requests
+        .where((r) => r.url.path.startsWith('/api/v2/cart/lines/'))
+        .length;
+
+    Future<void> openQuantity() async {
+      await t.tap(find.text('Add to cart'));
+      await t.pump();
+      // The action stays busy while the modal awaits a result. Settle only
+      // the route transition, not the intentionally indeterminate spinner.
+      await t.pump(const Duration(milliseconds: 400));
+      expect(find.byType(QuantitySheet), findsOneWidget);
+      expect(
+        t.widget<TextFormField>(find.byType(TextFormField)).controller!.text,
+        '25',
+      );
+    }
+
+    expect(cartWrites(), 1);
+    await openQuantity();
     await t.binding.handlePopRoute();
     await t.pumpAndSettle();
+    expect(find.byType(QuantitySheet), findsNothing);
+    expect(find.text('Add to cart').hitTestable(), findsOneWidget);
     expect(f.cartItems.single['quantity'], '25');
     expect(f.version, 4);
-    await t.tap(find.text('Add to cart'));
-    await t.pumpAndSettle();
-    expect(
-      t.widget<TextFormField>(find.byType(TextFormField)).controller!.text,
-      '25',
-    );
+    expect(cartWrites(), 1);
+    await openQuantity();
     await t.enterText(find.byType(TextFormField), '17');
+    await t.pump();
     await t.ensureVisible(find.text('Save quantity'));
     await t.tap(find.text('Save quantity'));
-    await t.pumpAndSettle();
+    await t.pump();
+    expect(find.byType(QuantitySheet), findsOneWidget);
+    expect(find.text('Start at 10 and add 5 bag at a time.'), findsOneWidget);
     expect(f.cartItems.single['quantity'], '25');
     expect(f.version, 4);
+    expect(cartWrites(), 1);
     await t.enterText(find.byType(TextFormField), '30');
+    await t.pump();
+    expect(f.cartItems.single['quantity'], '25');
+    expect(cartWrites(), 1);
     await t.ensureVisible(find.text('Save quantity'));
     await t.tap(find.text('Save quantity'));
     await t.pumpAndSettle();
+    expect(find.byType(QuantitySheet), findsNothing);
     expect(f.cartItems.single['quantity'], '30');
     expect(f.version, 5);
+    expect(cartWrites(), 2);
+    expect(find.text('Review checkout'), findsOneWidget);
+    expect(t.takeException(), isNull);
   });
 
   testWidgets(

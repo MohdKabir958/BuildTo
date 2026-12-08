@@ -142,6 +142,67 @@ void main() {
       fixture.requests.any((r) => r.url.path == '/api/v2/catalog/products'),
       isFalse,
     );
+    expect(find.text('Choose a category or search materials.'), findsOneWidget);
+    final category = find.byKey(ValueKey('category-rail-${id(3)}'));
+    expect(category, findsOneWidget);
+    await tester.tap(category);
+    await tester.pumpAndSettle();
+    expect(
+      fixture.requests.any(
+        (r) =>
+            r.url.path == '/api/v2/catalog/products' &&
+            r.url.queryParameters['categoryId'] == id(3),
+      ),
+      isTrue,
+    );
+    expect(category, findsOneWidget);
+    expect(find.text('Let’s try that again'), findsOneWidget);
+    expect(find.text('UltraTech Cement 50 kg'), findsNothing);
+    fixture.failProducts = false;
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(find.text('UltraTech Cement 50 kg'), findsOneWidget);
+    expect(category, findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('category browser loads products on explicit all or search', (
+    tester,
+  ) async {
+    final fixture = CustomerFixture();
+    addTearDown(fixture.dispose);
+    await pumpCustomer(tester, fixture, const CustomerCategoryBrowser());
+    expect(
+      fixture.requests.any((r) => r.url.path == '/api/v2/catalog/products'),
+      isFalse,
+    );
+    await tester.enterText(find.byType(TextField), 'cement');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(
+      fixture.requests.any(
+        (r) =>
+            r.url.path == '/api/v2/catalog/products' &&
+            r.url.queryParameters['search'] == 'cement' &&
+            !r.url.queryParameters.containsKey('categoryId'),
+      ),
+      isTrue,
+    );
+    await tester.tap(find.byTooltip('Clear search'));
+    await tester.pumpAndSettle();
+    expect(find.text('Choose a category or search materials.'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('category-rail-all')));
+    await tester.pumpAndSettle();
+    expect(
+      fixture.requests.any(
+        (r) =>
+            r.url.path == '/api/v2/catalog/products' &&
+            !r.url.queryParameters.containsKey('categoryId') &&
+            !r.url.queryParameters.containsKey('search'),
+      ),
+      isTrue,
+    );
+    expect(find.text('UltraTech Cement 50 kg'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

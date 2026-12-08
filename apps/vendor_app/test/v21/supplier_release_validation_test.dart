@@ -17,14 +17,35 @@ import 'package:vendor_app/v21/design/buildto_theme.dart';
 const supplier = '123e4567-e89b-42d3-a456-426614174000';
 const second = '123e4567-e89b-42d3-a456-426614174001';
 
-Object fixture(String path) => path.endsWith('/finance/statement')
-    ? <String, Object?>{
-        'settlements': <Object>[],
-        'codCommissionReceivables': <Object>[],
-        'bankingReconciled': false,
-        'payoutExecutionEnabled': false,
-      }
-    : <Object>[];
+Object fixture(String path) {
+  if (path.endsWith('/finance/statement')) {
+    return <String, Object?>{
+      'settlements': <Object>[],
+      'codCommissionReceivables': <Object>[],
+      'bankingReconciled': false,
+      'payoutExecutionEnabled': false,
+    };
+  }
+  if (path.endsWith('/finance/payouts')) {
+    return [
+      {
+        'id': '123e4567-e89b-42d3-a456-426614174002',
+        'supplierId': path.split('/')[4],
+        'settlementId': '123e4567-e89b-42d3-a456-426614174003',
+        'currency': 'INR',
+        'amountPaise': '12550',
+        'status': 'SUCCEEDED',
+        'payoutStatusMeaning': 'RAZORPAYX_PROCESSED',
+        'payoutExecutionByBuildtoApi': false,
+        'bankEvidenceType': 'PROVIDER_ONLY',
+        'maskedBankAccount': '****1234',
+        'createdAt': '2026-11-04T10:00:00Z',
+        'completedAt': '2026-11-04T11:00:00Z',
+      },
+    ];
+  }
+  return <Object>[];
+}
 
 SupplierV21Api api(List<String> requests) => SupplierV21Api(
       origin: Uri.parse('https://buildto-v21-staging.onrender.com'),
@@ -72,6 +93,8 @@ void main() {
     final calls = <String>[];
     final client = api(calls);
     addTearDown(client.close);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     for (final size in [
       const Size(320, 800),
       const Size(360, 800),
@@ -87,14 +110,37 @@ void main() {
       await tester.tap(find.text('Finance & GST'));
       await tester.pumpAndSettle();
       expect(find.text('Clear cash. Clear accountability.'), findsOneWidget);
-      expect(find.textContaining('Payout intent'), findsOneWidget);
+      expect(
+          find.text(
+              'A transfer request or processed status does not mean money has reached your bank.'),
+          findsOneWidget);
+      final scrollable = find.descendant(
+          of: find.byKey(const Key('supplier-finance-loaded')),
+          matching: find.byType(Scrollable));
+      final heading = find.text('Bank transfer status');
+      await tester.scrollUntilVisible(heading, 150, scrollable: scrollable);
+      await tester.pumpAndSettle();
+      expect(heading.hitTestable(), findsOneWidget);
+      final amount = find.text('₹125.50');
+      await tester.scrollUntilVisible(amount, 150, scrollable: scrollable);
+      await tester.pumpAndSettle();
+      expect(amount.hitTestable(), findsOneWidget);
+      final status = find.text('Provider status: SUCCEEDED');
+      await tester.scrollUntilVisible(status, 100, scrollable: scrollable);
+      await tester.pumpAndSettle();
+      expect(status.hitTestable(), findsOneWidget);
+      expect(find.text('Evidence: RAZORPAYX PROCESSED'), findsOneWidget);
+      expect(find.text('Destination: ****1234'), findsOneWidget);
+      final caution = find.text('Provider status is not a bank statement.');
+      await tester.scrollUntilVisible(caution, 100, scrollable: scrollable);
+      await tester.pumpAndSettle();
+      expect(caution.hitTestable(), findsOneWidget);
+      expect(find.text('No bank transfer requests recorded.'), findsNothing);
       expect(tester.takeException(), isNull, reason: 'overflow at $size');
       await tester.pumpWidget(const SizedBox.shrink());
     }
-    tester.view.resetPhysicalSize();
-    tester.view.resetDevicePixelRatio();
-    expect(calls.any((p) => p.endsWith('/finance/statement')), isTrue);
-    expect(calls.any((p) => p.endsWith('/finance/payouts')), isTrue);
+    expect(calls.where((p) => p.endsWith('/finance/statement')), hasLength(4));
+    expect(calls.where((p) => p.endsWith('/finance/payouts')), hasLength(4));
   });
 
   testWidgets('switching suppliers reloads finance from new supplier ID',
