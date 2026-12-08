@@ -25,7 +25,13 @@ class NativeSupplierClerkPort implements SupplierClerkPort {
   ValueListenable<ClerkIdentity> get identity => _sessions.identity;
 
   @override
-  Future<void> initialize() => _sessions.initialize();
+  Future<void> initialize() async {
+    await _sessions.initialize();
+    final state = _sessions.identity.value;
+    if (!state.ready || (!state.signedIn && state.sessionId != null)) {
+      await _sessions.refreshIdentity();
+    }
+  }
 
   @override
   Future<bool> authenticate({String mode = 'signInOrUp'}) =>

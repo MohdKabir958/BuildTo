@@ -191,6 +191,41 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('temporary native session uncertainty retains the current tab',
+      (tester) async {
+    final clerk = UiClerk();
+    final controller = makeController(clerk);
+    addTearDown(() {
+      controller.dispose();
+      clerk.state.dispose();
+    });
+    await pumpPhone(tester, BuildToSupplierV21App(controller: controller),
+        const Size(393, 852));
+    await controller.authenticate();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Catalog'));
+    await tester.pumpAndSettle();
+    final shell = tester.state(find.byType(BuildToSupplierShell));
+    expect(tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+        2);
+    clerk.state.value = const ClerkIdentity(ready: false, signedIn: false);
+    await tester.pumpAndSettle();
+    expect(controller.resumeBlocked, isTrue);
+    expect(find.text('Retry connection'), findsOneWidget);
+    expect(tester.state(find.byType(BuildToSupplierShell)), same(shell));
+    await clerk.authenticate();
+    await tester.pumpAndSettle();
+    expect(controller.resumeBlocked, isFalse);
+    expect(tester.state(find.byType(BuildToSupplierShell)), same(shell));
+    expect(tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+        2);
+    clerk.state.value = const ClerkIdentity(ready: true, signedIn: false);
+    await tester.pumpAndSettle();
+    expect(find.byType(BuildToSupplierShell), findsNothing);
+    expect(find.text('Welcome to Splyzo Supplier'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('private overlays are disposed when a supplier signs out',
       (tester) async {
     final clerk = UiClerk();

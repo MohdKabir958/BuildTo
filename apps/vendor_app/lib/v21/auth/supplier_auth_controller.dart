@@ -56,11 +56,14 @@ class SupplierAuthController extends ChangeNotifier {
   bool _locallyBlocked = false;
   bool _busy = false;
   bool _resumeChecking = false;
+  bool _nativeIdentityPending = false;
+  bool _nativeProbe = false;
   String? _resumeFailure;
 
   bool get resumeChecking => _resumeChecking;
   String? get resumeFailure => _resumeFailure;
-  bool get resumeBlocked => _resumeChecking || _resumeFailure != null;
+  bool get resumeBlocked =>
+      _nativeIdentityPending || _resumeChecking || _resumeFailure != null;
 
   SupplierAccessStage get stage => _stage;
   SupplierV21Identity? get account => _account;
@@ -74,7 +77,7 @@ class SupplierAuthController extends ChangeNotifier {
 
   /// Reuses the token-injecting V2.1 client; applicants do not need active
   /// supplier membership to manage their own pending application.
-  SupplierApplicationsApi get applications => SupplierApplicationsApi(_api);
+  late final SupplierApplicationsApi applications = SupplierApplicationsApi(_api);
 
   /// One shared request boundary for the approved supplier's S04 overview.
   late final SupplierDashboardRepository dashboardRepository =
@@ -125,6 +128,7 @@ class SupplierAuthController extends ChangeNotifier {
   void _clear(SupplierAccessStage stage) {
     _generation++;
     _resumeChecking = false;
+    _nativeIdentityPending = false;
     _resumeFailure = null;
     _account = null;
     _activeSupplier = null;
@@ -169,9 +173,33 @@ class SupplierAuthController extends ChangeNotifier {
     }
   }
 
+  bool get _hasMountedAccount =>
+      _fingerprint != null &&
+      (_stage == SupplierAccessStage.authorized ||
+          _stage == SupplierAccessStage.noSupplier);
+
+  static bool _nativeUncertain(ClerkIdentity state) =>
+      !state.ready || (!state.signedIn && state.sessionId != null);
+
+  void _holdForNativeIdentity() {
+    if (_nativeIdentityPending) return;
+    // Discard responses from checks started before the SDK changed state.
+    // Retain the draft, but block its display and interaction.
+    _generation++;
+    _nativeIdentityPending = true;
+    _resumeChecking = false;
+    _resumeFailure =
+        'Checking your sign-in. Your unsaved changes are kept here.';
+    _publish();
+  }
+
   void _onNativeIdentity() {
     if (!_started || _disposed || _locallyBlocked) return;
     final state = _clerk.identity.value;
+    if (_hasMountedAccount && _nativeUncertain(state)) {
+      _holdForNativeIdentity();
+      return;
+    }
     if (!state.signedIn) {
       if (_fingerprint != null || _stage != SupplierAccessStage.signedOut) {
         _fingerprint = null;
@@ -187,7 +215,13 @@ class SupplierAuthController extends ChangeNotifier {
       return;
     }
     final next = [state.userId, state.sessionId].join('|');
-    if (next == _fingerprint) return;
+    if (next == _fingerprint) {
+      if (_nativeIdentityPending) {
+        _nativeIdentityPending = false;
+        unawaited(revalidateOnResume());
+      }
+      return;
+    }
     _fingerprint = next;
     _notice = null;
     _clear(SupplierAccessStage.checking);
@@ -205,6 +239,7 @@ class SupplierAuthController extends ChangeNotifier {
   Future<void> refresh() async {
     if (_disposed || _locallyBlocked || _fingerprint == null) return;
     _resumeChecking = false;
+    _nativeIdentityPending = false;
     _resumeFailure = null;
     final fingerprint = _fingerprint;
     final generation = ++_generation;
@@ -262,8 +297,21 @@ class SupplierAuthController extends ChangeNotifier {
   Future<void> revalidateOnResume() async {
     if (_disposed || _locallyBlocked || _fingerprint == null ||
         _busy || _resumeChecking) return;
-    if (_stage != SupplierAccessStage.authorized &&
-        _stage != SupplierAccessStage.noSupplier) return;
+    if (!_hasMountedAccount) return;
+    if (_nativeIdentityPending || _nativeUncertain(_clerk.identity.value)) {
+      _holdForNativeIdentity();
+      if (_nativeProbe) return;
+      _nativeProbe = true;
+      try {
+        await _clerk.initialize();
+        if (!_disposed && !_locallyBlocked) _onNativeIdentity();
+      } catch (_) {
+        // The draft remains blocked and can be retried.
+      } finally {
+        _nativeProbe = false;
+      }
+      return;
+    }
 
     final fingerprint = _fingerprint;
     final generation = ++_generation;
@@ -356,6 +404,7 @@ class SupplierAuthController extends ChangeNotifier {
     final fingerprint = _fingerprint;
     final generation = ++_generation;
     _resumeChecking = false;
+    _nativeIdentityPending = false;
     _resumeFailure = null;
     _activeSupplier = null;
     _selectedId = null;
@@ -412,6 +461,7 @@ class SupplierAuthController extends ChangeNotifier {
     }
     _generation++;
     _resumeChecking = false;
+    _nativeIdentityPending = false;
     _resumeFailure = null;
     _activeSupplier = null;
     _selectedId = null;

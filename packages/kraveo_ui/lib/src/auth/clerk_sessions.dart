@@ -47,6 +47,7 @@ class ClerkSessions {
   StreamSubscription<dynamic>? _subscription;
   Future<void>? _initializing;
   int _epoch = 0;
+  int _identityRevision = 0;
   bool _locallySignedOut = false;
   void Function(ClerkIdentity identity)? onIdentityChanged;
   Future<void> Function()? beforeAccountChange;
@@ -57,6 +58,7 @@ class ClerkSessions {
     // Late native events cannot resurrect a locally signed-out identity.
     if (_locallySignedOut && next.signedIn) return;
     final previous = identity.value;
+    _identityRevision++;
     identity.value = next;
     if (next.userId != previous.userId ||
         next.sessionId != previous.sessionId) {
@@ -76,6 +78,22 @@ class ClerkSessions {
                 .receiveBroadcastStream())
         .listen(_accept, onError: (Object _) {});
     _accept(await _channel.invokeMapMethod<String, dynamic>('initialize'));
+  }
+
+  /// Ask the SDK for a fresh identity when its event stream is inconclusive.
+  /// A late probe must never overwrite a newer native event or local logout.
+  Future<void> refreshIdentity() async {
+    await initialize();
+    if (_locallySignedOut) return;
+    final revision = _identityRevision;
+    final epoch = _epoch;
+    final snapshot =
+        await _channel.invokeMapMethod<String, dynamic>('session');
+    if (!_locallySignedOut &&
+        revision == _identityRevision &&
+        epoch == _epoch) {
+      _accept(snapshot);
+    }
   }
 
   Future<bool> authenticate({String mode = 'signInOrUp'}) async {
