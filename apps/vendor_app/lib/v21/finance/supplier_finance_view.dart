@@ -149,8 +149,8 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
       shipments = const [];
     });
 
-    bool current() => mounted && ticket == orderGeneration &&
-        supplierId == widget.supplierId;
+    bool current() =>
+        mounted && ticket == orderGeneration && supplierId == widget.supplierId;
 
     Future<void> read<T>(
       String section,
@@ -175,7 +175,9 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
           invoicesVerified = true;
         }),
       if (widget.canRead)
-        read('Cash receipts', () => widget.finance.codReceipts(supplierId, orderId),
+        read(
+            'Cash receipts',
+            () => widget.finance.codReceipts(supplierId, orderId),
             (value) => cod = value),
       if (widget.canRead)
         read('Returns', () => widget.care.returns(supplierId, orderId),
@@ -545,7 +547,8 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
                 ))),
             const SizedBox(height: 20),
             const BuildToSectionHeading(title: 'Bank transfer status'),
-            if (payouts.isEmpty) const Text('No bank transfer requests recorded.'),
+            if (payouts.isEmpty)
+              const Text('No bank transfer requests recorded.'),
             ...payouts.map((p) => BuildToCard(
                     child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -606,9 +609,10 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
                     Text('${entry.key} could not load.'),
                     Text(entry.value),
                     TextButton(
-                      onPressed: orderLoading || actionBusy || chosenOrder == null
-                          ? null
-                          : () => unawaited(loadOrder(chosenOrder!)),
+                      onPressed:
+                          orderLoading || actionBusy || chosenOrder == null
+                              ? null
+                              : () => unawaited(loadOrder(chosenOrder!)),
                       child: const Text('Retry order records'),
                     ),
                   ],

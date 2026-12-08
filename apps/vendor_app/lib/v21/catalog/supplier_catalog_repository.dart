@@ -147,11 +147,15 @@ class SupplierCatalogRepository {
         final response = await client.get('${_scope(supplierId)}/approved',
             query: {if (cursor != null) 'cursor': cursor});
         final data = response.requireObject();
-        final page = catalogList(data['items'],
+        final page = catalogList(
+            data['items'],
             (value) => CatalogListing.fromJson(value, supplierId),
-            (CatalogListing listing) => listing.id, max: 50);
-        items.addAll(page.where((x) => x.active && x.status == CatalogListingStatus.approved));
-        cursor = data['nextCursor'] == null ? null : catalogId(data['nextCursor']);
+            (CatalogListing listing) => listing.id,
+            max: 50);
+        items.addAll(page.where(
+            (x) => x.active && x.status == CatalogListingStatus.approved));
+        cursor =
+            data['nextCursor'] == null ? null : catalogId(data['nextCursor']);
         if (cursor != null && !seen.add(cursor)) {
           throw const FormatException('Repeated offer page.');
         }
@@ -161,9 +165,12 @@ class SupplierCatalogRepository {
       if (e.problem != SupplierV21Problem.notFound || items.isNotEmpty) rethrow;
       final legacy = await listings(supplierId);
       if (legacy.length >= 100) {
-        throw const FormatException('Update the server to load all approved offers.');
+        throw const FormatException(
+            'Update the server to load all approved offers.');
       }
-      return legacy.where((x) => x.active && x.status == CatalogListingStatus.approved).toList();
+      return legacy
+          .where((x) => x.active && x.status == CatalogListingStatus.approved)
+          .toList();
     }
   }
 
@@ -228,9 +235,12 @@ class SupplierCatalogRepository {
         capabilities.contains('catalog.supplier-photo-review');
   }
 
-  Future<({List<SupplierPhotoSubmission> items, String? nextCursor, int? remainingSlots})> photoPage(
-      CatalogListing listing,
-      {String? cursor}) async {
+  Future<
+      ({
+        List<SupplierPhotoSubmission> items,
+        String? nextCursor,
+        int? remainingSlots
+      })> photoPage(CatalogListing listing, {String? cursor}) async {
     final result = await client.get(
       '${_photos(listing.supplierId)}/page',
       query: {
@@ -254,7 +264,11 @@ class SupplierCatalogRepository {
     if (next != null && next == cursor) {
       throw const FormatException('Repeated photo cursor');
     }
-    return (items: items, nextCursor: next == null ? null : catalogId(next), remainingSlots: _remainingSlots(data));
+    return (
+      items: items,
+      nextCursor: next == null ? null : catalogId(next),
+      remainingSlots: _remainingSlots(data)
+    );
   }
 
   int? _remainingSlots(Map<String, dynamic> data) {

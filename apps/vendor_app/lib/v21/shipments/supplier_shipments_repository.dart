@@ -351,8 +351,15 @@ class SupplierShipmentsRepository {
         final rejected = shipped - amount;
         final reason = rejectionReasons[item.orderItemId];
         if (rejected > BigInt.zero &&
-            !const {'DAMAGED', 'WRONG_MATERIAL', 'SHORT_DELIVERY', 'CUSTOMER_REFUSED', 'OTHER'}.contains(reason)) {
-          throw const FormatException('Choose a rejection reason for each partially accepted material.');
+            !const {
+              'DAMAGED',
+              'WRONG_MATERIAL',
+              'SHORT_DELIVERY',
+              'CUSTOMER_REFUSED',
+              'OTHER'
+            }.contains(reason)) {
+          throw const FormatException(
+              'Choose a rejection reason for each partially accepted material.');
         }
         received += amount;
         partial = partial || rejected > BigInt.zero;

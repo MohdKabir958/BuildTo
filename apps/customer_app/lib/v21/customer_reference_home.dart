@@ -400,8 +400,11 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                               child: Text(
                                 scope.address == null
                                     ? 'Choose area'
-                                    : field(scope.address!, 'locality',
-                                        field(scope.address!, 'label', 'Your site')),
+                                    : field(
+                                        scope.address!,
+                                        'locality',
+                                        field(scope.address!, 'label',
+                                            'Your site')),
                                 style: const TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w700,

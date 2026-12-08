@@ -171,7 +171,7 @@ class _CartContentsState extends State<_CartContents> {
                     if (!await confirm(context, 'Recover previous checkout?',
                         'Check the same order request for ${money(saved['totalPaise'])}. No new order request will be created.')) {
                       return;
-                        }
+                    }
                     if (!context.mounted) return;
                     try {
                       final order = await session.api.place(
@@ -683,7 +683,8 @@ class _CheckoutPageState extends State<CheckoutPage> {
           1);
 
   bool get deliveryRestartRequired => rows(quote?['deliveryConfirmations']).any(
-        (c) => c['revokedAt'] != null ||
+        (c) =>
+            c['revokedAt'] != null ||
             (DateTime.tryParse(field(c, 'deliveryFrom'))?.isAfter(
                   DateTime.now(),
                 ) ==
@@ -957,8 +958,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
                       'again because confirmations belong to the original quote.',
                     ),
                   ),
-                if (deliveryNotice != null)
-                  Panel(child: Text(deliveryNotice!)),
+                if (deliveryNotice != null) Panel(child: Text(deliveryNotice!)),
                 for (final supplier in deliverySuppliers)
                   Builder(builder: (context) {
                     final matches = currentConfirmations

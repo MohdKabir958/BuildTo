@@ -118,7 +118,7 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
               saved['body'] is! Map ||
               saved['createdAt'] is! String) {
             throw const FormatException('Invalid saved revision');
-              }
+          }
           kind = savedKind as String;
           pendingKey = saved['key'] as String;
           pendingBody = Map<String, Object?>.from(saved['body'] as Map);
@@ -400,9 +400,8 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
     );
     if (!mounted || !canEdit || end == null) return;
     final startMinutes = start.hour * 60 + start.minute;
-    final endMinutes = end.hour == 0 && end.minute == 0
-        ? 1440
-        : end.hour * 60 + end.minute;
+    final endMinutes =
+        end.hour == 0 && end.minute == 0 ? 1440 : end.hour * 60 + end.minute;
     try {
       final intervals = [
         ...parseOpeningWindows(hours[day].text),
@@ -534,9 +533,8 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
                 label: const Text('Add opening hours'),
               ),
               TextButton(
-                onPressed: canEdit
-                    ? () => setState(() => hours[i].clear())
-                    : null,
+                onPressed:
+                    canEdit ? () => setState(() => hours[i].clear()) : null,
                 child: const Text('Closed all day'),
               ),
             ]),
@@ -558,30 +556,37 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
           ListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Approved offer'),
-            subtitle: Text(listings.where((x) => x.id == listing).map((x) =>
-                '${x.productName ?? x.sku} · ${x.sku} · ${x.unitCode}')
-                .firstOrNull ?? 'Choose an approved material offer'),
+            subtitle: Text(listings
+                    .where((x) => x.id == listing)
+                    .map((x) =>
+                        '${x.productName ?? x.sku} · ${x.sku} · ${x.unitCode}')
+                    .firstOrNull ??
+                'Choose an approved material offer'),
             trailing: const Icon(Icons.search),
-            onTap: !canEdit || loading ? null : () async {
-              final selected = await showModalBottomSheet<String>(
-                context: context,
-                isScrollControlled: true,
-                useSafeArea: true,
-                builder: (_) => CatalogSearchSheet(
-                  title: 'Search approved offers',
-                  selected: listing,
-                  options: [
-                    for (final x in listings)
-                      CatalogSearchOption(x.id,
-                          '${x.productName ?? x.sku} · ${x.sku} · ${x.unitCode}'),
-                  ],
-                ),
-              );
-              if (mounted && canEdit && selected != null &&
-                  listings.any((x) => x.id == selected)) {
-                setState(() => listing = selected);
-              }
-            },
+            onTap: !canEdit || loading
+                ? null
+                : () async {
+                    final selected = await showModalBottomSheet<String>(
+                      context: context,
+                      isScrollControlled: true,
+                      useSafeArea: true,
+                      builder: (_) => CatalogSearchSheet(
+                        title: 'Search approved offers',
+                        selected: listing,
+                        options: [
+                          for (final x in listings)
+                            CatalogSearchOption(x.id,
+                                '${x.productName ?? x.sku} · ${x.sku} · ${x.unitCode}'),
+                        ],
+                      ),
+                    );
+                    if (mounted &&
+                        canEdit &&
+                        selected != null &&
+                        listings.any((x) => x.id == selected)) {
+                      setState(() => listing = selected);
+                    }
+                  },
           ),
           DropdownButtonFormField<String>(
               isExpanded: true,

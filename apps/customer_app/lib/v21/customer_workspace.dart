@@ -874,40 +874,48 @@ class _ConversationPageState extends State<ConversationPage> {
           const SizedBox(height: 20),
           if ((loadedEarlier ? earlierCursor : p['previousCursor']) != null)
             ActionButton(
-              loadingEarlier ? 'Loading earlier messages…' : 'Load earlier messages',
-              loadingEarlier ? null : () async {
-                final cursor = loadedEarlier
-                    ? earlierCursor
-                    : field(p, 'previousCursor');
-                if (cursor == null || cursor.isEmpty) return;
-                final epoch = s.epoch;
-                setState(() => loadingEarlier = true);
-                try {
-                  final page = object(await s.api.call(
-                    '/api/v2/support/cases/${widget.id}?before=${Uri.encodeQueryComponent(cursor)}',
-                  ));
-                  if (!mounted || s.epoch != epoch) return;
-                  if (field(page, 'id') != widget.id) {
-                    throw const CustomerProblem('Could not verify the conversation.');
-                  }
-                  setState(() {
-                    final seen = older.map((m) => m['id']).toSet();
-                    older.insertAll(0, rows(page['messages']).where(
-                      (m) => m['internal'] != true && seen.add(m['id']),
-                    ));
-                    earlierCursor = page['previousCursor']?.toString();
-                    loadedEarlier = true;
-                  });
-                } finally {
-                  if (mounted) setState(() => loadingEarlier = false);
-                }
-              },
+              loadingEarlier
+                  ? 'Loading earlier messages…'
+                  : 'Load earlier messages',
+              loadingEarlier
+                  ? null
+                  : () async {
+                      final cursor = loadedEarlier
+                          ? earlierCursor
+                          : field(p, 'previousCursor');
+                      if (cursor == null || cursor.isEmpty) return;
+                      final epoch = s.epoch;
+                      setState(() => loadingEarlier = true);
+                      try {
+                        final page = object(await s.api.call(
+                          '/api/v2/support/cases/${widget.id}?before=${Uri.encodeQueryComponent(cursor)}',
+                        ));
+                        if (!mounted || s.epoch != epoch) return;
+                        if (field(page, 'id') != widget.id) {
+                          throw const CustomerProblem(
+                              'Could not verify the conversation.');
+                        }
+                        setState(() {
+                          final seen = older.map((m) => m['id']).toSet();
+                          older.insertAll(
+                              0,
+                              rows(page['messages']).where(
+                                (m) =>
+                                    m['internal'] != true && seen.add(m['id']),
+                              ));
+                          earlierCursor = page['previousCursor']?.toString();
+                          loadedEarlier = true;
+                        });
+                      } finally {
+                        if (mounted) setState(() => loadingEarlier = false);
+                      }
+                    },
               tonal: true,
             ),
           ...[
             ...older.where((m) => !rows(p['messages']).any(
-              (current) => current['id'] == m['id'],
-            )),
+                  (current) => current['id'] == m['id'],
+                )),
             ...rows(p['messages']),
           ].map(
             (m) => Padding(

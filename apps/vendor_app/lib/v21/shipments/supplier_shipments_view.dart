@@ -380,17 +380,29 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                   DropdownButtonFormField<String>(
                     initialValue: rejectionReasons[item.orderItemId],
                     isExpanded: true,
-                    decoration: const InputDecoration(labelText: 'Reason if any quantity rejected'),
+                    decoration: const InputDecoration(
+                        labelText: 'Reason if any quantity rejected'),
                     items: const [
-                      DropdownMenuItem(value: 'DAMAGED', child: Text('Damaged')),
-                      DropdownMenuItem(value: 'WRONG_MATERIAL', child: Text('Wrong material')),
-                      DropdownMenuItem(value: 'SHORT_DELIVERY', child: Text('Short delivery')),
-                      DropdownMenuItem(value: 'CUSTOMER_REFUSED', child: Text('Customer refused')),
+                      DropdownMenuItem(
+                          value: 'DAMAGED', child: Text('Damaged')),
+                      DropdownMenuItem(
+                          value: 'WRONG_MATERIAL',
+                          child: Text('Wrong material')),
+                      DropdownMenuItem(
+                          value: 'SHORT_DELIVERY',
+                          child: Text('Short delivery')),
+                      DropdownMenuItem(
+                          value: 'CUSTOMER_REFUSED',
+                          child: Text('Customer refused')),
                       DropdownMenuItem(value: 'OTHER', child: Text('Other')),
                     ],
-                    onChanged: busy || uncertain ? null : (value) {
-                      if (value != null) change(() => rejectionReasons[item.orderItemId] = value);
-                    },
+                    onChanged: busy || uncertain
+                        ? null
+                        : (value) {
+                            if (value != null)
+                              change(() =>
+                                  rejectionReasons[item.orderItemId] = value);
+                          },
                   ),
                 ],
                 if (notice != null)

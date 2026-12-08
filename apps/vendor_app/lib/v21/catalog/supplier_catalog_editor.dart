@@ -79,7 +79,8 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
   int? remainingSlots;
   bool capacityLoading = false;
   int capacityGeneration = 0;
-  String? get targetProductId => widget.original?.productId ?? selectedProduct?.id;
+  String? get targetProductId =>
+      widget.original?.productId ?? selectedProduct?.id;
   late bool inclusive = widget.original?.taxInclusive ?? true;
   bool busy = false, uncertain = false;
   // A single immutable key is retained for the entire create intent, including
@@ -118,7 +119,8 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
     });
     if (id == null) return;
     try {
-      final slots = await widget.repository.photoCapacity(widget.supplierId, id);
+      final slots =
+          await widget.repository.photoCapacity(widget.supplierId, id);
       if (mounted && request == capacityGeneration && id == targetProductId) {
         setState(() => remainingSlots = slots);
       }
@@ -434,7 +436,8 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
   Future<void> save() async {
     if (busy || uncertain) return;
     if (photoBytes != null && remainingSlots == 0) {
-      setState(() => error = 'The gallery is full. Remove the selected photo or refresh the gallery capacity.');
+      setState(() => error =
+          'The gallery is full. Remove the selected photo or refresh the gallery capacity.');
       return;
     }
     if (form.currentState?.validate() != true) {
@@ -600,7 +603,9 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                     ),
                   ),
                 OutlinedButton.icon(
-                  onPressed: busy || capacityLoading || remainingSlots == 0 ? null : () => unawaited(pickPhoto()),
+                  onPressed: busy || capacityLoading || remainingSlots == 0
+                      ? null
+                      : () => unawaited(pickPhoto()),
                   icon: const Icon(Icons.add_photo_alternate_outlined),
                   label: Text(
                     photoBytes == null && widget.original?.imageUrl == null
@@ -616,15 +621,19 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                           : '$remainingSlots of 12 gallery slots available (including pending reviews).'),
                 if (targetProductId != null)
                   TextButton(
-                    onPressed: busy || capacityLoading ? null : () => unawaited(refreshCapacity()),
+                    onPressed: busy || capacityLoading
+                        ? null
+                        : () => unawaited(refreshCapacity()),
                     child: const Text('Refresh gallery capacity'),
                   ),
                 if (photoBytes != null)
                   TextButton(
-                    onPressed: busy || uncertain ? null : () => setState(() {
-                      photoBytes = null;
-                      uploadedImageUrl = null;
-                    }),
+                    onPressed: busy || uncertain
+                        ? null
+                        : () => setState(() {
+                              photoBytes = null;
+                              uploadedImageUrl = null;
+                            }),
                     child: const Text('Remove selected photo'),
                   ),
                 const SizedBox(height: 4),

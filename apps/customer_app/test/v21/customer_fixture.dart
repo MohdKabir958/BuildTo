@@ -251,7 +251,8 @@ class CustomerFixture {
       data = categories;
     } else if (path == '/api/v2/catalog/products') {
       if (failProducts) {
-        return http.Response('{"error":{"message":"Product service unavailable"}}', 503);
+        return http.Response(
+            '{"error":{"message":"Product service unavailable"}}', 503);
       }
       data = {'items': products, 'nextCursor': null};
     } else if (path == '/api/v2/me/catalog/nearby-suppliers') {

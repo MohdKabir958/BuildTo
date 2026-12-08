@@ -144,9 +144,12 @@ class _SupplierPhotoReviewViewState extends State<SupplierPhotoReviewView> {
             ? 'Photo capacity is checked when submitting.'
             : '$remainingSlots of 12 gallery slots available (including pending reviews).'),
         if (remainingSlots == 0)
-          const Text('Gallery full. Withdraw your pending photo or ask support to review the gallery.'),
+          const Text(
+              'Gallery full. Withdraw your pending photo or ask support to review the gallery.'),
         FilledButton.icon(
-            onPressed: busy || loading || remainingSlots == 0 ? null : () => unawaited(upload()),
+            onPressed: busy || loading || remainingSlots == 0
+                ? null
+                : () => unawaited(upload()),
             icon: const Icon(Icons.add_a_photo_outlined),
             label: const Text('Upload photo for review')),
         OutlinedButton(

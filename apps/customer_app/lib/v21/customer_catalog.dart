@@ -1753,9 +1753,13 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
           style: TextStyle(color: muted, fontSize: 12),
         ),
         const SizedBox(height: 12),
-        if (widget.initialOfferId != null && !offersFailed && !offersLoading && started &&
+        if (widget.initialOfferId != null &&
+            !offersFailed &&
+            !offersLoading &&
+            started &&
             !offers.any((o) => o['id'] == widget.initialOfferId))
-          const Text('Your saved supplier offer is unavailable. Choose another offer explicitly.'),
+          const Text(
+              'Your saved supplier offer is unavailable. Choose another offer explicitly.'),
         if (offers.isEmpty && !offersFailed && !offersLoading && started)
           const EmptyState(
             'No offers available',
@@ -1820,8 +1824,7 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
 }
 
 class OfferCard extends StatefulWidget {
-  const OfferCard(this.offer,
-      {super.key, this.product, this.initialQuantity});
+  const OfferCard(this.offer, {super.key, this.product, this.initialQuantity});
   final Data offer;
   final Data? product;
   final String? initialQuantity;

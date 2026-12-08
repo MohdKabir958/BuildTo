@@ -403,7 +403,8 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
                               child: const Text('Reject unpaid order')),
                         ]),
                       if (!widget.canFulfill)
-                        const Text('You can view orders, but cannot make changes.',
+                        const Text(
+                            'You can view orders, but cannot make changes.',
                             style: TextStyle(color: BuildToPalette.muted)),
                       if (widget.onOpenShipments != null &&
                           (order.status.fulfillmentInProgress ||

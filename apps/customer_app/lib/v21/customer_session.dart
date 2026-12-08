@@ -142,8 +142,13 @@ class CustomerSession extends ChangeNotifier {
   String? homeAreaId;
   final selectedDeals = <String, Data>{};
   int epoch = 0;
-  ({String productId, String offerId, String quantity, String name, int epoch})?
-      _resumeOffer;
+  ({
+    String productId,
+    String offerId,
+    String quantity,
+    String name,
+    int epoch
+  })? _resumeOffer;
   bool busy = false;
   String? authNotice;
   String? _identityKey;

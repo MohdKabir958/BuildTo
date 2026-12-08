@@ -683,9 +683,13 @@ class _QuoteEditorState extends State<_QuoteEditor> {
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Approved offer'),
                     subtitle: Text(matchingOffers(widget.request.items[i])
-                        .where((offer) => offer.id == selectedOffers[widget.request.items[i].id])
-                        .map((offer) => '${offer.productName ?? offer.sku} · ${offer.sku} · ${offer.unitCode}')
-                        .firstOrNull ?? 'No approved offer linked (provisional)'),
+                            .where((offer) =>
+                                offer.id ==
+                                selectedOffers[widget.request.items[i].id])
+                            .map((offer) =>
+                                '${offer.productName ?? offer.sku} · ${offer.sku} · ${offer.unitCode}')
+                            .firstOrNull ??
+                        'No approved offer linked (provisional)'),
                     trailing: const Icon(Icons.search),
                     onTap: saving || offersLoading || offersError != null
                         ? null
@@ -705,16 +709,23 @@ class _QuoteEditorState extends State<_QuoteEditor> {
                                 ],
                               ),
                             );
-                            if (mounted && !saving && selected != null &&
-                                matchingOffers(item).any((offer) => offer.id == selected)) {
-                              setState(() => selectedOffers[item.id] = selected);
+                            if (mounted &&
+                                !saving &&
+                                selected != null &&
+                                matchingOffers(item)
+                                    .any((offer) => offer.id == selected)) {
+                              setState(
+                                  () => selectedOffers[item.id] = selected);
                             }
                           },
                   ),
                   if (selectedOffers[widget.request.items[i].id] != null)
                     TextButton(
-                      onPressed: saving ? null : () => setState(() =>
-                          selectedOffers[widget.request.items[i].id] = null),
+                      onPressed: saving
+                          ? null
+                          : () => setState(() =>
+                              selectedOffers[widget.request.items[i].id] =
+                                  null),
                       child: const Text('Remove offer link (provisional)'),
                     ),
                   TextField(

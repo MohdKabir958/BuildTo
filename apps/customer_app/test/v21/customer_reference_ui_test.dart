@@ -25,7 +25,8 @@ Future<void> pumpCustomer(
       child: MaterialApp(
         theme: customerTheme(),
         builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(textScale)),
           child: child!,
         ),
         home: Scaffold(body: SafeArea(child: child)),
@@ -85,7 +86,8 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('U06 narrow home at 200 percent text keeps address and touch target', (
+  testWidgets(
+      'U06 narrow home at 200 percent text keeps address and touch target', (
     tester,
   ) async {
     final fixture = CustomerFixture();
@@ -129,7 +131,8 @@ void main() {
   ) async {
     final fixture = CustomerFixture()..failProducts = true;
     addTearDown(fixture.dispose);
-    await pumpCustomer(tester, fixture, const CustomerHome(categoriesOnly: true));
+    await pumpCustomer(
+        tester, fixture, const CustomerHome(categoriesOnly: true));
     expect(find.text('Cement & concrete'), findsWidgets);
     expect(
       fixture.requests.any((r) => r.url.path == '/api/v2/catalog/categories'),

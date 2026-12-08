@@ -818,16 +818,27 @@ class InvoicesPage extends StatelessWidget {
                     AmountRow('Taxable amount', p['taxablePaise']),
                     AmountRow('Tax', p['taxPaise']),
                     AmountRow('Total', p['totalPaise'], total: true),
-                    for (final l in rows(p['lines'] is List ? p['lines'] : object(p['lines'])['items'])) ...[
+                    for (final l in rows(p['lines'] is List
+                        ? p['lines']
+                        : object(p['lines'])['items'])) ...[
                       const Divider(),
-                      Text('${l['name'] ?? l['description'] ?? ''} · ${l['quantity'] ?? ''} ${l['unitCode'] ?? ''}'),
-                      if (l['unitPrice'] != null) Text('Unit price: ₹${l['unitPrice']}'),
-                      if (l['discountPaise'] != null) AmountRow('Discount', l['discountPaise']),
-                      if (l['taxPaise'] != null) AmountRow('Tax', l['taxPaise']),
-                      if (l['lineTotalPaise'] != null) AmountRow('Line total', l['lineTotalPaise']),
+                      Text(
+                          '${l['name'] ?? l['description'] ?? ''} · ${l['quantity'] ?? ''} ${l['unitCode'] ?? ''}'),
+                      if (l['unitPrice'] != null)
+                        Text('Unit price: ₹${l['unitPrice']}'),
+                      if (l['discountPaise'] != null)
+                        AmountRow('Discount', l['discountPaise']),
+                      if (l['taxPaise'] != null)
+                        AmountRow('Tax', l['taxPaise']),
+                      if (l['lineTotalPaise'] != null)
+                        AmountRow('Line total', l['lineTotalPaise']),
                     ],
-                    if (object(object(p['lines'])['delivery'])['amountPaise'] != null)
-                      AmountRow('Delivery charge', object(object(p['lines'])['delivery'])['amountPaise']),
+                    if (object(object(p['lines'])['delivery'])['amountPaise'] !=
+                        null)
+                      AmountRow(
+                          'Delivery charge',
+                          object(
+                              object(p['lines'])['delivery'])['amountPaise']),
                   ],
                 ),
               ),
@@ -1140,17 +1151,16 @@ class _ReviewPageState extends State<ReviewPage> {
             for (final supplier in delivered)
               {
                 ...supplier,
-                'reviewStatus': supplier['reviewStatus'] ??
-                    statuses[field(supplier, 'id')],
+                'reviewStatus':
+                    supplier['reviewStatus'] ?? statuses[field(supplier, 'id')],
               },
           ];
         }
         return delivered;
       },
       builder: (delivered, reload) {
-        final eligible = delivered
-            .where((s) => s['reviewStatus'] == null)
-            .toList();
+        final eligible =
+            delivered.where((s) => s['reviewStatus'] == null).toList();
         String shop(Data supplier) => field(
               supplier,
               'supplierName',
@@ -1204,7 +1214,9 @@ class _ReviewPageState extends State<ReviewPage> {
                     tooltip: '${i + 1} stars',
                     onPressed: () => setState(() => rating = i + 1),
                     icon: Icon(
-                      i < rating ? Icons.star_rounded : Icons.star_border_rounded,
+                      i < rating
+                          ? Icons.star_rounded
+                          : Icons.star_border_rounded,
                       color: accent,
                       size: 32,
                     ),
