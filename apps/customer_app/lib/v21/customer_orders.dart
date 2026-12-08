@@ -662,17 +662,22 @@ String _replacementTrackingMessage(Data original, List<Data> shipments) {
       matches.single['replacementForShipmentId'] != originalId) {
     return unknown;
   }
+  const cancelledMessage =
+      'Replacement cancelled. Contact Support with your case reference for next steps.';
+  const preparedMessage =
+      'Replacement is being prepared. Check shipment tracking for updates.';
+  const onTheWayMessage =
+      'Replacement is on its way. Track the linked shipment here.';
+  const deliveredMessage =
+      'Replacement delivered. Check the recorded delivery details.';
+  const reviewMessage =
+      'Replacement needs further review. Check the shipment and contact Support.';
   return switch (matches.single['status']) {
-    'CANCELLED' =>
-      'Replacement cancelled. Contact Support with your case reference for next steps.',
-    'PLANNED' || 'PACKED' =>
-      'Replacement is being prepared. Check shipment tracking for updates.',
-    'DISPATCHED' || 'OUT_FOR_DELIVERY' =>
-      'Replacement is on its way. Track the linked shipment here.',
-    'DELIVERED' =>
-      'Replacement delivered. Check the recorded delivery details.',
-    'FAILED' || 'PARTIALLY_DELIVERED' || 'RETURNED' =>
-      'Replacement needs further review. Check the shipment and contact Support.',
+    'CANCELLED' => cancelledMessage,
+    'PLANNED' || 'PACKED' => preparedMessage,
+    'DISPATCHED' || 'OUT_FOR_DELIVERY' => onTheWayMessage,
+    'DELIVERED' => deliveredMessage,
+    'FAILED' || 'PARTIALLY_DELIVERED' || 'RETURNED' => reviewMessage,
     _ => unknown,
   };
 }
