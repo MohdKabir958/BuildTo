@@ -262,6 +262,79 @@ void main() {
     }
   });
 
+  testWidgets('delivery planning asks for an explicit quantity on a phone',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 800);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    var writes = 0;
+    final client = SupplierV21Api(
+      origin: Uri.parse('https://buildto-v21-staging.onrender.com'),
+      token: () async => 'fixture',
+      httpClient: MockClient((req) async {
+        if (req.method == 'POST') {
+          writes++;
+          final body = jsonDecode(req.body);
+          expect(body['warehouseId'], warehouseId);
+          expect(body['lines'], [{'orderItemId': lineId, 'quantity': '12'}]);
+          return ok({
+            ...shipmentDto(),
+            'items': [{
+              'id': shipmentLineId, 'orderItemId': lineId,
+              'quantity': '12', 'deliveredQty': '0', 'rejectedQty': '0',
+            }],
+          }, status: 201);
+        }
+        if (req.url.path.endsWith('/warehouses')) {
+          return ok([{
+            'id': warehouseId, 'supplierId': supplier,
+            'code': 'YARD-1', 'name': 'Hyderabad yard', 'active': true,
+          }]);
+        }
+        expect(req.url.path.endsWith('/shipments'), isTrue);
+        return ok(<Object>[]);
+      }),
+    );
+    addTearDown(client.close);
+    await tester.pumpWidget(MaterialApp(
+      theme: BuildToTheme.light(),
+      home: Scaffold(body: SupplierShipmentsView(
+        supplierId: supplier,
+        order: SupplierOrder.parse(orderDto()),
+        repository: SupplierShipmentsRepository(client),
+        inventory: SupplierInventoryRepository(client),
+        canFulfill: true,
+      )),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Plan a delivery'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(CheckboxListTile).first);
+    await tester.pumpAndSettle();
+    final quantity = find.byKey(const ValueKey('shipment-plan-quantity-$lineId'));
+    await tester.ensureVisible(quantity);
+    expect(tester.widget<TextField>(quantity).controller!.text, isEmpty);
+    await tester.tap(find.text('Create delivery'));
+    await tester.pumpAndSettle();
+    expect(writes, 0);
+    await tester.ensureVisible(quantity);
+    await tester.enterText(quantity, '41');
+    tester.testTextInput.hide();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Create delivery'));
+    await tester.pumpAndSettle();
+    expect(writes, 0);
+    await tester.ensureVisible(quantity);
+    await tester.enterText(quantity, '12');
+    tester.testTextInput.hide();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Create delivery'));
+    await tester.pumpAndSettle();
+    expect(writes, 1);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('failed shipment displays review case and blocks new allocation',
       (tester) async {
     tester.view.devicePixelRatio = 1;
@@ -318,7 +391,7 @@ void main() {
         ))));
     await tester.pumpAndSettle();
     expect(find.text('Shipment review required'), findsOneWidget);
-    expect(find.text('Plan shipment from warehouse'), findsNothing);
+    expect(find.text('Plan a delivery'), findsNothing);
     final list = find.byKey(const Key('supplier-shipments-loaded'));
     final review = find.text('Support case: SUP-SH-1001');
     final quantities = find.text('Accepted: 0 · Rejected: 40');
@@ -337,9 +410,9 @@ void main() {
       expect(bounds.top, greaterThanOrEqualTo(viewport.top));
       expect(bounds.bottom, lessThanOrEqualTo(viewport.bottom));
     }
-    expect(find.text('Plan shipment from warehouse'), findsNothing);
-    expect(find.text('Delivery verified by backend.'), findsNothing);
-    expect(find.text('Verify customer handover OTP'), findsNothing);
+    expect(find.text('Plan a delivery'), findsNothing);
+    expect(find.text('Delivery confirmed.'), findsNothing);
+    expect(find.text('Confirm delivery with OTP'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -428,7 +501,7 @@ void main() {
       expect(review.hitTestable(), findsOneWidget);
       expect(message.hitTestable(), findsOneWidget);
       expect(find.textContaining('Private staff note'), findsNothing);
-      expect(find.text('Verify customer handover OTP'), findsNothing);
+      expect(find.text('Confirm delivery with OTP'), findsNothing);
       if (status != 'UNKNOWN') {
         final card = find.text('SH-REPLACEMENT');
         await tester.scrollUntilVisible(card, 150,

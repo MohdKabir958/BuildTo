@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../api/supplier_v21_api.dart';
+import '../catalog/supplier_catalog_models.dart';
 import '../dashboard/supplier_dashboard_models.dart';
 import '../design/buildto_components.dart';
 import '../design/buildto_theme.dart';
@@ -140,12 +141,12 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
     final selected = <String>{};
     final quantity = {
       for (final line in widget.order.items)
-        line.id: TextEditingController(text: line.quantity),
+        line.id: TextEditingController(),
     };
     final carrier = TextEditingController();
     final tracking = TextEditingController();
-    String chosenWarehouse = available.first.id;
-    final intent = supplierInventoryIntent();
+    String? chosenWarehouse = available.length == 1 ? available.single.id : null;
+    String intent = supplierInventoryIntent();
     bool busy = false;
     bool uncertain = false;
     String? notice;
@@ -155,8 +156,12 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
         isScrollControlled: true,
         useSafeArea: true,
         showDragHandle: true,
+        isDismissible: false,
+        enableDrag: false,
         builder: (sheet) => StatefulBuilder(
-          builder: (sheet, change) => FractionallySizedBox(
+          builder: (sheet, change) => PopScope(
+            canPop: !busy,
+            child: FractionallySizedBox(
             heightFactor: .92,
             child: Padding(
               padding: EdgeInsets.fromLTRB(
@@ -164,17 +169,17 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Plan warehouse shipment',
+                  Text('Plan a delivery',
                       style: Theme.of(sheet).textTheme.headlineSmall),
                   const SizedBox(height: 8),
                   const Text(
-                      'Choose committed warehouse stock and exact order quantities. Allocation is rechecked by Splyzo.'),
+                      'Choose a warehouse and enter how much of each product you will send.'),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
                     initialValue: chosenWarehouse,
                     isExpanded: true,
                     decoration: const InputDecoration(
-                        labelText: 'Warehouse to ship from'),
+                        labelText: 'Send from warehouse'),
                     items: available
                         .map((w) => DropdownMenuItem(
                               value: w.id,
@@ -194,7 +199,7 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                           child: Column(children: [
                         CheckboxListTile(
                           contentPadding: EdgeInsets.zero,
-                          title: Text(line.sku),
+                          title: Text(line.name),
                           subtitle:
                               Text('Ordered ${line.quantity} ${line.unitCode}'),
                           value: selected.contains(line.id),
@@ -210,25 +215,29 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                         ),
                         if (selected.contains(line.id))
                           TextField(
+                            key: ValueKey('shipment-plan-quantity-${line.id}'),
                             controller: quantity[line.id],
+                            enabled: !busy && !uncertain,
                             keyboardType: const TextInputType.numberWithOptions(
                                 decimal: true),
                             decoration: InputDecoration(
                               labelText: 'Quantity to ship (${line.unitCode})',
                               helperText:
-                                  'Cannot exceed reserved stock not already assigned to a shipment',
+                                  'Enter only the amount you plan to send',
                             ),
                           ),
                       ])),
                     const SizedBox(height: 9),
                     TextField(
                         controller: carrier,
+                        enabled: !busy && !uncertain,
                         maxLength: 160,
                         decoration: const InputDecoration(
                             labelText: 'Carrier name (optional)')),
                     const SizedBox(height: 9),
                     TextField(
                         controller: tracking,
+                        enabled: !busy && !uncertain,
                         maxLength: 100,
                         decoration: const InputDecoration(
                             labelText: 'Tracking reference (optional)')),
@@ -237,14 +246,41 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                           style: const TextStyle(color: BuildToPalette.danger)),
                   ])),
                   const SizedBox(height: 10),
+                  if (!uncertain)
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        onPressed: busy ? null : () => Navigator.pop(sheet, false),
+                        child: const Text('Cancel'),
+                      ),
+                    ),
                   BuildToPrimaryButton(
-                    label: uncertain
-                        ? 'Refresh to check shipment status'
-                        : 'Create shipment',
+                    label: uncertain ? 'Close and check deliveries' : 'Create delivery',
                     busy: busy,
-                    onPressed: busy || uncertain || selected.isEmpty
+                    onPressed: busy
                         ? null
-                        : () async {
+                        : uncertain
+                            ? () => Navigator.pop(sheet, false)
+                            : selected.isEmpty || chosenWarehouse == null
+                                ? null
+                                : () async {
+                            // Validate before sending. Never silently use the full order quantity.
+                            try {
+                              for (final line in widget.order.items.where(
+                                  (line) => selected.contains(line.id))) {
+                                final amount = catalogScaled(
+                                    quantity[line.id]!.text.trim(),
+                                    whole: 15, scale: 3);
+                                if (amount > catalogScaled(line.quantity,
+                                    whole: 15, scale: 3)) {
+                                  throw const FormatException('Quantity exceeds the order.');
+                                }
+                              }
+                            } on FormatException {
+                              change(() => notice =
+                                  'Enter a valid quantity greater than zero for every selected product, no more than ordered.');
+                              return;
+                            }
                             change(() {
                               busy = true;
                               notice = null;
@@ -253,7 +289,7 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                               await widget.repository.plan(
                                 supplierId: widget.supplierId,
                                 order: widget.order,
-                                warehouseId: chosenWarehouse,
+                                warehouseId: chosenWarehouse!,
                                 lines: [
                                   for (final id in selected)
                                     SupplierShipmentPlanLine(
@@ -268,11 +304,15 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                               if (sheet.mounted) {
                                 change(() {
                                   busy = false;
-                                  uncertain = e is SupplierV21Exception &&
-                                      e.problem == SupplierV21Problem.network;
+                                  // Only a definitive validation response permits editing
+                                  // this new intent. Any ambiguous result requires reconciliation.
+                                  uncertain = e is! FormatException &&
+                                      !(e is SupplierV21Exception &&
+                                          e.problem == SupplierV21Problem.validation);
+                                  if (!uncertain) intent = supplierInventoryIntent();
                                   notice = uncertain
-                                      ? 'Outcome may have committed. Close and refresh to reconcile; do not create a duplicate.'
-                                      : 'Shipment was not confirmed. Check selection, available stock and status.';
+                                      ? 'We could not confirm this delivery. Close and check the delivery list before trying again.'
+                                      : 'Check the quantity and available stock, then try again.';
                                 });
                               }
                             }
@@ -281,10 +321,11 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                 ],
               ),
             ),
+            ),
           ),
         ),
       );
-      if (saved == true && mounted) await refresh();
+      if (mounted && (saved == true || uncertain)) await refresh();
     } finally {
       for (final controller in [...quantity.values, carrier, tracking]) {
         controller.dispose();
@@ -357,6 +398,7 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                 const SizedBox(height: 14),
                 TextField(
                   controller: code,
+                  enabled: !busy && !uncertain,
                   keyboardType: TextInputType.number,
                   maxLength: 6,
                   obscureText: true,
@@ -365,6 +407,7 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                 ),
                 TextField(
                     controller: recipient,
+                    enabled: !busy && !uncertain,
                     maxLength: 160,
                     decoration: const InputDecoration(
                         labelText: 'Received by (optional)')),
@@ -442,7 +485,11 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                             change(() {
                               busy = false;
                               uncertain = e is SupplierV21Exception &&
-                                  e.problem == SupplierV21Problem.network;
+                                  const {
+                                    SupplierV21Problem.network,
+                                    SupplierV21Problem.server,
+                                    SupplierV21Problem.invalidResponse,
+                                  }.contains(e.problem);
                               notice = uncertain
                                   ? 'Outcome uncertain. Close and refresh before any retry.'
                                   : e is FormatException
@@ -452,7 +499,7 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                           }
                         }
                       },
-                child: const Text('Verify handover'),
+                child: const Text('Confirm delivery'),
               ),
             ],
           ),
@@ -596,34 +643,23 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
           Text('Order shipments',
               style: Theme.of(context).textTheme.headlineMedium),
           const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-                color: BuildToPalette.navy,
-                borderRadius: BorderRadius.circular(20)),
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('SPLYZO • MATERIAL HANDOVER',
-                  style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
-                      color: BuildToPalette.orange)),
-              const SizedBox(height: 12),
-              Text(
-                  '${shipments.length == 100 ? '100+' : shipments.length} verified shipments',
-                  style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 21,
-                      fontWeight: FontWeight.w800)),
-              const SizedBox(height: 8),
-              const Text('Supplier-arranged dispatch • customer-issued OTP',
-                  style: TextStyle(color: Color(0xFFDDECF9))),
+          BuildToCard(
+            padding: const EdgeInsets.all(12),
+            child: Row(children: [
+              const Icon(Icons.local_shipping_outlined, color: BuildToPalette.navy),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  '${shipments.length == 100 ? '100+' : shipments.length} deliveries planned',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
             ]),
           ),
           const SizedBox(height: 14),
           if (eligible)
             BuildToPrimaryButton(
-              label: 'Plan delivery from warehouse',
+              label: 'Plan a delivery',
               icon: Icons.add_road_rounded,
               onPressed: () => unawaited(plan()),
             ),
@@ -668,7 +704,7 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                     Text('Tracking: ${shipment.trackingReference}'),
                   const Divider(),
                   ...shipment.items.map((line) => Text(
-                      '${widget.order.items.where((e) => e.id == line.orderItemId).map((e) => e.sku).firstOrNull ?? 'Material'} • ${line.quantity}')),
+                      '${widget.order.items.where((e) => e.id == line.orderItemId).map((e) => e.name).firstOrNull ?? 'Material'} • ${line.quantity} ${widget.order.items.where((e) => e.id == line.orderItemId).map((e) => e.unitCode).firstOrNull ?? ''}')),
                   if (shipment.events.isNotEmpty) ...[
                     const SizedBox(height: 10),
                     const Text('Delivery history',
