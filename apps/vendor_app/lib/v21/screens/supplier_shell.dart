@@ -314,6 +314,9 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
                         finance: widget.financeRepository!,
                         shipments: widget.shipmentsRepository!,
                         onRecheckAccess: widget.onRefresh,
+                        onOpenApplications: widget.onOpenApplications,
+                        onSignOut: widget.onSignOut,
+                        isVisible: selected == BuildToSupplierTab.more,
                       )
                     else
                       _RestrictedTab(

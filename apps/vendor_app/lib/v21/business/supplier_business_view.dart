@@ -11,6 +11,7 @@ import '../finance/supplier_finance_repository.dart';
 import '../finance/supplier_finance_view.dart';
 import '../shipments/supplier_shipments_repository.dart';
 import '../design/buildto_theme.dart';
+import '../design/buildto_components.dart';
 
 /// Three independent business workspaces sharing a verified supplier identity.
 /// Role gates mirror backend permissions; every request is still authorized
@@ -27,6 +28,9 @@ class SupplierBusinessView extends StatefulWidget {
     required this.finance,
     required this.shipments,
     this.onRecheckAccess,
+    this.onOpenApplications,
+    this.onSignOut,
+    this.isVisible = true,
   });
 
   final String supplierId;
@@ -37,20 +41,21 @@ class SupplierBusinessView extends StatefulWidget {
   final SupplierCareRepository care;
   final SupplierFinanceRepository finance;
   final SupplierShipmentsRepository shipments;
-  final VoidCallback? onRecheckAccess;
+  final VoidCallback? onRecheckAccess, onOpenApplications, onSignOut;
+  final bool isVisible;
 
   @override
   State<SupplierBusinessView> createState() => _SupplierBusinessViewState();
 }
 
 class _SupplierBusinessViewState extends State<SupplierBusinessView> {
-  int section = 0;
+  int? section;
 
   @override
   void didUpdateWidget(SupplierBusinessView old) {
     super.didUpdateWidget(old);
     if (old.supplierId != widget.supplierId || old.role != widget.role) {
-      section = 0;
+      section = null;
     }
   }
 
@@ -71,48 +76,105 @@ class _SupplierBusinessViewState extends State<SupplierBusinessView> {
       SupplierV21Role.manager,
       SupplierV21Role.finance,
     }.contains(widget.role);
-    return Column(children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
-        child: Wrap(
-          spacing: 10,
-          runSpacing: 8,
-          children: [
-            ChoiceChip(
-              avatar: const Icon(Icons.local_shipping_outlined, size: 17),
-              selectedColor: BuildToPalette.sky,
-              label: const Text('Delivery areas'),
-              selected: section == 0,
-              onSelected: (_) => setState(() => section = 0),
+    final current = section;
+    if (current == null) {
+      return ListView(
+        key: const Key('supplier-more-menu'),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+        children: [
+          const BuildToSectionHeading(
+            title: 'More',
+            subtitle: 'Choose what you want to do.',
+          ),
+          const SizedBox(height: 16),
+          _task(
+            context,
+            icon: Icons.local_shipping_outlined,
+            title: 'Delivery areas',
+            subtitle: 'Where you deliver, charges and opening hours',
+            onTap: () => setState(() => section = 0),
+          ),
+          _task(
+            context,
+            icon: Icons.request_quote_outlined,
+            title: 'RFQs & quotes',
+            subtitle: 'Customer requests and price quotations',
+            onTap: () => setState(() => section = 1),
+          ),
+          _task(
+            context,
+            icon: Icons.assignment_return_outlined,
+            title: 'Returns & reviews',
+            subtitle: 'Returned materials and customer feedback',
+            onTap: () => setState(() => section = 2),
+          ),
+          if (canReadFinance || canManageDelivery)
+            _task(
+              context,
+              icon: Icons.account_balance_wallet_outlined,
+              title: 'Finance & GST',
+              subtitle: 'Payments, cash collection and invoices',
+              onTap: () => setState(() => section = 3),
             ),
-            ChoiceChip(
-              avatar: const Icon(Icons.request_quote_outlined, size: 17),
-              selectedColor: BuildToPalette.sky,
-              label: const Text('RFQs & quotes'),
-              selected: section == 1,
-              onSelected: (_) => setState(() => section = 1),
+          if (widget.onOpenApplications != null) ...[
+            const SizedBox(height: 12),
+            _task(
+              context,
+              icon: Icons.fact_check_outlined,
+              title: 'Supplier applications',
+              subtitle: 'Manage business registration and documents',
+              onTap: widget.onOpenApplications!,
             ),
-            ChoiceChip(
-              avatar: const Icon(Icons.assignment_return_outlined, size: 17),
-              selectedColor: BuildToPalette.sky,
-              label: const Text('Returns & reviews'),
-              selected: section == 2,
-              onSelected: (_) => setState(() => section = 2),
-            ),
-            if (canReadFinance || canManageDelivery)
-              ChoiceChip(
-                avatar:
-                    const Icon(Icons.account_balance_wallet_outlined, size: 17),
-                selectedColor: BuildToPalette.sky,
-                label: const Text('Finance & GST'),
-                selected: section == 3,
-                onSelected: (_) => setState(() => section = 3),
-              ),
           ],
-        ),
-      ),
-      Expanded(
-          child: section == 0
+          if (widget.onSignOut != null)
+            _task(
+              context,
+              icon: Icons.logout,
+              title: 'Sign out',
+              subtitle: 'Close your secure account session',
+              onTap: () async {
+                final confirmed = await showDialog<bool>(
+                  context: context,
+                  builder: (dialog) => AlertDialog(
+                    title: const Text('Sign out?'),
+                    content: const Text('Unsaved forms will be closed.'),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(dialog, false),
+                        child: const Text('Stay signed in'),
+                      ),
+                      FilledButton(
+                        onPressed: () => Navigator.pop(dialog, true),
+                        child: const Text('Sign out'),
+                      ),
+                    ],
+                  ),
+                );
+                if (mounted && confirmed == true) widget.onSignOut!();
+              },
+            ),
+        ],
+      );
+    }
+    return PopScope(
+      canPop: !widget.isVisible,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && widget.isVisible) setState(() => section = null);
+      },
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: TextButton.icon(
+              key: const Key('supplier-more-back'),
+              onPressed: () => setState(() => section = null),
+              icon: const Icon(Icons.arrow_back_rounded),
+              label: const Text('Back to More'),
+            ),
+          ),
+          Expanded(
+            child: current == 0
               ? SupplierDeliveryView(
                   key: ValueKey('delivery-${widget.supplierId}'),
                   supplierId: widget.supplierId,
@@ -120,7 +182,7 @@ class _SupplierBusinessViewState extends State<SupplierBusinessView> {
                   canWrite: canManageDelivery,
                   onRecheckAccess: widget.onRecheckAccess,
                 )
-              : section == 1
+              : current == 1
                   ? SupplierRfqView(
                       key: ValueKey('rfq-${widget.supplierId}'),
                       supplierId: widget.supplierId,
@@ -128,7 +190,7 @@ class _SupplierBusinessViewState extends State<SupplierBusinessView> {
                       canQuote: canQuote,
                       onRecheckAccess: widget.onRecheckAccess,
                     )
-                  : section == 2
+                  : current == 2
                       ? SupplierCareView(
                           key: ValueKey('care-${widget.supplierId}'),
                           supplierId: widget.supplierId,
@@ -148,7 +210,43 @@ class _SupplierBusinessViewState extends State<SupplierBusinessView> {
                           canIssue: canReadFinance,
                           canRecordCod: canManageDelivery,
                           onRecheckAccess: widget.onRecheckAccess,
-                        )),
-    ]);
+                        ),
+          ),
+        ],
+      ),
+    );
   }
+
+  Widget _task(
+    BuildContext context, {
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+  }) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: BuildToCard(
+          padding: EdgeInsets.zero,
+          child: ListTile(
+            onTap: onTap,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 10,
+            ),
+            leading: CircleAvatar(
+              radius: 24,
+              backgroundColor: BuildToPalette.sky,
+              foregroundColor: BuildToPalette.navy,
+              child: Icon(icon),
+            ),
+            title: Text(
+              title,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            subtitle: Text(subtitle),
+            trailing: const Icon(Icons.chevron_right_rounded),
+          ),
+        ),
+      );
 }

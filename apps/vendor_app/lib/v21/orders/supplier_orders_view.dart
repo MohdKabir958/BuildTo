@@ -388,13 +388,14 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
                             style: TextStyle(
                                 color: Theme.of(context).colorScheme.error)),
                       if (widget.canFulfill && order.pending)
-                        Wrap(spacing: 8, runSpacing: 7, children: [
+                        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                           FilledButton.icon(
                               onPressed: deciding || order.canAccept == false
                                   ? null
                                   : () => unawaited(accept(order)),
                               icon: const Icon(Icons.check_circle_outline),
                               label: const Text('Accept order')),
+                          const SizedBox(height: 8),
                           OutlinedButton(
                               onPressed:
                                   deciding || order.canRejectUnpaid == false

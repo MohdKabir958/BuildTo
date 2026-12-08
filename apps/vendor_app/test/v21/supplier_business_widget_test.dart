@@ -41,7 +41,14 @@ void main() {
       ),
     )));
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('supplier-more-menu')), findsOneWidget);
+    expect(find.text('Delivery coverage'), findsNothing);
+    await tester.tap(find.text('Delivery areas'));
+    await tester.pumpAndSettle();
     expect(find.text('Delivery coverage'), findsOneWidget);
+    expect(find.text('RFQs & quotes'), findsNothing);
+    await tester.tap(find.byKey(const Key('supplier-more-back')));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('RFQs & quotes'));
     await tester.pumpAndSettle();
     expect(find.text('RFQ access restricted'), findsOneWidget);

@@ -213,55 +213,20 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
                 icon: const Icon(Icons.refresh_rounded)),
           ]),
           const SizedBox(height: 16),
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(21),
-              gradient: const LinearGradient(colors: [
-                BuildToPalette.navyDeep,
-                BuildToPalette.navy,
-                Color(0xFF0A588E),
-              ]),
+          if (widget.canWrite) ...[
+            BuildToPrimaryButton(
+              key: const Key('catalog-create'),
+              label: 'Add a product',
+              icon: Icons.add_circle_outline_rounded,
+              onPressed: () => unawaited(create()),
             ),
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Row(children: [
-                Icon(Icons.inventory_2_outlined, color: BuildToPalette.orange),
-                SizedBox(width: 8),
-                Expanded(
-                    child: Text('SPLYZO • PRODUCT WORKSPACE',
-                        style: TextStyle(
-                            color: Colors.white,
-                            letterSpacing: 1,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 11))),
-              ]),
-              const SizedBox(height: 15),
-              Text(
-                  bounded
-                      ? '${listings.length}+ listings'
-                      : '${listings.length} listings',
-                  style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w900,
-                      fontSize: 26)),
-              const SizedBox(height: 8),
-              const Text('Products • Prices • Availability',
-                  style: TextStyle(color: Color(0xFFE5F2FE), fontSize: 13)),
-              if (widget.canWrite) ...[
-                const SizedBox(height: 16),
-                FilledButton.icon(
-                    key: const Key('catalog-create'),
-                    style: FilledButton.styleFrom(
-                        backgroundColor: BuildToPalette.orange,
-                        foregroundColor: BuildToPalette.navyDeep),
-                    onPressed: () => unawaited(create()),
-                    icon: const Icon(Icons.add_circle_outline_rounded),
-                    label: const Text('Add a product')),
-              ],
-            ]),
+            const SizedBox(height: 12),
+          ],
+          Text(
+            bounded ? '${listings.length}+ products' : '${listings.length} products',
+            style: Theme.of(context).textTheme.titleMedium,
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 8),
           Row(children: [
             Expanded(
                 child: _CatalogCount(

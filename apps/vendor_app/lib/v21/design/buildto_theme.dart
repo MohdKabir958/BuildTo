@@ -99,7 +99,7 @@ abstract final class BuildToTheme {
       cardTheme: CardThemeData(
         color: BuildToPalette.white,
         elevation: 0,
-        margin: EdgeInsets.zero,
+        margin: const EdgeInsets.symmetric(vertical: 4),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(BuildToSpace.cardRadius),
           side: const BorderSide(color: BuildToPalette.outline),

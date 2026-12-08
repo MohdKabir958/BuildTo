@@ -204,6 +204,12 @@ class _SupplierDashboardViewState extends State<SupplierDashboardView> {
             onOrders: () => widget.onNavigate(DashboardDestination.orders),
             onRefresh: () => unawaited(refresh()),
           ),
+          const SizedBox(height: 20),
+          const BuildToSectionHeading(
+            title: 'What do you want to do?',
+          ),
+          const SizedBox(height: 12),
+          _QuickActions(onNavigate: widget.onNavigate),
           const SizedBox(height: 24),
           const BuildToSectionHeading(
             title: 'Business at a glance',
@@ -226,13 +232,6 @@ class _SupplierDashboardViewState extends State<SupplierDashboardView> {
             'data, verified revenue, or a bank settlement.',
             style: Theme.of(context).textTheme.bodySmall,
           ),
-          const SizedBox(height: 26),
-          const BuildToSectionHeading(
-            title: 'Quick access',
-            subtitle: 'Open your construction-material workspaces.',
-          ),
-          const SizedBox(height: 12),
-          _QuickActions(onNavigate: widget.onNavigate),
           const SizedBox(height: 26),
           const BuildToSectionHeading(
             title: 'Recent supplier orders',
@@ -413,26 +412,26 @@ class _QuickActions extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Column(children: [
         _QuickActionTile(
-            title: 'Orders & fulfillment',
-            subtitle: 'Order workspace',
+            title: 'Manage orders',
+            subtitle: 'Accept, pack and deliver orders',
             icon: Icons.local_shipping_outlined,
             action: () => onNavigate(DashboardDestination.orders)),
         const SizedBox(height: 10),
         _QuickActionTile(
-            title: 'Product catalog',
-            subtitle: 'Materials & listing status',
+            title: 'Manage products',
+            subtitle: 'Add products, photos and prices',
             icon: Icons.category_outlined,
             action: () => onNavigate(DashboardDestination.catalog)),
         const SizedBox(height: 10),
         _QuickActionTile(
-            title: 'Warehouse stock',
-            subtitle: 'Stock locations',
+            title: 'Manage stock',
+            subtitle: 'Add or update available quantities',
             icon: Icons.warehouse_outlined,
             action: () => onNavigate(DashboardDestination.stock)),
         const SizedBox(height: 10),
         _QuickActionTile(
-            title: 'Business & support',
-            subtitle: 'Applications & account tools',
+            title: 'More business tools',
+            subtitle: 'Delivery, quotes, returns and payments',
             icon: Icons.business_center_outlined,
             action: () => onNavigate(DashboardDestination.more)),
       ]);

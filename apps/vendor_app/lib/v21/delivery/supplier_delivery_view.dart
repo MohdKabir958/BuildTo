@@ -520,10 +520,11 @@ class _SupplierDeliveryViewState extends State<SupplierDeliveryView> {
           const SizedBox(height: 14),
           if (widget.canWrite)
             BuildToPrimaryButton(
-              label: 'Add approved delivery area',
+              label: 'Add delivery area',
               icon: Icons.add_location_alt_outlined,
               onPressed: cities.isEmpty ? null : () => unawaited(chooseArea()),
             ),
+          if (widget.canWrite) const SizedBox(height: 10),
           if (widget.canWrite)
             OutlinedButton.icon(
                 onPressed: () => showModalBottomSheet<void>(
@@ -540,7 +541,8 @@ class _SupplierDeliveryViewState extends State<SupplierDeliveryView> {
                             pendingStore: widget.repository.pendingStore,
                             coverage: coverage))),
                 icon: const Icon(Icons.schedule_outlined),
-                label: const Text('Opening hours and delivery estimates')),
+                label: const Text('Store hours & delivery time')),
+          if (widget.canWrite) const SizedBox(height: 10),
           if (widget.canWrite)
             OutlinedButton.icon(
                 onPressed: () => Navigator.of(context).push(MaterialPageRoute(
@@ -551,8 +553,8 @@ class _SupplierDeliveryViewState extends State<SupplierDeliveryView> {
                 label: const Text('Customer delivery requests')),
           const SizedBox(height: 22),
           const BuildToSectionHeading(
-            title: 'Configured service areas',
-            subtitle: 'Approved PIN areas and your delivery tariffs.',
+            title: 'Your delivery areas',
+            subtitle: 'See and change delivery fees for each area.',
           ),
           const SizedBox(height: 12),
           if (coverage.isEmpty)
@@ -596,26 +598,75 @@ class _SupplierDeliveryViewState extends State<SupplierDeliveryView> {
                     ],
                     if (widget.canWrite) ...[
                       const Divider(),
-                      Wrap(spacing: 8, runSpacing: 5, children: [
-                        TextButton(
-                            onPressed: () => unawaited(toggle(item)),
-                            child: Text(
-                                item.active ? 'Pause area' : 'Enable area')),
-                        TextButton(
-                            onPressed: () => unawaited(editMinimum(item)),
-                            child: const Text('Minimum')),
-                        OutlinedButton(
-                          onPressed: item.active
-                              ? () => unawaited(flatRate(item))
-                              : null,
-                          child: const Text('Flat delivery fee'),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: () => showModalBottomSheet<void>(
+                            context: context,
+                            useSafeArea: true,
+                            showDragHandle: true,
+                            builder: (sheet) => SingleChildScrollView(
+                              child: Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    BuildToSectionHeading(title: item.areaName),
+                                    const SizedBox(height: 12),
+                                    ListTile(
+                                      leading: const Icon(Icons.currency_rupee),
+                                      title: const Text('Minimum order amount'),
+                                      onTap: () {
+                                        Navigator.pop(sheet);
+                                        unawaited(editMinimum(item));
+                                      },
+                                    ),
+                                    ListTile(
+                                      leading: const Icon(Icons.delivery_dining),
+                                      title: const Text('Flat delivery fee'),
+                                      enabled: item.active,
+                                      onTap: item.active
+                                          ? () {
+                                              Navigator.pop(sheet);
+                                              unawaited(flatRate(item));
+                                            }
+                                          : null,
+                                    ),
+                                    ListTile(
+                                      leading: const Icon(Icons.local_shipping_outlined),
+                                      title: const Text('Truck delivery charges'),
+                                      enabled: item.active,
+                                      onTap: item.active
+                                          ? () {
+                                              Navigator.pop(sheet);
+                                              unawaited(freightRate(item));
+                                            }
+                                          : null,
+                                    ),
+                                    const Divider(),
+                                    ListTile(
+                                      leading: Icon(item.active
+                                          ? Icons.pause_circle_outline
+                                          : Icons.play_circle_outline),
+                                      title: Text(item.active
+                                          ? 'Pause area'
+                                          : 'Enable area'),
+                                      onTap: () {
+                                        Navigator.pop(sheet);
+                                        unawaited(toggle(item));
+                                      },
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                          icon: const Icon(Icons.edit_outlined),
+                          label: const Text('Manage area'),
                         ),
-                        OutlinedButton(
-                            onPressed: item.active
-                                ? () => unawaited(freightRate(item))
-                                : null,
-                            child: const Text('Truck freight tariff')),
-                      ]),
+                      ),
                     ],
                   ],
                 ),

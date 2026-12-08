@@ -624,15 +624,15 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
           ),
           if (widget.canWrite) ...[
             const SizedBox(height: 14),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 FilledButton.icon(
                   onPressed: () => unawaited(warehouseForm()),
                   icon: const Icon(Icons.add_business_outlined),
                   label: const Text('Add warehouse'),
                 ),
+                const SizedBox(height: 8),
                 OutlinedButton.icon(
                   onPressed:
                       warehouses.any((w) => w.active) && listings.isNotEmpty
@@ -641,13 +641,14 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
                   icon: const Icon(Icons.playlist_add_rounded),
                   label: const Text('Adjust stock'),
                 ),
+                const SizedBox(height: 8),
                 OutlinedButton.icon(
                   onPressed: warehouses.where((w) => w.active).length > 1 &&
                           listings.isNotEmpty
                       ? () => unawaited(stockAction(transfer: true))
                       : null,
                   icon: const Icon(Icons.swap_horiz_rounded),
-                  label: const Text('Transfer'),
+                  label: const Text('Transfer stock'),
                 ),
               ],
             ),
@@ -698,7 +699,9 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
                       ),
                     ],
                   ),
-                  Row(
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
                     children: [
                       TextButton(
                         onPressed: () => unawaited(history(w)),
