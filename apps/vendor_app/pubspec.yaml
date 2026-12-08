@@ -43,6 +43,7 @@ flutter:
   assets:
     # Same alarm tone as android/app/src/main/res/raw/new_order_alarm.ogg (in-app alarm, no network needed).
     - assets/audio/new_order_alarm.ogg
+    - assets/images/splyzo_launch.webp
 
 flutter_launcher_icons:
   android: true

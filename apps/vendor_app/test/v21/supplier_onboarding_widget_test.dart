@@ -134,6 +134,14 @@ void main() {
     await tester.enterText(
         field('Registered legal name'), 'Materials Hub Pvt Ltd');
     await tester.enterText(field('Supplier display name'), 'Materials Hub');
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text('Materials Hub Pvt Ltd'), findsOneWidget);
+    expect(find.text('Materials Hub'), findsOneWidget);
     tester.testTextInput.hide();
     await tester.ensureVisible(find.text('Continue'));
     await tester.pumpAndSettle();

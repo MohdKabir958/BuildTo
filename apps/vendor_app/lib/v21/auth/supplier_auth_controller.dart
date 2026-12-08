@@ -54,6 +54,12 @@ class SupplierAuthController extends ChangeNotifier {
   bool _disposed = false;
   bool _locallyBlocked = false;
   bool _busy = false;
+  bool _resumeChecking = false;
+  String? _resumeFailure;
+
+  bool get resumeChecking => _resumeChecking;
+  String? get resumeFailure => _resumeFailure;
+  bool get resumeBlocked => _resumeChecking || _resumeFailure != null;
 
   SupplierAccessStage get stage => _stage;
   SupplierV21Identity? get account => _account;
@@ -117,6 +123,8 @@ class SupplierAuthController extends ChangeNotifier {
 
   void _clear(SupplierAccessStage stage) {
     _generation++;
+    _resumeChecking = false;
+    _resumeFailure = null;
     _account = null;
     _activeSupplier = null;
     _selectedId = null;
@@ -195,6 +203,8 @@ class SupplierAuthController extends ChangeNotifier {
   /// Previously approved permissions are not used while refresh is pending.
   Future<void> refresh() async {
     if (_disposed || _locallyBlocked || _fingerprint == null) return;
+    _resumeChecking = false;
+    _resumeFailure = null;
     final fingerprint = _fingerprint;
     final generation = ++_generation;
     final previouslySelected = _selectedId;
@@ -245,6 +255,84 @@ class SupplierAuthController extends ChangeNotifier {
     }
   }
 
+  /// Routine foreground checks retain the mounted navigator and draft fields.
+  /// The gate hides and blocks the existing subtree until the server confirms
+  /// access. A changed identity, supplier, or role still destroys old routes.
+  Future<void> revalidateOnResume() async {
+    if (_disposed || _locallyBlocked || _fingerprint == null ||
+        _busy || _resumeChecking) return;
+    if (_stage != SupplierAccessStage.authorized &&
+        _stage != SupplierAccessStage.noSupplier) return;
+
+    final fingerprint = _fingerprint;
+    final generation = ++_generation;
+    final prior = _activeSupplier;
+    final accountId = _account?.id;
+    _resumeChecking = true;
+    _resumeFailure = null;
+    _publish();
+    try {
+      final result = await _api.get('/api/v2/me');
+      final account = SupplierV21Identity.fromJson(result.requireObject());
+      if (!_current(generation, fingerprint)) return;
+      if (account.id != accountId) {
+        throw const FormatException('Account changed during verification');
+      }
+      final matching = account.suppliers
+          .where((member) => member.supplierId == prior?.supplierId);
+      final candidate = matching.isNotEmpty
+          ? matching.single
+          : prior == null && account.suppliers.length == 1
+              ? account.suppliers.single
+              : null;
+      SupplierV21Membership? verified;
+      if (candidate != null) {
+        final access = await _api.get(
+          '/api/v2/suppliers/${candidate.supplierId}/access',
+        );
+        verified = SupplierV21Membership.fromJson(access.requireObject());
+        if (!_current(generation, fingerprint)) return;
+        if (verified.supplierId != candidate.supplierId ||
+            verified.role != candidate.role) {
+          throw const FormatException('Supplier membership changed');
+        }
+      }
+      _account = account;
+      _activeSupplier = verified;
+      _selectedId = verified?.supplierId;
+      _stage = verified != null
+          ? SupplierAccessStage.authorized
+          : account.suppliers.isEmpty
+              ? SupplierAccessStage.noSupplier
+              : SupplierAccessStage.chooseSupplier;
+      _notice = null;
+    } on SupplierV21Exception catch (error) {
+      if (!_current(generation, fingerprint)) return;
+      if (error.problem == SupplierV21Problem.network ||
+          error.problem == SupplierV21Problem.server ||
+          error.problem == SupplierV21Problem.rateLimited) {
+        _resumeFailure =
+            'Could not verify access. Your unsaved changes are kept here.';
+      } else {
+        _account = null;
+        _selectedId = null;
+        _fail(error);
+      }
+    } on FormatException {
+      if (!_current(generation, fingerprint)) return;
+      _clear(SupplierAccessStage.accessDenied);
+    } catch (_) {
+      if (!_current(generation, fingerprint)) return;
+      _resumeFailure =
+          'Could not verify access. Your unsaved changes are kept here.';
+    } finally {
+      if (_current(generation, fingerprint)) {
+        _resumeChecking = false;
+        _publish();
+      }
+    }
+  }
+
   /// Explicit switch: clear old access before checking selected membership.
   Future<void> selectSupplier(String supplierId) async {
     if (_disposed ||
@@ -266,6 +354,8 @@ class SupplierAuthController extends ChangeNotifier {
     }
     final fingerprint = _fingerprint;
     final generation = ++_generation;
+    _resumeChecking = false;
+    _resumeFailure = null;
     _activeSupplier = null;
     _selectedId = null;
     _stage = SupplierAccessStage.checking;
@@ -320,6 +410,8 @@ class SupplierAuthController extends ChangeNotifier {
       return;
     }
     _generation++;
+    _resumeChecking = false;
+    _resumeFailure = null;
     _activeSupplier = null;
     _selectedId = null;
     _stage = SupplierAccessStage.chooseSupplier;

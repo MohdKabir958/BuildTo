@@ -198,6 +198,7 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
     String? Function(String?)? validator,
     TextInputType? type,
     bool optional = false,
+    int maxLines = 1,
     TextStyle? style,
   }) =>
       Padding(
@@ -205,6 +206,7 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
         child: TextFormField(
           key: ValueKey('catalog-field-$label'),
           controller: controller,
+          maxLines: maxLines,
           style: style,
           keyboardType:
               type ?? const TextInputType.numberWithOptions(decimal: true),
@@ -762,7 +764,8 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                       _field(
                         'Description',
                         description,
-                        type: TextInputType.text,
+                        maxLines: 4,
+                        type: TextInputType.multiline,
                         optional: true,
                         validator: (value) => (value ?? '').trim().length > 3000
                             ? 'Use up to 3000 characters.'
@@ -844,6 +847,11 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                       style: Theme.of(context).textTheme.bodyMedium,
                     ),
                   ),
+                const SizedBox(height: 12),
+                const BuildToSectionHeading(
+                  title: 'Price and selling details',
+                  subtitle: 'Set your selling price, tax and pack quantity.',
+                ),
                 const SizedBox(height: 12),
                 _field(
                   'Your price (₹)',
