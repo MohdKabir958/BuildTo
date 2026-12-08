@@ -14,13 +14,13 @@ const id=()=>randomUUID(),sub=()=> 'user_'+id().replaceAll('-','');
 const key=()=> 'ship_'+id().replaceAll('-');
 const SECRET='test-secret-for-delivery-otp-0123456789-abcdef';
 const users={},tokens={},st={};
-const app=createV21App({db,limiter:new InMemoryTestLimiter(),log:()=>{},
+const freshApi=()=>request(createV21App({db,limiter:new InMemoryTestLimiter(),log:()=>{},
  allowedOrigins:[],proxyHops:0,deliveryOtpSecret:SECRET,
  identityVerifier:{verify:async token=>{
   if(!tokens[token])throw new ApiError(401,'INVALID_SESSION','Invalid identity.');
   return {subject:tokens[token],sessionId:'sess_ship_112233'};
- }}});
-const api=request(app);
+ }}}));
+let api=freshApi();
 function send(method,path,actor,body,idem){
  let req=api[method](path);
  if(actor)req=req.set('Authorization','Bearer '+actor);
@@ -696,7 +696,11 @@ for(const scenario of [
  {state:'PACKED',credit:'0.5',segregated:'0.5'},
  {state:'DISPATCHED',credit:'1',segregated:'0'}
 ]){
- test('replacement custody '+scenario.state+' verified '+scenario.credit,async()=>{
+ test('replacement custody '+scenario.state+' verified '+scenario.credit,async(t)=>{
+  // Keep real HTTP authorization and rate limits, but isolate each scenario's counters.
+  const previousApi=api;
+  api=freshApi();
+  t.after(()=>{api=previousApi;});
   const f=await rejectionFixture('2');
   const first=await f.made('1'),failed=await f.made('1');
   await advance(ship(first));
