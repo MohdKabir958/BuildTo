@@ -559,9 +559,7 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                     ),
                   ),
                   const VerticalDivider(width: 1),
-                  if (active == null &&
-                      !allMaterialsSelected &&
-                      search.isEmpty)
+                  if (active == null && !allMaterialsSelected && search.isEmpty)
                     const Expanded(
                       child: Center(
                         child: Padding(
