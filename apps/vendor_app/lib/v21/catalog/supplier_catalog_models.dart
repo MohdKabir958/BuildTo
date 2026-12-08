@@ -199,8 +199,9 @@ class CatalogAttributeDefinition {
           : catalogString(row['unitLabel'], max: 40),
       choices: row['choices'] == null
           ? const []
-          : catalogList(row['choices'],
-              (v) => catalogString(v, max: 160), (String v) => v, max: 50),
+          : catalogList(row['choices'], (v) => catalogString(v, max: 160),
+              (String v) => v,
+              max: 50),
     );
   }
 
@@ -244,7 +245,9 @@ class CatalogAttributeDefinition {
 
 class CatalogCategory {
   const CatalogCategory(this.id, this.name,
-      {this.parentId, this.allowedUnitCodes = const [], this.attributeDefinitions});
+      {this.parentId,
+      this.allowedUnitCodes = const [],
+      this.attributeDefinitions});
   final String id, name;
   final String? parentId;
   final List<String> allowedUnitCodes;

@@ -84,9 +84,7 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
       selectedCategory?.attributeDefinitions;
 
   bool get newProductDetails =>
-      widget.original == null &&
-      selectedProduct == null &&
-      definitions != null;
+      widget.original == null && selectedProduct == null && definitions != null;
 
   Map<String, Object?> proposalSpecifications() {
     final values = <String, Object?>{};
@@ -96,6 +94,7 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
     }
     return values;
   }
+
   String? categoryId, unit, error, uploadedImageUrl;
   Uint8List? photoBytes;
   CatalogProduct? selectedProduct;
@@ -319,9 +318,8 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
       }
     }
 
-    final choices = definition.type == 'BOOLEAN'
-        ? const ['Yes', 'No']
-        : definition.choices;
+    final choices =
+        definition.type == 'BOOLEAN' ? const ['Yes', 'No'] : definition.choices;
     final fieldKey = ValueKey('spec-$categoryId-${definition.key}');
     return Padding(
       padding: const EdgeInsets.only(bottom: 13),
@@ -766,10 +764,9 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                         description,
                         type: TextInputType.text,
                         optional: true,
-                        validator: (value) =>
-                            (value ?? '').trim().length > 3000
-                                ? 'Use up to 3000 characters.'
-                                : null,
+                        validator: (value) => (value ?? '').trim().length > 3000
+                            ? 'Use up to 3000 characters.'
+                            : null,
                       ),
                       for (final definition in definitions!)
                         _specificationField(definition),
