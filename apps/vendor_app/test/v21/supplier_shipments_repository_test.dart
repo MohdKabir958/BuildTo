@@ -323,8 +323,8 @@ void main() {
     final review = find.text('Support case: SUP-SH-1001');
     final quantities = find.text('Accepted: 0 · Rejected: 40');
     await tester.scrollUntilVisible(review, 150,
-        scrollable: find.descendant(
-            of: list, matching: find.byType(Scrollable)));
+        scrollable:
+            find.descendant(of: list, matching: find.byType(Scrollable)));
     await tester.ensureVisible(quantities);
     await tester.ensureVisible(review);
     await tester.pumpAndSettle();
