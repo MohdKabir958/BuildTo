@@ -80,7 +80,7 @@ export async function getSupportCase(db:PrismaClient,userId:string,id:string,adm
  const messages=await db.supportMessage.findMany({where:{...scope,...(anchor?{OR:[{createdAt:{lt:anchor.createdAt}},{createdAt:anchor.createdAt,id:{lt:anchor.id}}]}:{})},
   select:messageSelect,orderBy:[{createdAt:'desc'},{id:'desc'}],take:201});
  const page=messages.slice(0,200);
- return {...summary(row),shipmentReview:await shipmentReviewForCase(db,row),
+ return {...summary(row),shipmentReview:await shipmentReviewForCase(db,row,admin?userId:undefined),
   messages:page.reverse().map(message),previousCursor:messages.length>200?messages[199].id:null};
 }
 export async function postSupportMessage(db:PrismaClient,userId:string,id:string,body:unknown,admin=false){

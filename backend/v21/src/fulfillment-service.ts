@@ -672,13 +672,65 @@ async function linkedRejection(db:Pick<PrismaClient,'shipment'>,c:{
  return ship;
 }
 export async function shipmentReviewForCase(db:PrismaClient,c:{
- id:string;publicNumber:string;purchaseOrderId:string|null;customerId:string}){
+ id:string;publicNumber:string;purchaseOrderId:string|null;customerId:string},adminId?:string){
  const ship=await linkedRejection(db,c);
  if(!ship)return null;
- return {shipmentId:ship.id,warehouseId:ship.warehouseId,...reviewState(ship.events),
+ const review={shipmentId:ship.id,warehouseId:ship.warehouseId,...reviewState(ship.events),
   items:ship.items.filter(i=>i.rejectedQty.gt(0)).map(i=>({
    orderItemId:i.supplierOrderItemId,quantity:i.rejectedQty.toString()
   }))};
+ if(!adminId)return review;
+ await requireAdminPermission(db,adminId,'SUPPORT_MANAGE');
+ const disposition=eventDetail(ship.events,'REJECTION_DISPOSITION');
+ const replacementId=disposition?.replacementShipmentId;
+ if(disposition?.disposition!=='REPLACE'||disposition.caseId!==c.id||!isUuid(replacementId))
+  return {...review,replacement:null};
+ const replacement=await db.shipment.findFirst({where:{id:replacementId,supplierId:ship.supplierId,
+  supplierOrderId:ship.supplierOrderId},select:{id:true,shipmentNumber:true,status:true,warehouseId:true,
+  dispatchedAt:true,deliveredAt:true,handoverMethod:true,otpVerifiedAt:true,exceptionApprovedAt:true,
+  warehouse:{select:{name:true}},events:{select:{detail:true}},
+  items:{select:{supplierOrderItemId:true,quantity:true,deliveredQty:true,rejectedQty:true,returnedQty:true,
+   orderItem:{select:{listingId:true,skuSnapshot:true,nameSnapshot:true,unitCode:true}}},orderBy:{supplierOrderItemId:'asc'}}}});
+ const planned=replacement&&eventDetail(replacement.events,'REPLACEMENT_PLANNED');
+ if(!replacement||planned?.failedShipmentId!==ship.id||planned.caseId!==c.id||
+    !replacement.warehouseId||replacement.warehouseId!==ship.warehouseId)
+  return {...review,replacement:null};
+ const member=await db.supplierMember.findUnique({where:{supplierId_userId:{supplierId:ship.supplierId,userId:adminId}},
+  select:{active:true,revokedAt:true}});
+ const independent=adminId!==c.customerId&&!(member?.active&&!member.revokedAt);
+ const prior=eventDetail(replacement.events,'REPLACEMENT_CUSTODY_CANCELLED');
+ const originalLines=ship.items.filter(i=>i.rejectedQty.gt(0));
+ const eligibleState=['PLANNED','PACKED'].includes(replacement.status)&&!replacement.dispatchedAt&&
+  !replacement.deliveredAt&&!replacement.handoverMethod&&!replacement.otpVerifiedAt&&!replacement.exceptionApprovedAt&&!prior;
+ let validEvidence=replacement.items.length>0&&replacement.items.length===originalLines.length;
+ const items=[];
+ for(const line of replacement.items){
+  const original=originalLines.find(i=>i.supplierOrderItemId===line.supplierOrderItemId);
+  let maxSellableQty='0';
+  if(eligibleState){
+   const debit=await db.stockMovement.findUnique({where:{referenceKey:'replacement:'+ship.id+':'+line.supplierOrderItemId},
+    select:{kind:true,delta:true,balance:{select:{listingId:true,warehouseId:true}}}});
+   const credit=await db.stockMovement.findUnique({where:{referenceKey:'replacement-cancel:'+ship.id+':'+line.supplierOrderItemId},select:{id:true}});
+   const valid=Boolean(original&&line.quantity.eq(original.rejectedQty)&&line.orderItem.listingId&&
+    line.deliveredQty.eq(0)&&line.rejectedQty.eq(0)&&line.returnedQty.eq(0)&&
+    debit&&debit.kind==='ADJUSTMENT'&&debit.delta.eq(line.quantity.neg())&&
+    debit.balance.listingId===line.orderItem.listingId&&debit.balance.warehouseId===replacement.warehouseId&&!credit);
+   validEvidence=validEvidence&&valid;
+   if(valid&&line.orderItem.listingId){
+    const warehouse=await db.warehouse.findFirst({where:{id:replacement.warehouseId,supplierId:ship.supplierId,active:true},select:{id:true}});
+    const listing=await db.supplierListing.findFirst({where:{id:line.orderItem.listingId,supplierId:ship.supplierId,
+     status:'APPROVED',active:true,deletedAt:null,product:{active:true,category:{active:true}}},select:{id:true}});
+    if(warehouse&&listing)maxSellableQty=line.quantity.toString();
+   }
+  }
+  const reconciled=Array.isArray(prior?.lines)?prior.lines.find((x:any)=>x.orderItemId===line.supplierOrderItemId):null;
+  items.push({orderItemId:line.supplierOrderItemId,sku:line.orderItem.skuSnapshot,name:line.orderItem.nameSnapshot,
+   unitCode:line.orderItem.unitCode,quantity:line.quantity.toString(),minSellableQty:'0',maxSellableQty,
+   ...(reconciled?{sellableQty:reconciled.sellableQty,segregatedQty:reconciled.segregatedQty}:{})});
+ }
+ return {...review,replacement:{id:replacement.id,shipmentNumber:replacement.shipmentNumber,status:replacement.status,
+  warehouseId:replacement.warehouseId,warehouseName:replacement.warehouse?.name??null,items,
+  canCancel:independent&&eligibleState&&validEvidence}};
 }
 export async function disposeRejectedShipment(db:PrismaClient,adminId:string,caseId:string,body:unknown){
  uuid(caseId,'caseId');
@@ -868,8 +920,10 @@ export async function cancelReviewedReplacement(db:PrismaClient,adminId:string,c
   await tx.auditEvent.create({data:{entityType:'Shipment',entityId:shipmentId,actorUserId:adminId,
    actorRole:'ADMIN_SUPPORT',action:'REPLACEMENT_CUSTODY_CANCELLED',afterState:detail}});
   await tx.supportCase.update({where:{id:caseId},data:{status:'IN_PROGRESS',assigneeId:adminId,resolvedAt:null}});
+  await tx.supportMessage.create({data:{caseId,authorId:adminId,internal:true,
+   body:'Replacement custody: '+custody+'. Decision: '+note}});
   await tx.supportMessage.create({data:{caseId,authorId:adminId,internal:false,
-   body:'Authorized replacement cancelled before dispatch. Unverified stock remains segregated; no new replacement or financial adjustment authorized. Custody: '+custody+'. Decision: '+note}});
+   body:'Authorized replacement cancelled before dispatch. Contact Support for next steps.'}});
   await publishOutbox(tx,{eventKey:'replacement-custody-cancel:'+shipmentId,eventType:'REPLACEMENT_CUSTODY_CANCELLED',
    aggregateType:'Shipment',aggregateId:shipmentId,payload:{shipmentId,caseId,originalShipmentId:original.id}});
   return {shipmentId,status:'CANCELLED',caseId,lines:evidence,replayed:false};
