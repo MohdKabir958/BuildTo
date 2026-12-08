@@ -131,30 +131,33 @@ describe('authorized replacement cancellation',()=>{
  const note='Replacement transport cannot proceed today.';
  const custody='Verified physical stock at the original warehouse.';
  const base='/api/v2/admin/support/cases/'+caseId;
- function replacementSetup(mode:'success'|'stale'|'legacy'|'denied'|'uncertain'='success'){
-  let state='PACKED';let attempts=0;
+ function replacementSetup(mode:'success'|'stale'|'legacy'|'denied'|'uncertain'|'uncertain-refresh-fails'='success'){
+  let state='PACKED';let attempts=0;let failedRead=false;
+  const other={...entry,id:returnId,publicNumber:'SUP-OTHER',subject:'Other case'};
   const replacement=()=>({id:replacementId,shipmentNumber:'SH-REPLACEMENT',status:state,warehouseId,warehouseName:'Hyderabad yard',canCancel:state==='PACKED'&&mode!=='denied',
    items:[{orderItemId:itemId,sku:'CEMENT-50',name:'Cement bag',unitCode:'BAG',quantity:'2',minSellableQty:'0',maxSellableQty:state==='PACKED'?'2':'0',...(state==='CANCELLED'?{sellableQty:'1.5',segregatedQty:'0.5'}:{})}]});
   const get=vi.fn(async(path:string)=>{
+   if(path===base&&mode==='uncertain-refresh-fails'&&attempts===1&&!failedRead){failedRead=true;throw new V21ApiError(0,'NETWORK','Read failed');}
+   if(path==='/api/v2/admin/support/cases/'+other.id)return {data:{...other,messages:[]},requestId:'other-detail'};
    if(path===base)return {data:{...entry,messages:[],shipmentReview:{shipmentId:returnId,warehouseId,disposition:'REPLACE',replacementShipmentId:replacementId,items:[{orderItemId:itemId,quantity:'2'}],...(mode==='legacy'?{}:{replacement:replacement()})}},requestId:'detail'};
-   if(path.endsWith('/support/cases?page=true'))return {data:{items:[entry],nextCursor:null},requestId:'case'};
+   if(path.endsWith('/support/cases?page=true'))return {data:{items:mode==='uncertain-refresh-fails'?[entry,other]:[entry],nextCursor:null},requestId:'case'};
    return {data:[],requestId:'other'};
   });
   const write=vi.fn(async(_method:string,_path:string,_body?:unknown)=>{
    attempts++;
    if(mode==='stale'){state='DISPATCHED';throw new V21ApiError(409,'SHIPMENT_ALREADY_DISPATCHED','Shipment dispatched');}
-   if(mode==='uncertain'&&attempts===1)throw new V21ApiError(0,'NETWORK','Connection lost');
+   if((mode==='uncertain'||mode==='uncertain-refresh-fails')&&attempts===1)throw new V21ApiError(0,'NETWORK','Connection lost');
    state='CANCELLED';return {data:{},requestId:'written'};
   });
   render(<V21ApiProvider client={{get,write} as unknown as V21ApiClient}><SupportAdminPanel/></V21ApiProvider>);
   return {get,write};
  }
  async function open(){
-  fireEvent.click(await screen.findByRole('button',{name:'Open conversation'}));
+  fireEvent.click((await screen.findAllByRole('button',{name:'Open conversation'}))[0]);
   await screen.findByText('Shipment disposition: REPLACE');
  }
  async function fill(){
-  fireEvent.click(await screen.findByRole('button',{name:'Cancel replacement',exact:true}));
+  fireEvent.click(await screen.findByRole('button',{name:/^Cancel replacement$/}));
   fireEvent.change(screen.getByLabelText(/Verified sellable quantity/),{target:{value:'1.5'}});
   fireEvent.change(screen.getByLabelText('Custody verification (internal)'),{target:{value:custody}});
   fireEvent.change(screen.getByLabelText('Cancellation reason (internal)'),{target:{value:note}});
@@ -177,7 +180,7 @@ describe('authorized replacement cancellation',()=>{
   fireEvent.click(confirm);
   await screen.findByText('Current status: CANCELLED');
   expect(api.write.mock.calls).toEqual([['POST',base+'/replacements/'+replacementId+'/cancel',{warehouseId,lines:[{orderItemId:itemId,sellableQty:'1.5'}],note,custody}]]);
-  expect(screen.queryByRole('button',{name:'Cancel replacement',exact:true})).toBeNull();
+  expect(screen.queryByRole('button',{name:/^Cancel replacement$/})).toBeNull();
   expect(screen.getByText('Shipment disposition: REPLACE')).toBeTruthy();
   expect(screen.getByText('Verified sellable: 1.5 BAG · Segregated: 0.5 BAG')).toBeTruthy();
  });
@@ -186,7 +189,7 @@ describe('authorized replacement cancellation',()=>{
   fireEvent.click(screen.getByRole('button',{name:'Confirm replacement cancellation'}));
   await screen.findByText('Current status: DISPATCHED');
   expect(screen.queryByRole('dialog',{name:'Confirm replacement cancellation'})).toBeNull();
-  expect(screen.queryByRole('button',{name:'Cancel replacement',exact:true})).toBeNull();
+  expect(screen.queryByRole('button',{name:/^Cancel replacement$/})).toBeNull();
   expect(api.write.mock.calls).toHaveLength(1);
  });
  it('keeps an uncertain decision locked and retries the exact payload',async()=>{
@@ -200,9 +203,32 @@ describe('authorized replacement cancellation',()=>{
   expect(api.write.mock.calls).toHaveLength(2);
   expect(api.write.mock.calls[1]).toEqual(api.write.mock.calls[0]);
  });
+ it('closes an uncertain attempt after a failed refresh, navigates another case, and reopens the exact decision',async()=>{
+  const api=replacementSetup('uncertain-refresh-fails');await open();await fill();
+  fireEvent.click(screen.getByRole('button',{name:'Confirm replacement cancellation'}));
+  const close=await screen.findByRole('button',{name:'Close / check later'}) as HTMLButtonElement;
+  await waitFor(()=>expect(close.disabled).toBe(false));
+  fireEvent.click(close);
+  expect(api.write.mock.calls).toHaveLength(1);
+  expect(screen.queryByRole('dialog',{name:'Confirm replacement cancellation'})).toBeNull();
+  fireEvent.click(screen.getAllByRole('button',{name:'Open conversation'})[1]);
+  await waitFor(()=>expect(screen.getByRole('region',{name:'Support conversation'}).textContent).toContain('SUP-OTHER'));
+  expect(screen.queryByRole('button',{name:'Reopen exact cancellation attempt'})).toBeNull();
+  await open();
+  expect(screen.queryByRole('button',{name:/^Cancel replacement$/})).toBeNull();
+  fireEvent.click(await screen.findByRole('button',{name:'Reopen exact cancellation attempt'}));
+  expect((screen.getByLabelText('Cancellation reason (internal)') as HTMLTextAreaElement).value).toBe(note);
+  expect((screen.getByLabelText('Cancellation reason (internal)') as HTMLTextAreaElement).closest('fieldset')?.disabled).toBe(true);
+  expect(api.write.mock.calls).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button',{name:'Retry exact cancellation'}));
+  await screen.findByText('Current status: CANCELLED');
+  expect(api.write.mock.calls).toHaveLength(2);
+  expect(api.write.mock.calls[1]).toEqual(api.write.mock.calls[0]);
+  expect(screen.queryByRole('button',{name:'Reopen exact cancellation attempt'})).toBeNull();
+ });
  for(const mode of ['legacy','denied'] as const)it('does not offer cancellation for '+mode+' responses',async()=>{
   const api=replacementSetup(mode);await open();
-  expect(screen.queryByRole('button',{name:'Cancel replacement',exact:true})).toBeNull();
+  expect(screen.queryByRole('button',{name:/^Cancel replacement$/})).toBeNull();
   expect(api.write).not.toHaveBeenCalled();
  });
 });

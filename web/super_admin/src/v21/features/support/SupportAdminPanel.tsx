@@ -39,6 +39,8 @@ export function SupportAdminPanel(){
  const [notice,setNotice]=useState('');
  const [pending,setPending]=useState<Pending|null>(null);
  const [cancellation,setCancellation]=useState<Cancellation|null>(null);
+ const [lockedAttempts,setLockedAttempts]=useState<Record<string,Cancellation>>({});
+ const attemptKey=(caseId:string,replacementId:string)=>caseId+':'+replacementId;
  const [responseText,setResponseText]=useState('');
  const [internal,setInternal]=useState(false);
  const [queueLoading,setQueueLoading]=useState<Record<Tab,boolean>>({cases:true,returns:true,reviews:true});
@@ -85,7 +87,16 @@ export function SupportAdminPanel(){
   try{
    const response=await api.get<CaseDetail>('/api/v2/admin/support/cases/'+encodeURIComponent(id),signal);
    if(!Array.isArray(response.data.messages))throw new Error('Invalid support detail');
-   if(!signal?.aborted&&selectedCase.current===id&&response.data.id===id){setDetail(response.data);return response.data;}
+   if(!signal?.aborted&&selectedCase.current===id&&response.data.id===id){
+    setDetail(response.data);
+    const r=response.data.shipmentReview?.replacement;
+    if(r&&['CANCELLED','DISPATCHED','OUT_FOR_DELIVERY','DELIVERED','PARTIALLY_DELIVERED','FAILED'].includes(r.status)){
+     const key=id+':'+r.id;
+     setLockedAttempts(old=>{if(!old[key])return old;const next={...old};delete next[key];return next;});
+     setCancellation(old=>old?.caseId===id&&old.replacement.id===r.id?null:old);
+    }
+    return response.data;
+   }
   }catch(e){if(!signal?.aborted&&selectedCase.current===id){setDetail(null);setError(show(e));}}
  },[api]);
  useEffect(()=>{const c=new AbortController();void load(c.signal);return ()=>c.abort();},[load]);
@@ -110,23 +121,28 @@ export function SupportAdminPanel(){
   const c=cancellation;
   if(!c||!validCancellation(c)||saveLock.current||selectedCase.current!==c.caseId)return;
   const current=detail?.shipmentReview?.replacement;
-  if(!c.uncertain&&(!canCancelReplacement(current)||current.id!==c.replacement.id))return;
+  const key=attemptKey(c.caseId,c.replacement.id);
+  if(!c.uncertain&&(!canCancelReplacement(current)||current.id!==c.replacement.id||lockedAttempts[key]))return;
+  if(c.uncertain&&lockedAttempts[key]!==c)return;
   saveLock.current=true;setBusy(true);setError('');setNotice('');
   try{
    await api.write('POST','/api/v2/admin/support/cases/'+encodeURIComponent(c.caseId)+'/replacements/'+encodeURIComponent(c.replacement.id)+'/cancel',
     {warehouseId:c.replacement.warehouseId,lines:c.replacement.items.map(i=>({orderItemId:i.orderItemId,sellableQty:c.quantities[i.orderItemId]})),note:c.note.trim(),custody:c.custody.trim()});
    setCancellation(null);
+   setLockedAttempts(old=>{const next={...old};delete next[key];return next;});
    await load();await loadDetail(c.caseId);
    setNotice('Replacement cancellation recorded. Review the current shipment status.');
   }catch(e){
    const uncertain=!(e instanceof V21ApiError)||e.status===0||e.status>=500||e.code==='INVALID_RESPONSE';
-   setCancellation(uncertain?{...c,uncertain:true}:null);
+   const locked=c.uncertain?c:{...c,uncertain:true};
+   if(uncertain||c.uncertain){setLockedAttempts(old=>({...old,[key]:locked}));setCancellation(locked);}
+   else setCancellation(null);
    const refreshed=await loadDetail(c.caseId);
    const replacement=refreshed?.shipmentReview?.replacement;
-   if(refreshed&&(!canCancelReplacement(replacement)||replacement.id!==c.replacement.id)){
+   if(replacement?.id===c.replacement.id&&['CANCELLED','DISPATCHED','OUT_FOR_DELIVERY','DELIVERED','PARTIALLY_DELIVERED','FAILED'].includes(replacement.status)){
     setCancellation(null);
     setNotice('Shipment state refreshed. Review the current status before taking further action.');
-   }else setError(uncertain?'Cancellation outcome uncertain. Retry the exact confirmed decision without changing quantities or notes, or refresh the conversation.':show(e));
+   }else setError(uncertain||c.uncertain?'Cancellation outcome uncertain. Retry the exact confirmed decision or close and check later.':show(e));
   }finally{saveLock.current=false;setBusy(false);}
  }
  async function refreshConversation(){
@@ -137,7 +153,7 @@ export function SupportAdminPanel(){
    if(selectedCase.current){
     const refreshed=await loadDetail(selectedCase.current);
     const replacement=refreshed?.shipmentReview?.replacement;
-    if(refreshed&&(!canCancelReplacement(replacement)||replacement.id!==cancellation?.replacement.id))setCancellation(null);
+    if(refreshed&&cancellation&&!cancellation.uncertain&&(!canCancelReplacement(replacement)||replacement.id!==cancellation.replacement.id))setCancellation(null);
    }
   }finally{saveLock.current=false;setBusy(false);}
  }
@@ -216,7 +232,7 @@ export function SupportAdminPanel(){
        {canCancelReplacement(detail.shipmentReview?.replacement)&&<p>Allowed sellable quantity: {i.minSellableQty} to {i.maxSellableQty} {i.unitCode}</p>}
        {i.sellableQty!==undefined&&<p>Verified sellable: {i.sellableQty} {i.unitCode} · Segregated: {i.segregatedQty} {i.unitCode}</p>}
       </div>)}
-      {canCancelReplacement(detail.shipmentReview.replacement)&&detail.shipmentReview.disposition==='REPLACE'&&detail.shipmentReview.replacementShipmentId===detail.shipmentReview.replacement.id&&<button type="button" disabled={busy||Boolean(cancellation)} className="rounded-lg border border-rose-300 px-3 py-2 font-bold text-rose-700 disabled:opacity-50" onClick={()=>{
+      {canCancelReplacement(detail.shipmentReview.replacement)&&detail.shipmentReview.disposition==='REPLACE'&&detail.shipmentReview.replacementShipmentId===detail.shipmentReview.replacement.id&&!lockedAttempts[attemptKey(detail.id,detail.shipmentReview.replacement.id)]&&<button type="button" disabled={busy||Boolean(cancellation)} className="rounded-lg border border-rose-300 px-3 py-2 font-bold text-rose-700 disabled:opacity-50" onClick={()=>{
        const r=detail.shipmentReview?.replacement;
        if(!canCancelReplacement(r))return;
        setPending(null);setCancellation({caseId:detail.id,replacement:r,quantities:{},note:'',custody:'',confirmed:false,uncertain:false});
@@ -233,6 +249,7 @@ export function SupportAdminPanel(){
      <div className="mt-4 flex flex-wrap gap-2">{(['ASSIGNED','IN_PROGRESS','WAITING_CUSTOMER','RESOLVED','CLOSED'] as const).filter(s=>s!==detail.status&&(s!=='CLOSED'||detail.status==='RESOLVED')&&(detail.status!=='RESOLVED'||s==='CLOSED'||s==='IN_PROGRESS')).map(status=><button type="button" key={status} onClick={()=>setPending({kind:'cases',id:detail.id,decision:status,note:''})} className="rounded-lg border px-3 py-2 text-xs font-semibold">{status.replace(/_/g,' ')}</button>)}</div>
     </>}
    </>}
+   {Object.values(lockedAttempts).filter(a=>a.caseId===detailId).map(a=><div key={a.replacement.id} className="mt-3 rounded-lg border border-amber-300 p-3 text-sm"><p>Cancellation outcome uncertain for {a.replacement.shipmentNumber}. The confirmed decision remains locked in this session.</p><button type="button" disabled={busy||Boolean(cancellation)} onClick={()=>{setPending(null);setCancellation(a);}} className="mt-2 rounded-lg border px-3 py-2 font-bold">Reopen exact cancellation attempt</button></div>)}
   </section>}
   {cancellation&&<div role="dialog" aria-modal="true" aria-label="Confirm replacement cancellation" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
    <form onSubmit={submitCancellation} className="max-h-[90vh] w-full max-w-lg space-y-3 overflow-y-auto rounded-xl bg-white p-6 shadow-xl">
@@ -248,7 +265,7 @@ export function SupportAdminPanel(){
     </fieldset>
     <div className="flex flex-wrap gap-2"><button type="submit" disabled={busy||!validCancellation(cancellation)} className="rounded-lg bg-rose-700 px-4 py-2 font-bold text-white disabled:opacity-50">{cancellation.uncertain?'Retry exact cancellation':'Confirm replacement cancellation'}</button>
      <button type="button" disabled={busy} onClick={()=>void refreshConversation()} className="rounded-lg border px-3 py-2">Refresh conversation</button>
-     <button type="button" disabled={busy||cancellation.uncertain} onClick={()=>setCancellation(null)} className="rounded-lg border px-3 py-2">Back</button></div>
+     <button type="button" disabled={busy} onClick={()=>setCancellation(null)} className="rounded-lg border px-3 py-2">{cancellation.uncertain?'Close / check later':'Back'}</button></div>
    </form>
   </div>}
   {pending&&<div role="dialog" aria-modal="true" aria-label="Confirm support decision" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
