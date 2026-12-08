@@ -5,6 +5,7 @@ import {serializable} from './transaction';
 import {executeIdempotently} from './idempotency';
 import {publishOutbox} from './outbox';
 import {isUuid,requireAdminPermission} from './permissions';
+import {shipmentReviewForCase} from './fulfillment-service';
 
 type Tx=Prisma.TransactionClient;
 const summarySelect={id:true,publicNumber:true,customerId:true,purchaseOrderId:true,
@@ -79,7 +80,8 @@ export async function getSupportCase(db:PrismaClient,userId:string,id:string,adm
  const messages=await db.supportMessage.findMany({where:{...scope,...(anchor?{OR:[{createdAt:{lt:anchor.createdAt}},{createdAt:anchor.createdAt,id:{lt:anchor.id}}]}:{})},
   select:messageSelect,orderBy:[{createdAt:'desc'},{id:'desc'}],take:201});
  const page=messages.slice(0,200);
- return {...summary(row),messages:page.reverse().map(message),previousCursor:messages.length>200?messages[199].id:null};
+ return {...summary(row),shipmentReview:await shipmentReviewForCase(db,row),
+  messages:page.reverse().map(message),previousCursor:messages.length>200?messages[199].id:null};
 }
 export async function postSupportMessage(db:PrismaClient,userId:string,id:string,body:unknown,admin=false){
  uuid(id);
@@ -109,7 +111,9 @@ export async function adminCases(db:PrismaClient,adminId:string,page?:unknown,cu
  if(cursor!==undefined&&page!=='true')throw new ApiError(400,'INVALID_QUERY','Pagination requires page=true.');
  const anchor=cursor===undefined?null:await db.supportCase.findUnique({where:{id:uuid(cursor)},select:{id:true,createdAt:true}});
  if(cursor!==undefined&&!anchor)throw new ApiError(404,'NOT_FOUND','Support cursor not found.');
- const rows=await db.supportCase.findMany({where:{status:{not:'CLOSED'},...(anchor?{OR:[{createdAt:{gt:anchor.createdAt}},{createdAt:anchor.createdAt,id:{gt:anchor.id}}]}:{})},
+ const rows=await db.supportCase.findMany({where:{AND:[
+  {OR:[{status:{not:'CLOSED'}},{publicNumber:{startsWith:'SUP-SH-'}}]},
+  ...(anchor?[{OR:[{createdAt:{gt:anchor.createdAt}},{createdAt:anchor.createdAt,id:{gt:anchor.id}}]}]:[])]},
   select:summarySelect,orderBy:[{createdAt:'asc'},{id:'asc'}],take:page==='true'?101:100});
  const items=rows.slice(0,100).map(summary);
  return page==='true'?{items,nextCursor:rows.length>100?rows[99].id:null}:items;

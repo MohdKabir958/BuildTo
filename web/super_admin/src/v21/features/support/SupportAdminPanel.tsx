@@ -5,14 +5,15 @@ import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
 type Case={id:string;publicNumber:string;orderId:string|null;subject:string;priority:string;status:string;createdAt:string;resolvedAt:string|null};
 type Message={id:string;authorId:string;body:string;internal:boolean;createdAt:string};
-type CaseDetail=Case&{messages:Message[]};
+type ShipmentReview={shipmentId:string;warehouseId:string|null;disposition:'PENDING'|'REPLACE'|'LEAVE_UNDELIVERED';replacementShipmentId?:string|null;note?:string;custody?:string;items:{orderItemId:string;quantity:string}[]};
+type CaseDetail=Case&{messages:Message[];shipmentReview?:ShipmentReview|null};
 type Return={id:string;supplierOrderId:string;reason:string;status:string;financialStatus:string;resolutionNote:string|null;items:{orderItemId:string;quantity:string;receivedQuantity?:string|null;receiptCondition?:string|null}[];createdAt:string};
 type Review={id:string;supplierId:string;supplierOrderId:string;rating:number;comment:string|null;status:string;createdAt:string};
 type Tab='cases'|'returns'|'reviews';
-type Pending={kind:Tab;id:string;decision:string;note:string};
+type Pending={kind:Tab|'shipment';id:string;decision:string;note:string;custody?:string};
 const asDate=(s:string)=>new Date(s).toLocaleString();
 const show=(e:unknown)=>e instanceof V21ApiError?
- e.status===403?'Support management permission is required.':e.status===409?'The item changed or cannot transition from its current state. Reload the queue.':e.message:
+ e.code==='REPLACEMENT_STOCK_UNAVAILABLE'?'Fresh eligible warehouse stock is insufficient or unavailable. Verify stock before authorizing replacement, or record the reviewed undelivered outcome.':e.status===403?'Support management permission is required.':e.status===409?'The item changed or cannot transition from its current state. Reload the queue.':e.message:
  'Support data is unavailable. Check the connection.';
 export function SupportAdminPanel(){
  const api=useV21Api();
@@ -100,7 +101,11 @@ export function SupportAdminPanel(){
  function confirm(e:FormEvent<HTMLFormElement>){
   e.preventDefault();if(!pending)return;
   const p=pending;
-  if(p.kind==='cases')void save(
+  if(p.kind==='shipment')void save(
+    ()=>api.write('POST','/api/v2/admin/support/cases/'+encodeURIComponent(p.id)+'/shipment-disposition',
+     {disposition:p.decision,note:p.note.trim(),custody:p.custody?.trim()}),
+    'Shipment disposition recorded. No financial adjustment was issued.');
+   if(p.kind==='cases')void save(
    ()=>api.write('PATCH','/api/v2/admin/support/cases/'+encodeURIComponent(p.id),
     {status:p.decision,...(p.note.trim()?{note:p.note.trim()}:{})}),
    'Support case status updated. Resolution notes are public to the customer.');
@@ -147,8 +152,18 @@ export function SupportAdminPanel(){
    <div className="flex justify-between gap-2"><h3 className="font-extrabold">{detail?.publicNumber||'Loading conversation…'}</h3><button type="button" className="text-sm font-bold text-[#174C86]" disabled={busy} onClick={()=>selectCase('')}>Close</button></div>
    {detail&&detail.id===detailId&&<>
     <h4 className="mt-3 text-sm font-bold">{detail.subject} · {detail.status}</h4>
-    {detail.publicNumber.startsWith('SUP-SH-')&&<p role="status" className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">All-rejected handover review: verify carrier custody and physical stock disposition, and record the authorized next step. Support decisions do not issue refunds, replacements, settlements or restock materials.</p>}
-    <div className="mt-4 max-h-96 space-y-3 overflow-y-auto">{detail.messages.map(m=><article key={m.id} className={'rounded-xl border p-4 text-sm '+(m.internal?'border-amber-300 bg-amber-50':'border-slate-200 bg-slate-50')}>
+    {detail.publicNumber.startsWith('SUP-SH-')&&<p role="status" className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">All-rejected handover review: verify carrier custody and physical stock disposition, and record the authorized next step. Generic case status changes never authorize shipment allocation. Only explicit shipment disposition can allocate fresh replacement stock; neither action issues a refund or settlement.</p>}
+    {detail.shipmentReview&&<section aria-label="Shipment disposition" className="mt-3 space-y-2 rounded-xl border p-3 text-sm">
+      <p className="font-bold">Shipment disposition: {detail.shipmentReview.disposition.replace(/_/g,' ')}</p>
+      <p className="break-all">Shipment: {detail.shipmentReview.shipmentId}</p>
+      <p className="break-all">Original warehouse: {detail.shipmentReview.warehouseId??'Unavailable'}</p>
+      {detail.shipmentReview.items.map(i=><p key={i.orderItemId} className="break-all">Rejected item {i.orderItemId}: {i.quantity}</p>)}
+      {detail.shipmentReview.disposition==='PENDING'?<div className="flex flex-wrap gap-2">
+       <button type="button" disabled={busy||!detail.shipmentReview.warehouseId} onClick={()=>setPending({kind:'shipment',id:detail.id,decision:'REPLACE',note:'',custody:''})} className="rounded-lg border px-3 py-2 font-bold">Authorize exact replacement</button>
+       <button type="button" disabled={busy} onClick={()=>setPending({kind:'shipment',id:detail.id,decision:'LEAVE_UNDELIVERED',note:'',custody:''})} className="rounded-lg border px-3 py-2 font-bold">Record reviewed undelivered outcome</button>
+      </div>:<><p>{detail.shipmentReview.note}</p><p>Custody: {detail.shipmentReview.custody}</p>{detail.shipmentReview.replacementShipmentId&&<p className="break-all">Allocated replacement: {detail.shipmentReview.replacementShipmentId}</p>}</>}
+     </section>}
+     <div className="mt-4 max-h-96 space-y-3 overflow-y-auto">{detail.messages.map(m=><article key={m.id} className={'rounded-xl border p-4 text-sm '+(m.internal?'border-amber-300 bg-amber-50':'border-slate-200 bg-slate-50')}>
      <p className="text-xs font-bold">{m.internal?'INTERNAL — not visible to customer':'Public conversation'} · {asDate(m.createdAt)}</p><p className="mt-2 whitespace-pre-wrap">{m.body}</p>
     </article>)}</div>
     {detail.status!=='CLOSED'&&<>
@@ -163,12 +178,13 @@ export function SupportAdminPanel(){
   {pending&&<div role="dialog" aria-modal="true" aria-label="Confirm support decision" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
    <form onSubmit={confirm} className="w-full max-w-lg rounded-xl bg-white p-6 shadow-xl">
     <div className="flex items-center gap-2"><ShieldAlert size={18} className="text-[#174C86]"/><h3 className="font-extrabold">Confirm {pending.decision}</h3></div>
-    <p className="mt-3 text-sm text-slate-600">{pending.kind==='returns'?(pending.decision==='RECOVER_RECEIPT'?'Reopen only after reviewing the missing physical evidence. The supplier must record actual quantities and condition. Existing refunds and credit notes block recovery. No stock or money is changed.':'Return approval is NOT a refund, credit note, payment or stock adjustment.'):pending.kind==='reviews'?'Review moderation is recorded and independent of the supplier.':'A resolution note is customer-visible; internal notes belong in the conversation.'}</p>
+    <p className="mt-3 text-sm text-slate-600">{pending.kind==='shipment'?'Confirm physical custody and exact rejected quantities. Replacement consumes fresh eligible stock in the original warehouse; an undelivered outcome does not move stock or money. This decision is immutable.':pending.kind==='returns'?(pending.decision==='RECOVER_RECEIPT'?'Reopen only after reviewing the missing physical evidence. The supplier must record actual quantities and condition. Existing refunds and credit notes block recovery. No stock or money is changed.':'Return approval is NOT a refund, credit note, payment or stock adjustment.'):pending.kind==='reviews'?'Review moderation is recorded and independent of the supplier.':'A resolution note is customer-visible; internal notes belong in the conversation.'}</p>
     {pending.kind!=='reviews'&&<label className="mt-4 block text-sm font-semibold">Reason / customer-visible note
-     <textarea value={pending.note} onChange={e=>setPending({...pending,note:e.target.value})} rows={3} minLength={pending.kind==='returns'?12:8} maxLength={pending.kind==='returns'?500:3000}
-      required={pending.kind==='returns'||['RESOLVED','CLOSED'].includes(pending.decision)} className="mt-2 w-full rounded-lg border border-slate-300 p-3 text-sm"/>
+     <textarea value={pending.note} onChange={e=>setPending({...pending,note:e.target.value})} rows={3} minLength={pending.kind==='returns'||pending.kind==='shipment'?12:8} maxLength={pending.kind==='returns'||pending.kind==='shipment'?500:3000}
+      required={pending.kind==='returns'||pending.kind==='shipment'||['RESOLVED','CLOSED'].includes(pending.decision)} className="mt-2 w-full rounded-lg border border-slate-300 p-3 text-sm"/>
     </label>}
-    <div className="mt-4 flex gap-3"><button type="submit" disabled={busy||(pending.kind==='returns'&&pending.note.trim().length<12)||(['RESOLVED','CLOSED'].includes(pending.decision)&&pending.note.trim().length<8)} className="rounded-lg bg-[#174C86] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Confirm</button>
+    {pending.kind==='shipment'&&<label className="mt-3 block text-sm font-semibold">Verified custody / physical stock disposition<textarea required minLength={12} maxLength={500} rows={3} value={pending.custody??''} onChange={e=>setPending({...pending,custody:e.target.value})} className="mt-2 w-full rounded-lg border p-3"/></label>}
+     <div className="mt-4 flex gap-3"><button type="submit" disabled={busy||(pending.kind==='shipment'&&(pending.note.trim().length<12||(pending.custody??'').trim().length<12))||(pending.kind==='returns'&&pending.note.trim().length<12)||(['RESOLVED','CLOSED'].includes(pending.decision)&&pending.note.trim().length<8)} className="rounded-lg bg-[#174C86] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Confirm</button>
      <button type="button" onClick={()=>setPending(null)} className="rounded-lg border px-4 py-2 text-sm">Cancel</button></div>
    </form>
   </div>}

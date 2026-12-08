@@ -232,6 +232,34 @@ void main() {
     expect(failed.failureCaseNumber, 'SUP-SH-1001');
     expect(failed.deliveredAt, isNull);
     expect(failed.items.single.rejectedQty, '40');
+    expect(failed.rejectionReviewRequired, isTrue);
+  });
+
+  test('only explicit disposition clears the review hold', () {
+    for (final decision in ['PENDING', 'REPLACE', 'LEAVE_UNDELIVERED']) {
+      final failed = SupplierShipment.parse({
+        ...shipmentDto(status: 'FAILED'),
+        'handoverVerified': true,
+        'failureReview': {
+          'caseId': purchaseId,
+          'caseNumber': 'SUP-SH-1001',
+          'disposition': decision,
+          if (decision == 'REPLACE') 'replacementShipmentId': orderId,
+        },
+        'items': [
+          {
+            'id': shipmentLineId,
+            'orderItemId': lineId,
+            'quantity': '40',
+            'deliveredQty': '0',
+            'rejectedQty': '40'
+          }
+        ],
+      }, supplierId: supplier, orderId: orderId);
+      expect(failed.rejectionReviewRequired, decision == 'PENDING');
+      expect(failed.status, SupplierShipmentStatus.failed);
+      expect(failed.deliveredAt, isNull);
+    }
   });
 
   testWidgets('failed shipment displays review case and blocks new allocation',

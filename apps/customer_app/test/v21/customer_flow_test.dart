@@ -200,7 +200,11 @@ void main() {
         'shipmentNumber': 'SH-REJECTED',
         'status': 'FAILED',
         'deliveredAt': null,
-        'failureReview': {'caseId': id(92), 'caseNumber': 'SUP-SH-91'},
+        'failureReview': {
+          'caseId': id(92),
+          'caseNumber': 'SUP-SH-91',
+          'disposition': 'LEAVE_UNDELIVERED',
+        },
         'items': [
           {'deliveredQty': '0', 'rejectedQty': '10'}
         ],
@@ -218,6 +222,10 @@ void main() {
         findsOneWidget);
     expect(find.text('Accepted: 0 · Rejected: 10'), findsOneWidget);
     expect(find.text('Support case: SUP-SH-91'), findsOneWidget);
+    expect(
+        find.text(
+            'Reviewed: rejected quantities remain undelivered. Contact Support for separate financial review.'),
+        findsOneWidget);
     expect(find.text('Get delivery confirmation code'), findsNothing);
     final action = find.text('Open shipment support case');
     await t.ensureVisible(action);

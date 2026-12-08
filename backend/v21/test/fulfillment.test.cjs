@@ -592,3 +592,100 @@ test('zero accepted approved exception stays failed, with no delivery or financi
  assert.equal((await f.plan('1')).status,409);
  await assertRejectedStock(f);
 });
+
+test('explicit disposition survives generic closure and allocates genuine replacement stock exactly once',async()=>{
+ const f=await rejectionFixture('3');
+ const first=await f.made('1'),failed=await f.made('1');
+ await advance(ship(first));
+ assert.equal((await send('post',ship(first)+'/handover','fulfillment',
+  {method:'OTP',otp:await f.otp(first)})).status,200);
+ await advance(ship(failed));
+ const done=await send('post',ship(failed)+'/handover','fulfillment',{
+  method:'OTP',otp:await f.otp(failed),lines:[{orderItemId:f.extra.item.id,deliveredQty:'0',rejectedQty:'1',rejectionReason:'DAMAGED'}]
+ });
+ assert.equal(done.status,200,JSON.stringify(done.body));
+ const review=done.body.data.failureReview;
+ const path='/api/v2/admin/support/cases/'+review.caseId;
+ const decision=path+'/shipment-disposition';
+ const body={disposition:'REPLACE',note:'Customer agreed to exact replacement of the damaged material.',custody:'Carrier retains damaged goods separately from sellable stock.'};
+ assert.equal((await f.plan('1')).body.error.code,'REJECTED_HANDOVER_REVIEW_REQUIRED');
+ for(const status of ['RESOLVED','CLOSED']){
+  const r=await send('patch',path,'admin',{status,note:'Generic case state only, not shipment authorization.'});
+  assert.equal(r.status,200,JSON.stringify(r.body));
+ }
+ assert.equal((await f.plan('1')).body.error.code,'REJECTED_HANDOVER_REVIEW_REQUIRED');
+ const queue=await send('get','/api/v2/admin/support/cases?page=true','admin');
+ assert(queue.body.data.items.some(c=>c.id===review.caseId));
+ assert.equal((await send('get',path,'admin')).body.data.shipmentReview.disposition,'PENDING');
+ for(const actor of ['customer','viewer','conflicted']){
+  assert.equal((await send('post',decision,actor,body)).status,403);
+ }
+ assert.equal((await send('post',decision,'admin',{...body,custody:'short'})).status,400);
+ await assertRejectedStock(f);
+ const balance=await db.inventoryBalance.findUniqueOrThrow({where:{id:st.balance.id}});
+ await db.inventoryBalance.update({where:{id:balance.id},data:{onHandQty:balance.reservedQty,version:{increment:1}}});
+ const insufficient=await send('post',decision,'admin',body);
+ assert.equal(insufficient.status,409,JSON.stringify(insufficient.body));
+ assert.equal(insufficient.body.error.code,'REPLACEMENT_STOCK_UNAVAILABLE');
+ assert.equal(await db.shipment.count({where:{supplierOrderId:f.extra.child.id}}),2);
+ assert.equal((await send('get',path,'admin')).body.data.shipmentReview.disposition,'PENDING');
+ await db.inventoryBalance.update({where:{id:balance.id},data:{onHandQty:balance.onHandQty,version:{increment:1}}});
+ const before=await db.inventoryBalance.findUniqueOrThrow({where:{id:balance.id}});
+ const pair=await Promise.all([send('post',decision,'admin',body),send('post',decision,'admin',body)]);
+ for(const r of pair)assert.equal(r.status,200,JSON.stringify(r.body));
+ assert.equal(pair.filter(r=>r.body.data.replayed===false).length,1);
+ assert.equal(pair.filter(r=>r.body.data.replayed===true).length,1);
+ const replacementId=pair[0].body.data.replacementShipmentId;
+ assert.equal(pair[1].body.data.replacementShipmentId,replacementId);
+ const after=await db.inventoryBalance.findUniqueOrThrow({where:{id:balance.id}});
+ assert(after.onHandQty.eq(before.onHandQty.minus(qty('1'))));
+ assert(after.reservedQty.eq(before.reservedQty));
+ assert.equal(after.version,before.version+1);
+ assert.equal(await db.stockMovement.count({where:{referenceKey:'replacement:'+failed+':'+f.extra.item.id}}),1);
+ assert.equal((await db.inventoryReservation.findUniqueOrThrow({where:{id:f.extra.reservationId}})).state,'COMMITTED');
+ assert.equal((await send('post',decision,'admin',{...body,disposition:'LEAVE_UNDELIVERED'})).status,409);
+ assert.equal((await db.shipment.findUniqueOrThrow({where:{id:failed}})).status,'FAILED');
+ assert.equal((await db.shipment.findUniqueOrThrow({where:{id:first}})).status,'DELIVERED');
+ assert.equal((await db.shipment.findUniqueOrThrow({where:{id:replacementId}})).status,'PLANNED');
+ assert.equal((await send('post',ship(replacementId)+'/cancel','fulfillment',{reason:'Do not silently release consumed replacement stock'})).status,409);
+ for(const [url,actor] of [[f.route+'/shipments','fulfillment'],['/api/v2/orders/'+f.extra.parent.id+'/shipments','customer']]){
+  const visible=await send('get',url,actor);
+  assert.equal(visible.body.data.find(s=>s.id===failed).failureReview.disposition,'REPLACE');
+  assert.equal(visible.body.data.find(s=>s.id===replacementId).replacementForShipmentId,failed);
+ }
+ const remaining=await f.made('1');
+ assert.equal((await f.plan('1')).status,409);
+ for(const shipmentId of [remaining,replacementId]){
+  await advance(ship(shipmentId));
+  const result=await send('post',ship(shipmentId)+'/handover','fulfillment',{method:'OTP',otp:await f.otp(shipmentId)});
+  assert.equal(result.status,200,JSON.stringify(result.body));
+ }
+ assert.equal((await db.purchaseOrder.findUniqueOrThrow({where:{id:f.extra.parent.id}})).status,'FULFILLED');
+ assert.equal(await db.refundRequest.count({where:{purchaseOrderId:f.extra.parent.id}}),0);
+ assert.equal(await db.settlementLine.count({where:{supplierOrderId:f.extra.child.id}}),0);
+});
+test('reviewed undelivered disposition never reuses rejected stock or marks it delivered',async()=>{
+ const f=await rejectionFixture('2');
+ const failed=await f.made('1');await advance(ship(failed));
+ const done=await send('post',ship(failed)+'/handover','fulfillment',{
+  method:'OTP',otp:await f.otp(failed),lines:[{orderItemId:f.extra.item.id,deliveredQty:'0',rejectedQty:'1',rejectionReason:'WRONG_MATERIAL'}]
+ });
+ assert.equal(done.status,200,JSON.stringify(done.body));
+ const review=done.body.data.failureReview;
+ const path='/api/v2/admin/support/cases/'+review.caseId+'/shipment-disposition';
+ const body={disposition:'LEAVE_UNDELIVERED',note:'No replacement authorized; separately review financial obligations.',custody:'Wrong materials remain segregated with carrier.'};
+ const result=await send('post',path,'admin',body);
+ assert.equal(result.status,200,JSON.stringify(result.body));
+ assert.equal(result.body.data.replacementShipmentId,null);
+ assert.equal((await send('post',path,'admin',body)).body.data.replayed,true);
+ assert.equal((await f.plan('2')).status,409);
+ const remaining=await f.made('1');
+ assert.equal((await f.plan('1')).status,409);
+ await advance(ship(remaining));
+ const delivery=await send('post',ship(remaining)+'/handover','fulfillment',{method:'OTP',otp:await f.otp(remaining)});
+ assert.equal(delivery.status,200,JSON.stringify(delivery.body));
+ assert.equal(delivery.body.data.supplierOrderStatus,'PARTIALLY_DELIVERED');
+ assert.notEqual((await db.purchaseOrder.findUniqueOrThrow({where:{id:f.extra.parent.id}})).status,'FULFILLED');
+ assert.equal((await db.shipment.findUniqueOrThrow({where:{id:failed}})).deliveredAt,null);
+ await assertRejectedStock(f);
+});

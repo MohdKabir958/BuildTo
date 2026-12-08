@@ -59,6 +59,27 @@ describe('A11 customer care',()=>{
   }));
   expect(write.mock.calls).toHaveLength(1);
  });
+ it('requires separate disposition even for a generically closed shipment case',async()=>{
+  const rejected={...entry,publicNumber:'SUP-SH-123',subject:'All materials rejected: SH-123',status:'CLOSED'};
+  const get=vi.fn(async(path:string)=>{
+   if(path.endsWith('/support/cases/'+caseId))return {data:{...rejected,messages:[],shipmentReview:{shipmentId:returnId,warehouseId:reviewId,disposition:'PENDING',items:[{orderItemId:reviewId,quantity:'2'}]}},requestId:'detail'};
+   if(path.endsWith('/support/cases?page=true'))return {data:{items:[rejected],nextCursor:null},requestId:'case'};
+   return {data:[],requestId:'other'};
+  });
+  const write=vi.fn(async(_method:string,_path:string,_body?:unknown)=>({data:{},requestId:'written'}));
+  render(<V21ApiProvider client={{get,write} as unknown as V21ApiClient}><SupportAdminPanel/></V21ApiProvider>);
+  await screen.findByText(/All materials rejected: SH-123/);
+  fireEvent.click(screen.getByRole('button',{name:'Open conversation'}));
+  expect(await screen.findByText('Shipment disposition: PENDING')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Authorize exact replacement'}));
+  fireEvent.change(screen.getByLabelText(/Reason \/ customer-visible note/),{target:{value:'Approved exact replacement with eligible stock.'}});
+  fireEvent.change(screen.getByLabelText(/Verified custody/),{target:{value:'Carrier retains rejected materials in quarantine.'}});
+  fireEvent.click(screen.getByRole('button',{name:'Confirm'}));
+  await waitFor(()=>expect(write).toHaveBeenCalledWith('POST','/api/v2/admin/support/cases/'+caseId+'/shipment-disposition',{
+   disposition:'REPLACE',note:'Approved exact replacement with eligible stock.',custody:'Carrier retains rejected materials in quarantine.'
+  }));
+  expect(write.mock.calls).toHaveLength(1);
+ });
  it('saves internal staff note without accidentally making it public',async()=>{
   const api=setup();await screen.findByText(/SUP-123/);
   fireEvent.click(screen.getByRole('button',{name:'Open conversation'}));

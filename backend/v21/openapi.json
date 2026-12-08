@@ -14976,6 +14976,74 @@
           }
         }
       }
+    },
+    "/api/v2/admin/support/cases/{caseId}/shipment-disposition": {
+      "post": {
+        "summary": "Independent SUPPORT_MANAGE disposition of verified rejected quantities. REPLACE atomically allocates fresh eligible stock and creates a planned replacement; LEAVE_UNDELIVERED records a reviewed outcome. No financial action. Exact retries replay.",
+        "parameters": [
+          {
+            "name": "caseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "disposition",
+                  "note",
+                  "custody"
+                ],
+                "properties": {
+                  "disposition": {
+                    "type": "string",
+                    "enum": [
+                      "REPLACE",
+                      "LEAVE_UNDELIVERED"
+                    ]
+                  },
+                  "note": {
+                    "type": "string",
+                    "minLength": 12,
+                    "maxLength": 500
+                  },
+                  "custody": {
+                    "type": "string",
+                    "minLength": 12,
+                    "maxLength": 500
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Immutable disposition and replacement reference if authorized"
+          },
+          "400": {
+            "description": "Invalid decision or evidence"
+          },
+          "403": {
+            "description": "Independent support permission required"
+          },
+          "404": {
+            "description": "Case unavailable"
+          },
+          "409": {
+            "description": "Unverified rejection, changed decision or unavailable eligible stock"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -16172,9 +16240,33 @@
               },
               "caseNumber": {
                 "type": "string"
+              },
+              "disposition": {
+                "type": "string",
+                "enum": [
+                  "PENDING",
+                  "REPLACE",
+                  "LEAVE_UNDELIVERED"
+                ]
+              },
+              "replacementShipmentId": {
+                "type": "string",
+                "format": "uuid",
+                "nullable": true
+              },
+              "note": {
+                "type": "string"
+              },
+              "custody": {
+                "type": "string"
               }
             },
             "description": "Linked support case for verified all-rejected handover. No automatic financial outcome."
+          },
+          "replacementForShipmentId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
           }
         }
       },
@@ -16354,6 +16446,74 @@
                 "createdAt": {
                   "type": "string",
                   "format": "date-time"
+                }
+              }
+            }
+          },
+          "shipmentReview": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": false,
+            "required": [
+              "shipmentId",
+              "caseId",
+              "caseNumber",
+              "disposition",
+              "items"
+            ],
+            "properties": {
+              "caseId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "caseNumber": {
+                "type": "string"
+              },
+              "disposition": {
+                "type": "string",
+                "enum": [
+                  "PENDING",
+                  "REPLACE",
+                  "LEAVE_UNDELIVERED"
+                ]
+              },
+              "replacementShipmentId": {
+                "type": "string",
+                "format": "uuid",
+                "nullable": true
+              },
+              "note": {
+                "type": "string"
+              },
+              "custody": {
+                "type": "string"
+              },
+              "shipmentId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "warehouseId": {
+                "type": "string",
+                "format": "uuid",
+                "nullable": true
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "orderItemId",
+                    "quantity"
+                  ],
+                  "properties": {
+                    "orderItemId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "quantity": {
+                      "type": "string"
+                    }
+                  }
                 }
               }
             }

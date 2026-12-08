@@ -123,12 +123,19 @@ class SupplierShipment {
     this.trackingReference,
     this.deliveredAt,
     this.failureCaseNumber,
+    this.rejectionDisposition,
+    this.replacementForShipmentId,
   });
   final String id, shipmentNumber, supplierOrderId, supplierId, warehouseId;
   final SupplierShipmentStatus status;
   final DateTime createdAt;
   final bool handoverVerified;
   final String? carrierName, trackingReference, failureCaseNumber;
+  final String? rejectionDisposition, replacementForShipmentId;
+
+  bool get rejectionReviewRequired =>
+      failureCaseNumber != null && rejectionDisposition != 'REPLACE' &&
+      rejectionDisposition != 'LEAVE_UNDELIVERED';
   final DateTime? deliveredAt;
   final List<SupplierShipmentLine> items;
   final List<SupplierShipmentEvent> events;
@@ -154,22 +161,39 @@ class SupplierShipment {
       throw const FormatException('Shipment has no material lines');
     }
     final status = SupplierShipmentStatus.parse(row['status']);
-    final review = row['failureReview'] == null
+    final review =
+        row['failureReview'] == null ? null : catalogObject(row['failureReview']);
+    final disposition = review == null
         ? null
-        : catalogObject(row['failureReview']);
+        : catalogString(review['disposition'] ?? 'PENDING', max: 40);
     if (review != null) {
       catalogId(review['caseId']);
-      if (status != SupplierShipmentStatus.failed ||
+      if (!const {'PENDING', 'REPLACE', 'LEAVE_UNDELIVERED'}
+              .contains(disposition) ||
           row['handoverVerified'] != true ||
-          row['deliveredAt'] != null ||
-          items.any((line) =>
-              catalogScaled(line.deliveredQty,
-                  whole: 15, scale: 3, positive: false) !=
-              BigInt.zero ||
-              catalogScaled(line.rejectedQty,
-                      whole: 15, scale: 3, positive: false) !=
-                  catalogScaled(line.quantity, whole: 15, scale: 3))) {
+          (status != SupplierShipmentStatus.failed &&
+              status != SupplierShipmentStatus.partiallyDelivered)) {
         throw const FormatException('Invalid rejected handover evidence');
+      }
+      if (disposition == 'REPLACE') {
+        catalogId(review['replacementShipmentId']);
+      }
+      var rejected = BigInt.zero;
+      for (final line in items) {
+        final accepted = catalogScaled(line.deliveredQty,
+            whole: 15, scale: 3, positive: false);
+        final refused = catalogScaled(line.rejectedQty,
+            whole: 15, scale: 3, positive: false);
+        final shipped = catalogScaled(line.quantity, whole: 15, scale: 3);
+        if (accepted + refused != shipped ||
+            (status == SupplierShipmentStatus.failed &&
+                (accepted != BigInt.zero || row['deliveredAt'] != null))) {
+          throw const FormatException('Invalid rejected handover quantities');
+        }
+        rejected += refused;
+      }
+      if (rejected == BigInt.zero) {
+        throw const FormatException('Missing rejected quantities');
       }
     }
     return SupplierShipment(
@@ -191,6 +215,10 @@ class SupplierShipment {
           : catalogString(row['trackingReference'], max: 100),
       failureCaseNumber:
           review == null ? null : catalogString(review['caseNumber'], max: 60),
+      rejectionDisposition: disposition,
+      replacementForShipmentId: row['replacementForShipmentId'] == null
+          ? null
+          : catalogId(row['replacementForShipmentId']),
       items: items,
       events: events,
     );
@@ -418,6 +446,7 @@ class SupplierShipmentsRepository {
     required String reason,
   }) async {
     if (shipment.supplierId != supplierId ||
+        shipment.replacementForShipmentId != null ||
         (shipment.status != SupplierShipmentStatus.planned &&
             shipment.status != SupplierShipmentStatus.packed)) {
       throw StateError('Only planned or packed shipments can be cancelled');

@@ -716,16 +716,25 @@ class ShipmentsPage extends StatelessWidget {
                       SelectableText(
                         'Tracking reference: ${p['trackingReference']}',
                       ),
-                    if (p['status'] == 'FAILED' &&
-                        p['failureReview'] is Map) ...[
-                      const Text('All materials rejected. No delivery recorded.'),
+                    if (p['replacementForShipmentId'] != null)
+                      const Text('Authorized replacement shipment'),
+                    if (p['failureReview'] is Map) ...[
+                      Text(p['status'] == 'FAILED'
+                          ? 'All materials rejected. No delivery recorded.'
+                          : 'Replacement partially rejected.'),
                       for (final item in rows(p['items']))
                         Text(
                             'Accepted: ${item['deliveredQty']} · Rejected: ${item['rejectedQty']}'),
                       Text(
                           'Support case: ${field(object(p['failureReview']), 'caseNumber')}'),
-                      const Text(
-                          'Support will review the rejected goods and next steps. No refund or replacement has been automatically issued.'),
+                      Text(switch (object(p['failureReview'])['disposition']) {
+                        'REPLACE' =>
+                          'Replacement authorized. Track the new shipment here.',
+                        'LEAVE_UNDELIVERED' =>
+                          'Reviewed: rejected quantities remain undelivered. Contact Support for separate financial review.',
+                        _ =>
+                          'Awaiting explicit Support disposition. No refund or replacement has been automatically issued.',
+                      }),
                       ActionButton(
                         'Open shipment support case',
                         () async => push(

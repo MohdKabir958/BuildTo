@@ -123,7 +123,7 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
   }
 
   bool get rejectionReviewRequired =>
-      shipments.any((s) => s.failureCaseNumber != null);
+      shipments.any((s) => s.rejectionReviewRequired);
 
   Future<void> plan() async {
     if (!widget.canFulfill || rejectionReviewRequired) return;
@@ -663,6 +663,7 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                       }),
                     ),
                   if (widget.canFulfill &&
+                      shipment.replacementForShipmentId == null &&
                       (shipment.status == SupplierShipmentStatus.planned ||
                           shipment.status == SupplierShipmentStatus.packed))
                     Padding(
@@ -682,14 +683,27 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                       icon: Icons.verified_user_outlined,
                       onPressed: () => unawaited(handover(shipment)),
                     ),
-                  if (shipment.failureCaseNumber != null) ...[
-                    const Text('All materials rejected. No delivery recorded.',
-                        style: TextStyle(color: BuildToPalette.danger)),
-                    for (final line in shipment.items)
-                      Text('Accepted: ${line.deliveredQty} · Rejected: ${line.rejectedQty}'),
-                    Text('Support case: ${shipment.failureCaseNumber}'),
+                  if (shipment.replacementForShipmentId != null)
                     const Text(
-                        'Keep rejected goods separate from sellable stock. Support must review custody and next steps; no refund or replacement is automatic.'),
+                        'Authorized replacement. Pack and dispatch the assigned stock; contact Support for custody changes.'),
+                  if (shipment.failureCaseNumber != null) ...[
+                    Text(
+                        shipment.status == SupplierShipmentStatus.failed
+                            ? 'All materials rejected. No delivery recorded.'
+                            : 'Replacement partially rejected.',
+                        style: const TextStyle(color: BuildToPalette.danger)),
+                    for (final line in shipment.items)
+                      Text(
+                          'Accepted: ${line.deliveredQty} · Rejected: ${line.rejectedQty}'),
+                    Text('Support case: ${shipment.failureCaseNumber}'),
+                    Text(switch (shipment.rejectionDisposition) {
+                      'REPLACE' =>
+                        'Replacement authorized and allocated. Open the planned replacement shipment.',
+                      'LEAVE_UNDELIVERED' =>
+                        'Reviewed: rejected quantities remain undelivered. Contact Support for separate financial review.',
+                      _ =>
+                        'Keep rejected goods separate from sellable stock. Await explicit Support disposition.',
+                    }),
                   ] else if (shipment.handoverVerified &&
                       shipment.status != SupplierShipmentStatus.failed)
                     const Text('Delivery verified by backend.',
