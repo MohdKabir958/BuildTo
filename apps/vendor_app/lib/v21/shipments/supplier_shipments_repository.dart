@@ -134,7 +134,8 @@ class SupplierShipment {
   final String? rejectionDisposition, replacementForShipmentId;
 
   bool get rejectionReviewRequired =>
-      failureCaseNumber != null && rejectionDisposition != 'REPLACE' &&
+      failureCaseNumber != null &&
+      rejectionDisposition != 'REPLACE' &&
       rejectionDisposition != 'LEAVE_UNDELIVERED';
   final DateTime? deliveredAt;
   final List<SupplierShipmentLine> items;
@@ -161,8 +162,9 @@ class SupplierShipment {
       throw const FormatException('Shipment has no material lines');
     }
     final status = SupplierShipmentStatus.parse(row['status']);
-    final review =
-        row['failureReview'] == null ? null : catalogObject(row['failureReview']);
+    final review = row['failureReview'] == null
+        ? null
+        : catalogObject(row['failureReview']);
     final disposition = review == null
         ? null
         : catalogString(review['disposition'] ?? 'PENDING', max: 40);
