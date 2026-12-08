@@ -755,8 +755,12 @@ class _Categories extends StatelessWidget {
         child: Center(child: CircularProgressIndicator()),
       );
     }
+    final parents = categories
+        .map((c) => c['parentId'])
+        .whereType<String>()
+        .toSet();
     final roots = categories
-        .where((c) => c['parentId'] == null && field(c, 'id').isNotEmpty)
+        .where((c) => field(c, 'id').isNotEmpty && !parents.contains(c['id']))
         .toList()
       ..sort((a, b) {
         int rank(Data c) =>

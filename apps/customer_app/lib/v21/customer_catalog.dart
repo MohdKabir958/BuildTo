@@ -1760,7 +1760,9 @@ class _ProductGalleryState extends State<ProductGallery> {
       if (!mounted || !controller.hasClients) return;
       if (ModalRoute.of(context)?.isCurrent == false ||
           !TickerMode.of(context) ||
-          MediaQuery.disableAnimationsOf(context)) {
+          MediaQuery.disableAnimationsOf(context) ||
+          (WidgetsBinding.instance.lifecycleState != null &&
+              WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed)) {
         return;
       }
       final count = rows(widget.product['images'])
@@ -1817,7 +1819,27 @@ class _ProductGalleryState extends State<ProductGallery> {
                         ),
                 icon: const Icon(Icons.chevron_left_rounded),
               ),
-              Text('Photo ${index + 1} of ${images.length}'),
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (var i = 0; i < images.length; i++)
+                        Container(
+                          width: 7,
+                          height: 7,
+                          margin: const EdgeInsets.symmetric(horizontal: 3),
+                          decoration: BoxDecoration(
+                            color: i == index ? ink : line,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                    ],
+                  ),
+                  Text('Photo ${index + 1} of ${images.length}'),
+                ],
+              ),
               IconButton(
                 tooltip: 'Next photo',
                 onPressed: index + 1 == images.length
@@ -2042,7 +2064,9 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
         ],
         const SizedBox(height: 16),
         DefaultTabController(
+          key: const Key('product-information-tabs'),
           length: 3,
+          initialIndex: informationTab,
           child: TabBar(
             isScrollable: true,
             tabAlignment: TabAlignment.start,
@@ -2697,8 +2721,21 @@ class _SimilarMaterialsState extends State<SimilarMaterials> {
               const Section('Similar products'),
               const Text(
                   'Prices and delivery are checked for your address when you choose an offer.'),
-              ProductGrid(
-                  products: products, empty: 'No more similar materials.'),
+              if (products.isNotEmpty)
+                SizedBox(
+                  height: 145 + MediaQuery.textScalerOf(context).scale(106),
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: products.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 10),
+                    itemBuilder: (_, index) => SizedBox(
+                      width: 144,
+                      child: ProductCard(products[index], compact: true),
+                    ),
+                  ),
+                )
+              else
+                const Text('No more similar materials.'),
               if (previous.isNotEmpty)
                 TextButton(
                     onPressed: () {

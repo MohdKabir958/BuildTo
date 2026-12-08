@@ -743,7 +743,7 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                       },
                     ),
                   _selection(
-                    label: 'Category / subcategory *',
+                    label: 'Category *',
                     placeholder: 'Select category',
                     value: selectedCategory == null
                         ? null

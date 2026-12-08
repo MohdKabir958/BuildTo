@@ -328,6 +328,28 @@ void main() {
     expect(CategoryThumbnail.assetFor({}), 'all.webp');
   });
 
+  testWidgets('product details show tabs and rotate approved photos',
+      (tester) async {
+    final fixture = CustomerFixture();
+    addTearDown(fixture.dispose);
+    await pumpCustomer(tester, fixture, ProductPage(fixture.products.first));
+    expect(find.text('Photo 1 of 2'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.text('Photo 2 of 2'), findsOneWidget);
+    final specTab = find.widgetWithText(Tab, 'Specifications');
+    await tester.ensureVisible(specTab);
+    await tester.tap(specTab);
+    await tester.pumpAndSettle();
+    expect(find.text('Cement grade'), findsOneWidget);
+    final returnTab = find.widgetWithText(Tab, 'Return & exchange policy');
+    await tester.ensureVisible(returnTab);
+    await tester.tap(returnTab);
+    await tester.pumpAndSettle();
+    expect(find.text('Return & exchange policy'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('exact variant and supplier selection never substitutes an offer',
       (
     tester,
