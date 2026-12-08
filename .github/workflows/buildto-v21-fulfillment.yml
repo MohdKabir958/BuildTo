@@ -1,8 +1,10 @@
 name: Buildto V2.1 supplier fulfillment and OTP delivery
 on:
+  workflow_dispatch:
   push:
     branches: [backend/v21-11-fulfillment-shipments-otp]
   pull_request:
+    types: [opened]
     paths:
       - 'backend/v21/**'
       - 'backend/prisma/v21/**'

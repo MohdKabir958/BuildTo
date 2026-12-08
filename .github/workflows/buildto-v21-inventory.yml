@@ -1,8 +1,10 @@
 name: Buildto V2.1 inventory tests
 on:
+  workflow_dispatch:
   push:
     branches: [backend/v21-06-inventory]
   pull_request:
+    types: [opened]
     paths:
       - 'backend/v21/**'
       - 'backend/prisma/v21/**'

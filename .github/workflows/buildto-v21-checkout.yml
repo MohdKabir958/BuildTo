@@ -1,8 +1,10 @@
 name: Buildto V2.1 checkout and orders
 on:
+  workflow_dispatch:
   push:
     branches: [backend/v21-08-cart-checkout-orders]
   pull_request:
+    types: [opened]
     paths:
       - 'backend/v21/**'
       - 'backend/prisma/v21/**'

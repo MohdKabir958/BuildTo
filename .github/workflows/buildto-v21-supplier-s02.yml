@@ -1,6 +1,7 @@
 name: BuildTo Supplier S02 Clerk and permissions
 on:
   pull_request:
+    types: [opened]
     paths:
       - 'apps/vendor_app/lib/v21/**'
       - 'apps/vendor_app/lib/main.dart'

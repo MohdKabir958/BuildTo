@@ -1,6 +1,8 @@
 name: BuildTo V2.1 admin portal
 on:
+  workflow_dispatch:
   pull_request:
+    types: [opened]
     paths:
       - 'web/super_admin/**'
       - 'backend/v21/openapi.json'

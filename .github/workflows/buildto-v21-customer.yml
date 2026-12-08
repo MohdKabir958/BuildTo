@@ -1,6 +1,7 @@
 name: Splyzo customer V2.1
 on:
   pull_request:
+    types: [opened]
     paths:
       - 'apps/customer_app/**'
       - 'backend/v21/src/cart-service.ts'

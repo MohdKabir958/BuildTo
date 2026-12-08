@@ -1,6 +1,7 @@
 name: BuildTo Supplier S03 registration and approval
 on:
   pull_request:
+    types: [opened]
     paths:
       - 'apps/vendor_app/lib/v21/**'
       - 'apps/vendor_app/test/v21/**'
