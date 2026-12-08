@@ -73,6 +73,29 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
     text: catalogPercentFromBps(widget.original?.taxRateBps ?? 1800),
   );
   late final productName = TextEditingController();
+  final description = TextEditingController();
+  final specificationValues = <String, String>{};
+
+  CatalogCategory? get selectedCategory => widget.masters.categories
+      .where((category) => category.id == categoryId)
+      .firstOrNull;
+
+  List<CatalogAttributeDefinition>? get definitions =>
+      selectedCategory?.attributeDefinitions;
+
+  bool get newProductDetails =>
+      widget.original == null &&
+      selectedProduct == null &&
+      definitions != null;
+
+  Map<String, Object?> proposalSpecifications() {
+    final values = <String, Object?>{};
+    for (final definition in definitions ?? <CatalogAttributeDefinition>[]) {
+      final value = definition.parse(specificationValues[definition.key]);
+      if (value != null) values[definition.key] = value;
+    }
+    return values;
+  }
   String? categoryId, unit, error, uploadedImageUrl;
   Uint8List? photoBytes;
   CatalogProduct? selectedProduct;
@@ -138,6 +161,7 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
     for (final c in [
       sku,
       productName,
+      description,
       pack,
       minimum,
       step,
@@ -218,6 +242,7 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
     if (!mounted || result == null) return;
     setState(() {
       selectedProduct = result;
+      specificationValues.clear();
       categoryId = result.categoryId;
       productName.clear();
       if (!sellingUnits.any((x) => x.code == unit)) unit = null;
@@ -247,6 +272,7 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
     setState(() {
       if (categoryId != chosen) {
         selectedProduct = null;
+        specificationValues.clear();
         categoryId = chosen;
         if (!sellingUnits.any((x) => x.code == unit)) unit = null;
       }
@@ -276,6 +302,61 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
       unit = chosen;
       error = null;
     });
+  }
+
+  Widget _specificationField(CatalogAttributeDefinition definition) {
+    final title = [
+      definition.label,
+      if (definition.unitLabel != null) '(${definition.unitLabel})',
+      if (definition.required) '*',
+    ].join(' ');
+    String? validate(String? value) {
+      try {
+        definition.parse(value);
+        return null;
+      } on FormatException catch (error) {
+        return error.message;
+      }
+    }
+
+    final choices = definition.type == 'BOOLEAN'
+        ? const ['Yes', 'No']
+        : definition.choices;
+    final fieldKey = ValueKey('spec-$categoryId-${definition.key}');
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 13),
+      child: definition.type == 'CHOICE' || definition.type == 'BOOLEAN'
+          ? DropdownButtonFormField<String>(
+              key: fieldKey,
+              initialValue: specificationValues[definition.key],
+              decoration: InputDecoration(labelText: title),
+              isExpanded: true,
+              items: [
+                for (final choice in choices)
+                  DropdownMenuItem(value: choice, child: Text(choice)),
+              ],
+              onChanged: busy
+                  ? null
+                  : (value) {
+                      specificationValues[definition.key] = value ?? '';
+                    },
+              validator: validate,
+            )
+          : TextFormField(
+              key: fieldKey,
+              initialValue: specificationValues[definition.key],
+              decoration: InputDecoration(labelText: title),
+              enabled: !busy,
+              keyboardType: definition.type == 'TEXT'
+                  ? TextInputType.text
+                  : TextInputType.numberWithOptions(
+                      signed: true, decimal: definition.type == 'DECIMAL'),
+              onChanged: (value) {
+                specificationValues[definition.key] = value;
+              },
+              validator: validate,
+            ),
+    );
   }
 
   Widget _selection({
@@ -420,6 +501,10 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
             ? productName.text
             : null,
         categoryId: categoryId,
+        description: newProductDetails && description.text.trim().isNotEmpty
+            ? description.text.trim()
+            : null,
+        specification: newProductDetails ? proposalSpecifications() : null,
         imageUrl: uploadedImageUrl,
         unitCode: unit ?? '',
         packSize: pack.text.trim(),
@@ -658,12 +743,12 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                       },
                     ),
                   _selection(
-                    label: 'Category *',
+                    label: 'Category / subcategory *',
                     placeholder: 'Select category',
-                    value: widget.masters.categories
-                        .where((category) => category.id == categoryId)
-                        .map((category) => category.name)
-                        .firstOrNull,
+                    value: selectedCategory == null
+                        ? null
+                        : catalogCategoryLabel(
+                            selectedCategory!, widget.masters.categories),
                     onTap: () => unawaited(_chooseCategory()),
                   ),
                   if (categoryId != null) ...[
@@ -672,7 +757,34 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                         placeholder: 'Search approved catalog',
                         value: selectedProduct?.exactLabel,
                         onTap: () => unawaited(_chooseProduct())),
+                    if (newProductDetails) ...[
+                      const SizedBox(height: 8),
+                      Text('Product details',
+                          style: Theme.of(context).textTheme.titleMedium),
+                      _field(
+                        'Description',
+                        description,
+                        type: TextInputType.text,
+                        optional: true,
+                        validator: (value) =>
+                            (value ?? '').trim().length > 3000
+                                ? 'Use up to 3000 characters.'
+                                : null,
+                      ),
+                      for (final definition in definitions!)
+                        _specificationField(definition),
+                      const Text(
+                        'These details will be reviewed by the catalog team.',
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    if (selectedProduct == null && definitions == null)
+                      const Text(
+                        'Product descriptions and specifications require the updated catalog server.',
+                      ),
                     if (selectedProduct != null) ...[
+                      if (selectedProduct!.description != null)
+                        Text(selectedProduct!.description!),
                       for (final entry
                           in selectedProduct!.specification.entries)
                         Text('${entry.key}: ${entry.value}'),

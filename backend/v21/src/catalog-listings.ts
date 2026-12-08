@@ -9,6 +9,7 @@ import {requireAdminPermission,requireSupplierPermission} from './permissions';
 import {publishOutbox} from './outbox';
 import {executeIdempotently} from './idempotency';
 import {activeCategoryIds,visibleProductWhere} from './catalog-visibility';
+import {validateTypedSpecs} from './product-setup';
 
 type Tx=Prisma.TransactionClient;
 const serial=serializable;
@@ -148,7 +149,7 @@ export async function createListing(db:PrismaClient,actorId:string,supplierId:st
     const codes=warehouseCodes(data.productName as string,supplierId,unitCode);
     const product=await tx.product.create({data:{
      code:codes.productCode,name:data.productName as string,categoryId,
-     specification:{},active:false,
+     description:data.description as string|undefined,specification:await validateTypedSpecs(tx,categoryId,(data.specification??{}) as Prisma.InputJsonObject),active:false,
     },select:{id:true}});
     await tx.auditEvent.create({data:{
      actorUserId:actorId,actorSupplierId:supplierId,actorRole:'SUPPLIER_CATALOG',

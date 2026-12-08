@@ -15,6 +15,8 @@ class CatalogListingInput {
     required this.productId,
     required this.sku,
     this.productName,
+    this.description,
+    this.specification,
     this.categoryId,
     this.imageUrl,
     required this.unitCode,
@@ -28,7 +30,8 @@ class CatalogListingInput {
     required this.taxInclusive,
   });
   final String productId, sku, unitCode;
-  final String? productName, categoryId, imageUrl;
+  final String? productName, categoryId, imageUrl, description;
+  final Map<String, Object?>? specification;
   final String packSize, minOrderQty, stepQty, unitPrice;
   final String? maxOrderQty, mrpPaise;
   final int taxRateBps;
@@ -43,6 +46,7 @@ class CatalogListingInput {
         throw const FormatException('Enter a shorter product name.');
       }
       if (categoryId != null && categoryId!.isNotEmpty) catalogId(categoryId!);
+      if (description != null) catalogString(description!.trim(), max: 3000);
     } else {
       catalogId(productId);
       catalogSku(sku);
@@ -80,6 +84,8 @@ class CatalogListingInput {
       if (expectedVersion == null) ...{
         if (namesOwnProduct) ...{
           'productName': productName!.trim(),
+          if (description != null) 'description': description!.trim(),
+          if (specification != null) 'specification': specification,
           if (categoryId != null && categoryId!.isNotEmpty)
             'categoryId': categoryId,
         } else ...{
