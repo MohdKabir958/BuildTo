@@ -336,8 +336,8 @@ class _SupplierAccessView extends StatelessWidget {
           Icons.storefront_outlined,
         ),
       SupplierAccessStage.noSupplier => (
-          'Your account is in review',
-          'Open your application to register your business or check its approval status.',
+          'Your account is ready',
+          'Register your business or check an application you have already submitted.',
           Icons.domain_verification_outlined,
         ),
       SupplierAccessStage.accessDenied => (

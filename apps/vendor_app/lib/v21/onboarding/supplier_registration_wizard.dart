@@ -292,6 +292,7 @@ class _SupplierRegistrationWizardState
                               if (value != null) {
                                 setState(() {
                                   gst = value;
+                                  if (!value.needsGstin) gstin.clear();
                                   widget.progress?.gst = value;
                                 });
                               }
@@ -305,10 +306,10 @@ class _SupplierRegistrationWizardState
                           validator: (v) =>
                               SupplierRegistrationDraft.validateGstin(v, gst)),
                     _Field(
-                        label: 'Phone (optional)',
+                        label: 'Mobile number *',
                         controller: phone,
                         keyboard: TextInputType.phone,
-                        helper: 'Include your country code, e.g. +919876543210',
+                        helper: 'Enter your 10-digit Indian mobile number.',
                         validator: SupplierRegistrationDraft.validatePhone),
                   ],
                   if (step == 2) ...[

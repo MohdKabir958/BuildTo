@@ -103,6 +103,7 @@ void main() {
         posted++;
         final data = jsonDecode(request.body) as Map<String, dynamic>;
         expect(data['contactEmail'], 'owner@example.test');
+        expect(data['contactPhone'], '+919876543210');
         expect(data['slug'], 'materials-hub');
         expect(data['gstRegistration'], 'REGULAR');
         expect(data['billingAddress']['pinCode'], '500001');
@@ -124,7 +125,7 @@ void main() {
         const Size(393, 852));
     await tester.tap(find.text('Sign in to my account'));
     await tester.pumpAndSettle();
-    expect(find.text('Your account is in review'), findsOneWidget);
+    expect(find.text('Your account is ready'), findsOneWidget);
     await tester.tap(find.text('Open supplier applications'));
     await tester.pumpAndSettle();
     expect(find.text('Grow with Splyzo'), findsOneWidget);
@@ -149,6 +150,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('GST & contact'), findsOneWidget);
     await tester.enterText(field('15-character GSTIN'), '36ABCDE1234F1Z5');
+    await tester.ensureVisible(field('Mobile number *'));
+    await tester.enterText(field('Mobile number *'), '9876543210');
     tester.testTextInput.hide();
     await tester.ensureVisible(find.text('Continue'));
     await tester.pumpAndSettle();

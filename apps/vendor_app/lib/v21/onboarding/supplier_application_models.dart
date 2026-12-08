@@ -273,10 +273,17 @@ class SupplierRegistrationDraft {
         : null;
   }
 
-  static String? validatePhone(String? value) {
+  static String normalizePhone(String? value) {
     final phone = (value ?? '').trim();
-    return phone.isNotEmpty && !RegExp(r'^\+[1-9]\d{7,14}$').hasMatch(phone)
-        ? 'Use international E.164 format, e.g. +919876543210.'
+    if (RegExp(r'^[6-9]\d{9}$').hasMatch(phone)) return '+91$phone';
+    return phone;
+  }
+
+  static String? validatePhone(String? value) {
+    final phone = normalizePhone(value);
+    if (phone.isEmpty) return 'Enter your mobile number.';
+    return !RegExp(r'^\+[1-9]\d{7,14}$').hasMatch(phone)
+        ? 'Enter a valid mobile number, such as 9876543210.'
         : null;
   }
 
@@ -303,8 +310,7 @@ class SupplierRegistrationDraft {
         'legalName': legalName.trim(),
         'displayName': displayName.trim(),
         'contactEmail': contactEmail.trim().toLowerCase(),
-        if (contactPhone?.trim().isNotEmpty ?? false)
-          'contactPhone': contactPhone!.trim(),
+        'contactPhone': normalizePhone(contactPhone),
         'gstRegistration': gstRegistration.apiValue,
         if (gstin?.trim().isNotEmpty ?? false)
           'gstin': gstin!.trim().toUpperCase(),

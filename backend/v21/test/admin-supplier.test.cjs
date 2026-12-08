@@ -31,7 +31,7 @@ const auth=(api,method,path,token,body)=>{
 const apply=(applicant)=>({
  slug:'supplier-'+randomUUID().slice(0,8),
  legalName:'Example Materials Pvt Ltd',displayName:'Example Materials',
- contactEmail:applicant.email,gstRegistration:'UNREGISTERED',
+ contactEmail:applicant.email,contactPhone:'+919876543210',gstRegistration:'UNREGISTERED',
  billingAddress:{line1:'Main Building Road 42',city:'Hyderabad',state:'Telangana',pinCode:'500001'}
 });
 async function evidence(owner){
@@ -188,4 +188,18 @@ test('S02: rejection feedback is separate from audit and only the owner can resu
  assert.equal(updated.body.data.supplierFeedback,null);
  const admin=await auth(api,'get','/api/v2/admin/suppliers/'+id,'reviewer');
  assert.equal(admin.body.data.applicantCorrectionNote,correction.correctionNote);
+});
+
+test('A05: new supplier applications require a valid mobile number',async()=>{
+ const applicant=await user('phone-required');
+ const api=request(app({applicant:applicant.clerkUserId}));
+ const payload=apply(applicant);
+ const missing={...payload};delete missing.contactPhone;
+ const absent=await auth(api,'post','/api/v2/supplier-applications','applicant',missing);
+ assert.equal(absent.status,400,JSON.stringify(absent.body));
+ assert.equal(absent.body.error.code,'PHONE_REQUIRED');
+ const invalid=await auth(api,'post','/api/v2/supplier-applications','applicant',{...payload,contactPhone:'1234567890'});
+ assert.equal(invalid.status,400);
+ const valid=await auth(api,'post','/api/v2/supplier-applications','applicant',payload);
+ assert.equal(valid.status,201,JSON.stringify(valid.body));
 });
