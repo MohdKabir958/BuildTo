@@ -7,6 +7,7 @@ import '../design/buildto_components.dart';
 import '../design/buildto_theme.dart';
 import 'supplier_inventory_models.dart';
 import 'supplier_inventory_repository.dart';
+import 'supplier_stock_action_page.dart';
 
 /// Supplier-only warehouse/stock screen. The backend alone commits stock.
 class SupplierInventoryView extends StatefulWidget {
@@ -102,15 +103,6 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
         };
       });
     }
-  }
-
-  SupplierStockBalance? balance(String listingId, String warehouseId) {
-    for (final row in balances) {
-      if (row.listingId == listingId && row.warehouseId == warehouseId) {
-        return row;
-      }
-    }
-    return null;
   }
 
   String listingLabel(String id) {
@@ -317,227 +309,29 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
 
   Future<void> stockAction({required bool transfer}) async {
     final active = warehouses.where((w) => w.active).toList();
-    if (!widget.canWrite || active.isEmpty || listings.isEmpty) return;
-    String? listingId;
-    String? fromId = active.first.id;
-    String? toId = active.length > 1 ? active[1].id : null;
-    String kind = 'RECEIPT';
-    final quantity = TextEditingController();
-    final reason = TextEditingController();
-    final intent = supplierInventoryIntent();
-    bool busy = false;
-    String? notice;
-    try {
-      final saved = await showModalBottomSheet<bool>(
-        context: context,
-        isScrollControlled: true,
-        useSafeArea: true,
-        showDragHandle: true,
-        builder: (sheet) => StatefulBuilder(
-          builder: (sheet, change) => Padding(
-            padding: EdgeInsets.fromLTRB(
-              20,
-              8,
-              20,
-              MediaQuery.viewInsetsOf(sheet).bottom + 24,
-            ),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    transfer ? 'Move stock' : 'Update stock',
-                    style: Theme.of(sheet).textTheme.headlineSmall,
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Choose a product and enter the quantity to change.',
-                  ),
-                  const SizedBox(height: 16),
-                  DropdownButtonFormField<String>(
-                    initialValue: listingId,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Product',
-                    ),
-                    items: listings
-                        .map(
-                          (l) =>
-                              DropdownMenuItem(
-                            value: l.id,
-                            child: Text('${l.productName ?? l.sku} · ${l.unitCode}',
-                                overflow: TextOverflow.ellipsis),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: busy ? null : (v) => change(() => listingId = v),
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    initialValue: fromId,
-                    isExpanded: true,
-                    decoration: InputDecoration(
-                      labelText: transfer ? 'From warehouse' : 'Warehouse',
-                    ),
-                    items: active
-                        .map(
-                          (w) => DropdownMenuItem(
-                            value: w.id,
-                            child: Text(w.name),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: busy ? null : (v) => change(() => fromId = v),
-                  ),
-                  if (transfer) ...[
-                    const SizedBox(height: 12),
-                    DropdownButtonFormField<String>(
-                      initialValue: toId,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'To warehouse',
-                      ),
-                      items: active
-                          .map(
-                            (w) => DropdownMenuItem(
-                              value: w.id,
-                              child: Text(w.name),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: busy ? null : (v) => change(() => toId = v),
-                    ),
-                  ] else ...[
-                    const SizedBox(height: 12),
-                    DropdownButtonFormField<String>(
-                      initialValue: kind,
-                      decoration: const InputDecoration(
-                        labelText: 'What do you want to do?',
-                      ),
-                      items: const [
-                        DropdownMenuItem(
-                          value: 'RECEIPT',
-                          child: Text('Add stock'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'DAMAGE',
-                          child: Text('Remove damaged stock'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'ADJUSTMENT',
-                          child: Text('Correct stock quantity'),
-                        ),
-                      ],
-                      onChanged: busy
-                          ? null
-                          : (v) => change(() => kind = v ?? 'RECEIPT'),
-                    ),
-                  ],
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: quantity,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                      signed: true,
-                    ),
-                    decoration: InputDecoration(
-                      labelText: 'Quantity',
-                      helperText: kind == 'ADJUSTMENT' && !transfer
-                          ? 'Use a minus sign to reduce stock.'
-                          : 'Up to 3 decimal places.',
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: reason,
-                    maxLength: 300,
-                    decoration: const InputDecoration(
-                      labelText: 'Reason for change',
-                      hintText: 'e.g. new delivery from wholesaler',
-                    ),
-                  ),
-                  if (notice != null)
-                    Text(
-                      notice!,
-                      style: const TextStyle(color: BuildToPalette.danger),
-                    ),
-                  const SizedBox(height: 12),
-                  BuildToPrimaryButton(
-                    label:
-                        transfer ? 'Move stock' : 'Save stock entry',
-                    busy: busy,
-                    onPressed: listingId == null ? null : () async {
-                      change(() {
-                        busy = true;
-                        notice = null;
-                      });
-                      try {
-                        final source = balance(listingId!, fromId!);
-                        if (transfer) {
-                          await widget.repository.transfer(
-                            supplierId: widget.supplierId,
-                            listingId: listingId!,
-                            fromWarehouseId: fromId!,
-                            toWarehouseId: toId!,
-                            quantity: quantity.text.trim(),
-                            expectedFromVersion: source?.version ?? 0,
-                            expectedToVersion:
-                                balance(listingId!, toId!)?.version ?? 0,
-                            reason: reason.text,
-                            intent: intent,
-                          );
-                        } else {
-                          final value = quantity.text.trim();
-                          final signed =
-                              kind == 'DAMAGE' && !value.startsWith('-')
-                                  ? '-$value'
-                                  : value;
-                          await widget.repository.adjust(
-                            supplierId: widget.supplierId,
-                            listingId: listingId!,
-                            warehouseId: fromId!,
-                            kind: kind,
-                            delta: signed,
-                            expectedVersion: source?.version ?? 0,
-                            reason: reason.text,
-                            intent: intent,
-                          );
-                        }
-                        if (sheet.mounted) Navigator.pop(sheet, true);
-                      } catch (e) {
-                        if (sheet.mounted) {
-                          change(() {
-                            notice = switch (e) {
-                              SupplierV21Exception(
-                                problem: SupplierV21Problem.conflict,
-                              ) =>
-                                'Stock changed. Close this form and refresh before trying again.',
-                              SupplierV21Exception(
-                                problem: SupplierV21Problem.network,
-                              ) =>
-                                'Not sure if stock was saved. Close and refresh before trying again.',
-                              FormatException() =>
-                                'Check the quantity, warehouse and reason.',
-                              _ =>
-                                'Could not confirm stock change. Refresh before trying again.',
-                            };
-                            busy = false;
-                          });
-                        }
-                      }
-                    },
-                  ),
-                ],
-              ),
-            ),
-          ),
+    if (!widget.canWrite ||
+        active.length < (transfer ? 2 : 1) ||
+        listings.isEmpty) {
+      return;
+    }
+    final result = await Navigator.of(context).push<StockActionResult>(
+      MaterialPageRoute(
+        builder: (_) => SupplierStockActionPage(
+          supplierId: widget.supplierId,
+          repository: widget.repository,
+          warehouses: List.unmodifiable(active),
+          listings: List.unmodifiable(listings),
+          balances: List.unmodifiable(balances),
+          transfer: transfer,
         ),
+      ),
+    );
+    if (!mounted || result == null) return;
+    await refresh();
+    if (mounted && result == StockActionResult.saved) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Stock entry saved.')),
       );
-      if (saved == true && mounted) await refresh();
-    } finally {
-      quantity.dispose();
-      reason.dispose();
     }
   }
 
@@ -624,18 +418,18 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 FilledButton.icon(
-                  onPressed: () => unawaited(warehouseForm()),
-                  icon: const Icon(Icons.add_business_outlined),
-                  label: const Text('Add warehouse'),
-                ),
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
                   onPressed:
                       warehouses.any((w) => w.active) && listings.isNotEmpty
                           ? () => unawaited(stockAction(transfer: false))
                           : null,
                   icon: const Icon(Icons.playlist_add_rounded),
-                  label: const Text('Adjust stock'),
+                  label: const Text('Update stock'),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: () => unawaited(warehouseForm()),
+                  icon: const Icon(Icons.add_business_outlined),
+                  label: const Text('Add warehouse'),
                 ),
                 const SizedBox(height: 8),
                 OutlinedButton.icon(
@@ -644,7 +438,7 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
                       ? () => unawaited(stockAction(transfer: true))
                       : null,
                   icon: const Icon(Icons.swap_horiz_rounded),
-                  label: const Text('Transfer stock'),
+                  label: const Text('Move stock'),
                 ),
               ],
             ),
@@ -701,7 +495,7 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
                     children: [
                       TextButton(
                         onPressed: () => unawaited(history(w)),
-                        child: const Text('Movements'),
+                        child: const Text('Stock history'),
                       ),
                       if (widget.canWrite)
                         TextButton(
@@ -759,11 +553,7 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Version ${b.version}',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
+
                 ],
               ),
             ),
