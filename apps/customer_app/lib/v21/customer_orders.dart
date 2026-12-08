@@ -644,6 +644,39 @@ class PaymentAttemptsPage extends StatelessWidget {
   }
 }
 
+String _replacementTrackingMessage(Data original, List<Data> shipments) {
+  const unknown =
+      'Replacement status unavailable. Refresh shipment tracking or contact Support.';
+  final originalId = original['id'];
+  final replacementId =
+      object(original['failureReview'])['replacementShipmentId'];
+  if (originalId is! String ||
+      originalId.isEmpty ||
+      replacementId is! String ||
+      replacementId.isEmpty ||
+      replacementId == originalId) {
+    return unknown;
+  }
+  final matches = shipments.where((row) => row['id'] == replacementId);
+  if (matches.length != 1 ||
+      matches.single['replacementForShipmentId'] != originalId) {
+    return unknown;
+  }
+  return switch (matches.single['status']) {
+    'CANCELLED' =>
+      'Replacement cancelled. Contact Support with your case reference for next steps.',
+    'PLANNED' || 'PACKED' =>
+      'Replacement is being prepared. Check shipment tracking for updates.',
+    'DISPATCHED' || 'OUT_FOR_DELIVERY' =>
+      'Replacement is on its way. Track the linked shipment here.',
+    'DELIVERED' =>
+      'Replacement delivered. Check the recorded delivery details.',
+    'FAILED' || 'PARTIALLY_DELIVERED' || 'RETURNED' =>
+      'Replacement needs further review. Check the shipment and contact Support.',
+    _ => unknown,
+  };
+}
+
 class ShipmentsPage extends StatelessWidget {
   const ShipmentsPage(this.id, {super.key});
   final String id;
@@ -728,8 +761,7 @@ class ShipmentsPage extends StatelessWidget {
                       Text(
                           'Support case: ${field(object(p['failureReview']), 'caseNumber')}'),
                       Text(switch (object(p['failureReview'])['disposition']) {
-                        'REPLACE' =>
-                          'Replacement authorized. Track the new shipment here.',
+                        'REPLACE' => _replacementTrackingMessage(p, list),
                         'LEAVE_UNDELIVERED' =>
                           'Reviewed: rejected quantities remain undelivered. Contact Support for separate financial review.',
                         _ =>

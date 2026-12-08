@@ -240,6 +240,87 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  for (final scenario in [
+    'CANCELLED',
+    'PLANNED',
+    'OUT_FOR_DELIVERY',
+    'DELIVERED',
+    'FAILED',
+    'MISSING',
+    'MISMATCHED',
+    'UNKNOWN',
+  ]) {
+    testWidgets('replacement tracking reflects $scenario', (t) async {
+      final f = CustomerFixture();
+      addTearDown(f.dispose);
+      f.shipments = [
+        {
+          'id': id(91),
+          'shipmentNumber': 'SH-REJECTED',
+          'status': 'FAILED',
+          'failureReview': {
+            'caseId': id(92),
+            'caseNumber': 'SUP-SH-91',
+            'disposition': 'REPLACE',
+            'replacementShipmentId': id(93),
+            'note': 'Private staff note',
+            'custody': 'Private custody note',
+          },
+          'items': [
+            {'deliveredQty': '0', 'rejectedQty': '10'}
+          ],
+          'events': <Data>[],
+        },
+        if (scenario != 'MISSING')
+          {
+            'id': id(93),
+            'shipmentNumber': 'SH-REPLACEMENT',
+            'status': scenario == 'MISMATCHED' ? 'PLANNED' : scenario,
+            'replacementForShipmentId':
+                scenario == 'MISMATCHED' ? id(94) : id(91),
+            'events': <Data>[],
+          },
+      ];
+      await page(t, f, ShipmentsPage(id(90)));
+      final message = find.text(switch (scenario) {
+        'CANCELLED' =>
+          'Replacement cancelled. Contact Support with your case reference for next steps.',
+        'PLANNED' =>
+          'Replacement is being prepared. Check shipment tracking for updates.',
+        'OUT_FOR_DELIVERY' =>
+          'Replacement is on its way. Track the linked shipment here.',
+        'DELIVERED' =>
+          'Replacement delivered. Check the recorded delivery details.',
+        'FAILED' =>
+          'Replacement needs further review. Check the shipment and contact Support.',
+        _ =>
+          'Replacement status unavailable. Refresh shipment tracking or contact Support.',
+      });
+      await t.ensureVisible(message);
+      await t.pumpAndSettle();
+      expect(message.hitTestable(), findsOneWidget);
+      expect(find.text('Support case: SUP-SH-91'), findsOneWidget);
+      expect(find.text('Accepted: 0 · Rejected: 10'), findsOneWidget);
+      expect(find.textContaining('Private staff note'), findsNothing);
+      expect(find.textContaining('Private custody note'), findsNothing);
+      expect(find.text('Open shipment support case'), findsOneWidget);
+      if (scenario != 'MISSING') {
+        final card = find.text('SH-REPLACEMENT');
+        await t.scrollUntilVisible(card, 150);
+        await t.pumpAndSettle();
+      }
+      final otp = find.text('Get delivery confirmation code');
+      if (scenario == 'OUT_FOR_DELIVERY') {
+        await t.ensureVisible(otp);
+        await t.pumpAndSettle();
+        expect(otp.hitTestable(), findsOneWidget);
+      } else {
+        expect(otp, findsNothing);
+      }
+      expect(t.takeException(), isNull);
+    });
+  }
+
   testWidgets(
     'cart steppers persist quantity and use the returned cart version',
     (t) async {
