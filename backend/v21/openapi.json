@@ -16360,11 +16360,9 @@
                 "format": "uuid",
                 "nullable": true
               },
-              "note": {
-                "type": "string"
-              },
-              "custody": {
-                "type": "string"
+              "nextStep": {
+                "type": "string",
+                "description": "Fixed public guidance; no staff notes."
               }
             },
             "description": "Linked support case for verified all-rejected handover. No automatic financial outcome."
@@ -16588,11 +16586,17 @@
                 "format": "uuid",
                 "nullable": true
               },
+              "nextStep": {
+                "type": "string",
+                "description": "Fixed public guidance."
+              },
               "note": {
-                "type": "string"
+                "type": "string",
+                "description": "Authorized Admin Support only."
               },
               "custody": {
-                "type": "string"
+                "type": "string",
+                "description": "Authorized Admin Support only."
               },
               "shipmentId": {
                 "type": "string",

@@ -27,13 +27,25 @@ function eventDetail(events:readonly {detail:unknown}[],kind:string){
 function rejectionReview(events:readonly {detail:unknown}[]){
  return eventDetail(events,'ALL_REJECTED_HANDOVER')??eventDetail(events,'REPLACEMENT_PARTIAL_REJECTION');
 }
+function publicDispositionMessage(decision:unknown){
+ return decision==='REPLACE'
+  ?'Replacement authorized. Check shipment tracking or contact Support for the current status.'
+  :decision==='LEAVE_UNDELIVERED'
+   ?'Reviewed outcome: rejected quantities remain undelivered. Contact Support for next steps.'
+   :'Awaiting Support review. Contact Support with the case reference.';
+}
+function publicReview(original:{caseId:string;caseNumber:string},decision?:Record<string,any>){
+ const approved=decision?.disposition==='REPLACE'||decision?.disposition==='LEAVE_UNDELIVERED';
+ const disposition=approved?decision!.disposition as 'REPLACE'|'LEAVE_UNDELIVERED':'PENDING';
+ return {caseId:original.caseId,caseNumber:original.caseNumber,disposition,
+  ...(approved?{replacementShipmentId:disposition==='REPLACE'&&isUuid(decision!.replacementShipmentId)
+   ?decision!.replacementShipmentId:null}:{}),
+  nextStep:publicDispositionMessage(disposition)};
+}
 function reviewState(events:readonly {detail:unknown}[]){
  const original=rejectionReview(events)?.failureReview;
  if(!original)return null;
- const disposition=eventDetail(events,'REJECTION_DISPOSITION');
- return {...original,...(disposition?{disposition:disposition.disposition,
-  replacementShipmentId:disposition.replacementShipmentId??null,note:disposition.note,
-  custody:disposition.custody}:{disposition:'PENDING'})};
+ return publicReview(original,eventDetail(events,'REJECTION_DISPOSITION'));
 }
 function dto(s:any){
  const failure=reviewState(s.events);
@@ -502,7 +514,7 @@ async function reconcileHandover(tx:Tx,order:Awaited<ReturnType<typeof source>>,
   'SUPPLIER_FULFILLMENT');
  return {id:shipmentId,status:target,supplierOrderStatus:next,
   handoverMethod:method,deliveredQty:delivered.toString(),
-  rejectedQty:rejected.toString(),...(failureReview?{failureReview:{...failureReview,disposition:'PENDING'}}:{}),replayed:false};
+  rejectedQty:rejected.toString(),...(failureReview?{failureReview:publicReview(failureReview)}:{}),replayed:false};
 }
 export async function confirmShipmentHandover(db:PrismaClient,userId:string,
  supplierId:string,shipmentId:string,body:unknown,secret:string|undefined){
@@ -671,6 +683,41 @@ async function linkedRejection(db:Pick<PrismaClient,'shipment'>,c:{
    rejectionReview(ship.events)?.failureReview?.caseNumber!==c.publicNumber)return null;
  return ship;
 }
+/** Historical automatic messages had no explicit source ID. Match the exact
+ * immutable decision, actor and transaction timestamp, corroborated by its
+ * audit record. A later or merely similar human reply is not rewritten. */
+export async function legacyDispositionMessage(db:PrismaClient,c:{
+ id:string;publicNumber:string;purchaseOrderId:string|null;customerId:string}){
+ const ship=await linkedRejection(db,c);
+ if(!ship)return null;
+ const d=eventDetail(ship.events,'REJECTION_DISPOSITION');
+ if(!d||d.caseId!==c.id||typeof d.note!=='string'||typeof d.custody!=='string'||
+    (d.disposition!=='REPLACE'&&d.disposition!=='LEAVE_UNDELIVERED')||
+    (d.disposition==='REPLACE'&&!isUuid(d.replacementShipmentId)))return null;
+ const events=await db.shipmentEvent.findMany({where:{shipmentId:ship.id},
+  select:{actorId:true,createdAt:true,detail:true}});
+ const matching=events.filter(e=>{
+  const x=e.detail as Record<string,any>|null;
+  return x?.kind==='REJECTION_DISPOSITION'&&x.caseId===c.id&&x.disposition===d.disposition&&
+   x.replacementShipmentId===d.replacementShipmentId&&x.note===d.note&&x.custody===d.custody;
+ });
+ if(matching.length!==1||!matching[0].actorId)return null;
+ const {actorId,createdAt}=matching[0];
+ const audit=await db.auditEvent.findMany({where:{entityType:'Shipment',entityId:ship.id,
+  action:'REJECTED_SHIPMENT_DISPOSITION',actorRole:'ADMIN_SUPPORT',actorUserId:actorId,createdAt},
+  select:{afterState:true}});
+ if(audit.length!==1)return null;
+ const a=audit[0].afterState as Record<string,any>|null;
+ if(!a||a.caseId!==c.id||a.disposition!==d.disposition||a.replacementShipmentId!==d.replacementShipmentId||
+    a.note!==d.note||a.custody!==d.custody)return null;
+ const body=(d.disposition==='REPLACE'?'Replacement planned with newly allocated stock: '+d.replacementShipmentId:
+  'Reviewed outcome: rejected quantities remain undelivered. Any financial adjustment requires separate authorized review.')+
+  ' Custody: '+d.custody+'. Decision: '+d.note;
+ const messages=await db.supportMessage.findMany({where:{caseId:c.id,authorId:actorId,createdAt,
+  internal:false,body},select:{id:true},take:2});
+ if(messages.length!==1)return null;
+ return {id:messages[0].id,body:publicDispositionMessage(d.disposition)};
+}
 export async function shipmentReviewForCase(db:PrismaClient,c:{
  id:string;publicNumber:string;purchaseOrderId:string|null;customerId:string},adminId?:string){
  const ship=await linkedRejection(db,c);
@@ -682,9 +729,10 @@ export async function shipmentReviewForCase(db:PrismaClient,c:{
  if(!adminId)return review;
  await requireAdminPermission(db,adminId,'SUPPORT_MANAGE');
  const disposition=eventDetail(ship.events,'REJECTION_DISPOSITION');
+ const privateReview={...review,...(disposition?{note:disposition.note,custody:disposition.custody}:{})};
  const replacementId=disposition?.replacementShipmentId;
  if(disposition?.disposition!=='REPLACE'||disposition.caseId!==c.id||!isUuid(replacementId))
-  return {...review,replacement:null};
+  return {...privateReview,replacement:null};
  const replacement=await db.shipment.findFirst({where:{id:replacementId,supplierId:ship.supplierId,
   supplierOrderId:ship.supplierOrderId},select:{id:true,shipmentNumber:true,status:true,warehouseId:true,
   dispatchedAt:true,deliveredAt:true,handoverMethod:true,otpVerifiedAt:true,exceptionApprovedAt:true,
@@ -694,7 +742,7 @@ export async function shipmentReviewForCase(db:PrismaClient,c:{
  const planned=replacement&&eventDetail(replacement.events,'REPLACEMENT_PLANNED');
  if(!replacement||planned?.failedShipmentId!==ship.id||planned.caseId!==c.id||
     !replacement.warehouseId||replacement.warehouseId!==ship.warehouseId)
-  return {...review,replacement:null};
+  return {...privateReview,replacement:null};
  const member=await db.supplierMember.findUnique({where:{supplierId_userId:{supplierId:ship.supplierId,userId:adminId}},
   select:{active:true,revokedAt:true}});
  const independent=adminId!==c.customerId&&!(member?.active&&!member.revokedAt);
@@ -728,7 +776,7 @@ export async function shipmentReviewForCase(db:PrismaClient,c:{
    unitCode:line.orderItem.unitCode,quantity:line.quantity.toString(),minSellableQty:'0',maxSellableQty,
    ...(reconciled?{sellableQty:reconciled.sellableQty,segregatedQty:reconciled.segregatedQty}:{})});
  }
- return {...review,replacement:{id:replacement.id,shipmentNumber:replacement.shipmentNumber,status:replacement.status,
+ return {...privateReview,replacement:{id:replacement.id,shipmentNumber:replacement.shipmentNumber,status:replacement.status,
   warehouseId:replacement.warehouseId,warehouseName:replacement.warehouse?.name??null,items,
   canCancel:independent&&eligibleState&&validEvidence}};
 }
@@ -809,14 +857,14 @@ export async function disposeRejectedShipment(db:PrismaClient,adminId:string,cas
   // can ask about the actual next action; generic closure never authorizes it.
   await tx.supportCase.update({where:{id:caseId},data:{
    status:'IN_PROGRESS',assigneeId:adminId,resolvedAt:null}});
+  await tx.supportMessage.create({data:{caseId,authorId:adminId,internal:true,
+   body:'Rejected shipment custody: '+custody+'. Decision: '+note}});
   await tx.supportMessage.create({data:{caseId,authorId:adminId,internal:false,
-   body:(decision==='REPLACE'?'Replacement planned with newly allocated stock: '+replacementShipmentId:
-    'Reviewed outcome: rejected quantities remain undelivered. Any financial adjustment requires separate authorized review.')+
-    ' Custody: '+custody+'. Decision: '+note}});
+   body:publicDispositionMessage(decision)}});
   await publishOutbox(tx,{eventKey:'shipment-disposition:'+ship.id,eventType:'REJECTED_SHIPMENT_DISPOSITION',
    aggregateType:'Shipment',aggregateId:ship.id,payload:{shipmentId:ship.id,caseId,disposition:decision,replacementShipmentId}});
-  return {shipmentId:ship.id,caseId,caseNumber:c.publicNumber,disposition:decision,
-   replacementShipmentId,note,custody,replayed:false};
+  return {shipmentId:ship.id,...publicReview({caseId,caseNumber:c.publicNumber},
+   {disposition:decision,replacementShipmentId}),replayed:false};
  });
 }
 

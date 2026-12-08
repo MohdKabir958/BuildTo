@@ -5,7 +5,7 @@ import {serializable} from './transaction';
 import {executeIdempotently} from './idempotency';
 import {publishOutbox} from './outbox';
 import {isUuid,requireAdminPermission} from './permissions';
-import {shipmentReviewForCase} from './fulfillment-service';
+import {legacyDispositionMessage,shipmentReviewForCase} from './fulfillment-service';
 
 type Tx=Prisma.TransactionClient;
 const summarySelect={id:true,publicNumber:true,customerId:true,purchaseOrderId:true,
@@ -80,8 +80,10 @@ export async function getSupportCase(db:PrismaClient,userId:string,id:string,adm
  const messages=await db.supportMessage.findMany({where:{...scope,...(anchor?{OR:[{createdAt:{lt:anchor.createdAt}},{createdAt:anchor.createdAt,id:{lt:anchor.id}}]}:{})},
   select:messageSelect,orderBy:[{createdAt:'desc'},{id:'desc'}],take:201});
  const page=messages.slice(0,200);
+ const legacy=await legacyDispositionMessage(db,row);
  return {...summary(row),shipmentReview:await shipmentReviewForCase(db,row,admin?userId:undefined),
-  messages:page.reverse().map(message),previousCursor:messages.length>200?messages[199].id:null};
+  messages:page.reverse().map(m=>message(legacy?.id===m.id&&!admin?{...m,body:legacy.body}:m)),
+  previousCursor:messages.length>200?messages[199].id:null};
 }
 export async function postSupportMessage(db:PrismaClient,userId:string,id:string,body:unknown,admin=false){
  uuid(id);

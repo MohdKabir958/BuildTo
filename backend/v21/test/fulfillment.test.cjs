@@ -593,16 +593,17 @@ test('zero accepted approved exception stays failed, with no delivery or financi
  await assertRejectedStock(f);
 });
 
-test('explicit disposition survives generic closure and allocates genuine replacement stock exactly once',async()=>{
+test('explicit disposition survives generic closure and allocates genuine replacement stock exactly once',async(t)=>{
+ const previousApi=api;api=freshApi();t.after(()=>{api=previousApi;});
  const f=await rejectionFixture('3');
  const first=await f.made('1'),failed=await f.made('1');
  await advance(ship(first));
  assert.equal((await send('post',ship(first)+'/handover','fulfillment',
   {method:'OTP',otp:await f.otp(first)})).status,200);
  await advance(ship(failed));
- const done=await send('post',ship(failed)+'/handover','fulfillment',{
-  method:'OTP',otp:await f.otp(failed),lines:[{orderItemId:f.extra.item.id,deliveredQty:'0',rejectedQty:'1',rejectionReason:'DAMAGED'}]
- });
+ const handover={method:'OTP',otp:await f.otp(failed),
+  lines:[{orderItemId:f.extra.item.id,deliveredQty:'0',rejectedQty:'1',rejectionReason:'DAMAGED'}]};
+ const done=await send('post',ship(failed)+'/handover','fulfillment',handover);
  assert.equal(done.status,200,JSON.stringify(done.body));
  const review=done.body.data.failureReview;
  const path='/api/v2/admin/support/cases/'+review.caseId;
@@ -637,6 +638,42 @@ test('explicit disposition survives generic closure and allocates genuine replac
  assert.equal(pair.filter(r=>r.body.data.replayed===true).length,1);
  const replacementId=pair[0].body.data.replacementShipmentId;
  assert.equal(pair[1].body.data.replacementShipmentId,replacementId);
+ const safe='Replacement authorized. Check shipment tracking or contact Support for the current status.';
+ const publicReview={caseId:review.caseId,caseNumber:review.caseNumber,disposition:'REPLACE',replacementShipmentId:replacementId,nextStep:safe};
+ const noPrivate=value=>{assert(!JSON.stringify(value).includes(body.note));assert(!JSON.stringify(value).includes(body.custody));};
+ for(const result of pair){noPrivate(result.body);assert.equal(result.body.data.nextStep,safe);}
+ const handoverReplay=await send('post',ship(failed)+'/handover','fulfillment',handover);
+ assert.equal(handoverReplay.status,200,JSON.stringify(handoverReplay.body));
+ assert.equal(handoverReplay.body.data.replayed,true);
+ assert.deepEqual(handoverReplay.body.data.failureReview,publicReview);
+ const adminDetail=await send('get',path,'admin');
+ assert.equal(adminDetail.status,200,JSON.stringify(adminDetail.body));
+ assert.equal(adminDetail.body.data.shipmentReview.note,body.note);
+ assert.equal(adminDetail.body.data.shipmentReview.custody,body.custody);
+ assert.equal(adminDetail.body.data.messages.filter(m=>m.internal&&m.body.includes(body.note)&&m.body.includes(body.custody)).length,1);
+ const customerPath='/api/v2/support/cases/'+review.caseId;
+ const customerDetail=await send('get',customerPath,'customer');
+ assert.equal(customerDetail.status,200,JSON.stringify(customerDetail.body));noPrivate(customerDetail.body);
+ assert.equal(customerDetail.body.data.messages.filter(m=>m.body===safe).length,1);
+ const audit=await db.auditEvent.findFirstOrThrow({where:{entityType:'Shipment',entityId:failed,action:'REJECTED_SHIPMENT_DISPOSITION'}});
+ assert.equal(audit.afterState.note,body.note);assert.equal(audit.afterState.custody,body.custody);
+ // Simulate the pre-fix generated history exactly, without modifying the event or audit.
+ const legacyBody='Replacement planned with newly allocated stock: '+replacementId+' Custody: '+body.custody+'. Decision: '+body.note;
+ const legacy=await db.supportMessage.create({data:{caseId:review.caseId,authorId:users.admin.id,internal:false,body:legacyBody,createdAt:audit.createdAt}});
+ const reply=await db.supportMessage.create({data:{caseId:review.caseId,authorId:users.admin.id,internal:false,
+  body:legacyBody,createdAt:new Date(audit.createdAt.getTime()+1000)}});
+ const other=await db.supportMessage.create({data:{caseId:review.caseId,authorId:users.customer.id,internal:false,
+  body:'Custody: Please contact me. Decision: I need assistance.',createdAt:audit.createdAt}});
+ const history=await send('get',customerPath,'customer');
+ assert.equal(history.status,200,JSON.stringify(history.body));
+ assert.equal(history.body.data.messages.find(m=>m.id===legacy.id).body,safe);
+ assert.equal(history.body.data.messages.find(m=>m.id===reply.id).body,legacyBody);
+ assert.equal(history.body.data.messages.find(m=>m.id===other.id).body,other.body);
+ assert.equal((await db.supportMessage.findUniqueOrThrow({where:{id:legacy.id}})).body,legacyBody);
+ const older=await send('get',customerPath+'?before='+reply.id,'customer');
+ assert.equal(older.status,200,JSON.stringify(older.body));
+ assert.equal(older.body.data.messages.find(m=>m.id===legacy.id).body,safe);
+ assert(!older.body.data.messages.some(m=>m.id===reply.id));
  const after=await db.inventoryBalance.findUniqueOrThrow({where:{id:balance.id}});
  assert(after.onHandQty.eq(before.onHandQty.minus(qty('1'))));
  assert(after.reservedQty.eq(before.reservedQty));
@@ -650,7 +687,9 @@ test('explicit disposition survives generic closure and allocates genuine replac
  assert.equal((await send('post',ship(replacementId)+'/cancel','fulfillment',{reason:'Do not silently release consumed replacement stock'})).status,409);
  for(const [url,actor] of [[f.route+'/shipments','fulfillment'],['/api/v2/orders/'+f.extra.parent.id+'/shipments','customer']]){
   const visible=await send('get',url,actor);
-  assert.equal(visible.body.data.find(s=>s.id===failed).failureReview.disposition,'REPLACE');
+  assert.equal(visible.status,200,JSON.stringify(visible.body));
+  assert.deepEqual(visible.body.data.find(s=>s.id===failed).failureReview,publicReview);
+  noPrivate(visible.body);
   assert.equal(visible.body.data.find(s=>s.id===replacementId).replacementForShipmentId,failed);
  }
  const remaining=await f.made('1');
@@ -664,7 +703,8 @@ test('explicit disposition survives generic closure and allocates genuine replac
  assert.equal(await db.refundRequest.count({where:{purchaseOrderId:f.extra.parent.id}}),0);
  assert.equal(await db.settlementLine.count({where:{supplierOrderId:f.extra.child.id}}),0);
 });
-test('reviewed undelivered disposition never reuses rejected stock or marks it delivered',async()=>{
+test('reviewed undelivered disposition never reuses rejected stock or marks it delivered',async(t)=>{
+ const previousApi=api;api=freshApi();t.after(()=>{api=previousApi;});
  const f=await rejectionFixture('2');
  const failed=await f.made('1');await advance(ship(failed));
  const done=await send('post',ship(failed)+'/handover','fulfillment',{
@@ -677,7 +717,17 @@ test('reviewed undelivered disposition never reuses rejected stock or marks it d
  const result=await send('post',path,'admin',body);
  assert.equal(result.status,200,JSON.stringify(result.body));
  assert.equal(result.body.data.replacementShipmentId,null);
- assert.equal((await send('post',path,'admin',body)).body.data.replayed,true);
+ const retry=await send('post',path,'admin',body);
+ assert.equal(retry.body.data.replayed,true);
+ const safe='Reviewed outcome: rejected quantities remain undelivered. Contact Support for next steps.';
+ for(const response of [result,retry]){
+  assert.equal(response.body.data.nextStep,safe);
+  assert.equal(response.body.data.note,undefined);assert.equal(response.body.data.custody,undefined);
+ }
+ const customer=await send('get','/api/v2/support/cases/'+review.caseId,'customer');
+ assert.equal(customer.status,200,JSON.stringify(customer.body));
+ assert(!JSON.stringify(customer.body).includes(body.note));assert(!JSON.stringify(customer.body).includes(body.custody));
+ assert(customer.body.data.messages.some(m=>m.body===safe&&!m.internal));
  assert.equal((await f.plan('2')).status,409);
  const remaining=await f.made('1');
  assert.equal((await f.plan('1')).status,409);
