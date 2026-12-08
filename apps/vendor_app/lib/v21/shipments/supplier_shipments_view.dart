@@ -172,6 +172,10 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                   Text('Plan a delivery',
                       style: Theme.of(sheet).textTheme.headlineSmall),
                   const SizedBox(height: 8),
+                  Expanded(
+                    child: ListView(
+                      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                      children: [
                   const Text(
                       'Choose a warehouse and enter how much of each product you will send.'),
                   const SizedBox(height: 12),
@@ -192,8 +196,6 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                             () => chosenWarehouse = value ?? chosenWarehouse),
                   ),
                   const SizedBox(height: 10),
-                  Expanded(
-                      child: ListView(children: [
                     for (final line in widget.order.items)
                       BuildToCard(
                           child: Column(children: [
@@ -241,18 +243,22 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                         maxLength: 100,
                         decoration: const InputDecoration(
                             labelText: 'Tracking reference (optional)')),
-                    if (notice != null)
-                      Text(notice!,
-                          style: const TextStyle(color: BuildToPalette.danger)),
-                  ])),
+                      ],
+                    ),
+                  ),
+                  if (notice != null)
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 76),
+                      child: SingleChildScrollView(
+                        child: Text(notice!,
+                            style: const TextStyle(color: BuildToPalette.danger)),
+                      ),
+                    ),
                   const SizedBox(height: 10),
                   if (!uncertain)
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: TextButton(
-                        onPressed: busy ? null : () => Navigator.pop(sheet, false),
-                        child: const Text('Cancel'),
-                      ),
+                    TextButton(
+                      onPressed: busy ? null : () => Navigator.pop(sheet, false),
+                      child: const Text('Cancel'),
                     ),
                   BuildToPrimaryButton(
                     label: uncertain ? 'Close and check deliveries' : 'Create delivery',
@@ -306,9 +312,10 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                                   busy = false;
                                   // Only a definitive validation response permits editing
                                   // this new intent. Any ambiguous result requires reconciliation.
-                                  uncertain = e is! FormatException &&
-                                      !(e is SupplierV21Exception &&
-                                          e.problem == SupplierV21Problem.validation);
+                                  // A FormatException may come from parsing a
+                                  // successful response, not just local validation.
+                                  uncertain = !(e is SupplierV21Exception &&
+                                      e.problem == SupplierV21Problem.validation);
                                   if (!uncertain) intent = supplierInventoryIntent();
                                   notice = uncertain
                                       ? 'We could not confirm this delivery. Close and check the delivery list before trying again.'
@@ -385,8 +392,11 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
     try {
       final saved = await showDialog<bool>(
         context: context,
+        barrierDismissible: false,
         builder: (dialog) => StatefulBuilder(
-          builder: (dialog, change) => AlertDialog(
+          builder: (dialog, change) => PopScope(
+            canPop: !busy,
+            child: AlertDialog(
             title: const Text('Customer delivery OTP'),
             content: SingleChildScrollView(
                 child: Column(
@@ -460,7 +470,7 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
             actions: [
               TextButton(
                   onPressed: busy ? null : () => Navigator.pop(dialog, false),
-                  child: const Text('Cancel')),
+                  child: Text(uncertain ? 'Close and check' : 'Cancel')),
               FilledButton(
                 onPressed: busy || uncertain
                     ? null
@@ -502,6 +512,7 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                 child: const Text('Confirm delivery'),
               ),
             ],
+            ),
           ),
         ),
       );

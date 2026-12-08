@@ -17,3 +17,10 @@ This is a progress ledger, **not release approval**. See S15-SUPPLIER-UX-REDESIG
 | Release | No current APK, no actual device screenshots, no final head verification, no merge/deploy/hosted changes performed. | Open |
 
 Next acceptance gate is the actual completed redesign candidate, then one coordinated pinned Flutter batch and real Android evidence. Never count a written test or source inspection as an executed pass. Do not re-enable per-commit CI to manufacture progress or merge an unverified candidate.
+
+## Follow-up checkpoint — 2026-12-08
+
+- `c73149d` / `1961905`: UX05–06 product creation/editing now uses a dedicated page, non-cropped previews, a pinned Save action, explicit discard confirmation, input validation before photo upload, and immutable same-key retry for uncertain creates. Product details show name, price, approval and relevant actions before secondary terms; bulk discount terminology simplified. Source tests updated and exact retry scenario added. No test execution or visual approval.
+- `7e640e8` and this follow-up: UX11 planning uses product names, units and explicit quantities, checks quantity bounds before sending, hides duplicate promotional header, locks pending/uncertain writes, refreshes after uncertain close, and keeps delivery OTP controls protected while checking. Added phone-sized widget scenario for blank, excessive and valid quantities. Backend authorization/allocation remains authoritative. No test execution or visual approval.
+- Unfinished: detailed interaction audit and full redesign acceptance for all 15 workstreams, including onboarding/evidence, all product/photo/bulk-discount states, delivery/availability, quotes, returns and finance, process-death recovery, visual coverage and cross-system acceptance. Do not promote these candidates as a full redesign.
+- Verification still blocked: no local Flutter/Dart/Android toolchain, no Git checkout access, no exact-head workflow runs, no dispatch action exposed by the connected GitHub interface. No APK or actual updated device screenshot is available. Existing staging and unrelated backend changes preserved; no merge or deployment.
