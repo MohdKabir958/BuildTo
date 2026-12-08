@@ -264,6 +264,10 @@ void main() {
 
   testWidgets('failed shipment displays review case and blocks new allocation',
       (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 640);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final client = SupplierV21Api(
       origin: Uri.parse('https://buildto-v21-staging.onrender.com'),
       token: () async => 'clerk-session',
@@ -315,11 +319,25 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Shipment review required'), findsOneWidget);
     expect(find.text('Plan shipment from warehouse'), findsNothing);
+    final list = find.byKey(const Key('supplier-shipments-loaded'));
     final review = find.text('Support case: SUP-SH-1001');
+    final quantities = find.text('Accepted: 0 · Rejected: 40');
     await tester.scrollUntilVisible(review, 150,
-        scrollable: find.byType(Scrollable).first);
-    expect(review.hitTestable(), findsOneWidget);
-    expect(find.text('Accepted: 0 · Rejected: 40'), findsOneWidget);
+        scrollable: find.descendant(
+            of: list, matching: find.byType(Scrollable)));
+    await tester.ensureVisible(quantities);
+    await tester.ensureVisible(review);
+    await tester.pumpAndSettle();
+    final viewport = tester.getRect(list);
+    for (final evidence in [review, quantities]) {
+      expect(evidence.hitTestable(), findsOneWidget);
+      final bounds = tester.getRect(evidence);
+      expect(bounds.left, greaterThanOrEqualTo(viewport.left));
+      expect(bounds.right, lessThanOrEqualTo(viewport.right));
+      expect(bounds.top, greaterThanOrEqualTo(viewport.top));
+      expect(bounds.bottom, lessThanOrEqualTo(viewport.bottom));
+    }
+    expect(find.text('Plan shipment from warehouse'), findsNothing);
     expect(find.text('Delivery verified by backend.'), findsNothing);
     expect(find.text('Verify customer handover OTP'), findsNothing);
     expect(tester.takeException(), isNull);
