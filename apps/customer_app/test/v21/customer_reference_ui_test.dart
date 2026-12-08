@@ -49,7 +49,12 @@ void main() {
     expect(find.text('Splyzo'), findsOneWidget);
     expect(find.text('Nearby Suppliers'), findsOneWidget);
     expect(find.text('Shop by Category'), findsOneWidget);
-    expect(find.byKey(Key('reference-category-${id(3)}')), findsOneWidget);
+    final categoryTile = find.byKey(Key('reference-category-${id(3)}'));
+    expect(categoryTile, findsOneWidget);
+    expect(
+      find.descendant(of: categoryTile, matching: find.byType(CategoryThumbnail)),
+      findsOneWidget,
+    );
     await tester.scrollUntilVisible(
       find.text('Shree Shyam Enterprises'),
       150,
@@ -61,6 +66,7 @@ void main() {
           .first,
     );
     expect(find.text('Shree Shyam Enterprises'), findsOneWidget);
+    expect(find.byType(SupplierMaterialThumbnail), findsOneWidget);
     expect(find.text('Open now'), findsOneWidget);
     expect(
       fixture.requests.any((r) =>
@@ -260,6 +266,44 @@ void main() {
       isTrue,
     );
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('category rail uses photos and two material cards at phone width',
+      (tester) async {
+    final fixture = CustomerFixture();
+    addTearDown(fixture.dispose);
+    await pumpCustomer(
+      tester,
+      fixture,
+      const CustomerCategoryBrowser(),
+      size: const Size(320, 680),
+    );
+    final rail = find.byKey(const Key('customer-category-rail'));
+    expect(
+      find.descendant(of: rail, matching: find.byType(CategoryThumbnail)),
+      findsWidgets,
+    );
+    await tester.tap(find.byKey(const ValueKey('category-rail-all')));
+    await tester.pumpAndSettle();
+    final cards = find.descendant(
+      of: find.byKey(const Key('customer-category-products')),
+      matching: find.byType(ProductCard),
+    );
+    expect(cards, findsNWidgets(2));
+    final first = tester.getTopLeft(cards.at(0));
+    final second = tester.getTopLeft(cards.at(1));
+    expect(second.dy, first.dy);
+    expect(second.dx, greaterThan(first.dx));
+    expect(tester.takeException(), isNull);
+  });
+
+  test('category fallback uses matching bundled material photographs', () {
+    expect(CategoryThumbnail.assetFor({'slug': 'cement-concrete'}),
+        'cement.webp');
+    expect(CategoryThumbnail.assetFor({'name': 'Steel & TMT'}), 'steel.webp');
+    expect(CategoryThumbnail.assetFor({'slug': 'waterproofing'}),
+        'waterproofing.png');
+    expect(CategoryThumbnail.assetFor({}), 'all.webp');
   });
 
   testWidgets('exact variant and supplier selection never substitutes an offer',

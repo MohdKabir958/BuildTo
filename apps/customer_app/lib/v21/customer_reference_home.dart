@@ -797,7 +797,7 @@ class _Categories extends StatelessWidget {
                     ),
                     child: Column(
                       children: [
-                        ProductPhoto(category, height: 65),
+                        CategoryThumbnail(category, size: 65),
                         Padding(
                           padding: const EdgeInsets.all(6),
                           child: Text(

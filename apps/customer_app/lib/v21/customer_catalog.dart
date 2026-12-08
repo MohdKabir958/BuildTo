@@ -391,6 +391,139 @@ String categoryDepartment(Data category) {
   };
 }
 
+// Use reviewed server photos when available, and bundled material photographs
+// for older catalog responses. Category navigation never depends on products.
+class CategoryThumbnail extends StatelessWidget {
+  const CategoryThumbnail(this.category, {super.key, required this.size});
+  final Data category;
+  final double size;
+
+  static String assetFor(Data category) {
+    final value =
+        '${field(category, 'slug')} ${field(category, 'name')}'.toLowerCase();
+    if (value.contains('waterproof')) return 'waterproofing.png';
+    if (value.contains('ready-mix') || value.contains('ready mix')) {
+      return 'concrete.webp';
+    }
+    if (value.contains('cement')) return 'cement.webp';
+    if (value.contains('steel') || value.contains('rebar')) return 'steel.webp';
+    if (value.contains('brick') || value.contains('block')) return 'bricks.webp';
+    if (value.contains('sand') || value.contains('aggregate')) {
+      return 'sand.webp';
+    }
+    if (value.contains('plumbing') || value.contains('pipe')) {
+      return 'pipes.webp';
+    }
+    if (value.contains('electrical') || value.contains('wiring')) {
+      return 'electrical.webp';
+    }
+    if (value.contains('paint') || value.contains('finish')) return 'paint.webp';
+    if (value.contains('tool') || value.contains('hardware')) return 'tools.webp';
+    return 'all.webp';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final uri = CustomerScope.of(context).api.imageUri(
+          category['imageUrl']?.toString(),
+        );
+    final fallback = Image.asset(
+      'assets/images/categories/${assetFor(category)}',
+      fit: BoxFit.contain,
+      excludeFromSemantics: true,
+    );
+    return SizedBox(
+      width: size,
+      height: size,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: ColoredBox(
+          color: Colors.white,
+          child: uri == null
+              ? fallback
+              : Image.network(
+                  uri.toString(),
+                  fit: BoxFit.contain,
+                  excludeFromSemantics: true,
+                  errorBuilder: (_, __, ___) => fallback,
+                ),
+        ),
+      ),
+    );
+  }
+}
+
+// Preview a real material offered by this supplier, not an invented shop logo.
+// Failure or missing photos never blocks supplier browsing.
+class SupplierMaterialThumbnail extends StatefulWidget {
+  const SupplierMaterialThumbnail(
+    this.supplier, {
+    super.key,
+    this.category,
+    this.size = 68,
+  });
+  final Data supplier;
+  final String? category;
+  final double size;
+
+  @override
+  State<SupplierMaterialThumbnail> createState() =>
+      _SupplierMaterialThumbnailState();
+}
+
+class _SupplierMaterialThumbnailState extends State<SupplierMaterialThumbnail> {
+  CustomerApi? _api;
+  String? _key;
+  Future<Data?>? _photo;
+
+  Future<Data?> _load(CustomerApi api, String supplier) async {
+    if (supplier.isEmpty) return null;
+    try {
+      final page = await api.products(
+        supplier: supplier,
+        category: widget.category,
+      );
+      for (final product in rows(page)) {
+        final images = rows(product['images']);
+        final path = product['imageUrl']?.toString() ??
+            (images.isNotEmpty
+                ? '/api/v2/catalog/images/${images.first['id']}'
+                : null);
+        if (api.imageUri(path) != null) {
+          return {...product, 'imageUrl': path};
+        }
+      }
+    } catch (_) {
+      // A preview is optional; supplier access and status remain independent.
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scope = CustomerScope.of(context);
+    final supplier = field(widget.supplier, 'id');
+    final key = '${scope.epoch}|$supplier|${widget.category}';
+    if (_api != scope.api || _key != key) {
+      _api = scope.api;
+      _key = key;
+      _photo = _load(scope.api, supplier);
+    }
+    return SizedBox(
+      width: widget.size,
+      height: widget.size,
+      child: FutureBuilder<Data?>(
+        key: ValueKey(key),
+        future: _photo,
+        builder: (context, snapshot) => CategoryThumbnail(
+          snapshot.data ?? const <String, dynamic>{},
+          size: widget.size,
+        ),
+      ),
+    );
+  }
+}
+
 class CustomerCategoryBrowser extends StatefulWidget {
   const CustomerCategoryBrowser({super.key});
 
@@ -502,7 +635,8 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                 if (seen.add(field(c, 'id'))) ordered.add(c);
               }
 
-              Widget categoryTile(String? id, String name, IconData icon) {
+              Widget categoryTile(String? id, Data data) {
+                final name = field(data, 'name', 'All materials');
                 final selected =
                     id == null ? allMaterialsSelected : active == id;
                 return Semantics(
@@ -517,10 +651,13 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                         allMaterialsSelected = id == null;
                       }),
                       child: Padding(
-                        padding: const EdgeInsets.all(10),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 8,
+                        ),
                         child: Column(
                           children: [
-                            Icon(icon, color: selected ? accent : ink),
+                            CategoryThumbnail(data, size: 54),
                             const SizedBox(height: 5),
                             Text(
                               name,
@@ -544,17 +681,13 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   SizedBox(
-                    width: 104,
+                    width: 86,
                     child: ListView(
                       key: const Key('customer-category-rail'),
                       children: [
-                        categoryTile(null, 'All materials', Icons.category),
+                        categoryTile(null, const <String, dynamic>{}),
                         for (final c in ordered)
-                          categoryTile(
-                            field(c, 'id'),
-                            field(c, 'name'),
-                            materialIcon(field(c, 'name')),
-                          ),
+                          categoryTile(field(c, 'id'), c),
                       ],
                     ),
                   ),
@@ -581,12 +714,13 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                         ),
                         builder: (page, reload) => ListView(
                           key: const Key('customer-category-products'),
-                          padding: const EdgeInsets.all(12),
+                          padding: const EdgeInsets.all(8),
                           physics: const AlwaysScrollableScrollPhysics(),
                           children: [
                             ProductGrid(
                               products: rows(page),
                               empty: 'No materials match this search.',
+                              compact: true,
                             ),
                             if (page['nextCursor'] != null)
                               OutlinedButton(
@@ -655,10 +789,7 @@ class NearbySupplierCard extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const CircleAvatar(
-                backgroundColor: Color(0xFFECF3FD),
-                child: Icon(Icons.storefront_outlined, color: ink),
-              ),
+              SupplierMaterialThumbnail(supplier, category: category),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -930,18 +1061,9 @@ class CategoryGrid extends StatelessWidget {
       final active = entry.value.isEmpty
           ? selected == null
           : entry.value.any((category) => category['id'] == selected);
-      final asset = switch (entry.key.toLowerCase()) {
-        'cement' => 'cement',
-        'steel & rebar' => 'steel',
-        'bricks & blocks' => 'bricks',
-        'ready-mix concrete' => 'concrete',
-        'sand & aggregates' => 'sand',
-        'plumbing' => 'pipes',
-        'paint & finishes' || 'waterproofing' => 'paint',
-        'electrical & wiring' => 'electrical',
-        'tools & hardware' => 'tools',
-        _ => 'all',
-      };
+      final photo = entry.value.isEmpty
+          ? const <String, dynamic>{}
+          : entry.value.first;
       return SizedBox(
         width: width,
         child: Semantics(
@@ -961,16 +1083,7 @@ class CategoryGrid extends StatelessWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(10),
-                      child: Image.asset(
-                        'assets/images/categories/$asset.webp',
-                        width: horizontal ? 76 : 92,
-                        height: horizontal ? 60 : 76,
-                        fit: BoxFit.cover,
-                        excludeFromSemantics: true,
-                      ),
-                    ),
+                    CategoryThumbnail(photo, size: horizontal ? 60 : 76),
                     const SizedBox(height: 7),
                     Text(
                       entry.key,
@@ -1036,20 +1149,25 @@ class CategoryGrid extends StatelessWidget {
 }
 
 class ProductGrid extends StatelessWidget {
-  const ProductGrid({super.key, required this.products, required this.empty});
+  const ProductGrid({
+    super.key,
+    required this.products,
+    required this.empty,
+    this.compact = false,
+  });
   final List<Data> products;
   final String empty;
+  final bool compact;
   @override
   Widget build(BuildContext context) {
     if (products.isEmpty) return EmptyState('Nothing here yet', empty);
     return LayoutBuilder(
       builder: (context, constraints) {
         final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
-        final columns = (constraints.maxWidth / (142 * scale)).floor().clamp(
-              1,
-              4,
-            );
-        const gap = 12.0;
+        final columns = compact
+            ? (constraints.maxWidth >= 200 && scale <= 1.6 ? 2 : 1)
+            : (constraints.maxWidth / (142 * scale)).floor().clamp(1, 4);
+        final gap = compact ? 8.0 : 12.0;
         final width = (constraints.maxWidth - (columns - 1) * gap) / columns;
         return Column(
           children: [
@@ -1066,7 +1184,10 @@ class ProductGrid extends StatelessWidget {
                         if (column > 0) const SizedBox(width: gap),
                         SizedBox(
                           width: width,
-                          child: ProductCard(products[index + column]),
+                          child: ProductCard(
+                            products[index + column],
+                            compact: compact,
+                          ),
                         ),
                       ],
                     ],
@@ -1123,8 +1244,9 @@ class ProductPhoto extends StatelessWidget {
 }
 
 class ProductCard extends StatelessWidget {
-  const ProductCard(this.product, {super.key});
+  const ProductCard(this.product, {super.key, this.compact = false});
   final Data product;
+  final bool compact;
   @override
   Widget build(BuildContext context) => Material(
         color: Colors.white,
@@ -1136,12 +1258,15 @@ class ProductCard extends StatelessWidget {
         child: InkWell(
           onTap: () => push(context, ProductPage(product)),
           child: Padding(
-            padding: const EdgeInsets.all(12),
+            padding: EdgeInsets.all(compact ? 7 : 12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                AspectRatio(aspectRatio: 1.28, child: ProductPhoto(product)),
-                const SizedBox(height: 12),
+                AspectRatio(
+                  aspectRatio: compact ? 1 : 1.28,
+                  child: ProductPhoto(product),
+                ),
+                SizedBox(height: compact ? 7 : 12),
                 Text(
                   field(
                       object(product['category']), 'name', 'BUILDING MATERIAL'),
@@ -1157,12 +1282,12 @@ class ProductCard extends StatelessWidget {
                 const SizedBox(height: 5),
                 Text(
                   field(product, 'name'),
-                  maxLines: 2,
+                  maxLines: compact ? 3 : 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontWeight: FontWeight.w700,
-                    fontSize: 13,
-                    height: 1.4,
+                    fontSize: compact ? 12 : 13,
+                    height: 1.35,
                   ),
                 ),
                 const Spacer(),
@@ -2210,7 +2335,7 @@ class _SupplierStripState extends State<SupplierStrip> {
             );
           }
           return SizedBox(
-            height: 108 + MediaQuery.textScalerOf(c).scale(36),
+            height: 148 + MediaQuery.textScalerOf(c).scale(36),
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               itemCount: list.length,
@@ -2239,8 +2364,8 @@ class _SupplierStripState extends State<SupplierStrip> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Icon(Icons.storefront_outlined, color: green),
-                            const SizedBox(height: 12),
+                            SupplierMaterialThumbnail(p, size: 60),
+                            const SizedBox(height: 8),
                             Text(
                               field(p, 'displayName'),
                               maxLines: 2,
