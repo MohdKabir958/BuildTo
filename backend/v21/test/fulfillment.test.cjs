@@ -7,6 +7,7 @@ const {Prisma,PrismaClient}=require('../../generated/buildto-v21');
 const {ApiError}=require('../dist/errors.js');
 const {createV21App}=require('../dist/app.js');
 const {InMemoryTestLimiter}=require('../dist/rateLimit.js');
+const {holdOrderItemStock,commitOrderItemStock}=require('../dist/inventory-reservations.js');
 const db=new PrismaClient();
 test.after(async()=>db.$disconnect());
 const id=()=>randomUUID(),sub=()=> 'user_'+id().replaceAll('-','');
@@ -51,12 +52,22 @@ async function newParent(quantity='1'){
  }});
  return {parent,child,item,money};
 }
-async function completeOnline(quantity='1'){
+async function completeOnline(quantity='1',realStock=false){
  const result=await newParent(quantity);
- await db.inventoryReservation.create({data:{
-  orderItemId:result.item.id,balanceId:st.balance.id,quantity:qty(quantity),
-  state:'COMMITTED',expiresAt:new Date(Date.now()+300000)
- }});
+ if(realStock){
+  await db.$transaction(async tx=>{
+   const held=await holdOrderItemStock(tx,{supplierId:st.supplier.id,
+    orderItemId:result.item.id,warehouseId:st.warehouse.id,quantity,
+    expiresAt:new Date(Date.now()+300000)});
+   await commitOrderItemStock(tx,held.reservationId);
+   result.reservationId=held.reservationId;
+  });
+ }else{
+  await db.inventoryReservation.create({data:{
+   orderItemId:result.item.id,balanceId:st.balance.id,quantity:qty(quantity),
+   state:'COMMITTED',expiresAt:new Date(Date.now()+300000)
+  }});
+ }
  await db.paymentAttempt.create({data:{
   purchaseOrderId:result.parent.id,provider:'RAZORPAY',paymentMethod:'UPI',
   idempotencyKey:key(),status:'CAPTURED',amountPaise:result.money,
@@ -448,4 +459,136 @@ test('best selling reflects actual OTP and approved exception handovers, not unp
  // First two-truck COD order, approved-exception online order, and partial
  // OTP/replacement order each count once. All other orders lack handover.
  assert.equal(product.deliveredOrderCount,3);
+});
+
+async function rejectionFixture(quantity){
+ const before=await db.inventoryBalance.findUniqueOrThrow({where:{id:st.balance.id}});
+ const extra=await completeOnline(quantity,true);
+ const route=sup()+'/orders/'+extra.child.id;
+ assert.equal((await send('post',route+'/accept','fulfillment',{})).status,200);
+ const committed=await db.inventoryBalance.findUniqueOrThrow({where:{id:st.balance.id}});
+ assert(committed.onHandQty.eq(before.onHandQty.minus(qty(quantity))));
+ assert(committed.reservedQty.eq(before.reservedQty));
+ const plan=amount=>send('post',route+'/shipments','fulfillment',{
+  warehouseId:st.warehouse.id,lines:[{orderItemId:extra.item.id,quantity:amount}]
+ },key());
+ const made=async amount=>{
+  const r=await plan(amount);assert.equal(r.status,201,JSON.stringify(r.body));
+  return r.body.data.id;
+ };
+ const otp=async shipmentId=>{
+  const r=await send('post','/api/v2/orders/'+extra.parent.id+'/shipments/'+shipmentId+'/otp','customer',{});
+  assert.equal(r.status,200,JSON.stringify(r.body));return r.body.data.otp;
+ };
+ return {extra,route,committed,plan,made,otp};
+}
+async function assertRejectedStock(f){
+ const balance=await db.inventoryBalance.findUniqueOrThrow({where:{id:st.balance.id}});
+ assert(balance.onHandQty.eq(f.committed.onHandQty));
+ assert(balance.reservedQty.eq(f.committed.reservedQty));
+ assert.equal(balance.version,f.committed.version);
+ const reservation=await db.inventoryReservation.findUniqueOrThrow({where:{id:f.extra.reservationId}});
+ assert.equal(reservation.state,'COMMITTED');
+ assert(reservation.quantity.eq(f.extra.item.quantity));
+ assert.equal(await db.stockMovement.count({where:{referenceKey:'sale:'+reservation.id}}),1);
+ assert.equal(await db.refundRequest.count({where:{purchaseOrderId:f.extra.parent.id}}),0);
+ assert.equal(await db.settlementLine.count({where:{supplierOrderId:f.extra.child.id}}),0);
+}
+test('all rejected OTP records one failed handover, retains consumed stock and previous deliveries, opens scoped review',async()=>{
+ const f=await rejectionFixture('4');
+ const first=await f.made('1'),failed=await f.made('2'),last=await f.made('1');
+ await advance(ship(first));
+ const accepted=await send('post',ship(first)+'/handover','fulfillment',{method:'OTP',otp:await f.otp(first)});
+ assert.equal(accepted.status,200,JSON.stringify(accepted.body));
+ await advance(ship(failed));
+ const endpoint=ship(failed)+'/handover';
+ const expired=await f.otp(failed);
+ const lines=[{orderItemId:f.extra.item.id,deliveredQty:'0',rejectedQty:'2',rejectionReason:'DAMAGED'}];
+ await db.shipment.update({where:{id:failed},data:{otpExpiresAt:new Date(Date.now()-1000)}});
+ const stale=await send('post',endpoint,'fulfillment',{method:'OTP',otp:expired,lines});
+ assert.equal(stale.status,409,JSON.stringify(stale.body));
+ assert.equal(stale.body.error.code,'OTP_EXPIRED');
+ assert.equal(await db.supportCase.count({where:{purchaseOrderId:f.extra.parent.id}}),0);
+ const code=await f.otp(failed);
+ const body={method:'OTP',otp:code,lines};
+ assert.equal((await send('post',endpoint,'outsider',body)).status,404);
+ assert.equal((await send('post',endpoint,'viewer',body)).status,403);
+ assert.equal((await send('post',endpoint,'fulfillment',{...body,lines:[{...lines[0],rejectionReason:undefined}]})).status,400);
+ assert.equal((await send('post',endpoint,'fulfillment',{...body,otp:code==='123456'?'123457':'123456'})).status,422);
+ assert.equal((await send('post',ship(failed)+'/cancel','fulfillment',{reason:'Cannot cancel a dispatched shipment'})).status,409);
+ const responses=await Promise.all([send('post',endpoint,'fulfillment',body),send('post',endpoint,'fulfillment',body)]);
+ for(const r of responses){assert.equal(r.status,200,JSON.stringify(r.body));assert.equal(r.body.data.status,'FAILED');}
+ assert.equal(responses.filter(r=>r.body.data.replayed===false).length,1);
+ assert.equal(responses.filter(r=>r.body.data.replayed===true).length,1);
+ const review=responses[0].body.data.failureReview;
+ assert.deepEqual(responses[1].body.data.failureReview,review);
+ assert.equal(await db.supportCase.count({where:{purchaseOrderId:f.extra.parent.id}}),1);
+ assert.equal(await db.shipmentEvent.count({where:{shipmentId:failed,toStatus:'FAILED'}}),1);
+ const shipment=await db.shipment.findUniqueOrThrow({where:{id:failed},include:{items:true}});
+ assert.equal(shipment.deliveredAt,null);assert(shipment.otpVerifiedAt);
+ assert.equal(shipment.items[0].deliveredQty.toString(),'0');
+ assert.equal(shipment.items[0].rejectedQty.toString(),'2');
+ assert.equal((await db.supplierOrderItem.findUniqueOrThrow({where:{id:f.extra.item.id}})).allocatedShipmentQty.toString(),'2');
+ assert.equal((await db.supplierOrder.findUniqueOrThrow({where:{id:f.extra.child.id}})).status,'PARTIALLY_DELIVERED');
+ assert.equal((await db.shipment.findUniqueOrThrow({where:{id:first}})).status,'DELIVERED');
+ const replay=await send('post',endpoint,'fulfillment',body);
+ assert.equal(replay.body.data.replayed,true);
+ assert.equal((await send('post',endpoint,'fulfillment',{...body,lines:[{...lines[0],rejectionReason:'OTHER'}]})).status,409);
+ assert.equal((await send('post',endpoint,'fulfillment',{...body,otp:code==='123456'?'123457':'123456'})).status,409);
+ assert.equal((await send('post',endpoint,'fulfillment',{method:'EXCEPTION',lines})).status,409);
+ assert.equal((await send('post',endpoint,'fulfillment',{method:'OTP',otp:code})).status,409);
+ const blocked=await f.plan('2');assert.equal(blocked.status,409,JSON.stringify(blocked.body));
+ assert.equal(blocked.body.error.code,'REJECTED_HANDOVER_REVIEW_REQUIRED');
+ const own=await send('get','/api/v2/orders/'+f.extra.parent.id+'/shipments','customer');
+ const supView=await send('get',f.route+'/shipments','fulfillment');
+ for(const r of [own,supView]){
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  const found=r.body.data.find(x=>x.id===failed);
+  assert.equal(found.status,'FAILED');assert.equal(found.deliveredAt,null);
+  assert.deepEqual(found.failureReview,review);
+  assert.equal(found.deliveryOtpHash,undefined);
+  assert.equal(found.events.find(x=>x.toStatus==='FAILED').rejectedLines[0].reason,'DAMAGED');
+ }
+ const adminPath='/api/v2/admin/support/cases/'+review.caseId;
+ assert.equal((await send('get',adminPath,'viewer')).status,403);
+ const admin=await send('get',adminPath,'admin');
+ assert.equal(admin.status,200,JSON.stringify(admin.body));
+ assert.match(admin.body.data.subject,/All materials rejected/);
+ assert.match(admin.body.data.messages[0].body,/DAMAGED/);
+ const customerPath='/api/v2/support/cases/'+review.caseId;
+ assert.equal((await send('get',customerPath,'outsider')).status,404);
+ assert.equal((await send('get',customerPath,'customer')).status,200);
+ assert.equal((await send('patch',adminPath,'admin',{status:'IN_PROGRESS',note:'Review carrier custody and authorized disposition.'})).status,200);
+ assert.equal((await send('get',customerPath,'customer')).body.data.status,'IN_PROGRESS');
+ await advance(ship(last));
+ const final=await send('post',ship(last)+'/handover','fulfillment',{method:'OTP',otp:await f.otp(last)});
+ assert.equal(final.status,200,JSON.stringify(final.body));
+ assert.equal(final.body.data.supplierOrderStatus,'PARTIALLY_DELIVERED');
+ assert.notEqual((await db.purchaseOrder.findUniqueOrThrow({where:{id:f.extra.parent.id}})).status,'FULFILLED');
+ await assertRejectedStock(f);
+});
+test('zero accepted approved exception stays failed, with no delivery or financial result',async()=>{
+ const f=await rejectionFixture('1');
+ const shipmentId=await f.made('1');
+ await advance(ship(shipmentId));
+ const endpoint=ship(shipmentId)+'/handover';
+ const lines=[{orderItemId:f.extra.item.id,deliveredQty:'0',rejectedQty:'1',rejectionReason:'WRONG_MATERIAL'}];
+ const body={method:'EXCEPTION',lines};
+ assert.equal((await send('post',endpoint,'fulfillment',body)).status,409);
+ const approval='/api/v2/admin/shipments/'+shipmentId+'/exception-approve';
+ const note={reason:'Independently verified all goods rejected at site.'};
+ assert.equal((await send('post',approval,'conflicted',note)).status,403);
+ assert.equal((await send('post',approval,'admin',note)).status,200);
+ const done=await send('post',endpoint,'fulfillment',body);
+ assert.equal(done.status,200,JSON.stringify(done.body));
+ assert.equal(done.body.data.status,'FAILED');
+ assert.equal(done.body.data.supplierOrderStatus,'DISPATCHED');
+ assert.equal(done.body.data.handoverMethod,'APPROVED_EXCEPTION');
+ assert.equal((await send('post',endpoint,'fulfillment',body)).body.data.replayed,true);
+ assert.equal((await db.shipment.findUniqueOrThrow({where:{id:shipmentId}})).deliveredAt,null);
+ assert.equal((await db.supplierOrderItem.findUniqueOrThrow({where:{id:f.extra.item.id}})).allocatedShipmentQty.toString(),'0');
+ assert.equal((await db.purchaseOrder.findUniqueOrThrow({where:{id:f.extra.parent.id}})).status,'CONFIRMED');
+ assert.equal(await db.supportCase.count({where:{purchaseOrderId:f.extra.parent.id}}),1);
+ assert.equal((await f.plan('1')).status,409);
+ await assertRejectedStock(f);
 });

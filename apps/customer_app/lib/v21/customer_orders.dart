@@ -684,9 +684,13 @@ class ShipmentsPage extends StatelessWidget {
                         padding: const EdgeInsets.only(bottom: 14),
                         child: Row(
                           children: [
-                            const Icon(
-                              Icons.check_circle_outline_rounded,
-                              color: green,
+                            Icon(
+                              e['toStatus'] == 'FAILED'
+                                  ? Icons.error_outline
+                                  : Icons.check_circle_outline_rounded,
+                              color: e['toStatus'] == 'FAILED'
+                                  ? const Color(0xFFAB382C)
+                                  : green,
                               size: 19,
                             ),
                             const SizedBox(width: 10),
@@ -712,6 +716,26 @@ class ShipmentsPage extends StatelessWidget {
                       SelectableText(
                         'Tracking reference: ${p['trackingReference']}',
                       ),
+                    if (p['status'] == 'FAILED' &&
+                        p['failureReview'] is Map) ...[
+                      const Text('All materials rejected. No delivery recorded.'),
+                      for (final item in rows(p['items']))
+                        Text(
+                            'Accepted: ${item['deliveredQty']} · Rejected: ${item['rejectedQty']}'),
+                      Text(
+                          'Support case: ${field(object(p['failureReview']), 'caseNumber')}'),
+                      const Text(
+                          'Support will review the rejected goods and next steps. No refund or replacement has been automatically issued.'),
+                      ActionButton(
+                        'Open shipment support case',
+                        () async => push(
+                          c,
+                          ConversationPage(
+                              field(object(p['failureReview']), 'caseId')),
+                        ),
+                        tonal: true,
+                      ),
+                    ],
                     if (p['status'] == 'OUT_FOR_DELIVERY') ...[
                       const SizedBox(height: 15),
                       ActionButton('Get delivery confirmation code', () async {
@@ -738,12 +762,12 @@ class ShipmentsPage extends StatelessWidget {
                         await showDialog<void>(
                           context: c,
                           builder: (d) => AlertDialog(
-                            title: const Text('Confirm only after receipt'),
+                            title: const Text('Verify actual handover'),
                             content: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 const Text(
-                                  'Check the delivered materials before sharing this code with your supplier.',
+                                  'Check the materials and confirm the actual accepted quantities and rejection reasons before sharing this code. All rejected means failed handover, not delivery.',
                                 ),
                                 const SizedBox(height: 20),
                                 Text(

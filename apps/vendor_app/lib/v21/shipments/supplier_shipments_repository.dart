@@ -122,12 +122,13 @@ class SupplierShipment {
     this.carrierName,
     this.trackingReference,
     this.deliveredAt,
+    this.failureCaseNumber,
   });
   final String id, shipmentNumber, supplierOrderId, supplierId, warehouseId;
   final SupplierShipmentStatus status;
   final DateTime createdAt;
   final bool handoverVerified;
-  final String? carrierName, trackingReference;
+  final String? carrierName, trackingReference, failureCaseNumber;
   final DateTime? deliveredAt;
   final List<SupplierShipmentLine> items;
   final List<SupplierShipmentEvent> events;
@@ -152,13 +153,32 @@ class SupplierShipment {
     if (items.isEmpty) {
       throw const FormatException('Shipment has no material lines');
     }
+    final status = SupplierShipmentStatus.parse(row['status']);
+    final review = row['failureReview'] == null
+        ? null
+        : catalogObject(row['failureReview']);
+    if (review != null) {
+      catalogId(review['caseId']);
+      if (status != SupplierShipmentStatus.failed ||
+          row['handoverVerified'] != true ||
+          row['deliveredAt'] != null ||
+          items.any((line) =>
+              catalogScaled(line.deliveredQty,
+                  whole: 15, scale: 3, positive: false) !=
+              BigInt.zero ||
+              catalogScaled(line.rejectedQty,
+                      whole: 15, scale: 3, positive: false) !=
+                  catalogScaled(line.quantity, whole: 15, scale: 3))) {
+        throw const FormatException('Invalid rejected handover evidence');
+      }
+    }
     return SupplierShipment(
       id: catalogId(row['id']),
       shipmentNumber: catalogString(row['shipmentNumber'], max: 50),
       supplierId: supplierId,
       supplierOrderId: orderId,
       warehouseId: catalogId(row['warehouseId']),
-      status: SupplierShipmentStatus.parse(row['status']),
+      status: status,
       handoverVerified: row['handoverVerified'] as bool,
       createdAt: shipmentUtc(row['createdAt']),
       deliveredAt:
@@ -169,6 +189,8 @@ class SupplierShipment {
       trackingReference: row['trackingReference'] == null
           ? null
           : catalogString(row['trackingReference'], max: 100),
+      failureCaseNumber:
+          review == null ? null : catalogString(review['caseNumber'], max: 60),
       items: items,
       events: events,
     );
@@ -359,7 +381,7 @@ class SupplierShipmentsRepository {
               'OTHER'
             }.contains(reason)) {
           throw const FormatException(
-              'Choose a rejection reason for each partially accepted material.');
+              'Choose a rejection reason for every rejected material.');
         }
         received += amount;
         partial = partial || rejected > BigInt.zero;
@@ -369,10 +391,6 @@ class SupplierShipmentsRepository {
           'rejectedQty': exact(rejected),
           if (rejected > BigInt.zero) 'rejectionReason': reason!,
         });
-      }
-      if (received == BigInt.zero) {
-        throw const FormatException(
-            'Use delivery failure handling for an entirely rejected shipment');
       }
     }
 
@@ -387,9 +405,11 @@ class SupplierShipmentsRepository {
         .data;
     return SupplierShipmentDecision.parse(data,
         shipmentId: shipment.id,
-        expected: partial
-            ? SupplierShipmentStatus.partiallyDelivered
-            : SupplierShipmentStatus.delivered);
+        expected: acceptedQuantities != null && received == BigInt.zero
+            ? SupplierShipmentStatus.failed
+            : partial
+                ? SupplierShipmentStatus.partiallyDelivered
+                : SupplierShipmentStatus.delivered);
   }
 
   Future<SupplierShipmentDecision> cancel({

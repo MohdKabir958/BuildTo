@@ -56,6 +56,8 @@ class CustomerFixture {
     {'id': id(13), 'name': 'Bricks & blocks'},
   ];
   List<Data> cartItems = [];
+  List<Data> shipments = [];
+  Data? shipmentSupportCase;
   Data? rfq;
   final auth = FixtureIdentity();
   late final CustomerApi api;
@@ -404,8 +406,12 @@ class CustomerFixture {
       data = {'id': id(18), 'status': 'OPEN'};
     } else if (path.contains('/invitations/')) {
       data = {'alreadyInvited': false};
+    } else if (path.endsWith('/shipments')) {
+      data = shipments;
+    } else if (shipmentSupportCase != null &&
+        path == '/api/v2/support/cases/${shipmentSupportCase!['id']}') {
+      data = shipmentSupportCase;
     } else if (path.endsWith('/quotes') ||
-        path.endsWith('/shipments') ||
         path.endsWith('/invoices') ||
         path.endsWith('/returns') ||
         path.endsWith('/payments')) {

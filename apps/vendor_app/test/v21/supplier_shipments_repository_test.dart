@@ -1,10 +1,14 @@
 import 'dart:convert';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:vendor_app/v21/api/supplier_v21_api.dart';
 import 'package:vendor_app/v21/orders/supplier_orders_repository.dart';
 import 'package:vendor_app/v21/shipments/supplier_shipments_repository.dart';
+import 'package:vendor_app/v21/shipments/supplier_shipments_view.dart';
+import 'package:vendor_app/v21/inventory/supplier_inventory_repository.dart';
+import 'package:vendor_app/v21/design/buildto_theme.dart';
 
 const supplier = '123e4567-e89b-42d3-a456-426614174000';
 const orderId = '123e4567-e89b-42d3-a456-426614174001';
@@ -159,6 +163,138 @@ void main() {
           otp: '12345',
         ),
         throwsFormatException);
+  });
+
+  test('full rejection requires reasons and preserves verified failed status',
+      () async {
+    final shipment = SupplierShipment.parse(
+        shipmentDto(status: 'OUT_FOR_DELIVERY'),
+        supplierId: supplier,
+        orderId: orderId);
+    var calls = 0;
+    final service = repo(MockClient((req) async {
+      calls++;
+      final body = jsonDecode(req.body) as Map<String, dynamic>;
+      expect(body['method'], 'OTP');
+      expect(body['otp'], '123456');
+      expect(body['lines'], [
+        {
+          'orderItemId': lineId,
+          'deliveredQty': '0',
+          'rejectedQty': '40',
+          'rejectionReason': 'DAMAGED'
+        }
+      ]);
+      return ok({
+        'id': shipmentId,
+        'status': 'FAILED',
+        'replayed': calls > 1,
+      });
+    }));
+    await expectLater(
+        service.verifyCustomerOtp(
+          supplierId: supplier,
+          shipment: shipment,
+          otp: '123456',
+          acceptedQuantities: {lineId: '0'},
+        ),
+        throwsFormatException);
+    expect(calls, 0);
+    for (var i = 0; i < 2; i++) {
+      final result = await service.verifyCustomerOtp(
+        supplierId: supplier,
+        shipment: shipment,
+        otp: '123456',
+        acceptedQuantities: {lineId: '0'},
+        rejectionReasons: {lineId: 'DAMAGED'},
+      );
+      expect(result.status, SupplierShipmentStatus.failed);
+      expect(result.replayed, i == 1);
+    }
+    final failed = SupplierShipment.parse({
+      ...shipmentDto(status: 'FAILED'),
+      'handoverVerified': true,
+      'failureReview': {
+        'caseId': purchaseId,
+        'caseNumber': 'SUP-SH-1001',
+      },
+      'items': [
+        {
+          'id': shipmentLineId,
+          'orderItemId': lineId,
+          'quantity': '40',
+          'deliveredQty': '0',
+          'rejectedQty': '40'
+        }
+      ],
+    }, supplierId: supplier, orderId: orderId);
+    expect(failed.status, SupplierShipmentStatus.failed);
+    expect(failed.failureCaseNumber, 'SUP-SH-1001');
+    expect(failed.deliveredAt, isNull);
+    expect(failed.items.single.rejectedQty, '40');
+  });
+
+  testWidgets('failed shipment displays review case and blocks new allocation',
+      (tester) async {
+    final client = SupplierV21Api(
+      origin: Uri.parse('https://buildto-v21-staging.onrender.com'),
+      token: () async => 'clerk-session',
+      httpClient: MockClient((req) async {
+        if (req.url.path.endsWith('/warehouses')) {
+          return ok([
+            {
+              'id': warehouseId,
+              'supplierId': supplier,
+              'code': 'YARD-1',
+              'name': 'Hyderabad yard',
+              'active': true,
+            },
+          ]);
+        }
+        expect(req.url.path.endsWith('/shipments'), isTrue);
+        return ok([
+          {
+            ...shipmentDto(status: 'FAILED'),
+            'handoverVerified': true,
+            'failureReview': {
+              'caseId': purchaseId,
+              'caseNumber': 'SUP-SH-1001',
+            },
+            'items': [
+              {
+                'id': shipmentLineId,
+                'orderItemId': lineId,
+                'quantity': '40',
+                'deliveredQty': '0',
+                'rejectedQty': '40'
+              }
+            ],
+          },
+        ]);
+      }),
+    );
+    addTearDown(client.close);
+    await tester.pumpWidget(MaterialApp(
+        theme: BuildToTheme.light(),
+        home: Scaffold(
+            body: SupplierShipmentsView(
+          supplierId: supplier,
+          order: SupplierOrder.parse(orderDto()),
+          repository: SupplierShipmentsRepository(client),
+          inventory: SupplierInventoryRepository(client),
+          canFulfill: true,
+        ))));
+    await tester.pumpAndSettle();
+    expect(find.text('Shipment review required'), findsOneWidget);
+    expect(find.text('Plan shipment from warehouse'), findsNothing);
+    final review = find.text('Support case: SUP-SH-1001');
+    await tester.scrollUntilVisible(review, 150,
+        scrollable: find.byType(Scrollable).first);
+    expect(review.hitTestable(), findsOneWidget);
+    expect(find.text('Accepted: 0 · Rejected: 40'), findsOneWidget);
+    expect(find.text('Delivery verified by backend.'), findsNothing);
+    expect(find.text('Verify customer handover OTP'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   test('invalid shipment quantity cannot exceed order line', () async {

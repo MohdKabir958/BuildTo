@@ -22,6 +22,8 @@ const shipSelect={
  events:{select:{fromStatus:true,toStatus:true,createdAt:true,detail:true},orderBy:{createdAt:'asc' as const},take:100}
 } as const;
 function dto(s:any){
+ const failure=s.status==='FAILED'?s.events.find((e:any)=>e.toStatus==='FAILED'&&
+  e.detail?.kind==='ALL_REJECTED_HANDOVER')?.detail?.failureReview:null;
  return {id:s.id,shipmentNumber:s.shipmentNumber,supplierOrderId:s.supplierOrderId,
   supplierId:s.supplierId,warehouseId:s.warehouseId,status:s.status,
   carrierName:s.carrierName,carrierPhoneE164:s.carrierPhoneE164,
@@ -30,6 +32,7 @@ function dto(s:any){
   dispatchedAt:s.dispatchedAt?.toISOString()??null,deliveredAt:s.deliveredAt?.toISOString()??null,
   createdAt:s.createdAt.toISOString(),handoverMethod:s.handoverMethod,
   handoverVerified:Boolean(s.otpVerifiedAt||s.exceptionApprovedAt),
+  failureReview:failure??null,
   items:s.items.map((x:any)=>({id:x.id,orderItemId:x.supplierOrderItemId,
    quantity:x.quantity.toString(),deliveredQty:x.deliveredQty.toString(),
    rejectedQty:x.rejectedQty.toString()})),
@@ -108,7 +111,7 @@ async function source(tx:Tx,supplierId:string,supplierOrderId:string){
  await lockParent(tx,row.purchaseOrderId);
  return tx.supplierOrder.findUniqueOrThrow({where:{id:supplierOrderId},select:{
   id:true,supplierId:true,status:true,acceptedAt:true,purchaseOrderId:true,
-  purchaseOrder:{select:{status:true,currency:true,totalPaise:true,payments:{
+  purchaseOrder:{select:{customerId:true,status:true,currency:true,totalPaise:true,payments:{
    select:{provider:true,paymentMethod:true,status:true,amountPaise:true,
     capturedPaise:true,verifiedAt:true,providerPayRef:true}}}},
   items:{select:{id:true,listingId:true,quantity:true,allocatedShipmentQty:true,
@@ -144,7 +147,7 @@ async function supplierEvent(tx:Tx,supplierOrderId:string,
   fromStatus:from as any,toStatus:to,actorUserId:actor,reason}});
 }
 async function shipmentEvent(tx:Tx,id:string,from:string|null,to:
- 'PLANNED'|'PACKED'|'DISPATCHED'|'OUT_FOR_DELIVERY'|'PARTIALLY_DELIVERED'|'DELIVERED'|'CANCELLED',
+ 'PLANNED'|'PACKED'|'DISPATCHED'|'OUT_FOR_DELIVERY'|'PARTIALLY_DELIVERED'|'DELIVERED'|'FAILED'|'CANCELLED',
  actor:string,detail?:Prisma.InputJsonObject){
  await tx.shipmentEvent.create({data:{shipmentId:id,fromStatus:from as any,
   toStatus:to,actorId:actor,...(detail?{detail}:{})}});
@@ -214,6 +217,13 @@ export async function planShipment(db:PrismaClient,userId:string,supplierId:stri
    await requireSupplierPermission(tx,userId,supplierId,'ORDERS_FULFILL');
    const order=await source(tx,supplierId,supplierOrderId);
    paymentReady(order);
+   // A failed handover consumes physical stock even though the allocation trigger
+   // releases its assignment. Do not reuse the original committed reservation
+   // for a new shipment while replacement/refund disposition is unresolved.
+   if(await tx.shipment.findFirst({where:{supplierOrderId,status:'FAILED',
+    handoverMethod:{not:null}},select:{id:true}}))
+    throw new ApiError(409,'REJECTED_HANDOVER_REVIEW_REQUIRED',
+     'All-rejected handover requires support review before new shipment allocation.');
    if(!['CONFIRMED','PACKING','READY','DISPATCHED','PARTIALLY_DELIVERED'].includes(order.status))
     throw new ApiError(409,'ORDER_STATE_CONFLICT','Supplier order cannot allocate shipment.');
    const wh=await tx.warehouse.findFirst({where:{
@@ -261,7 +271,7 @@ async function shipmentSource(tx:Tx,supplierId:string,shipmentId:string){
  const shipment=await tx.shipment.findUniqueOrThrow({where:{id:shipmentId},
   select:{id:true,supplierOrderId:true,status:true,otpIssuedAt:true,otpExpiresAt:true,
    deliveryOtpHash:true,otpVerifiedAt:true,otpAttempts:true,otpLockedUntil:true,
-   exceptionApprovedAt:true,exceptionApprovedById:true,deliveredAt:true,
+   exceptionApprovedAt:true,exceptionApprovedById:true,deliveredAt:true,handoverMethod:true,
    items:{select:{id:true,supplierOrderItemId:true,quantity:true,deliveredQty:true,rejectedQty:true}}
   }});
  return {order,shipment};
@@ -386,11 +396,11 @@ function handoverLines(value:unknown):HandoverLine[]|null{
   return {orderItemId,deliveredQty,rejectedQty,rejectionReason:rejectedQty.gt(0)?reason as string:null};
  }).sort((a,b)=>a.orderItemId.localeCompare(b.orderItemId));
 }
-async function fullyDelivered(tx:Tx,order:Awaited<ReturnType<typeof source>>,
+async function reconcileHandover(tx:Tx,order:Awaited<ReturnType<typeof source>>,
  shipmentId:string,actor:string,method:'OTP'|'APPROVED_EXCEPTION',data:{
  otpVerifiedAt?:Date},submitted:HandoverLine[]|null){
  const ship=await tx.shipment.findUniqueOrThrow({where:{id:shipmentId},select:{
-  status:true,items:{select:{id:true,supplierOrderItemId:true,quantity:true,deliveredQty:true,rejectedQty:true}}
+  status:true,shipmentNumber:true,items:{select:{id:true,supplierOrderItemId:true,quantity:true,deliveredQty:true,rejectedQty:true}}
  }});
  if(!ship.items.length||ship.items.some(i=>i.deliveredQty.gt(0)||i.rejectedQty.gt(0)))
   throw new ApiError(409,'SHIPMENT_QUANTITY_CONFLICT','Shipment already reconciled.');
@@ -407,9 +417,7 @@ async function fullyDelivered(tx:Tx,order:Awaited<ReturnType<typeof source>>,
   delivered=delivered.plus(received);rejected=rejected.plus(damaged);
   return {id:i.id,deliveredQty:received,rejectedQty:damaged};
  });
- if(rejected.gt(0)&&delivered.lte(0))
-  throw new ApiError(422,'PARTIAL_DELIVERY_REQUIRED','All-rejected shipments require carrier failure handling.');
- const target=rejected.gt(0)?'PARTIALLY_DELIVERED':'DELIVERED';
+ const target=delivered.eq(0)?'FAILED':rejected.gt(0)?'PARTIALLY_DELIVERED':'DELIVERED';
  // Apply accepted/rejected quantities before the status transition. The SQL
  // trigger deallocates rejected quantities only when status changes.
  for(const line of effective)
@@ -418,12 +426,41 @@ async function fullyDelivered(tx:Tx,order:Awaited<ReturnType<typeof source>>,
   }});
  const now=new Date();
  await tx.shipment.update({where:{id:shipmentId},data:{
-  status:target,deliveredAt:now,handoverMethod:method,...data
+  status:target,deliveredAt:target==='FAILED'?null:now,handoverMethod:method,...data
  }});
+ const rejectedLines=(submitted??[]).filter(l=>l.rejectedQty.gt(0)).map(l=>({
+  orderItemId:l.orderItemId,rejectedQty:l.rejectedQty.toString(),reason:l.rejectionReason
+ }));
+ let failureReview:{caseId:string;caseNumber:string}|null=null;
+ if(target==='FAILED'){
+  // Checkout already deducted COMMITTED stock. The FAILED status releases
+  // shipment allocation only; do not credit inventory or release sale stock.
+  // A single support case, event and audit commit with this transition.
+  const caseNumber='SUP-SH-'+shipmentId.replaceAll('-','').toUpperCase();
+  const support=await tx.supportCase.create({data:{
+   publicNumber:caseNumber,customerId:order.purchaseOrder.customerId,
+   purchaseOrderId:order.purchaseOrderId,subject:'All materials rejected: '+ship.shipmentNumber,
+   priority:'HIGH',status:'OPEN',messages:{create:{
+    authorId:actor,internal:false,body:
+     'Verified handover: no materials accepted on shipment '+ship.shipmentNumber+
+     ' ('+shipmentId+'). '+rejectedLines.map(l=>
+      'Order item '+l.orderItemId+': rejected '+l.rejectedQty+' ('+l.reason+').').join(' ')+
+     ' Support must review carrier custody, stock disposition and any authorized replacement or refund. No money or sellable stock was restored.'
+   }}
+  },select:{id:true}});
+  failureReview={caseId:support.id,caseNumber};
+  await tx.auditEvent.create({data:{entityType:'SupportCase',entityId:support.id,
+   actorUserId:actor,actorRole:'SUPPLIER_FULFILLMENT',action:'SHIPMENT_REJECTION_REVIEW_OPENED',
+   afterState:{shipmentId,supplierOrderId:order.id}}});
+  await publishOutbox(tx,{eventKey:'shipment-rejection-review:'+shipmentId,
+   eventType:'SHIPMENT_REJECTION_REVIEW_OPENED',aggregateType:'SupportCase',
+   aggregateId:support.id,payload:{caseId:support.id,shipmentId}});
+ }
  await shipmentEvent(tx,shipmentId,ship.status,target,actor,{
-  method,kind:target==='DELIVERED'?'COMPLETE_SHIPMENT_HANDOVER':'PARTIAL_SHIPMENT_HANDOVER',
-  deliveredQty:delivered.toString(),rejectedQty:rejected.toString(),
-  rejectedLines:(submitted??[]).filter(l=>l.rejectedQty.gt(0)).map(l=>({orderItemId:l.orderItemId,rejectedQty:l.rejectedQty.toString(),reason:l.rejectionReason}))
+  method,kind:target==='FAILED'?'ALL_REJECTED_HANDOVER':
+   target==='DELIVERED'?'COMPLETE_SHIPMENT_HANDOVER':'PARTIAL_SHIPMENT_HANDOVER',
+  deliveredQty:delivered.toString(),rejectedQty:rejected.toString(),rejectedLines,
+  ...(failureReview?{failureReview,stockDisposition:'COMMITTED_STOCK_RETAINED_REVIEW_REQUIRED'}:{})
  });
  // Accepted quantities on partial shipments count toward final fulfillment.
  const lines=await tx.supplierOrderItem.findMany({where:{supplierOrderId:order.id},
@@ -431,14 +468,16 @@ async function fullyDelivered(tx:Tx,order:Awaited<ReturnType<typeof source>>,
  const complete=lines.length>0&&lines.every(i=>i.shipmentLines
   .filter(s=>s.shipment.status==='DELIVERED'||s.shipment.status==='PARTIALLY_DELIVERED')
   .reduce((sum,s)=>sum.plus(s.deliveredQty),zero()).eq(i.quantity));
- const next=complete?'DELIVERED':'PARTIALLY_DELIVERED';
+ const anyAccepted=lines.some(i=>i.shipmentLines.some(s=>
+  (s.shipment.status==='DELIVERED'||s.shipment.status==='PARTIALLY_DELIVERED')&&s.deliveredQty.gt(0)));
+ const next=complete?'DELIVERED':anyAccepted?'PARTIALLY_DELIVERED':'DISPATCHED';
  if(order.status!==next)await supplierEvent(tx,order.id,order.status,next,actor);
  await audit(tx,order.purchaseOrderId,actor,
-  (target==='DELIVERED'?'SHIPMENT_DELIVERED_':'SHIPMENT_PARTIAL_DELIVERY_')+method,
+  (target==='FAILED'?'SHIPMENT_ALL_REJECTED_':target==='DELIVERED'?'SHIPMENT_DELIVERED_':'SHIPMENT_PARTIAL_DELIVERY_')+method,
   'SUPPLIER_FULFILLMENT');
  return {id:shipmentId,status:target,supplierOrderStatus:next,
   handoverMethod:method,deliveredQty:delivered.toString(),
-  rejectedQty:rejected.toString(),replayed:false};
+  rejectedQty:rejected.toString(),...(failureReview?{failureReview}:{}),replayed:false};
 }
 export async function confirmShipmentHandover(db:PrismaClient,userId:string,
  supplierId:string,shipmentId:string,body:unknown,secret:string|undefined){
@@ -458,6 +497,31 @@ export async function confirmShipmentHandover(db:PrismaClient,userId:string,
  const response=await serializable(db,async tx=>{
   await requireSupplierPermission(tx,userId,supplierId,'ORDERS_FULFILL');
   const {order,shipment}=await shipmentSource(tx,supplierId,shipmentId);
+  if(shipment.status==='FAILED'){
+   // An exact retry after a lost response is read-only, even after expiry.
+   // Never accept different reasons, quantities, methods or a different OTP.
+   const event=await tx.shipmentEvent.findFirst({where:{shipmentId,toStatus:'FAILED'},
+    select:{detail:true}});
+   const detail=event?.detail as {kind?:string;failureReview?:{caseId:string;caseNumber:string};
+    rejectedLines?:{orderItemId:string;rejectedQty:string;reason:string}[]}|null;
+   const method=input.method==='OTP'?'OTP':'APPROVED_EXCEPTION';
+   if(detail?.kind!=='ALL_REJECTED_HANDOVER'||!detail.failureReview||
+     shipment.handoverMethod!==method||!submitted||submitted.length!==shipment.items.length||
+     !submitted.every(l=>shipment.items.some(i=>i.supplierOrderItemId===l.orderItemId&&
+       i.deliveredQty.eq(l.deliveredQty)&&i.rejectedQty.eq(l.rejectedQty))&&
+       detail.rejectedLines?.some(r=>r.orderItemId===l.orderItemId&&r.reason===l.rejectionReason)))
+    throw new ApiError(409,'SHIPMENT_ALREADY_RECONCILED','Recorded rejected handover cannot be modified.');
+   if(input.method==='OTP'){
+    const expected=Buffer.from(shipment.deliveryOtpHash??'','hex');
+    if(!shipment.otpVerifiedAt||!shipment.otpIssuedAt||expected.length!==32||
+     !timingSafeEqual(expected,Buffer.from(otpHash(secret!,shipmentId,shipment.otpIssuedAt,input.otp as string),'hex')))
+     throw new ApiError(409,'SHIPMENT_ALREADY_RECONCILED','Recorded rejected handover cannot be modified.');
+   }else if(!shipment.exceptionApprovedAt||!shipment.exceptionApprovedById){
+    throw new ApiError(409,'EXCEPTION_APPROVAL_REQUIRED','Independent exception approval is required.');
+   }
+   return {kind:'success' as const,result:{id:shipmentId,status:shipment.status,
+    failureReview:detail.failureReview,replayed:true}};
+  }
   paymentReady(order);
   if(shipment.status==='DELIVERED'||shipment.status==='PARTIALLY_DELIVERED'){
    if(shipment.status==='PARTIALLY_DELIVERED'&&
@@ -493,14 +557,14 @@ export async function confirmShipmentHandover(db:PrismaClient,userId:string,
     await audit(tx,order.purchaseOrderId,userId,'SHIPMENT_OTP_ATTEMPT_FAILED','SUPPLIER_FULFILLMENT');
     return {kind:'bad' as const,locked:Boolean(lockedUntil)};
    }
-   const done=await fullyDelivered(tx,order,shipmentId,userId,'OTP',{otpVerifiedAt:now},submitted);
+   const done=await reconcileHandover(tx,order,shipmentId,userId,'OTP',{otpVerifiedAt:now},submitted);
    if(mediaId)await tx.deliveryProof.create({data:{shipmentId,mediaId,
     type:'HANDOVER_PHOTO',receivedBy}});
    return {kind:'success' as const,result:done};
   }
   if(!shipment.exceptionApprovedAt||!shipment.exceptionApprovedById)
    throw new ApiError(409,'EXCEPTION_APPROVAL_REQUIRED','Independent exception approval is required.');
-  const done=await fullyDelivered(tx,order,shipmentId,userId,'APPROVED_EXCEPTION',{},submitted);
+  const done=await reconcileHandover(tx,order,shipmentId,userId,'APPROVED_EXCEPTION',{},submitted);
   if(mediaId)await tx.deliveryProof.create({data:{shipmentId,mediaId,
    type:'HANDOVER_PHOTO',receivedBy}});
   return {kind:'success' as const,result:done};

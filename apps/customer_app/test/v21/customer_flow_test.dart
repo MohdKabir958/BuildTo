@@ -189,6 +189,48 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('failed handover exposes the existing shipment support case', (
+    t,
+  ) async {
+    final f = CustomerFixture();
+    addTearDown(f.dispose);
+    f.shipments = [
+      {
+        'id': id(91),
+        'shipmentNumber': 'SH-REJECTED',
+        'status': 'FAILED',
+        'deliveredAt': null,
+        'failureReview': {'caseId': id(92), 'caseNumber': 'SUP-SH-91'},
+        'items': [
+          {'deliveredQty': '0', 'rejectedQty': '10'}
+        ],
+        'events': <Data>[],
+      }
+    ];
+    f.shipmentSupportCase = {
+      'id': id(92),
+      'subject': 'All materials rejected: SH-REJECTED',
+      'status': 'IN_PROGRESS',
+      'messages': <Data>[],
+    };
+    await page(t, f, ShipmentsPage(id(90)));
+    expect(find.text('All materials rejected. No delivery recorded.'),
+        findsOneWidget);
+    expect(find.text('Accepted: 0 · Rejected: 10'), findsOneWidget);
+    expect(find.text('Support case: SUP-SH-91'), findsOneWidget);
+    expect(find.text('Get delivery confirmation code'), findsNothing);
+    final action = find.text('Open shipment support case');
+    await t.ensureVisible(action);
+    await t.tap(action);
+    await t.pumpAndSettle();
+    expect(find.text('All materials rejected: SH-REJECTED'), findsOneWidget);
+    expect(
+      f.requests.any((r) => r.url.path == '/api/v2/support/cases/${id(92)}'),
+      isTrue,
+    );
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets(
     'cart steppers persist quantity and use the returned cart version',
     (t) async {

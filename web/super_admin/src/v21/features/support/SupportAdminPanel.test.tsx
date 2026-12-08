@@ -39,6 +39,26 @@ describe('A11 customer care',()=>{
   expect(screen.queryByRole('button',{name:'Load more support cases'})).toBeNull();
   expect(api.get).toHaveBeenCalledWith('/api/v2/admin/support/cases?page=true&cursor='+caseId);
  });
+ it('opens rejected shipment review and records support progress without moving money or stock',async()=>{
+  const rejected={...entry,publicNumber:'SUP-SH-123',subject:'All materials rejected: SH-123',priority:'HIGH'};
+  const get=vi.fn(async(path:string)=>{
+   if(path.endsWith('/support/cases/'+caseId))return {data:{...rejected,messages:[]},requestId:'detail'};
+   if(path.endsWith('/support/cases?page=true'))return {data:{items:[rejected],nextCursor:null},requestId:'case'};
+   return {data:[],requestId:'other'};
+  });
+  const write=vi.fn(async(_method:string,_path:string,_body?:unknown)=>({data:{},requestId:'written'}));
+  render(<V21ApiProvider client={{get,write} as unknown as V21ApiClient}><SupportAdminPanel/></V21ApiProvider>);
+  await screen.findByText(/All materials rejected: SH-123/);
+  fireEvent.click(screen.getByRole('button',{name:'Open conversation'}));
+  expect(await screen.findByText(/All-rejected handover review/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'IN PROGRESS'}));
+  fireEvent.change(screen.getByLabelText(/Reason \/ customer-visible note/),{target:{value:'Review carrier custody and authorized disposition.'}});
+  fireEvent.click(screen.getByRole('button',{name:'Confirm'}));
+  await waitFor(()=>expect(write).toHaveBeenCalledWith('PATCH','/api/v2/admin/support/cases/'+caseId,{
+   status:'IN_PROGRESS',note:'Review carrier custody and authorized disposition.'
+  }));
+  expect(write.mock.calls).toHaveLength(1);
+ });
  it('saves internal staff note without accidentally making it public',async()=>{
   const api=setup();await screen.findByText(/SUP-123/);
   fireEvent.click(screen.getByRole('button',{name:'Open conversation'}));

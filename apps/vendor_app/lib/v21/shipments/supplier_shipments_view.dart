@@ -122,8 +122,11 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
     unawaited(refresh());
   }
 
+  bool get rejectionReviewRequired =>
+      shipments.any((s) => s.failureCaseNumber != null);
+
   Future<void> plan() async {
-    if (!widget.canFulfill) return;
+    if (!widget.canFulfill || rejectionReviewRequired) return;
     final available = warehouses.where((w) => w.active).toList();
     if (available.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -367,7 +370,7 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                         labelText: 'Received by (optional)')),
                 const SizedBox(height: 12),
                 const Text(
-                    'Enter the quantity actually accepted for each material. The remaining shipped quantity is recorded as rejected.'),
+                    'Enter the quantity actually accepted for each material. If all quantities are zero, this records a failed handover and opens a support review, not a delivery.'),
                 for (final item in shipment.items) ...[
                   TextField(
                       controller: accepted[item.orderItemId],
@@ -455,7 +458,7 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
           ),
         ),
       );
-      if (saved == true && mounted) await refresh();
+      if (mounted && (saved == true || uncertain)) await refresh();
     } finally {
       code.dispose();
       recipient.dispose();
@@ -548,6 +551,7 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
       ]);
     }
     final eligible = widget.canFulfill &&
+        !rejectionReviewRequired &&
         !{
           DashboardOrderStatus.pendingAcceptance,
           DashboardOrderStatus.cancelled,
@@ -600,6 +604,11 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
             const Text(
                 'Activate a warehouse in Stock before allocating shipments.'),
           const SizedBox(height: 15),
+          if (rejectionReviewRequired)
+            const BuildToStatePanel(
+                title: 'Shipment review required',
+                message:
+                    'New shipments are on hold. Contact Support with the case reference below. Existing assigned shipments may continue.'),
           if (shipments.isEmpty)
             const BuildToStatePanel(
                 title: 'No shipments planned',
@@ -673,7 +682,16 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                       icon: Icons.verified_user_outlined,
                       onPressed: () => unawaited(handover(shipment)),
                     ),
-                  if (shipment.handoverVerified)
+                  if (shipment.failureCaseNumber != null) ...[
+                    const Text('All materials rejected. No delivery recorded.',
+                        style: TextStyle(color: BuildToPalette.danger)),
+                    for (final line in shipment.items)
+                      Text('Accepted: ${line.deliveredQty} · Rejected: ${line.rejectedQty}'),
+                    Text('Support case: ${shipment.failureCaseNumber}'),
+                    const Text(
+                        'Keep rejected goods separate from sellable stock. Support must review custody and next steps; no refund or replacement is automatic.'),
+                  ] else if (shipment.handoverVerified &&
+                      shipment.status != SupplierShipmentStatus.failed)
                     const Text('Delivery verified by backend.',
                         style: TextStyle(color: BuildToPalette.success)),
                 ],

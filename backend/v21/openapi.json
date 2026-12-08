@@ -6995,7 +6995,7 @@
     "/api/v2/suppliers/{supplierId}/shipments/{shipmentId}/handover": {
       "post": {
         "operationId": "verifySupplierDeliveryHandover",
-        "summary": "Supplier completes handover with a fresh 6-digit customer-issued OTP or an independently approved exception; rejected OTPs persist lockout counter",
+        "summary": "Record actual accepted and rejected material quantities with customer OTP or independently approved exception. All rejected records FAILED, opens a Support case and holds new shipment allocation without issuing money or restoring sellable stock.",
         "security": [
           {
             "clerkBearer": []
@@ -7054,7 +7054,7 @@
                   },
                   "lines": {
                     "type": "array",
-                    "description": "Optional exact site-verified accepted/rejected quantities for partial delivery. Every shipment item must appear once; accepted + rejected must equal shipped quantity.",
+                    "description": "Optional exact site-verified accepted/rejected quantities; every shipment item once, accepted plus rejected equals shipped. Rejection reason required for each positive rejected quantity; zero accepted on all lines is FAILED.",
                     "minItems": 1,
                     "maxItems": 40,
                     "items": {
@@ -7077,6 +7077,16 @@
                         "rejectedQty": {
                           "type": "string",
                           "pattern": "^(?:0|[1-9][0-9]{0,13}(?:\\.[0-9]{1,3})?)$"
+                        },
+                        "rejectionReason": {
+                          "type": "string",
+                          "enum": [
+                            "DAMAGED",
+                            "WRONG_MATERIAL",
+                            "SHORT_DELIVERY",
+                            "CUSTOMER_REFUSED",
+                            "OTHER"
+                          ]
                         }
                       }
                     }
@@ -16026,8 +16036,10 @@
               "PACKED",
               "DISPATCHED",
               "OUT_FOR_DELIVERY",
+              "PARTIALLY_DELIVERED",
               "DELIVERED",
               "FAILED",
+              "RETURNED",
               "CANCELLED"
             ]
           },
@@ -16123,9 +16135,46 @@
                 "at": {
                   "type": "string",
                   "format": "date-time"
+                },
+                "rejectedLines": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "orderItemId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "rejectedQty": {
+                        "type": "string"
+                      },
+                      "reason": {
+                        "type": "string"
+                      }
+                    }
+                  }
                 }
               }
             }
+          },
+          "failureReview": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": false,
+            "required": [
+              "caseId",
+              "caseNumber"
+            ],
+            "properties": {
+              "caseId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "caseNumber": {
+                "type": "string"
+              }
+            },
+            "description": "Linked support case for verified all-rejected handover. No automatic financial outcome."
           }
         }
       },

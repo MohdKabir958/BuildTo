@@ -147,6 +147,7 @@ export function SupportAdminPanel(){
    <div className="flex justify-between gap-2"><h3 className="font-extrabold">{detail?.publicNumber||'Loading conversation…'}</h3><button type="button" className="text-sm font-bold text-[#174C86]" disabled={busy} onClick={()=>selectCase('')}>Close</button></div>
    {detail&&detail.id===detailId&&<>
     <h4 className="mt-3 text-sm font-bold">{detail.subject} · {detail.status}</h4>
+    {detail.publicNumber.startsWith('SUP-SH-')&&<p role="status" className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">All-rejected handover review: verify carrier custody and physical stock disposition, and record the authorized next step. Support decisions do not issue refunds, replacements, settlements or restock materials.</p>}
     <div className="mt-4 max-h-96 space-y-3 overflow-y-auto">{detail.messages.map(m=><article key={m.id} className={'rounded-xl border p-4 text-sm '+(m.internal?'border-amber-300 bg-amber-50':'border-slate-200 bg-slate-50')}>
      <p className="text-xs font-bold">{m.internal?'INTERNAL — not visible to customer':'Public conversation'} · {asDate(m.createdAt)}</p><p className="mt-2 whitespace-pre-wrap">{m.body}</p>
     </article>)}</div>
