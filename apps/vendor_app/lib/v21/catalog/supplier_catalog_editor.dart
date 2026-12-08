@@ -108,6 +108,7 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
       widget.original?.productId ?? selectedProduct?.id;
   late bool inclusive = widget.original?.taxInclusive ?? true;
   bool busy = false, uncertain = false;
+  bool retryAllowed = false;
   // A single immutable key is retained for the entire create intent, including
   // uncertain timeouts; never replay with a fresh key.
   String intent = _uuidIntent();
@@ -532,7 +533,7 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
       return;
     }
     if (form.currentState?.validate() != true) {
-      setState(() => error = 'Check the price, GST, and order quantities.');
+      setState(() => error = 'Check the highlighted fields, including product details and price.');
       return;
     }
     if (widget.original == null &&
@@ -594,12 +595,15 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
       return;
     }
     confirmedInput = input;
+    // A successful photo upload was the first stage of this same save.
+    // Release its busy flag synchronously before starting the listing write.
+    busy = false;
     await _sendConfirmed();
   }
 
   Future<void> _sendConfirmed() async {
     final input = confirmedInput;
-    if (input == null || busy || (uncertain && widget.original != null)) return;
+    if (input == null || busy || (uncertain && !canRetry)) return;
     setState(() {
       busy = true;
       error = null;
@@ -621,7 +625,14 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
     } on SupplierV21Exception catch (e) {
       if (!mounted) return;
       setState(() {
-        uncertain = const {
+        final wasUncertain = uncertain;
+        retryAllowed = const {
+          SupplierV21Problem.network,
+          SupplierV21Problem.server,
+          SupplierV21Problem.invalidResponse,
+          SupplierV21Problem.rateLimited,
+        }.contains(e.problem);
+        uncertain = wasUncertain || const {
           SupplierV21Problem.network,
           SupplierV21Problem.server,
           SupplierV21Problem.invalidResponse,
@@ -659,6 +670,7 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
         setState(
           () {
             uncertain = true;
+            retryAllowed = false;
             error = 'We could not confirm the save. Check your products before making another change.';
           },
         );
@@ -668,7 +680,7 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
     }
   }
 
-  bool get canRetry => uncertain && widget.original == null &&
+  bool get canRetry => uncertain && retryAllowed && widget.original == null &&
       confirmedInput != null;
 
   Future<void> _close() async {
@@ -683,7 +695,7 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
             : 'Any unsaved product details and selected photo will be lost.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(dialog, false),
-              child: const Text('Keep editing')),
+              child: Text(uncertain ? 'Stay here' : 'Keep editing')),
           FilledButton(onPressed: () => Navigator.pop(dialog, true),
               child: Text(uncertain ? 'Close' : 'Discard')),
         ],
