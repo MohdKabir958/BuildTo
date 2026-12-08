@@ -98,7 +98,7 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
           ) =>
             'Supplier permissions changed. Recheck your membership.',
           _ =>
-            'Inventory cannot be verified. Previously loaded stock is hidden.',
+            'Could not load stock. Try again.',
         };
       });
     }
@@ -135,7 +135,7 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text('New warehouses are inactive until activated.'),
+                  const Text('After adding a warehouse, turn it on before adding stock.'),
                   const SizedBox(height: 12),
                   TextField(
                     controller: code,
@@ -596,36 +596,24 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
             ],
           ),
           const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: BuildToPalette.navy,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Column(
+          BuildToCard(
+            padding: const EdgeInsets.all(12),
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'SPLYZO • INVENTORY CONTROL',
-                  style: TextStyle(
-                    color: BuildToPalette.orange,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
+                const Icon(Icons.warehouse_outlined, color: BuildToPalette.navy),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('${warehouses.length == 100 ? '100+' : warehouses.length} warehouses',
+                          style: Theme.of(context).textTheme.titleMedium),
+                      const SizedBox(height: 4),
+                      Text('Stock held for customer orders cannot be moved.',
+                          style: Theme.of(context).textTheme.bodySmall),
+                    ],
                   ),
-                ),
-                const SizedBox(height: 14),
-                Text(
-                  '${warehouses.length == 100 ? '100+' : warehouses.length} warehouses • ${balances.length == 200 ? '200+' : balances.length} balances',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 5),
-                const Text(
-                  'Reserved stock is never available for transfer.',
-                  style: TextStyle(color: Color(0xFFDDECF9)),
                 ),
               ],
             ),
@@ -728,8 +716,8 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
           ),
           const SizedBox(height: 20),
           const BuildToSectionHeading(
-            title: 'Live stock balances',
-            subtitle: 'Exact quantities, held reservations and availability.',
+            title: 'Available stock',
+            subtitle: 'See total stock, stock held for orders and available stock.',
           ),
           const SizedBox(height: 10),
           if (balances.isEmpty)

@@ -123,7 +123,7 @@ class _SupplierCareViewState extends State<SupplierCareView> {
     final yes = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: const Text('Record physical receipt'),
+        title: const Text('Confirm returned goods'),
         content: SingleChildScrollView(
             child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -219,29 +219,25 @@ class _SupplierCareViewState extends State<SupplierCareView> {
           Text('Returns & reviews',
               style: Theme.of(context).textTheme.headlineMedium),
           const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-                color: BuildToPalette.navy,
-                borderRadius: BorderRadius.circular(20)),
-            child: const Column(
+          BuildToCard(
+            padding: const EdgeInsets.all(12),
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('SPLYZO • SUPPLIER CARE',
-                    style: TextStyle(
-                        color: BuildToPalette.orange,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800)),
-                SizedBox(height: 12),
-                Text('Receipts ≠ refunds',
-                    style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 22,
-                        fontWeight: FontWeight.w800)),
-                SizedBox(height: 5),
-                Text(
-                    'Only Splyzo support approves claims. Returning goods never automatically restores stock or credits a customer.',
-                    style: TextStyle(color: Color(0xFFDDECF9))),
+                const Icon(Icons.assignment_return_outlined, color: BuildToPalette.navy),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Returns and refunds',
+                          style: Theme.of(context).textTheme.titleMedium),
+                      const SizedBox(height: 4),
+                      Text('Splyzo approves returns. Receiving goods does not automatically refund customers or add stock.',
+                          style: Theme.of(context).textTheme.bodySmall),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
@@ -260,7 +256,7 @@ class _SupplierCareViewState extends State<SupplierCareView> {
           if (section == 0) ...[
             const BuildToSectionHeading(
                 title: 'Return claims',
-                subtitle: 'Select a supplier order to review only its claims.'),
+                subtitle: 'Choose an order to see its return requests.'),
             const SizedBox(height: 10),
             if (orders.isEmpty)
               const BuildToStatePanel(
@@ -326,7 +322,7 @@ class _SupplierCareViewState extends State<SupplierCareView> {
                       if (widget.canReceive && claim.status.canReceive) ...[
                         const Divider(),
                         BuildToPrimaryButton(
-                            label: 'Confirm physical receipt',
+                            label: 'Confirm goods received',
                             icon: Icons.inventory_2_outlined,
                             onPressed: () => unawaited(receive(claim))),
                       ],
@@ -338,7 +334,7 @@ class _SupplierCareViewState extends State<SupplierCareView> {
           ] else ...[
             const BuildToSectionHeading(
                 title: 'Customer feedback',
-                subtitle: 'Moderation belongs to independent Splyzo support.'),
+                subtitle: 'Splyzo support reviews customer feedback.'),
             const SizedBox(height: 12),
             if (reviews.isEmpty)
               const BuildToStatePanel(

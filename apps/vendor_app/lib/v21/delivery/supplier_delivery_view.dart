@@ -82,11 +82,11 @@ class _SupplierDeliveryViewState extends State<SupplierDeliveryView> {
         loading = false;
         error = switch (e) {
           SupplierV21Exception(problem: SupplierV21Problem.authentication) =>
-            'Your Clerk session expired.',
+            'Please sign in again.',
           SupplierV21Exception(problem: SupplierV21Problem.forbidden) ||
           SupplierV21Exception(problem: SupplierV21Problem.notFound) =>
-            'Supplier access changed. Recheck your membership.',
-          _ => 'Delivery coverage could not be verified. Old data is hidden.',
+            'Your account access has changed. Check access again.',
+          _ => 'Could not load your delivery areas. Try again.',
         };
       });
     }
@@ -147,11 +147,11 @@ class _SupplierDeliveryViewState extends State<SupplierDeliveryView> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Configure delivery area',
+                Text('Add delivery area',
                     style: Theme.of(sheet).textTheme.headlineSmall),
                 const SizedBox(height: 8),
                 const Text(
-                    'Only cities and PIN areas approved by Splyzo admins appear.'),
+                    'Choose a city and delivery area approved by Splyzo.'),
                 const SizedBox(height: 16),
                 DropdownButtonFormField<String>(
                   initialValue: cityId,
@@ -215,7 +215,7 @@ class _SupplierDeliveryViewState extends State<SupplierDeliveryView> {
                       const TextInputType.numberWithOptions(decimal: true),
                   decoration: const InputDecoration(
                     labelText: 'Minimum order amount (₹)',
-                    helperText: 'Exact rupees, at most two decimal places',
+                    helperText: 'e.g. 150 or 150.50',
                   ),
                 ),
                 if (note != null) ...[
@@ -225,7 +225,7 @@ class _SupplierDeliveryViewState extends State<SupplierDeliveryView> {
                 ],
                 const SizedBox(height: 18),
                 BuildToPrimaryButton(
-                  label: 'Enable coverage',
+                  label: 'Start delivering here',
                   busy: saving,
                   onPressed: selected == null
                       ? null
@@ -489,31 +489,25 @@ class _SupplierDeliveryViewState extends State<SupplierDeliveryView> {
                 icon: const Icon(Icons.refresh_rounded)),
           ]),
           const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: BuildToPalette.navy,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Column(
+          BuildToCard(
+            padding: const EdgeInsets.all(12),
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('SPLYZO • LOCAL DELIVERY',
-                    style: TextStyle(
-                        color: BuildToPalette.orange,
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold)),
-                const SizedBox(height: 12),
-                Text(
-                    '${activeCount == 100 ? '100+' : activeCount} active areas',
-                    style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 22,
-                        fontWeight: FontWeight.bold)),
-                const SizedBox(height: 5),
-                const Text(
-                    'Serviceability and the final freight charge are verified during checkout.',
-                    style: TextStyle(color: Color(0xFFDDECF9))),
+                const Icon(Icons.local_shipping_outlined, color: BuildToPalette.navy),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('${activeCount == 100 ? '100+' : activeCount} active areas',
+                          style: Theme.of(context).textTheme.titleMedium),
+                      const SizedBox(height: 4),
+                      Text('Customers see the final delivery charge at checkout.',
+                          style: Theme.of(context).textTheme.bodySmall),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
@@ -585,10 +579,10 @@ class _SupplierDeliveryViewState extends State<SupplierDeliveryView> {
                     const SizedBox(height: 9),
                     Text('Minimum order: ${deliveryMoney(item.minimumPaise)}'),
                     if (item.rates.isEmpty)
-                      const Text('Flat freight not yet configured.')
+                      const Text('Delivery fee not set.')
                     else ...[
                       Text(item.rates.single.quoteRequired
-                          ? 'Freight tariff • RFQ quotation required'
+                          ? 'Delivery fee needs a separate quote'
                           : 'Base delivery: ${deliveryMoney(item.rates.single.basePaise)}'),
                       Text(
                           'Handling: ${deliveryMoney(item.rates.single.handlingPaise)}'),

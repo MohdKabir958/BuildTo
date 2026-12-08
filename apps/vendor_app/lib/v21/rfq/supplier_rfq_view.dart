@@ -170,45 +170,39 @@ class _SupplierRfqViewState extends State<SupplierRfqView> {
             ),
           ]),
           const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: BuildToPalette.navy,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Column(
+          BuildToCard(
+            padding: const EdgeInsets.all(12),
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('SPLYZO • MATERIAL PROCUREMENT',
-                    style: TextStyle(
-                        color: BuildToPalette.orange,
-                        fontWeight: FontWeight.w800,
-                        fontSize: 12)),
-                const SizedBox(height: 12),
-                Text(
-                    '${invitations.length == 100 ? '100+' : invitations.length} open invitations',
-                    style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 22,
-                        fontWeight: FontWeight.w800)),
-                const SizedBox(height: 5),
-                const Text(
-                    'Price every requested material. A submitted or awarded quote is not a paid order.',
-                    style: TextStyle(color: Color(0xFFE0EEFA))),
+                const Icon(Icons.request_quote_outlined, color: BuildToPalette.navy),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('${invitations.length == 100 ? '100+' : invitations.length} price requests',
+                          style: Theme.of(context).textTheme.titleMedium),
+                      const SizedBox(height: 4),
+                      Text('Send a price for every requested product. A quote is not a paid order.',
+                          style: Theme.of(context).textTheme.bodySmall),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
           const SizedBox(height: 22),
           const BuildToSectionHeading(
-            title: 'Invited RFQs',
-            subtitle: 'Only invitations authorized for your verified supplier.',
+            title: 'Customer price requests',
+            subtitle: 'Choose a request to send your price.',
           ),
           const SizedBox(height: 12),
           if (invitations.isEmpty)
             const BuildToStatePanel(
               title: 'No open invitations',
               message:
-                  'When customers invite this supplier to an open construction RFQ, it appears here.',
+                  'Customer requests for prices will appear here.',
               icon: Icons.request_quote_outlined,
             ),
           ...invitations.map((request) => BuildToCard(
@@ -313,7 +307,7 @@ class _RfqDetailsState extends State<_RfqDetails> {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 10, 20, 18),
       child: Column(children: [
-        Text('RFQ • ${request.publicNumber}',
+        Text('Request ${request.publicNumber}',
             style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 6),
         const Text('Exact quantities and all requested units must match.'),
@@ -368,7 +362,7 @@ class _RfqDetailsState extends State<_RfqDetails> {
                 Text('Customer notes: ${request.notes}'),
               const SizedBox(height: 18),
               const BuildToSectionHeading(
-                title: 'Quote revisions',
+                title: 'Previous quotes',
                 subtitle:
                     'A customer award is not payment or order fulfillment.',
               ),
@@ -797,7 +791,7 @@ class _QuoteEditorState extends State<_QuoteEditor> {
                 keyboardType:
                     const TextInputType.numberWithOptions(decimal: true),
                 decoration: const InputDecoration(
-                  labelText: 'Quoted delivery charge (₹)',
+                  labelText: 'Delivery charge (₹)',
                 ),
               ),
             const SizedBox(height: 12),

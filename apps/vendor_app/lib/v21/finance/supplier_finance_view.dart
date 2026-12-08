@@ -306,7 +306,7 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
         context: context,
         builder: (ctx) => StatefulBuilder(
             builder: (ctx, change) => AlertDialog(
-                  title: const Text('Record supplier-held COD'),
+                  title: const Text('Record cash from delivery'),
                   content: SingleChildScrollView(
                       child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -338,7 +338,7 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
                           controller: note,
                           maxLength: 300,
                           decoration: const InputDecoration(
-                              labelText: 'Audit note (optional)')),
+                              labelText: 'Note (optional)')),
                       if (error != null)
                         Text(error!,
                             style:
@@ -379,7 +379,7 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
                                   });
                                 }
                               },
-                        child: const Text('Record unverified collection')),
+                        child: const Text('Submit cash record')),
                   ],
                 )),
       );
@@ -434,31 +434,27 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
           Text('Finance & GST',
               style: Theme.of(context).textTheme.headlineMedium),
           const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-                color: BuildToPalette.navy,
-                borderRadius: BorderRadius.circular(20)),
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('SPLYZO • VERIFIED MONEY RECORDS',
-                  style: TextStyle(
-                      color: BuildToPalette.orange,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 12)),
-              const SizedBox(height: 12),
-              const Text('Clear cash. Clear accountability.',
-                  style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 22,
-                      fontWeight: FontWeight.w800)),
-              const SizedBox(height: 10),
-              Text(
-                  widget.canRead
-                      ? 'A transfer request or processed status does not mean money has reached your bank.'
-                      : 'Cash collected at delivery is not verified until independent finance review.',
-                  style: const TextStyle(color: Color(0xFFDDECF9))),
-            ]),
+          BuildToCard(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(Icons.account_balance_wallet_outlined, color: BuildToPalette.navy),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Payments and invoices',
+                          style: Theme.of(context).textTheme.titleMedium),
+                      const SizedBox(height: 4),
+                      Text(widget.canRead ? 'A transfer marked processed may not have reached your bank yet.' : 'Cash collected at delivery needs finance approval.',
+                          style: Theme.of(context).textTheme.bodySmall),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: 15),
           if (widget.canRead)
@@ -571,7 +567,7 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
           ],
           if ((!widget.canRead || tab == 1 || tab == 2)) ...[
             const BuildToSectionHeading(
-                title: 'Supplier order finance',
+                title: 'Order payments',
                 subtitle:
                     'Only actual supplier orders and verified financial documents.'),
             const SizedBox(height: 12),

@@ -623,7 +623,7 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
           const SizedBox(height: 14),
           if (eligible)
             BuildToPrimaryButton(
-              label: 'Plan shipment from warehouse',
+              label: 'Plan delivery from warehouse',
               icon: Icons.add_road_rounded,
               onPressed: () => unawaited(plan()),
             ),
@@ -671,7 +671,7 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                       '${widget.order.items.where((e) => e.id == line.orderItemId).map((e) => e.sku).firstOrNull ?? 'Material'} • ${line.quantity}')),
                   if (shipment.events.isNotEmpty) ...[
                     const SizedBox(height: 10),
-                    const Text('Verified movement history',
+                    const Text('Delivery history',
                         style: TextStyle(fontWeight: FontWeight.w700)),
                     ...shipment.events.take(5).map((event) => Text(
                         '${event.to.label} · ${event.at.toLocal().toString().split('.').first}',
@@ -706,7 +706,7 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                   if (widget.canFulfill &&
                       shipment.status == SupplierShipmentStatus.outForDelivery)
                     BuildToPrimaryButton(
-                      label: 'Verify customer handover OTP',
+                      label: 'Confirm delivery with OTP',
                       icon: Icons.verified_user_outlined,
                       onPressed: () => unawaited(handover(shipment)),
                     ),
@@ -733,7 +733,7 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                     }),
                   ] else if (shipment.handoverVerified &&
                       shipment.status != SupplierShipmentStatus.failed)
-                    const Text('Delivery verified by backend.',
+                    const Text('Delivery confirmed.',
                         style: TextStyle(color: BuildToPalette.success)),
                 ],
               ))),

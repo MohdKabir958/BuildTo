@@ -109,10 +109,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Finance & GST'));
       await tester.pumpAndSettle();
-      expect(find.text('Clear cash. Clear accountability.'), findsOneWidget);
+      expect(find.text('Payments and invoices'), findsOneWidget);
       expect(
           find.text(
-              'A transfer request or processed status does not mean money has reached your bank.'),
+              'A transfer marked processed may not have reached your bank yet.'),
           findsOneWidget);
       final scrollable = find.descendant(
           of: find.byKey(const Key('supplier-finance-loaded')),

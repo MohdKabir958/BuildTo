@@ -294,30 +294,27 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
                 tooltip: 'Refresh orders'),
           ]),
           const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: BuildToPalette.navy,
-              borderRadius: BorderRadius.circular(20),
+          BuildToCard(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(Icons.receipt_long_outlined, color: BuildToPalette.navy),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('${pending == 100 ? '100+' : pending} new orders',
+                          style: Theme.of(context).textTheme.titleMedium),
+                      const SizedBox(height: 4),
+                      Text('Check payment and available stock before accepting an order.',
+                          style: Theme.of(context).textTheme.bodySmall),
+                    ],
+                  ),
+                ),
+              ],
             ),
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('SPLYZO • ORDER OPERATIONS',
-                  style: TextStyle(
-                      color: BuildToPalette.orange,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800)),
-              const SizedBox(height: 12),
-              Text('${pending == 100 ? '100+' : pending} awaiting acceptance',
-                  style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 21,
-                      fontWeight: FontWeight.w800)),
-              const SizedBox(height: 6),
-              const Text(
-                  'Accept orders after payment or COD and stock availability are verified.',
-                  style: TextStyle(color: Color(0xFFDDECF9))),
-            ]),
           ),
           const SizedBox(height: 12),
           Wrap(spacing: 7, runSpacing: 5, children: [
@@ -379,9 +376,9 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
                           onPressed:
                               deciding ? null : () => showOrderTerms(order),
                           icon: const Icon(Icons.receipt_long_outlined),
-                          label: const Text('Materials and order terms')),
+                          label: const Text('View order details')),
                       if (order.items.any((line) => line.dailyDealId != null))
-                        const Text('Contains a daily deal'),
+                        const Text('Includes a special offer'),
                       const Divider(),
                       if (order.acceptanceBlockReason != null)
                         Text(order.acceptanceBlockReason!,
