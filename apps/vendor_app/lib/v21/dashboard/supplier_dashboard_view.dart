@@ -327,7 +327,7 @@ class _DashboardHero extends StatelessWidget {
           ]),
           const SizedBox(height: 18),
           const Text(
-            'Building business,\nmade easier.',
+            'Orders to review',
             style: TextStyle(
                 fontSize: 25,
                 color: Colors.white,
@@ -336,7 +336,7 @@ class _DashboardHero extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           Text(
-            '${pending.label} awaiting acceptance in your recent supplier orders',
+            '${pending.label} new orders waiting for your response',
             style: const TextStyle(
                 color: Color(0xFFE6F2FF), fontSize: 13, height: 1.45),
           ),

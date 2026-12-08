@@ -211,7 +211,7 @@ class _SupplierRegistrationWizardState
           child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('STEP ${step + 1} / 4',
+          Text('Step ${step + 1} of 4',
               style: const TextStyle(
                   color: BuildToPalette.blue,
                   fontSize: 12,
@@ -233,6 +233,15 @@ class _SupplierRegistrationWizardState
                 'Review & submit'
               ][0 + step],
               style: Theme.of(context).textTheme.headlineSmall),
+          const SizedBox(height: 8),
+          Text(
+            const [
+              'Enter your shop or business name.',
+              'Tell us how your business is registered for GST.',
+              'Enter the address used for your business bills.',
+              'Check your details before sending your application.',
+            ][step],
+          ),
           const SizedBox(height: 16),
           Form(
               key: formKey,
@@ -256,7 +265,7 @@ class _SupplierRegistrationWizardState
                                 v, 'Display name')),
                   ],
                   if (step == 1) ...[
-                    const Text('Your verified Clerk email',
+                    const Text('Your verified email',
                         style: TextStyle(fontWeight: FontWeight.w700)),
                     const SizedBox(height: 6),
                     Text(widget.email ?? 'A verified email is required',
@@ -264,11 +273,18 @@ class _SupplierRegistrationWizardState
                     const SizedBox(height: 16),
                     DropdownButtonFormField<SupplierGstRegistration>(
                       initialValue: gst,
+                      isExpanded: true,
                       decoration:
                           const InputDecoration(labelText: 'GST registration'),
                       items: SupplierGstRegistration.values
                           .map((value) => DropdownMenuItem(
-                              value: value, child: Text(value.apiValue)))
+                              value: value,
+                              child: Text(switch (value) {
+                                SupplierGstRegistration.regular => 'Regular GST',
+                                SupplierGstRegistration.composition => 'Composition scheme',
+                                SupplierGstRegistration.unregistered => 'Not registered for GST',
+                                SupplierGstRegistration.exempt => 'GST exempt',
+                              })))
                           .toList(),
                       onChanged: busy
                           ? null
@@ -292,7 +308,7 @@ class _SupplierRegistrationWizardState
                         label: 'Phone (optional)',
                         controller: phone,
                         keyboard: TextInputType.phone,
-                        helper: 'E.164 format, e.g. +919876543210',
+                        helper: 'Include your country code, e.g. +919876543210',
                         validator: SupplierRegistrationDraft.validatePhone),
                   ],
                   if (step == 2) ...[

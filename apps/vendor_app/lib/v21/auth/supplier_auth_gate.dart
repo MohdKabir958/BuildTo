@@ -105,8 +105,11 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
     _initController();
     if (widget.controller == null) {
       _showLaunchArtwork = true;
-      _launchTimer = Timer(const Duration(milliseconds: 1600), () {
-        if (mounted) setState(() => _showLaunchArtwork = false);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _launchTimer = Timer(const Duration(milliseconds: 1600), () {
+          if (mounted) setState(() => _showLaunchArtwork = false);
+        });
       });
     }
   }
@@ -334,13 +337,12 @@ class _SupplierAccessView extends StatelessWidget {
         ),
       SupplierAccessStage.noSupplier => (
           'Your account is in review',
-          'Your registration is awaiting admin approval. Once accepted by Splyzo administration, your supplier workspace will activate immediately.',
+          'Open your application to register your business or check its approval status.',
           Icons.domain_verification_outlined,
         ),
       SupplierAccessStage.accessDenied => (
           'Supplier access unavailable',
-          'The backend denied or changed your supplier membership. '
-              'No protected business data is shown.',
+          'You no longer have access to this business. Contact Splyzo support or sign in with another account.',
           Icons.lock_person_outlined,
         ),
       SupplierAccessStage.sessionExpired => (
@@ -350,8 +352,7 @@ class _SupplierAccessView extends StatelessWidget {
         ),
       SupplierAccessStage.unavailable => (
           'Cannot verify your access',
-          'The connection or identity provider is unavailable. '
-              'We will not use cached roles while offline.',
+          'Check your internet connection and try again. Your business information is protected.',
           Icons.wifi_off_outlined,
         ),
       SupplierAccessStage.misconfigured => (
@@ -500,7 +501,7 @@ class _AccessScaffold extends StatelessWidget {
                   if (email != null && email!.isNotEmpty) ...[
                     const SizedBox(height: 14),
                     Text(
-                      'Clerk account: ${email!}',
+                      'Signed in as: ${email!}',
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ],

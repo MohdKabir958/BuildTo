@@ -653,11 +653,11 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                       ? 'Add a product'
                       : 'Update this product',
                   subtitle:
-                      'Listing changes may require catalog approval before customers see them.',
+                      'Add a photo, product details and price. Splyzo will review changes before publication.',
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  'PRODUCT PHOTO',
+                  '1. Product photo',
                   style: Theme.of(context).textTheme.labelLarge,
                 ),
                 const SizedBox(height: 8),
@@ -728,6 +728,8 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                 ),
                 const SizedBox(height: 20),
                 if (widget.original == null) ...[
+                  const BuildToSectionHeading(title: '2. Product details'),
+                  const SizedBox(height: 12),
                   if (selectedProduct == null)
                     _field(
                       'What do you have in the warehouse?',
@@ -849,7 +851,7 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                   ),
                 const SizedBox(height: 12),
                 const BuildToSectionHeading(
-                  title: 'Price and selling details',
+                  title: '3. Price and selling details',
                   subtitle: 'Set your selling price, tax and pack quantity.',
                 ),
                 const SizedBox(height: 12),

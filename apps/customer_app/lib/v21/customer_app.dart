@@ -34,8 +34,11 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
     WidgetsBinding.instance.addObserver(this);
     if (widget.session == null) {
       showLaunchArtwork = true;
-      launchTimer = Timer(const Duration(milliseconds: 1600), () {
-        if (mounted) setState(() => showLaunchArtwork = false);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        launchTimer = Timer(const Duration(milliseconds: 1600), () {
+          if (mounted) setState(() => showLaunchArtwork = false);
+        });
       });
     }
     try {
