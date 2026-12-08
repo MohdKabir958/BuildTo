@@ -343,6 +343,114 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final status in ['CANCELLED', 'PLANNED', 'UNKNOWN']) {
+    testWidgets('replacement next step reflects $status on a phone',
+        (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 640);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final client = SupplierV21Api(
+        origin: Uri.parse('https://buildto-v21-staging.onrender.com'),
+        token: () async => 'clerk-session',
+        httpClient: MockClient((req) async {
+          expect(req.method, 'GET');
+          if (req.url.path.endsWith('/warehouses')) {
+            return ok([
+              {
+                'id': warehouseId,
+                'supplierId': supplier,
+                'code': 'YARD-1',
+                'name': 'Hyderabad yard',
+                'active': true,
+              },
+            ]);
+          }
+          expect(req.url.path.endsWith('/shipments'), isTrue);
+          return ok([
+            {
+              ...shipmentDto(status: 'FAILED'),
+              'handoverVerified': true,
+              'failureReview': {
+                'caseId': purchaseId,
+                'caseNumber': 'SUP-SH-1001',
+                'disposition': 'REPLACE',
+                'replacementShipmentId': orderId,
+                'note': 'Private staff note',
+              },
+              'items': [
+                {
+                  'id': shipmentLineId,
+                  'orderItemId': lineId,
+                  'quantity': '40',
+                  'deliveredQty': '0',
+                  'rejectedQty': '40'
+                }
+              ],
+            },
+            if (status != 'UNKNOWN')
+              {
+                ...shipmentDto(status: status),
+                'id': orderId,
+                'shipmentNumber': 'SH-REPLACEMENT',
+                'replacementForShipmentId': shipmentId,
+              },
+          ]);
+        }),
+      );
+      addTearDown(client.close);
+      await tester.pumpWidget(MaterialApp(
+          theme: BuildToTheme.light(),
+          home: Scaffold(
+              body: SupplierShipmentsView(
+            supplierId: supplier,
+            order: SupplierOrder.parse(orderDto()),
+            repository: SupplierShipmentsRepository(client),
+            inventory: SupplierInventoryRepository(client),
+            canFulfill: true,
+          ))));
+      await tester.pumpAndSettle();
+      final list = find.byKey(const Key('supplier-shipments-loaded'));
+      final review = find.text('Support case: SUP-SH-1001');
+      final message = find.text(switch (status) {
+        'CANCELLED' =>
+          'Replacement cancelled. Contact Support with this case reference for next steps.',
+        'PLANNED' =>
+          'Replacement planned. Open the assigned shipment to confirm packing.',
+        _ =>
+          'Replacement status unavailable. Refresh shipments or contact Support with this case reference.',
+      });
+      await tester.scrollUntilVisible(review, 150,
+          scrollable:
+              find.descendant(of: list, matching: find.byType(Scrollable)));
+      await tester.ensureVisible(message);
+      await tester.pumpAndSettle();
+      expect(review.hitTestable(), findsOneWidget);
+      expect(message.hitTestable(), findsOneWidget);
+      expect(find.textContaining('Private staff note'), findsNothing);
+      expect(find.text('Verify customer handover OTP'), findsNothing);
+      if (status != 'UNKNOWN') {
+        final card = find.text('SH-REPLACEMENT');
+        await tester.scrollUntilVisible(card, 150,
+            scrollable:
+                find.descendant(of: list, matching: find.byType(Scrollable)));
+        await tester.pumpAndSettle();
+        final label = find.text(status == 'PLANNED'
+            ? 'Confirm packed'
+            : 'Replacement cancelled. Contact Support for next steps.');
+        await tester.ensureVisible(label);
+        await tester.pumpAndSettle();
+        expect(label.hitTestable(), findsOneWidget);
+        expect(find.text('Cancel shipment'), findsNothing);
+        if (status == 'CANCELLED') {
+          expect(find.text('Confirm packed'), findsNothing);
+          expect(find.text('Confirm dispatch'), findsNothing);
+        }
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   test('invalid shipment quantity cannot exceed order line', () async {
     final service =
         repo(MockClient((req) async => ok(shipmentDto(), status: 201)));

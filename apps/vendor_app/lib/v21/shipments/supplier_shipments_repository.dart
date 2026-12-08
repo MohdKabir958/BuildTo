@@ -125,6 +125,7 @@ class SupplierShipment {
     this.failureCaseNumber,
     this.rejectionDisposition,
     this.replacementForShipmentId,
+    this.replacementShipmentId,
   });
   final String id, shipmentNumber, supplierOrderId, supplierId, warehouseId;
   final SupplierShipmentStatus status;
@@ -132,6 +133,7 @@ class SupplierShipment {
   final bool handoverVerified;
   final String? carrierName, trackingReference, failureCaseNumber;
   final String? rejectionDisposition, replacementForShipmentId;
+  final String? replacementShipmentId;
 
   bool get rejectionReviewRequired =>
       failureCaseNumber != null &&
@@ -218,6 +220,9 @@ class SupplierShipment {
       failureCaseNumber:
           review == null ? null : catalogString(review['caseNumber'], max: 60),
       rejectionDisposition: disposition,
+      replacementShipmentId: disposition == 'REPLACE'
+          ? catalogId(review!['replacementShipmentId'])
+          : null,
       replacementForShipmentId: row['replacementForShipmentId'] == null
           ? null
           : catalogId(row['replacementForShipmentId']),

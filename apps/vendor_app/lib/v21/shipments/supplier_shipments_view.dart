@@ -530,6 +530,33 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
     }
   }
 
+  String replacementNextStep(SupplierShipment original) {
+    final replacement = shipments
+        .where((s) =>
+            s.id == original.replacementShipmentId &&
+            s.replacementForShipmentId == original.id)
+        .firstOrNull;
+    return switch (replacement?.status) {
+      SupplierShipmentStatus.cancelled =>
+        'Replacement cancelled. Contact Support with this case reference for next steps.',
+      SupplierShipmentStatus.planned =>
+        'Replacement planned. Open the assigned shipment to confirm packing.',
+      SupplierShipmentStatus.packed =>
+        'Replacement packed. Open the assigned shipment to confirm dispatch.',
+      SupplierShipmentStatus.dispatched ||
+      SupplierShipmentStatus.outForDelivery =>
+        'Replacement on its way. Follow the current shipment status.',
+      SupplierShipmentStatus.delivered =>
+        'Replacement delivered. Check the recorded delivery details.',
+      SupplierShipmentStatus.partiallyDelivered ||
+      SupplierShipmentStatus.failed ||
+      SupplierShipmentStatus.returned =>
+        'Replacement needs further review. Check its shipment and contact Support.',
+      null =>
+        'Replacement status unavailable. Refresh shipments or contact Support with this case reference.',
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     if (loading) {
@@ -684,8 +711,9 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                       onPressed: () => unawaited(handover(shipment)),
                     ),
                   if (shipment.replacementForShipmentId != null)
-                    const Text(
-                        'Authorized replacement. Pack and dispatch the assigned stock; contact Support for custody changes.'),
+                    Text(shipment.status == SupplierShipmentStatus.cancelled
+                        ? 'Replacement cancelled. Contact Support for next steps.'
+                        : 'Authorized replacement. Follow the current shipment status and available actions.'),
                   if (shipment.failureCaseNumber != null) ...[
                     Text(
                         shipment.status == SupplierShipmentStatus.failed
@@ -697,8 +725,7 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                           'Accepted: ${line.deliveredQty} · Rejected: ${line.rejectedQty}'),
                     Text('Support case: ${shipment.failureCaseNumber}'),
                     Text(switch (shipment.rejectionDisposition) {
-                      'REPLACE' =>
-                        'Replacement authorized and allocated. Open the planned replacement shipment.',
+                      'REPLACE' => replacementNextStep(shipment),
                       'LEAVE_UNDELIVERED' =>
                         'Reviewed: rejected quantities remain undelivered. Contact Support for separate financial review.',
                       _ =>
