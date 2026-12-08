@@ -48,22 +48,20 @@ class _SupplierListingDetailsState extends State<SupplierListingDetails> {
   }
 
   Future<void> edit() async {
-    final changed = await showModalBottomSheet<CatalogListing>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (_) => FractionallySizedBox(
-        heightFactor: .92,
-        child: SupplierListingEditor(
-          repository: widget.repository,
-          supplierId: widget.supplierId,
-          masters: widget.masters,
-          original: widget.listing,
+    final changed = await Navigator.of(context).push<CatalogListing>(
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          body: SupplierListingEditor(
+            repository: widget.repository,
+            supplierId: widget.supplierId,
+            masters: widget.masters,
+            original: widget.listing,
+          ),
         ),
       ),
     );
-    if (mounted && changed != null) Navigator.pop(context, changed);
+    // Refresh the parent even when an uncertain edit was closed.
+    if (mounted) Navigator.pop(context, changed);
   }
 
   Future<void> prices() async {
@@ -170,48 +168,54 @@ class _SupplierListingDetailsState extends State<SupplierListingDetails> {
           ClipRRect(
             borderRadius: BorderRadius.circular(16),
             child: Image.network(
-              SupplierV21Config.origin.resolve(listing.imageUrl!).toString(),
+              widget.repository.client.origin.resolve(listing.imageUrl!).toString(),
               height: 200,
               width: double.infinity,
-              fit: BoxFit.cover,
+              fit: BoxFit.contain,
               errorBuilder: (_, __, ___) => const SizedBox.shrink(),
             ),
           ),
           const SizedBox(height: 16),
         ],
-        Container(
-          decoration: BoxDecoration(
-            color: BuildToPalette.navy,
-            borderRadius: BorderRadius.circular(20),
+        BuildToCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(listing.productName ?? listing.sku,
+                  style: Theme.of(context).textTheme.headlineSmall),
+              const SizedBox(height: 8),
+              Text('${catalogInr(listing.unitPrice)} / ${listing.unitCode}',
+                  style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 10),
+              BuildToStatusChip(label: listing.status.label, status: chip),
+              if (widget.canWrite && listing.status.canEdit) ...[
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  child: BuildToPrimaryButton(
+                    label: 'Edit product',
+                    icon: Icons.edit_outlined,
+                    onPressed: busy ? null : () => unawaited(edit()),
+                  ),
+                ),
+              ],
+              if (widget.canWrite && listing.status.canSubmit) ...[
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: busy ? null : () => unawaited(submit()),
+                    icon: const Icon(Icons.send_outlined),
+                    label: const Text('Submit for approval'),
+                  ),
+                ),
+              ],
+            ],
           ),
-          padding: const EdgeInsets.all(20),
-          child:
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              const Icon(Icons.inventory_2_rounded,
-                  color: BuildToPalette.orange, size: 26),
-              const SizedBox(width: 12),
-              Expanded(
-                  child: Text(listing.productName ?? listing.sku,
-                      style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 23,
-                          fontWeight: FontWeight.w800))),
-            ]),
-            const SizedBox(height: 14),
-            Text('${catalogInr(listing.unitPrice)} / ${listing.unitCode}',
-                style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 19,
-                    fontWeight: FontWeight.w700)),
-            const SizedBox(height: 11),
-            BuildToStatusChip(label: listing.status.label, status: chip),
-          ]),
         ),
         const SizedBox(height: 15),
         BuildToCard(
             child: Column(children: [
-          item('Version', listing.version.toString()),
           item('Pack size', listing.packSize),
           item('Minimum order', listing.minOrderQty),
           item('Quantity step', listing.stepQty),
@@ -219,22 +223,22 @@ class _SupplierListingDetailsState extends State<SupplierListingDetails> {
           if (listing.mrpPaise != null)
             item('MRP (₹)', '₹${catalogRupeesFromPaise(listing.mrpPaise!)}'),
           item('GST rate', '${catalogPercentFromBps(listing.taxRateBps)}%'),
-          item('Tax includes', listing.taxInclusive ? 'Yes' : 'No'),
+          item('GST included in price', listing.taxInclusive ? 'Yes' : 'No'),
           item(
-              'Current published',
+              'Visible to customers',
               listing.active && listing.status == CatalogListingStatus.approved
                   ? 'Yes'
                   : 'No'),
         ])),
         const SizedBox(height: 17),
         const BuildToSectionHeading(
-            title: 'Volume price tiers',
-            subtitle: 'Lower unit prices at increasing minimum quantities.'),
+            title: 'Bulk discounts',
+            subtitle: 'Offer a lower price when customers buy more.'),
         const SizedBox(height: 10),
         if (listing.tiers.isEmpty)
           const BuildToStatePanel(
-            title: 'No volume tiers configured',
-            message: 'Only the base unit price is set for this listing.',
+            title: 'No bulk discounts yet',
+            message: 'Customers pay your regular price.',
             icon: Icons.view_list_outlined,
           )
         else
@@ -267,27 +271,14 @@ class _SupplierListingDetailsState extends State<SupplierListingDetails> {
                                 repository: widget.repository,
                                 listing: listing))),
                 icon: const Icon(Icons.photo_library_outlined),
-                label: const Text('Manage photo submissions')),
+                label: const Text('Manage product photos')),
           const SizedBox(height: 10),
-          if (listing.status.canEdit)
-            BuildToPrimaryButton(
-                label: 'Change price',
-                icon: Icons.edit_outlined,
-                onPressed: busy ? null : () => unawaited(edit())),
           if (listing.status.canPrice) ...[
             const SizedBox(height: 10),
             OutlinedButton.icon(
               onPressed: busy ? null : () => unawaited(prices()),
               icon: const Icon(Icons.price_change_outlined),
-              label: const Text('Manage quantity pricing'),
-            ),
-          ],
-          if (listing.status.canSubmit) ...[
-            const SizedBox(height: 10),
-            FilledButton.icon(
-              onPressed: busy ? null : () => unawaited(submit()),
-              icon: const Icon(Icons.send_outlined),
-              label: const Text('Submit for approval'),
+              label: const Text('Edit bulk discounts'),
             ),
           ],
         ],
@@ -396,7 +387,7 @@ class _SupplierTierEditorState extends State<SupplierTierEditor> {
         children: [
           const BuildToSectionHeading(
               title: 'Quantity pricing',
-              subtitle: 'Offer precise volume discounts without rounding.'),
+              subtitle: 'Set a lower price for larger orders.'),
           const SizedBox(height: 14),
           BuildToCard(
               child: Column(
@@ -418,7 +409,7 @@ class _SupplierTierEditorState extends State<SupplierTierEditor> {
                     child: Column(children: [
                   Row(children: [
                     Expanded(
-                        child: Text('Tier ${index + 1}',
+                        child: Text('Discount ${index + 1}',
                             style: Theme.of(context).textTheme.titleMedium)),
                     IconButton(
                       tooltip: 'Remove tier ${index + 1}',
@@ -455,12 +446,12 @@ class _SupplierTierEditorState extends State<SupplierTierEditor> {
                 ? null
                 : () => setState(() => rows.add(_TierFields())),
             icon: const Icon(Icons.add_rounded),
-            label: const Text('Add quantity tier'),
+            label: const Text('Add bulk discount'),
           ),
           const SizedBox(height: 8),
           Text(
-              'Up to 12 tiers. Each minimum must be greater than the previous '
-              'quantity and at least the listing MOQ; prices cannot rise.',
+              'Up to 12 discounts. Each must start at a larger quantity and '
+              'cost no more than the previous price.',
               style: Theme.of(context).textTheme.bodySmall),
           if (error != null) ...[
             const SizedBox(height: 10),

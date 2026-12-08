@@ -28,7 +28,7 @@ const fallbackSellingUnits = [
   CatalogUnit('LITRE', 'Litre'),
 ];
 
-/// Supplier product form. A verified supplier publishes immediately.
+/// Supplier product form. The server controls publication and approval.
 /// Product and selling unit are chosen only when adding a product.
 class SupplierListingEditor extends StatefulWidget {
   const SupplierListingEditor({
@@ -48,6 +48,9 @@ class SupplierListingEditor extends StatefulWidget {
 
 class _SupplierListingEditorState extends State<SupplierListingEditor> {
   final form = GlobalKey<FormState>();
+  final scroll = ScrollController();
+  CatalogListingInput? confirmedInput;
+  bool closing = false;
   late final sku = TextEditingController(text: widget.original?.sku ?? '');
   late final pack = TextEditingController(
     text: widget.original?.packSize ?? '1',
@@ -107,7 +110,7 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
   bool busy = false, uncertain = false;
   // A single immutable key is retained for the entire create intent, including
   // uncertain timeouts; never replay with a fresh key.
-  late final String intent = _uuidIntent();
+  String intent = _uuidIntent();
 
   static String _uuidIntent() {
     // Unique per intent, from cryptographic random source; no network call.
@@ -157,6 +160,7 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
 
   @override
   void dispose() {
+    scroll.dispose();
     for (final c in [
       sku,
       productName,
@@ -206,6 +210,7 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
         child: TextFormField(
           key: ValueKey('catalog-field-$label'),
           controller: controller,
+          enabled: !busy && !uncertain,
           maxLines: maxLines,
           style: style,
           keyboardType:
@@ -520,6 +525,7 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
 
   Future<void> save() async {
     if (busy || uncertain) return;
+    FocusScope.of(context).unfocus();
     if (photoBytes != null && remainingSlots == 0) {
       setState(() => error =
           'The gallery is full. Remove the selected photo or refresh the gallery capacity.');
@@ -543,6 +549,8 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
     }
     CatalogListingInput input;
     try {
+      // Validate every field before uploading any photo.
+      _input().validate();
       if (photoBytes != null && uploadedImageUrl == null) {
         final contentType = _photoType(photoBytes!);
         if (contentType == null) {
@@ -585,6 +593,13 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
       });
       return;
     }
+    confirmedInput = input;
+    await _sendConfirmed();
+  }
+
+  Future<void> _sendConfirmed() async {
+    final input = confirmedInput;
+    if (input == null || busy || (uncertain && widget.original != null)) return;
     setState(() {
       busy = true;
       error = null;
@@ -606,15 +621,32 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
     } on SupplierV21Exception catch (e) {
       if (!mounted) return;
       setState(() {
-        uncertain = e.problem == SupplierV21Problem.network;
+        uncertain = const {
+          SupplierV21Problem.network,
+          SupplierV21Problem.server,
+          SupplierV21Problem.invalidResponse,
+          SupplierV21Problem.rateLimited,
+          SupplierV21Problem.conflict,
+          SupplierV21Problem.forbidden,
+          SupplierV21Problem.notFound,
+          SupplierV21Problem.authentication,
+          SupplierV21Problem.precondition,
+        }.contains(e.problem);
+        if (!uncertain) {
+          confirmedInput = null;
+          intent = _uuidIntent();
+        }
         error = switch (e.problem) {
           SupplierV21Problem.conflict =>
             'The listing changed. Close and refresh before editing again.',
           SupplierV21Problem.forbidden ||
           SupplierV21Problem.notFound =>
             'Your supplier access changed. Recheck permission before editing.',
-          SupplierV21Problem.network => 'The save outcome is uncertain. '
-              'Close and refresh before attempting again; never create a duplicate.',
+          SupplierV21Problem.network || SupplierV21Problem.server ||
+          SupplierV21Problem.invalidResponse || SupplierV21Problem.rateLimited =>
+            widget.original == null
+                ? 'We could not confirm the save. Retry the same product or close and check your products.'
+                : 'We could not confirm the save. Close and check your product before editing again.',
           _ => e.code == 'PAYLOAD_TOO_LARGE'
               ? _photoTooBig
               : e.code == 'UNSUPPORTED_IMAGE'
@@ -625,8 +657,10 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
     } catch (_) {
       if (mounted) {
         setState(
-          () =>
-              error = 'Unable to validate this listing. Check the form values.',
+          () {
+            uncertain = true;
+            error = 'We could not confirm the save. Check your products before making another change.';
+          },
         );
       }
     } finally {
@@ -634,27 +668,76 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
     }
   }
 
+  bool get canRetry => uncertain && widget.original == null &&
+      confirmedInput != null;
+
+  Future<void> _close() async {
+    if (busy || closing) return;
+    closing = true;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(uncertain ? 'Close and check products?' : 'Discard changes?'),
+        content: Text(uncertain
+            ? 'The last save may have succeeded. Check your products before adding or editing it again.'
+            : 'Any unsaved product details and selected photo will be lost.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog, false),
+              child: const Text('Keep editing')),
+          FilledButton(onPressed: () => Navigator.pop(dialog, true),
+              child: Text(uncertain ? 'Close' : 'Discard')),
+        ],
+      ),
+    );
+    closing = false;
+    if (mounted && confirmed == true) Navigator.pop(context);
+  }
+
   @override
-  Widget build(BuildContext context) => SafeArea(
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            12,
-            20,
-            MediaQuery.viewInsetsOf(context).bottom + 18,
-          ),
-          child: Form(
-            key: form,
-            child: ListView(
-              shrinkWrap: true,
+  Widget build(BuildContext context) => PopScope<CatalogListing>(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) unawaited(_close());
+        },
+        child: SafeArea(
+          child: BuildToPageWidth(
+            child: Column(
               children: [
-                BuildToSectionHeading(
-                  title: widget.original == null
-                      ? 'Add a product'
-                      : 'Update this product',
-                  subtitle:
-                      'Add a photo, product details and price. Splyzo will review changes before publication.',
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 4, 16, 4),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        tooltip: 'Close product form',
+                        onPressed: busy ? null : () => unawaited(_close()),
+                        icon: const Icon(Icons.arrow_back_rounded),
+                      ),
+                      Expanded(
+                        child: Text(
+                          widget.original == null ? 'Add a product' : 'Edit product',
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
+                const Divider(),
+                Expanded(
+                  child: ExcludeFocus(
+                    excluding: busy || uncertain,
+                    child: AbsorbPointer(
+                      absorbing: busy || uncertain,
+                      child: Form(
+                        key: form,
+                        child: SingleChildScrollView(
+                          controller: scroll,
+                          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                const Text('Add a clear photo, product details and your price.'),
+
                 const SizedBox(height: 12),
                 Text(
                   '1. Product photo',
@@ -668,19 +751,20 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                       photoBytes!,
                       height: 144,
                       width: double.infinity,
-                      fit: BoxFit.cover,
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, __, ___) => const Text('This photo cannot be displayed.'),
                     ),
                   )
                 else if (widget.original?.imageUrl != null)
                   ClipRRect(
                     borderRadius: BorderRadius.circular(16),
                     child: Image.network(
-                      SupplierV21Config.origin
+                      widget.repository.client.origin
                           .resolve(widget.original!.imageUrl!)
                           .toString(),
                       height: 144,
                       width: double.infinity,
-                      fit: BoxFit.cover,
+                      fit: BoxFit.contain,
                       errorBuilder: (_, __, ___) => const SizedBox(
                         height: 48,
                         child: Center(child: Icon(Icons.image_outlined)),
@@ -700,16 +784,16 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                 ),
                 if (targetProductId != null)
                   Text(capacityLoading
-                      ? 'Checking gallery capacity…'
+                      ? 'Checking photo space…'
                       : remainingSlots == null
-                          ? 'Gallery capacity will be checked when saving.'
-                          : '$remainingSlots of 12 gallery slots available (including pending reviews).'),
+                          ? 'Photo space will be checked when saving.'
+                          : '$remainingSlots of 12 photo spaces available, including photos in review.'),
                 if (targetProductId != null)
                   TextButton(
                     onPressed: busy || capacityLoading
                         ? null
                         : () => unawaited(refreshCapacity()),
-                    child: const Text('Refresh gallery capacity'),
+                    child: const Text('Check photo space'),
                   ),
                 if (photoBytes != null)
                   TextButton(
@@ -732,7 +816,7 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                   const SizedBox(height: 12),
                   if (selectedProduct == null)
                     _field(
-                      'What do you have in the warehouse?',
+                      'Product name',
                       productName,
                       type: TextInputType.text,
                       validator: (value) {
@@ -755,8 +839,8 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                   ),
                   if (categoryId != null) ...[
                     _selection(
-                        label: 'Existing catalog product (exact option)',
-                        placeholder: 'Search approved catalog',
+                        label: 'Find an existing product',
+                        placeholder: 'Search approved products',
                         value: selectedProduct?.exactLabel,
                         onTap: () => unawaited(_chooseProduct())),
                     if (newProductDetails) ...[
@@ -782,7 +866,7 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                     ],
                     if (selectedProduct == null && definitions == null)
                       const Text(
-                        'Product descriptions and specifications require the updated catalog server.',
+                        'Descriptions and specifications are not available on this server yet.',
                       ),
                     if (selectedProduct != null) ...[
                       if (selectedProduct!.description != null)
@@ -790,13 +874,13 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                       for (final entry
                           in selectedProduct!.specification.entries)
                         Text('${entry.key}: ${entry.value}'),
-                      _field('Supplier SKU', sku, type: TextInputType.text,
+                      _field('Your product code', sku, type: TextInputType.text,
                           validator: (value) {
                         try {
                           catalogSku(value ?? '');
                           return null;
                         } on FormatException {
-                          return 'Enter a valid SKU.';
+                          return 'Use letters, numbers, dots, dashes or underscores.';
                         }
                       }),
                       TextButton(
@@ -910,7 +994,8 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                 ),
                 ExpansionTile(
                   tilePadding: EdgeInsets.zero,
-                  title: const Text('More options'),
+                  maintainState: true,
+                  title: const Text('Order limits and printed price'),
                   subtitle: const Text(
                     'Pack size and order limits. Leave these as 1 for most products.',
                   ),
@@ -918,7 +1003,7 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                     _field('Units per pack', pack, validator: _quantity),
                     _field('Minimum order quantity', minimum,
                         validator: _quantity),
-                    _field('Order quantity increment', step,
+                    _field('Order quantity step', step,
                         validator: _quantity),
                     _field(
                       'Maximum order quantity',
@@ -944,22 +1029,47 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                     ),
                   ],
                 ),
-                if (error != null) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    error!,
-                    key: const Key('catalog-editor-error'),
-                    style: const TextStyle(color: BuildToPalette.danger),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
-                ],
-                const SizedBox(height: 16),
-                BuildToPrimaryButton(
-                  label: widget.original == null
-                      ? 'Submit for approval'
-                      : 'Save changes',
-                  icon: Icons.check_rounded,
-                  busy: busy,
-                  onPressed: busy || uncertain ? null : () => unawaited(save()),
+                ),
+                Material(
+                  color: BuildToPalette.white,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (error != null)
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxHeight: 88),
+                            child: SingleChildScrollView(
+                              child: Text(error!,
+                                  key: const Key('catalog-editor-error'),
+                                  style: const TextStyle(color: BuildToPalette.danger)),
+                            ),
+                          ),
+                        BuildToPrimaryButton(
+                          key: const Key('catalog-save-product'),
+                          label: uncertain
+                              ? (canRetry ? 'Retry same product' : 'Close and check')
+                              : widget.original == null
+                                  ? 'Submit for approval'
+                                  : 'Save changes',
+                          icon: Icons.check_rounded,
+                          busy: busy,
+                          onPressed: busy ? null : () => unawaited(
+                            uncertain
+                                ? (canRetry ? _sendConfirmed() : _close())
+                                : save(),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ],
             ),

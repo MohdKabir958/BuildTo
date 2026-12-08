@@ -138,7 +138,7 @@ void main() {
     await tester.tap(find.text('CEMENT-43'));
     await tester.pumpAndSettle();
     expect(find.text('Listing details'), findsOneWidget);
-    expect(find.text('Change price'), findsNothing);
+    expect(find.text('Edit product'), findsNothing);
     expect(find.text('Show to customers'), findsNothing);
     expect(tester.takeException(), isNull);
   });

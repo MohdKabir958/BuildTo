@@ -86,11 +86,15 @@ void main() {
         ),
       ),
     );
-    expect(find.text('PRODUCT PHOTO'), findsOneWidget);
+    expect(find.text('1. Product photo'), findsOneWidget);
+    expect(find.byKey(const Key('catalog-save-product')), findsOneWidget);
     expect(find.text('Select category'), findsOneWidget);
+    await tester.ensureVisible(find.textContaining('Select unit'));
     expect(find.textContaining('Select unit'), findsOneWidget);
+    expect(find.byKey(const Key('catalog-save-product')), findsOneWidget);
     expect(tester.takeException(), isNull);
 
+    await tester.ensureVisible(find.text('Select category'));
     await tester.tap(find.text('Select category'));
     await tester.pumpAndSettle();
     expect(find.text('Cement'), findsOneWidget);

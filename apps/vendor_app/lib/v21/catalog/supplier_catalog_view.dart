@@ -102,29 +102,27 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
 
   Future<void> create() async {
     if (!widget.canWrite || masters == null) return;
-    final result = await showModalBottomSheet<CatalogListing>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (_) => FractionallySizedBox(
-        heightFactor: .94,
-        child: SupplierListingEditor(
+    final result = await Navigator.of(context).push<CatalogListing>(
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          body: SupplierListingEditor(
             repository: widget.repository,
             supplierId: widget.supplierId,
-            masters: masters!),
+            masters: masters!,
+          ),
+        ),
       ),
     );
     if (mounted && result != null) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
         content: Text('Listing saved. Check its approval status.'),
       ));
-      await refresh();
     }
+    if (mounted) await refresh();
   }
 
   Future<void> details(CatalogListing listing) async {
-    final result = await showModalBottomSheet<CatalogListing>(
+    await showModalBottomSheet<CatalogListing>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -139,7 +137,7 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
             canWrite: widget.canWrite),
       ),
     );
-    if (mounted && result != null) await refresh();
+    if (mounted) await refresh();
   }
 
   BuildToStatus stateChip(CatalogListingStatus state) => switch (state) {
@@ -202,9 +200,9 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                  Text('Material catalog',
+                  Text('Your products',
                       style: Theme.of(context).textTheme.headlineMedium),
-                  Text('Your products and the prices customers pay.',
+                  Text('Manage products, prices and approval.',
                       style: Theme.of(context).textTheme.bodyMedium),
                 ])),
             IconButton(
@@ -291,12 +289,12 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
                         : ClipRRect(
                             borderRadius: BorderRadius.circular(12),
                             child: Image.network(
-                              SupplierV21Config.origin
+                              widget.repository.client.origin
                                   .resolve(listing.imageUrl!)
                                   .toString(),
                               width: 52,
                               height: 52,
-                              fit: BoxFit.cover,
+                              fit: BoxFit.contain,
                               errorBuilder: (_, __, ___) => const Icon(
                                   Icons.image_not_supported_outlined),
                             ),
