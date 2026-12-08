@@ -60,6 +60,51 @@ SupplierCatalogRepository repository(http.Client client) =>
         httpClient: client));
 
 void main() {
+  test('category definitions validate supplier proposed values', () {
+    final configured = CatalogCategory.fromJson({
+      'id': category,
+      'name': 'Cement',
+      'attributeDefinitions': [
+        {
+          'key': 'grade',
+          'label': 'Grade',
+          'valueType': 'CHOICE',
+          'required': true,
+          'choices': ['43', '53'],
+        },
+      ],
+    });
+    final grade = configured.attributeDefinitions!.single;
+    expect(grade.parse('53'), '53');
+    expect(() => grade.parse('99'), throwsFormatException);
+    expect(() => grade.parse(''), throwsFormatException);
+    expect(
+      CatalogCategory.fromJson({'id': category, 'name': 'Legacy'})
+          .attributeDefinitions,
+      isNull,
+    );
+    const proposal = CatalogListingInput(
+      productId: '',
+      sku: '',
+      productName: 'New cement',
+      categoryId: category,
+      description: 'Sample description',
+      specification: {'grade': '53'},
+      unitCode: 'BAG',
+      packSize: '1',
+      minOrderQty: '1',
+      stepQty: '1',
+      maxOrderQty: null,
+      unitPrice: '300',
+      mrpPaise: null,
+      taxRateBps: 1800,
+      taxInclusive: true,
+    );
+    expect(proposal.toJson()['description'], 'Sample description');
+    expect(proposal.toJson()['specification'], {'grade': '53'});
+    expect(input.toJson().containsKey('specification'), isFalse);
+  });
+
   test('money and quantity remain exact decimal strings', () {
     expect(
         catalogScaled('315.2500', whole: 14, scale: 4), BigInt.from(3152500));
