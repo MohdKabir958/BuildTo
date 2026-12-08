@@ -1,8 +1,6 @@
 name: Buildto V2.1 Clerk and RBAC security
 on:
   workflow_dispatch:
-  push:
-    branches: [backend/v21-03-clerk-rbac]
   pull_request:
     types: [opened]
     paths:

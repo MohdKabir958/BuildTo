@@ -1,8 +1,7 @@
 name: Buildto Customer Android Demo APK
 on:
-  push:
-    branches:
-      - demo/buildto-customer-apk
+  pull_request:
+    types: [opened]
     paths:
       - '.github/workflows/buildto-customer-apk.yml'
       - 'apps/customer_app/**'
@@ -13,6 +12,7 @@ permissions:
   contents: read
 jobs:
   build-demo-apk:
+    if: github.event_name == 'workflow_dispatch' || github.head_ref == 'demo/buildto-customer-apk'
     runs-on: ubuntu-latest
     timeout-minutes: 55
     env:

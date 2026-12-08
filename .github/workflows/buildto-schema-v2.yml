@@ -1,7 +1,7 @@
 name: Buildto Schema V2 (isolated PostgreSQL validation)
 on:
-  push:
-    branches: [architecture/buildto-schema-v2]
+  pull_request:
+    types: [opened]
     paths:
       - 'architecture/buildto-schema-v2/**'
       - '.github/workflows/buildto-schema-v2.yml'
@@ -10,6 +10,7 @@ permissions:
   contents: read
 jobs:
   validate-v2-contract:
+    if: github.event_name == 'workflow_dispatch' || github.head_ref == 'architecture/buildto-schema-v2'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     services:

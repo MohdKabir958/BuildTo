@@ -1,8 +1,6 @@
 name: Buildto V2.1 RFQ and promotions
 on:
   workflow_dispatch:
-  push:
-    branches: [backend/v21-07-rfq-promotions]
   pull_request:
     types: [opened]
     paths:

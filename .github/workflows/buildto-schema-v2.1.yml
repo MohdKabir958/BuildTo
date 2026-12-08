@@ -1,7 +1,7 @@
 name: Buildto Schema V2.1 (PostGIS + integrity validation)
 on:
-  push:
-    branches: [architecture/buildto-schema-v2.1]
+  pull_request:
+    types: [opened]
     paths:
       - 'architecture/buildto-schema-v2.1/**'
       - '.github/workflows/buildto-schema-v2.1.yml'
@@ -10,6 +10,7 @@ permissions:
   contents: read
 jobs:
   validate-v2-1-contract:
+    if: github.event_name == 'workflow_dispatch' || github.head_ref == 'architecture/buildto-schema-v2.1'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     services:

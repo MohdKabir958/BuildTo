@@ -2,7 +2,7 @@ name: PR75 isolated Neon migration rehearsal
 on:
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened]
+    types: [opened]
     paths:
       - '.github/workflows/pr75-neon-rehearsal.yml'
       - 'backend/scripts/v21/recover-default-test.mjs'

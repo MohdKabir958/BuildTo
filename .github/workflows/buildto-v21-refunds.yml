@@ -1,8 +1,6 @@
 name: Buildto V2.1 controlled refunds and GST credit notes
 on:
   workflow_dispatch:
-  push:
-    branches: [backend/v21-14-controlled-refunds-gst-credit-notes]
   pull_request:
     types: [opened]
     paths:

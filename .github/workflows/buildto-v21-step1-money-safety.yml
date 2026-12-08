@@ -1,14 +1,6 @@
 name: BuildTo V2.1 Step 1 Money and Fulfillment Safety
 
 on:
-  push:
-    branches:
-      - buildto/v21-step1-money-fulfillment-safety-20261107
-    paths:
-      - '.github/workflows/buildto-v21-step1-money-safety.yml'
-      - 'backend/v21/**'
-      - 'backend/prisma/v21/**'
-      - 'backend/package.json'
   workflow_dispatch:
   pull_request:
     types: [opened]

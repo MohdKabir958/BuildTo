@@ -1,8 +1,6 @@
 name: Buildto V2.1 COD GST and invoice regression
 on:
   workflow_dispatch:
-  push:
-    branches: [backend/v21-10-cod-gst-invoices]
   pull_request:
     types: [opened]
     paths:

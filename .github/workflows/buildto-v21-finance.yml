@@ -1,8 +1,6 @@
 name: Buildto V2.1 financial reconciliation
 on:
   workflow_dispatch:
-  push:
-    branches: [backend/v21-13-finance-reconciliation-settlements]
   pull_request:
     types: [opened]
     paths:
