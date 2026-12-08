@@ -148,10 +148,9 @@ void main() {
       fixture.requests.any((r) => r.url.path == '/api/v2/catalog/products'),
       isFalse,
     );
-    expect(find.text('Choose a category or search materials.'), findsOneWidget);
+    expect(find.byKey(const Key('customer-category-directory')), findsOneWidget);
     final category = find.byKey(ValueKey('category-rail-${id(3)}'));
-    expect(category, findsOneWidget);
-    await tester.tap(category);
+    await tester.tap(find.byKey(ValueKey('category-directory-${id(3)}')));
     await tester.pumpAndSettle();
     expect(
       fixture.requests.any(
@@ -196,8 +195,8 @@ void main() {
     );
     await tester.tap(find.byTooltip('Clear search'));
     await tester.pumpAndSettle();
-    expect(find.text('Choose a category or search materials.'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('category-rail-all')));
+    expect(find.byKey(const Key('customer-category-directory')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('category-directory-all')));
     await tester.pumpAndSettle();
     expect(
       fixture.requests.any(
@@ -250,8 +249,7 @@ void main() {
       const CustomerCategoryBrowser(),
       size: const Size(320, 680),
     );
-    final key = ValueKey('category-rail-${id(5)}');
-    await tester.tap(find.byKey(key));
+    await tester.tap(find.byKey(ValueKey('category-directory-${id(5)}')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'steel');
     await tester.testTextInput.receiveAction(TextInputAction.search);
@@ -278,13 +276,13 @@ void main() {
       const CustomerCategoryBrowser(),
       size: const Size(320, 680),
     );
+    await tester.tap(find.byKey(const ValueKey('category-directory-all')));
+    await tester.pumpAndSettle();
     final rail = find.byKey(const Key('customer-category-rail'));
     expect(
       find.descendant(of: rail, matching: find.byType(CategoryThumbnail)),
       findsWidgets,
     );
-    await tester.tap(find.byKey(const ValueKey('category-rail-all')));
-    await tester.pumpAndSettle();
     final cards = find.descendant(
       of: find.byKey(const Key('customer-category-products')),
       matching: find.byType(ProductCard),
@@ -294,6 +292,30 @@ void main() {
     final second = tester.getTopLeft(cards.at(1));
     expect(second.dy, first.dy);
     expect(second.dx, greaterThan(first.dx));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('directory groups children under actual admin categories',
+      (tester) async {
+    final fixture = CustomerFixture();
+    fixture.categories = [
+      {'id': id(30), 'name': 'Building materials'},
+      {'id': id(3), 'name': 'Cement', 'parentId': id(30)},
+      {'id': id(5), 'name': 'Steel', 'parentId': id(30)},
+      {'id': id(31), 'name': 'Finishes'},
+      {'id': id(13), 'name': 'Paint', 'parentId': id(31)},
+    ];
+    addTearDown(fixture.dispose);
+    await pumpCustomer(tester, fixture, const CustomerCategoryBrowser());
+    expect(find.text('Building materials'), findsOneWidget);
+    expect(find.text('Finishes'), findsOneWidget);
+    await tester.tap(find.byKey(ValueKey('category-directory-${id(3)}')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(ValueKey('category-rail-${id(5)}')), findsOneWidget);
+    expect(find.byKey(ValueKey('category-rail-${id(13)}')), findsNothing);
+    await tester.tap(find.byKey(const Key('category-directory-back')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('customer-category-directory')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

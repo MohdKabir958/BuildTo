@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'customer_api.dart';
 import 'customer_design.dart';
@@ -524,6 +526,125 @@ class _SupplierMaterialThumbnailState extends State<SupplierMaterialThumbnail> {
   }
 }
 
+// The directory is built entirely from the published category tree. Flat
+// legacy catalogs remain browsable without inventing parent categories.
+class CategoryDirectory extends StatelessWidget {
+  const CategoryDirectory({
+    super.key,
+    required this.categories,
+    required this.onSelect,
+    required this.onAll,
+  });
+  final List<Data> categories;
+  final ValueChanged<String> onSelect;
+  final VoidCallback onAll;
+
+  @override
+  Widget build(BuildContext context) {
+    final ids = categories.map((c) => field(c, 'id')).toSet();
+    final roots = categories
+        .where((c) => !ids.contains(c['parentId']))
+        .toList();
+    final groups = <(String, List<Data>)>[];
+    final flat = <Data>[];
+    List<Data> descendants(Data root, Set<String> seen) {
+      final result = <Data>[];
+      for (final child in categories.where(
+        (c) => c['parentId'] == root['id'],
+      )) {
+        if (!seen.add(field(child, 'id'))) continue;
+        result.add(child);
+        result.addAll(descendants(child, seen));
+      }
+      return result;
+    }
+
+    for (final root in roots) {
+      final children = descendants(root, {field(root, 'id')});
+      if (children.isEmpty) {
+        flat.add(root);
+      } else {
+        groups.add((field(root, 'name'), children));
+      }
+    }
+    if (flat.isNotEmpty) groups.add(('Shop by category', flat));
+    return ListView(
+      key: const Key('customer-category-directory'),
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 20),
+      children: [
+        OutlinedButton(
+          key: const Key('category-directory-all'),
+          onPressed: onAll,
+          child: const Text('Browse all materials'),
+        ),
+        if (groups.isEmpty)
+          const EmptyState(
+            'No categories available yet.',
+            'Published categories will appear here.',
+          ),
+        for (final group in groups) ...[
+          Section(group.$1),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
+              final columns = (constraints.maxWidth / (74 * scale))
+                  .floor()
+                  .clamp(1, 4);
+              const gap = 8.0;
+              final width =
+                  (constraints.maxWidth - (columns - 1) * gap) / columns;
+              return Wrap(
+                spacing: gap,
+                runSpacing: 14,
+                children: [
+                  for (final category in group.$2)
+                    SizedBox(
+                      width: width,
+                      child: Material(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(12),
+                        child: InkWell(
+                          key: ValueKey(
+                              'category-directory-${category['id']}'),
+                          onTap: () => onSelect(field(category, 'id')),
+                          borderRadius: BorderRadius.circular(12),
+                          child: Column(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(4),
+                                decoration: BoxDecoration(
+                                  border: Border.all(color: line),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: CategoryThumbnail(
+                                  category,
+                                  size: width - 8,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                field(category, 'name'),
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+        ],
+      ],
+    );
+  }
+}
+
 class CustomerCategoryBrowser extends StatefulWidget {
   const CustomerCategoryBrowser({super.key});
 
@@ -635,6 +756,35 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                 if (seen.add(field(c, 'id'))) ordered.add(c);
               }
 
+              if (active == null && !allMaterialsSelected && search.isEmpty) {
+                return CategoryDirectory(
+                  categories: ordered,
+                  onSelect: (id) => setState(() {
+                    category = id;
+                    allMaterialsSelected = false;
+                  }),
+                  onAll: () => setState(() => allMaterialsSelected = true),
+                );
+              }
+              final byId = {for (final c in ordered) field(c, 'id'): c};
+              String rootOf(String id) {
+                final visited = <String>{};
+                var current = id;
+                while (visited.add(current)) {
+                  final parent = byId[current]?['parentId']?.toString();
+                  if (parent == null || !byId.containsKey(parent)) break;
+                  current = parent;
+                }
+                return current;
+              }
+
+              final root = active == null ? null : rootOf(active);
+              final grouped = root != null &&
+                  ordered.any((c) => c['parentId'] == root);
+              final rail = grouped
+                  ? ordered.where((c) => rootOf(field(c, 'id')) == root)
+                  : ordered;
+
               Widget categoryTile(String? id, Data data) {
                 final name = field(data, 'name', 'All materials');
                 final selected =
@@ -685,26 +835,23 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                     child: ListView(
                       key: const Key('customer-category-rail'),
                       children: [
+                        TextButton(
+                          key: const Key('category-directory-back'),
+                          onPressed: () => setState(() {
+                            category = null;
+                            allMaterialsSelected = false;
+                            search = '';
+                            query.clear();
+                          }),
+                          child: const Text('‹ Categories'),
+                        ),
                         categoryTile(null, const <String, dynamic>{}),
-                        for (final c in ordered)
+                        for (final c in rail)
                           categoryTile(field(c, 'id'), c),
                       ],
                     ),
                   ),
                   const VerticalDivider(width: 1),
-                  if (active == null && !allMaterialsSelected && search.isEmpty)
-                    const Expanded(
-                      child: Center(
-                        child: Padding(
-                          padding: EdgeInsets.all(12),
-                          child: Text(
-                            'Choose a category or search materials.',
-                            textAlign: TextAlign.center,
-                          ),
-                        ),
-                      ),
-                    )
-                  else
                     Expanded(
                       child: RemotePage<Data>(
                         key: ValueKey('${scope.epoch}|$active|$search'),
@@ -1604,9 +1751,33 @@ class ProductGallery extends StatefulWidget {
 class _ProductGalleryState extends State<ProductGallery> {
   final controller = PageController();
   int index = 0;
+  Timer? rotation;
+
+  @override
+  void initState() {
+    super.initState();
+    rotation = Timer.periodic(const Duration(seconds: 4), (_) {
+      if (!mounted || !controller.hasClients) return;
+      if (ModalRoute.of(context)?.isCurrent == false ||
+          !TickerMode.of(context) ||
+          MediaQuery.disableAnimationsOf(context)) {
+        return;
+      }
+      final count = rows(widget.product['images'])
+          .where((image) => field(image, 'id').isNotEmpty)
+          .length;
+      if (count < 2 || controller.position.isScrollingNotifier.value) return;
+      controller.animateToPage(
+        (index + 1) % count,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeInOut,
+      );
+    });
+  }
 
   @override
   void dispose() {
+    rotation?.cancel();
     controller.dispose();
     super.dispose();
   }
@@ -1690,6 +1861,8 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
   bool optionsFailed = false, offersFailed = false;
   bool optionsLoading = false, offersLoading = false, started = false;
   String? optionCursor, offerCursor, selectedOffer;
+  int informationTab = 0;
+  bool fullDescription = false;
 
   @override
   void didChangeDependencies() {
@@ -1815,8 +1988,30 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
         ),
         Text(
           field(product, 'name'),
-          style: Theme.of(context).textTheme.headlineSmall,
+          style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                fontWeight: FontWeight.w800,
+                color: ink,
+              ),
         ),
+        const SizedBox(height: 10),
+        if (chosen.isNotEmpty)
+          Text(
+            '${price(chosen.single['unitPrice'])} / ${field(chosen.single, 'unitCode').toLowerCase()}',
+            style: const TextStyle(
+              fontSize: 26,
+              fontWeight: FontWeight.w800,
+              color: ink,
+            ),
+          )
+        else if (product['fromPrice'] != null)
+          Text(
+            'From ${price(product['fromPrice'])} / ${field(product, 'fromUnit').toLowerCase()}',
+            style: const TextStyle(
+              fontSize: 24,
+              fontWeight: FontWeight.w800,
+              color: ink,
+            ),
+          ),
         if (product['netWeightKg'] != null)
           Text('Weight: ${product['netWeightKg']} kg'),
         if (optionsLoading) const LinearProgressIndicator(),
@@ -1845,12 +2040,48 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
           if (optionCursor != null)
             ActionButton('More sizes or types', moreOptions, tonal: true),
         ],
-        if (field(product, 'description').isNotEmpty) ...[
-          const Section('About this material'),
-          Text(field(product, 'description')),
+        const SizedBox(height: 16),
+        DefaultTabController(
+          length: 3,
+          child: TabBar(
+            isScrollable: true,
+            tabAlignment: TabAlignment.start,
+            onTap: (value) => setState(() => informationTab = value),
+            tabs: const [
+              Tab(text: 'Description'),
+              Tab(text: 'Specifications'),
+              Tab(text: 'Return & exchange policy'),
+            ],
+          ),
+        ),
+        if (informationTab == 0) ...[
+          const Section('About this product'),
+          Panel(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  field(product, 'description',
+                      'No description has been published yet.'),
+                  maxLines: fullDescription ? null : 5,
+                  overflow: fullDescription ? null : TextOverflow.ellipsis,
+                ),
+                if (field(product, 'description').isNotEmpty)
+                  TextButton(
+                    onPressed: () => setState(
+                      () => fullDescription = !fullDescription,
+                    ),
+                    child: Text(fullDescription ? 'Show less' : 'Read more'),
+                  ),
+              ],
+            ),
+          ),
         ],
-        if (spec.isNotEmpty) ...[
+        if (informationTab == 1) ...[
           const Section('Specifications'),
+          if (spec.isEmpty)
+            const Text('No specifications have been published yet.')
+          else
           Panel(
             child: Column(
               children: [
@@ -1884,6 +2115,17 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
                   ),
               ],
             ),
+          ),
+        ],
+        if (informationTab == 2) ...[
+          const Section('Return & exchange policy'),
+          Panel(
+            child: chosen.isEmpty
+                ? const Text('Choose a supplier offer to view its return terms.')
+                : OfferReturnTerms(
+                    field(chosen.single, 'id'),
+                    key: ValueKey(selectedOffer),
+                  ),
           ),
         ],
         const Section('Choose a supplier offer'),
@@ -2452,7 +2694,7 @@ class _SimilarMaterialsState extends State<SimilarMaterials> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Section('Similar materials'),
+              const Section('Similar products'),
               const Text(
                   'Prices and delivery are checked for your address when you choose an offer.'),
               ProductGrid(
