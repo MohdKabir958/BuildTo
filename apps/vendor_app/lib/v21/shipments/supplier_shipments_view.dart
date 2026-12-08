@@ -399,9 +399,10 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                     onChanged: busy || uncertain
                         ? null
                         : (value) {
-                            if (value != null)
+                            if (value != null) {
                               change(() =>
                                   rejectionReasons[item.orderItemId] = value);
+                            }
                           },
                   ),
                 ],

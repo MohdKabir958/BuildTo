@@ -572,8 +572,9 @@ class RfqDetailPage extends StatelessWidget {
                           ActionButton('Ask supplier to update quote',
                               () async {
                             if (!await confirm(c, 'Request a stocked revision?',
-                                'The supplier must link approved stocked offers. This does not accept the quotation or create an order.'))
+                                'The supplier must link approved stocked offers. This does not accept the quotation or create an order.')) {
                               return;
+                            }
                             await api.call('/api/v2/rfqs/$id/open',
                                 method: 'POST', body: {'quoteId': q['id']});
                             reload();
