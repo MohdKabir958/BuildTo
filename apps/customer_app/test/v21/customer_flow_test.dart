@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:customer_app/v21/customer_api.dart' show Data;
 import 'package:customer_app/v21/customer_app.dart';
 import 'package:customer_app/v21/customer_catalog.dart';
 import 'package:customer_app/v21/customer_checkout.dart';
@@ -137,22 +138,188 @@ void main() {
           'maxOrderQty': '1000',
           'taxInclusive': true,
         })));
-    await t.tap(find.text('Add to cart'));
-    await t.pump();
-    await t.pump(const Duration(milliseconds: 400));
-    expect(find.text('Update cart quantity?'), findsOneWidget);
-    await t.tap(find.text('Cancel'));
+    int cartWrites() => f.requests
+        .where((r) => r.url.path.startsWith('/api/v2/cart/lines/'))
+        .length;
+
+    Future<void> openQuantity() async {
+      await t.tap(find.text('Add to cart'));
+      await t.pump();
+      // The action stays busy while the modal awaits a result. Settle only
+      // the route transition, not the intentionally indeterminate spinner.
+      await t.pump(const Duration(milliseconds: 400));
+      expect(find.byType(QuantitySheet), findsOneWidget);
+      expect(
+        t.widget<TextFormField>(find.byType(TextFormField)).controller!.text,
+        '25',
+      );
+    }
+
+    expect(cartWrites(), 1);
+    await openQuantity();
+    await t.binding.handlePopRoute();
     await t.pumpAndSettle();
+    expect(find.byType(QuantitySheet), findsNothing);
+    expect(find.text('Add to cart').hitTestable(), findsOneWidget);
     expect(f.cartItems.single['quantity'], '25');
     expect(f.version, 4);
-    await t.tap(find.text('Add to cart'));
+    expect(cartWrites(), 1);
+    await openQuantity();
+    await t.enterText(find.byType(TextFormField), '17');
     await t.pump();
-    await t.pump(const Duration(milliseconds: 400));
-    await t.tap(find.text('Update quantity'));
+    await t.ensureVisible(find.text('Save quantity'));
+    await t.tap(find.text('Save quantity'));
+    await t.pump();
+    expect(find.byType(QuantitySheet), findsOneWidget);
+    expect(find.text('Start at 10 and add 5 bag at a time.'), findsOneWidget);
+    expect(f.cartItems.single['quantity'], '25');
+    expect(f.version, 4);
+    expect(cartWrites(), 1);
+    await t.enterText(find.byType(TextFormField), '30');
+    await t.pump();
+    expect(f.cartItems.single['quantity'], '25');
+    expect(cartWrites(), 1);
+    await t.ensureVisible(find.text('Save quantity'));
+    await t.tap(find.text('Save quantity'));
     await t.pumpAndSettle();
-    expect(f.cartItems.single['quantity'], '10');
+    expect(find.byType(QuantitySheet), findsNothing);
+    expect(f.cartItems.single['quantity'], '30');
     expect(f.version, 5);
+    expect(cartWrites(), 2);
+    expect(find.text('Review checkout'), findsOneWidget);
+    expect(t.takeException(), isNull);
   });
+
+  testWidgets('failed handover exposes the existing shipment support case', (
+    t,
+  ) async {
+    final f = CustomerFixture();
+    addTearDown(f.dispose);
+    f.shipments = [
+      {
+        'id': id(91),
+        'shipmentNumber': 'SH-REJECTED',
+        'status': 'FAILED',
+        'deliveredAt': null,
+        'failureReview': {
+          'caseId': id(92),
+          'caseNumber': 'SUP-SH-91',
+          'disposition': 'LEAVE_UNDELIVERED',
+        },
+        'items': [
+          {'deliveredQty': '0', 'rejectedQty': '10'}
+        ],
+        'events': <Data>[],
+      }
+    ];
+    f.shipmentSupportCase = {
+      'id': id(92),
+      'subject': 'All materials rejected: SH-REJECTED',
+      'status': 'IN_PROGRESS',
+      'messages': <Data>[],
+    };
+    await page(t, f, ShipmentsPage(id(90)));
+    expect(find.text('All materials rejected. No delivery recorded.'),
+        findsOneWidget);
+    expect(find.text('Accepted: 0 · Rejected: 10'), findsOneWidget);
+    expect(find.text('Support case: SUP-SH-91'), findsOneWidget);
+    expect(
+        find.text(
+            'Reviewed: rejected quantities remain undelivered. Contact Support for separate financial review.'),
+        findsOneWidget);
+    expect(find.text('Get delivery confirmation code'), findsNothing);
+    final action = find.text('Open shipment support case');
+    await t.ensureVisible(action);
+    await t.tap(action);
+    await t.pumpAndSettle();
+    expect(find.text('All materials rejected: SH-REJECTED'), findsOneWidget);
+    expect(
+      f.requests.any((r) => r.url.path == '/api/v2/support/cases/${id(92)}'),
+      isTrue,
+    );
+    expect(t.takeException(), isNull);
+  });
+
+  for (final scenario in [
+    'CANCELLED',
+    'PLANNED',
+    'OUT_FOR_DELIVERY',
+    'DELIVERED',
+    'FAILED',
+    'MISSING',
+    'MISMATCHED',
+    'UNKNOWN',
+  ]) {
+    testWidgets('replacement tracking reflects $scenario', (t) async {
+      final f = CustomerFixture();
+      addTearDown(f.dispose);
+      f.shipments = [
+        {
+          'id': id(91),
+          'shipmentNumber': 'SH-REJECTED',
+          'status': 'FAILED',
+          'failureReview': {
+            'caseId': id(92),
+            'caseNumber': 'SUP-SH-91',
+            'disposition': 'REPLACE',
+            'replacementShipmentId': id(93),
+            'note': 'Private staff note',
+            'custody': 'Private custody note',
+          },
+          'items': [
+            {'deliveredQty': '0', 'rejectedQty': '10'}
+          ],
+          'events': <Data>[],
+        },
+        if (scenario != 'MISSING')
+          {
+            'id': id(93),
+            'shipmentNumber': 'SH-REPLACEMENT',
+            'status': scenario == 'MISMATCHED' ? 'PLANNED' : scenario,
+            'replacementForShipmentId':
+                scenario == 'MISMATCHED' ? id(94) : id(91),
+            'events': <Data>[],
+          },
+      ];
+      await page(t, f, ShipmentsPage(id(90)));
+      final message = find.text(switch (scenario) {
+        'CANCELLED' =>
+          'Replacement cancelled. Contact Support with your case reference for next steps.',
+        'PLANNED' =>
+          'Replacement is being prepared. Check shipment tracking for updates.',
+        'OUT_FOR_DELIVERY' =>
+          'Replacement is on its way. Track the linked shipment here.',
+        'DELIVERED' =>
+          'Replacement delivered. Check the recorded delivery details.',
+        'FAILED' =>
+          'Replacement needs further review. Check the shipment and contact Support.',
+        _ =>
+          'Replacement status unavailable. Refresh shipment tracking or contact Support.',
+      });
+      await t.ensureVisible(message);
+      await t.pumpAndSettle();
+      expect(message.hitTestable(), findsOneWidget);
+      expect(find.text('Support case: SUP-SH-91'), findsOneWidget);
+      expect(find.text('Accepted: 0 · Rejected: 10'), findsOneWidget);
+      expect(find.textContaining('Private staff note'), findsNothing);
+      expect(find.textContaining('Private custody note'), findsNothing);
+      expect(find.text('Open shipment support case'), findsOneWidget);
+      if (scenario != 'MISSING') {
+        final card = find.text('SH-REPLACEMENT');
+        await t.scrollUntilVisible(card, 150);
+        await t.pumpAndSettle();
+      }
+      final otp = find.text('Get delivery confirmation code');
+      if (scenario == 'OUT_FOR_DELIVERY') {
+        await t.ensureVisible(otp);
+        await t.pumpAndSettle();
+        expect(otp.hitTestable(), findsOneWidget);
+      } else {
+        expect(otp, findsNothing);
+      }
+      expect(t.takeException(), isNull);
+    });
+  }
 
   testWidgets(
     'cart steppers persist quantity and use the returned cart version',
@@ -313,6 +480,48 @@ void main() {
       expect(t.takeException(), isNull);
     },
   );
+  testWidgets('review picker excludes reviewed and undelivered suppliers',
+      (t) async {
+    final f = CustomerFixture();
+    addTearDown(f.dispose);
+    f.order['suppliers'] = [
+      {
+        'id': id(10),
+        'supplierName': 'Reviewed shop',
+        'status': 'DELIVERED',
+        'reviewStatus': 'PENDING',
+      },
+      {
+        'id': id(14),
+        'supplierName': 'Eligible shop',
+        'status': 'DELIVERED',
+        'reviewStatus': null,
+      },
+      {
+        'id': id(15),
+        'supplierName': 'Undelivered shop',
+        'status': 'PENDING',
+        'reviewStatus': null,
+      },
+    ];
+    await page(t, f, ReviewPage(orderId: id(9), suppliers: const []));
+    expect(find.text('Reviewed shop'), findsOneWidget);
+    expect(find.text('Review submitted · PENDING'), findsOneWidget);
+    expect(find.text('Undelivered shop'), findsNothing);
+    final picker = t.widget<DropdownButton<String>>(
+      find.byType(DropdownButton<String>),
+    );
+    expect(picker.items!.map((item) => item.value).toList(), [id(14)]);
+    expect(find.text('Submit review'), findsOneWidget);
+    (f.order['suppliers'] as List)[1]['reviewStatus'] = 'PUBLISHED';
+    await t.tap(find.byTooltip('Refresh'));
+    await t.pumpAndSettle();
+    expect(find.text('Review submitted · PUBLISHED'), findsOneWidget);
+    expect(find.text('No new reviews available'), findsOneWidget);
+    expect(find.text('Submit review'), findsNothing);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('support sends the actual backend message field', (t) async {
     final f = CustomerFixture();
     addTearDown(f.dispose);

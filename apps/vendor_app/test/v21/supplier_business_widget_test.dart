@@ -18,6 +18,10 @@ const supplier = '123e4567-e89b-42d3-a456-426614174000';
 void main() {
   testWidgets('viewer cannot call restricted RFQs when switching business tabs',
       (tester) async {
+    tester.view.physicalSize = const Size(320, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final paths = <String>[];
     final api = SupplierV21Api(
       origin: Uri.parse('https://buildto-v21-staging.onrender.com'),
@@ -41,7 +45,15 @@ void main() {
       ),
     )));
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('supplier-more-menu')), findsOneWidget);
+    expect(find.text('Delivery coverage'), findsNothing);
+    expect(paths, isEmpty);
+    await tester.tap(find.text('Delivery areas'));
+    await tester.pumpAndSettle();
     expect(find.text('Delivery coverage'), findsOneWidget);
+    expect(find.text('RFQs & quotes'), findsNothing);
+    await tester.tap(find.byKey(const Key('supplier-more-back')));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('RFQs & quotes'));
     await tester.pumpAndSettle();
     expect(find.text('RFQ access restricted'), findsOneWidget);

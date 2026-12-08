@@ -9,7 +9,8 @@ export function registerOfferAvailability(app:Express,db:PrismaClient,auth:Reque
    if(typeof id!=='string')throw new ApiError(401,'INVALID_SESSION','Sign in required.');
    if(typeof req.query.addressId!=='string'||typeof req.query.quantity!=='string')
     throw new ApiError(400,'INVALID_QUERY','Address and exact quantity are required.');
-   res.json({data:await offerAvailability(db,id,req.params.listingId,req.query.addressId,req.query.quantity),requestId:res.locals.requestId});
+   if(req.query.areaId!==undefined&&typeof req.query.areaId!=='string')throw new ApiError(400,'INVALID_QUERY','Choose one delivery area.');
+   res.json({data:await offerAvailability(db,id,req.params.listingId,req.query.addressId,req.query.quantity,req.query.areaId),requestId:res.locals.requestId});
   }catch(e){next(e);}
  });
 }

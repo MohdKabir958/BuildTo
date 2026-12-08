@@ -127,6 +127,26 @@ test('pricing rejects floats, missing keys, unsupported fields, cross supplier a
  const listingPublic=await http.get(publicUrl);
  assert.equal(listingPublic.status,200);assert.equal(listingPublic.body.data.length,1);
 });
+test('supplier proposal accepts admin category definitions and protects master identity',async()=>{
+ const category=await db.category.create({data:{slug:slug(),name:'Typed proposal category',active:true}});
+ await db.categoryAttributeDefinition.create({data:{categoryId:category.id,key:'grade',label:'Grade',valueType:'CHOICE',choices:['43','53'],required:true}});
+ const categories=await http.get('/api/v2/catalog/categories');
+ assert.equal(categories.status,200);
+ assert(categories.body.data.find(c=>c.id===category.id).attributeDefinitions.some(d=>d.key==='grade'&&d.required));
+ const url='/api/v2/suppliers/'+store.supplier.id+'/listings';
+ const base={productName:'Typed Cement Proposal',categoryId:category.id,unitCode:'BAG',unitPrice:'300.00',description:'A sample material description.'};
+ const missing=await send('post',url,'seller',base,{'Idempotency-Key':key()});
+ assert.equal(missing.status,422);assert.equal(missing.body.error.code,'REQUIRED_SPECIFICATION');
+ const invalid=await send('post',url,'seller',{...base,specification:{grade:'99'}},{'Idempotency-Key':key()});
+ assert.equal(invalid.status,422);assert.equal(invalid.body.error.code,'INVALID_TYPED_SPECIFICATION');
+ const valid=await send('post',url,'seller',{...base,specification:{grade:'53'}},{'Idempotency-Key':key()});
+ assert.equal(valid.status,201,JSON.stringify(valid.body));
+ const product=await db.product.findUnique({where:{id:valid.body.data.productId}});
+ assert.equal(product.active,false);assert.equal(product.description,base.description);assert.deepEqual(product.specification,{grade:'53'});
+ const mutation=await send('post',url,'seller',{productId:store.productId,sku:'IMM-'+id().toUpperCase(),unitCode:'BAG',unitPrice:'300',description:'Overwrite'},{'Idempotency-Key':key()});
+ assert.equal(mutation.status,400);assert.equal(mutation.body.error.code,'IMMUTABLE_PRODUCT_DETAILS');
+});
+
 test('supplier names a warehouse product but master and offer require admin publication',async()=>{
  const url='/api/v2/suppliers/'+store.supplier.id+'/listings';
  const created=await send('post',url,'seller',{

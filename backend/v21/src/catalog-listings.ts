@@ -9,6 +9,7 @@ import {requireAdminPermission,requireSupplierPermission} from './permissions';
 import {publishOutbox} from './outbox';
 import {executeIdempotently} from './idempotency';
 import {activeCategoryIds,visibleProductWhere} from './catalog-visibility';
+import {validateTypedSpecs} from './product-setup';
 
 type Tx=Prisma.TransactionClient;
 const serial=serializable;
@@ -107,6 +108,15 @@ export async function ownListings(db:PrismaClient,actorId:string,supplierId:stri
  });
  return rows.map(listingDTO);
 }
+export async function ownApprovedListings(db:PrismaClient,actorId:string,supplierId:string,cursor?:string){
+ uuid(supplierId,'supplierId');if(cursor)uuid(cursor,'cursor');
+ return serial(db,async tx=>{
+  await requireSupplierPermission(tx,actorId,supplierId,'SUPPLIER_READ');
+  const ids=await activeCategoryIds(tx);
+  const rows=await tx.supplierListing.findMany({where:{supplierId,deletedAt:null,active:true,status:'APPROVED',publishedAt:{not:null,lte:new Date()},unit:{active:true},product:visibleProductWhere(ids),...(cursor?{id:{gt:cursor}}:{})},select,orderBy:{id:'asc'},take:51});
+  return {items:rows.slice(0,50).map(listingDTO),nextCursor:rows.length>50?rows[49].id:null};
+ });
+}
 export async function createListing(db:PrismaClient,actorId:string,supplierId:string,key:string,payload:unknown) {
  uuid(supplierId,'supplierId');
  const data=listingFields(payload);
@@ -139,7 +149,7 @@ export async function createListing(db:PrismaClient,actorId:string,supplierId:st
     const codes=warehouseCodes(data.productName as string,supplierId,unitCode);
     const product=await tx.product.create({data:{
      code:codes.productCode,name:data.productName as string,categoryId,
-     specification:{},active:false,
+     description:data.description as string|undefined,specification:await validateTypedSpecs(tx,categoryId,(data.specification??{}) as Prisma.InputJsonObject),active:false,
     },select:{id:true}});
     await tx.auditEvent.create({data:{
      actorUserId:actorId,actorSupplierId:supplierId,actorRole:'SUPPLIER_CATALOG',

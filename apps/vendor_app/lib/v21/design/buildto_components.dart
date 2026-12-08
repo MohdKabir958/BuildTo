@@ -63,9 +63,7 @@ class BuildToPrimaryButton extends StatelessWidget {
                       Icon(icon, size: 18),
                       const SizedBox(width: 8)
                     ],
-                    Flexible(
-                        child: Text(label,
-                            maxLines: 2, textAlign: TextAlign.center)),
+                    Flexible(child: Text(label, textAlign: TextAlign.center)),
                   ]),
       );
 }
@@ -118,7 +116,6 @@ class BuildToStatusChip extends StatelessWidget {
             const SizedBox(width: 5),
             Flexible(
                 child: Text(label,
-                    maxLines: 2,
                     style: TextStyle(
                       color: foreground,
                       fontWeight: FontWeight.w700,

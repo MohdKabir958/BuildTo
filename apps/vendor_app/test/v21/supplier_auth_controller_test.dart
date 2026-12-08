@@ -194,6 +194,53 @@ void main() {
     clerk.state.dispose();
   });
 
+  test('inconclusive SDK events block drafts without dropping the account',
+      () async {
+    final clerk = FakeClerk();
+    final pending = Completer<http.Response>();
+    var meCalls = 0;
+    final controller = makeController(
+      clerk,
+      MockClient((request) async {
+        if (request.url.path == '/api/v2/me') {
+          meCalls++;
+          return meCalls == 2
+              ? await pending.future
+              : me([member(idA, 'OWNER')]);
+        }
+        return access(idA, 'OWNER');
+      }),
+    );
+    addTearDown(() {
+      controller.dispose();
+      clerk.state.dispose();
+    });
+    await controller.start();
+    clerk.login('user_SupplierOne', 'sess_SupplierOne');
+    await until(controller, SupplierAccessStage.authorized);
+    final sessionKey = controller.sessionKey;
+    clerk.state.value = const ClerkIdentity(ready: false, signedIn: false);
+    expect(controller.resumeBlocked, isTrue);
+    expect(controller.stage, SupplierAccessStage.authorized);
+    expect(controller.sessionKey, sessionKey);
+    clerk.login('user_SupplierOne', 'sess_SupplierOne');
+    expect(controller.resumeBlocked, isTrue);
+    pending.complete(me([member(idA, 'OWNER')]));
+    for (var i = 0; i < 120 && controller.resumeBlocked; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    expect(controller.resumeBlocked, isFalse);
+    expect(controller.activeSupplier?.supplierId, idA);
+    expect(meCalls, 2);
+
+    // Genuine SDK sign-out still clears the business immediately.
+    clerk.state.value = const ClerkIdentity(ready: true, signedIn: false);
+    expect(controller.stage, SupplierAccessStage.signedOut);
+    expect(controller.activeSupplier, isNull);
+    expect(controller.sessionKey, isNull);
+    expect(controller.resumeBlocked, isFalse);
+  });
+
   test('no approved supplier membership is never authorized', () async {
     final clerk = FakeClerk();
     final controller = makeController(clerk, MockClient((_) async => me([])));

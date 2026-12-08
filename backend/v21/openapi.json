@@ -1668,7 +1668,7 @@
       },
       "post": {
         "operationId": "createSupplierListing",
-        "summary": "Create private draft listing (requires Idempotency-Key)",
+        "summary": "Create pending private listing for an existing product or new master proposal (requires Idempotency-Key)",
         "security": [
           {
             "clerkBearer": []
@@ -6995,7 +6995,7 @@
     "/api/v2/suppliers/{supplierId}/shipments/{shipmentId}/handover": {
       "post": {
         "operationId": "verifySupplierDeliveryHandover",
-        "summary": "Supplier completes handover with a fresh 6-digit customer-issued OTP or an independently approved exception; rejected OTPs persist lockout counter",
+        "summary": "Record actual accepted and rejected material quantities with customer OTP or independently approved exception. All rejected records FAILED, opens a Support case and holds new shipment allocation without issuing money or restoring sellable stock.",
         "security": [
           {
             "clerkBearer": []
@@ -7054,7 +7054,7 @@
                   },
                   "lines": {
                     "type": "array",
-                    "description": "Optional exact site-verified accepted/rejected quantities for partial delivery. Every shipment item must appear once; accepted + rejected must equal shipped quantity.",
+                    "description": "Optional exact site-verified accepted/rejected quantities; every shipment item once, accepted plus rejected equals shipped. Rejection reason required for each positive rejected quantity; zero accepted on all lines is FAILED.",
                     "minItems": 1,
                     "maxItems": 40,
                     "items": {
@@ -7077,6 +7077,16 @@
                         "rejectedQty": {
                           "type": "string",
                           "pattern": "^(?:0|[1-9][0-9]{0,13}(?:\\.[0-9]{1,3})?)$"
+                        },
+                        "rejectionReason": {
+                          "type": "string",
+                          "enum": [
+                            "DAMAGED",
+                            "WRONG_MATERIAL",
+                            "SHORT_DELIVERY",
+                            "CUSTOMER_REFUSED",
+                            "OTHER"
+                          ]
                         }
                       }
                     }
@@ -9981,7 +9991,7 @@
     "/api/v2/admin/finance/refunds/{refundId}/reconcile": {
       "post": {
         "operationId": "reconcileRazorpayRefundReadOnly",
-        "summary": "Razorpay GET refund; exact provider payment/paise/currency verification outside transaction. Pending isn't success, processed posts balanced memo, bank credit unknown.",
+        "summary": "Read-only Razorpay refund reconciliation. Recovery requires original failed and replacement processed on same payment and amount with complete refund history, immutable reference evidence and balanced memo; no refund creation or bank-credit attestation.",
         "security": [
           {
             "clerkBearer": []
@@ -10012,6 +10022,17 @@
                   "providerRefundId": {
                     "type": "string",
                     "pattern": "^rfnd_[A-Za-z0-9]{8,60}$"
+                  },
+                  "reviewNote": {
+                    "type": "string",
+                    "minLength": 12,
+                    "maxLength": 500,
+                    "description": "Required for manual-review recovery; provider investigation evidence, no personal or bank details."
+                  },
+                  "replacementOf": {
+                    "type": "string",
+                    "pattern": "^rfnd_[A-Za-z0-9]{8,60}$",
+                    "description": "Recorded failed refund ID, only for an already processed provider-resolved replacement. Does not create a refund."
                   }
                 }
               }
@@ -10058,6 +10079,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Invalid provider reference or missing investigation note"
           },
           "401": {
             "description": "Identity required"
@@ -11188,6 +11212,67 @@
           },
           "404": {
             "description": "Application not owned or not found"
+          }
+        }
+      },
+      "post": {
+        "operationId": "resubmitMySupplierApplication",
+        "summary": "Owner resubmits the same rejected application with correction note for independent review",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "supplierId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "correctionNote"
+                ],
+                "properties": {
+                  "correctionNote": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 400
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Application returned to pending review"
+          },
+          "400": {
+            "description": "Invalid correction note"
+          },
+          "401": {
+            "description": "Sign in required"
+          },
+          "403": {
+            "description": "Verified applicant account required"
+          },
+          "404": {
+            "description": "Application not owned"
+          },
+          "409": {
+            "description": "Application state conflict"
           }
         }
       }
@@ -14891,6 +14976,180 @@
           }
         }
       }
+    },
+    "/api/v2/admin/support/cases/{caseId}/replacements/{shipmentId}/cancel": {
+      "post": {
+        "summary": "Independent Support cancellation of an exact authorized undispatched replacement. Verify each line and original warehouse; zero sellable quantity retains all stock in segregated custody. No financial action or further replacement authorization.",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "caseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "shipmentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "warehouseId",
+                  "lines",
+                  "note",
+                  "custody"
+                ],
+                "properties": {
+                  "warehouseId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "lines": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 40,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "orderItemId",
+                        "sellableQty"
+                      ],
+                      "properties": {
+                        "orderItemId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "sellableQty": {
+                          "type": "string",
+                          "pattern": "^[0-9]{1,14}(\\.[0-9]{1,3})?$"
+                        }
+                      }
+                    }
+                  },
+                  "note": {
+                    "type": "string",
+                    "minLength": 12,
+                    "maxLength": 500
+                  },
+                  "custody": {
+                    "type": "string",
+                    "minLength": 12,
+                    "maxLength": 500
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Immutable cancellation and reconciled quantities, or exact replay"
+          },
+          "400": {
+            "description": "Invalid custody decision"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Independent Support required"
+          },
+          "404": {
+            "description": "Case unavailable"
+          },
+          "409": {
+            "description": "Unsafe shipment state, mismatch or conflicting custody decision"
+          }
+        }
+      }
+    },
+    "/api/v2/admin/support/cases/{caseId}/shipment-disposition": {
+      "post": {
+        "summary": "Independent SUPPORT_MANAGE disposition of verified rejected quantities. REPLACE atomically allocates fresh eligible stock and creates a planned replacement; LEAVE_UNDELIVERED records a reviewed outcome. No financial action. Exact retries replay.",
+        "parameters": [
+          {
+            "name": "caseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "disposition",
+                  "note",
+                  "custody"
+                ],
+                "properties": {
+                  "disposition": {
+                    "type": "string",
+                    "enum": [
+                      "REPLACE",
+                      "LEAVE_UNDELIVERED"
+                    ]
+                  },
+                  "note": {
+                    "type": "string",
+                    "minLength": 12,
+                    "maxLength": 500
+                  },
+                  "custody": {
+                    "type": "string",
+                    "minLength": 12,
+                    "maxLength": 500
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Immutable disposition and replacement reference if authorized"
+          },
+          "400": {
+            "description": "Invalid decision or evidence"
+          },
+          "403": {
+            "description": "Independent support permission required"
+          },
+          "404": {
+            "description": "Case unavailable"
+          },
+          "409": {
+            "description": "Unverified rejection, changed decision or unavailable eligible stock"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -15120,6 +15379,17 @@
         }
       },
       "ListingCreate": {
+        "description": "Exactly one identity path. Existing master description/specification cannot be edited here. Server checks active catalog/category/unit, typed category definitions, photo ownership and quantity range.",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ExistingProductListingCreate"
+          },
+          {
+            "$ref": "#/components/schemas/NewProductListingProposal"
+          }
+        ]
+      },
+      "ExistingProductListingCreate": {
         "type": "object",
         "required": [
           "productId",
@@ -15131,44 +15401,172 @@
         "properties": {
           "productId": {
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
           },
           "sku": {
             "type": "string",
-            "maxLength": 100
+            "pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f])\\s*[A-Z0-9][A-Z0-9._-]{0,99}\\s*$",
+            "description": "Trimmed uppercase code, maximum 100 characters."
+          },
+          "categoryId": {
+            "description": "Accepted for legacy compatibility but ignored; the existing master determines the category."
           },
           "unitCode": {
             "type": "string",
-            "maxLength": 20
+            "pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f])\\s*[A-Z0-9][A-Z0-9._-]{0,19}\\s*$",
+            "description": "Trimmed uppercase code, maximum 20 characters."
           },
           "unitPrice": {
             "type": "string",
-            "pattern": "^[0-9]+(\\\\.[0-9]{1,4})?$"
+            "pattern": "^(?:[1-9][0-9]{0,13}(?:\\.[0-9]{1,4})?|0\\.(?=[0-9]{0,3}[1-9])[0-9]{1,4})$",
+            "description": "Positive exact rupee decimal string, up to 14 integer and 4 fractional digits."
           },
           "mrpPaise": {
             "type": "string",
-            "pattern": "^[0-9]+$"
+            "nullable": true,
+            "pattern": "^(?:0|[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6]|9223372036854775807)$",
+            "description": "Nonnegative integer-string paise, at most signed 64-bit maximum; null allowed."
           },
           "packSize": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^(?:[1-9][0-9]{0,14}(?:\\.[0-9]{1,3})?|0\\.(?=[0-9]{0,2}[1-9])[0-9]{1,3})$",
+            "default": "1"
           },
           "minOrderQty": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^(?:[1-9][0-9]{0,14}(?:\\.[0-9]{1,3})?|0\\.(?=[0-9]{0,2}[1-9])[0-9]{1,3})$",
+            "default": "1"
           },
           "stepQty": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^(?:[1-9][0-9]{0,14}(?:\\.[0-9]{1,3})?|0\\.(?=[0-9]{0,2}[1-9])[0-9]{1,3})$",
+            "default": "1"
           },
           "maxOrderQty": {
             "type": "string",
-            "nullable": true
+            "pattern": "^(?:[1-9][0-9]{0,14}(?:\\.[0-9]{1,3})?|0\\.(?=[0-9]{0,2}[1-9])[0-9]{1,3})$",
+            "nullable": true,
+            "description": "Null or positive quantity; must be at least minOrderQty (default 1)."
           },
           "taxRateBps": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 10000
+            "maximum": 10000,
+            "default": 0
           },
           "taxInclusive": {
-            "type": "boolean"
+            "type": "boolean",
+            "default": true
+          },
+          "imageUrl": {
+            "type": "string",
+            "pattern": "^/[aA][pP][iI]/[vV]2/[cC][aA][tT][aA][lL][oO][gG]/[iI][mM][aA][gG][eE][sS]/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            "description": "Owned supplier DRAFT catalog image returned by upload; same product or unassigned, subject to 12 gallery slots. No external URL, direct gallery mutation or automatic approval."
+          }
+        }
+      },
+      "NewProductListingProposal": {
+        "type": "object",
+        "required": [
+          "productName",
+          "unitCode",
+          "unitPrice"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "productName": {
+            "type": "string",
+            "pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f])\\s*\\S(?:[^\\x00-\\x1f\\x7f]{0,238}\\S)?\\s*$",
+            "description": "Nonblank after trimming; maximum 240 UTF-16 code units after trimming."
+          },
+          "categoryId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            "description": "Active category; omitted uses General."
+          },
+          "sku": {
+            "type": "string",
+            "pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f])\\s*[A-Z0-9][A-Z0-9._-]{0,99}\\s*$",
+            "description": "Optional trimmed uppercase code; generated when omitted."
+          },
+          "description": {
+            "type": "string",
+            "pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f])\\s*\\S(?:[^\\x00-\\x1f\\x7f]{0,2998}\\S)?\\s*$",
+            "description": "Nonblank after trimming; maximum 3000 UTF-16 code units after trimming."
+          },
+          "specification": {
+            "type": "object",
+            "maxProperties": 24,
+            "description": "Flat scalar values; keys match ^[a-z][A-Za-z0-9_]{0,39}$. Category definitions enforce active keys, required fields, nonblank TEXT, BOOLEAN, safe INTEGER, DECIMAL within ±1e12 and exact CHOICE membership. Categories without definitions accept legacy finite scalar values. OAS 3.0.3 cannot express dynamic keys or category-dependent constraints; server validates them.",
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "maxLength": 240,
+                  "pattern": "^[^\\x00-\\x1f\\x7f]*$"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            }
+          },
+          "unitCode": {
+            "type": "string",
+            "pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f])\\s*[A-Z0-9][A-Z0-9._-]{0,19}\\s*$",
+            "description": "Trimmed uppercase code, maximum 20 characters."
+          },
+          "unitPrice": {
+            "type": "string",
+            "pattern": "^(?:[1-9][0-9]{0,13}(?:\\.[0-9]{1,4})?|0\\.(?=[0-9]{0,3}[1-9])[0-9]{1,4})$",
+            "description": "Positive exact rupee decimal string, up to 14 integer and 4 fractional digits."
+          },
+          "mrpPaise": {
+            "type": "string",
+            "nullable": true,
+            "pattern": "^(?:0|[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6]|9223372036854775807)$",
+            "description": "Nonnegative integer-string paise, at most signed 64-bit maximum; null allowed."
+          },
+          "packSize": {
+            "type": "string",
+            "pattern": "^(?:[1-9][0-9]{0,14}(?:\\.[0-9]{1,3})?|0\\.(?=[0-9]{0,2}[1-9])[0-9]{1,3})$",
+            "default": "1"
+          },
+          "minOrderQty": {
+            "type": "string",
+            "pattern": "^(?:[1-9][0-9]{0,14}(?:\\.[0-9]{1,3})?|0\\.(?=[0-9]{0,2}[1-9])[0-9]{1,3})$",
+            "default": "1"
+          },
+          "stepQty": {
+            "type": "string",
+            "pattern": "^(?:[1-9][0-9]{0,14}(?:\\.[0-9]{1,3})?|0\\.(?=[0-9]{0,2}[1-9])[0-9]{1,3})$",
+            "default": "1"
+          },
+          "maxOrderQty": {
+            "type": "string",
+            "pattern": "^(?:[1-9][0-9]{0,14}(?:\\.[0-9]{1,3})?|0\\.(?=[0-9]{0,2}[1-9])[0-9]{1,3})$",
+            "nullable": true,
+            "description": "Null or positive quantity; must be at least minOrderQty (default 1)."
+          },
+          "taxRateBps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000,
+            "default": 0
+          },
+          "taxInclusive": {
+            "type": "boolean",
+            "default": true
+          },
+          "imageUrl": {
+            "type": "string",
+            "pattern": "^/[aA][pP][iI]/[vV]2/[cC][aA][tT][aA][lL][oO][gG]/[iI][mM][aA][gG][eE][sS]/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            "description": "Owned supplier DRAFT catalog image returned by upload; same product or unassigned, subject to 12 gallery slots. No external URL, direct gallery mutation or automatic approval."
           }
         }
       },
@@ -15951,8 +16349,10 @@
               "PACKED",
               "DISPATCHED",
               "OUT_FOR_DELIVERY",
+              "PARTIALLY_DELIVERED",
               "DELIVERED",
               "FAILED",
+              "RETURNED",
               "CANCELLED"
             ]
           },
@@ -16048,9 +16448,68 @@
                 "at": {
                   "type": "string",
                   "format": "date-time"
+                },
+                "rejectedLines": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "orderItemId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "rejectedQty": {
+                        "type": "string"
+                      },
+                      "reason": {
+                        "type": "string"
+                      }
+                    }
+                  }
                 }
               }
             }
+          },
+          "failureReview": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": false,
+            "required": [
+              "caseId",
+              "caseNumber"
+            ],
+            "properties": {
+              "caseId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "caseNumber": {
+                "type": "string"
+              },
+              "disposition": {
+                "type": "string",
+                "enum": [
+                  "PENDING",
+                  "REPLACE",
+                  "LEAVE_UNDELIVERED"
+                ]
+              },
+              "replacementShipmentId": {
+                "type": "string",
+                "format": "uuid",
+                "nullable": true
+              },
+              "nextStep": {
+                "type": "string",
+                "description": "Fixed public guidance; no staff notes."
+              }
+            },
+            "description": "Linked support case for verified all-rejected handover. No automatic financial outcome."
+          },
+          "replacementForShipmentId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
           }
         }
       },
@@ -16230,6 +16689,80 @@
                 "createdAt": {
                   "type": "string",
                   "format": "date-time"
+                }
+              }
+            }
+          },
+          "shipmentReview": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": false,
+            "required": [
+              "shipmentId",
+              "caseId",
+              "caseNumber",
+              "disposition",
+              "items"
+            ],
+            "properties": {
+              "caseId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "caseNumber": {
+                "type": "string"
+              },
+              "disposition": {
+                "type": "string",
+                "enum": [
+                  "PENDING",
+                  "REPLACE",
+                  "LEAVE_UNDELIVERED"
+                ]
+              },
+              "replacementShipmentId": {
+                "type": "string",
+                "format": "uuid",
+                "nullable": true
+              },
+              "nextStep": {
+                "type": "string",
+                "description": "Fixed public guidance."
+              },
+              "note": {
+                "type": "string",
+                "description": "Authorized Admin Support only."
+              },
+              "custody": {
+                "type": "string",
+                "description": "Authorized Admin Support only."
+              },
+              "shipmentId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "warehouseId": {
+                "type": "string",
+                "format": "uuid",
+                "nullable": true
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "orderItemId",
+                    "quantity"
+                  ],
+                  "properties": {
+                    "orderItemId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "quantity": {
+                      "type": "string"
+                    }
+                  }
                 }
               }
             }

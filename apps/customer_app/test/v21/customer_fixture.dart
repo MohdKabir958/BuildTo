@@ -45,7 +45,7 @@ class CustomerFixture {
   final requests = <http.Request>[];
   final bool commissionBlocked;
   int version = 3;
-  bool failCategories = false;
+  bool failCategories = false, failProducts = false;
   bool exactCatalog = true, multipleOffers = false, multipleOptions = false;
   bool availabilitySupported = false, offerCanAdd = true;
   bool featuredSupported = false, bestSellingSupported = false;
@@ -56,6 +56,8 @@ class CustomerFixture {
     {'id': id(13), 'name': 'Bricks & blocks'},
   ];
   List<Data> cartItems = [];
+  List<Data> shipments = [];
+  Data? shipmentSupportCase;
   Data? rfq;
   final auth = FixtureIdentity();
   late final CustomerApi api;
@@ -250,6 +252,10 @@ class CustomerFixture {
       }
       data = categories;
     } else if (path == '/api/v2/catalog/products') {
+      if (failProducts) {
+        return http.Response(
+            '{"error":{"message":"Product service unavailable"}}', 503);
+      }
       data = {'items': products, 'nextCursor': null};
     } else if (path == '/api/v2/me/catalog/nearby-suppliers') {
       data = {
@@ -400,8 +406,12 @@ class CustomerFixture {
       data = {'id': id(18), 'status': 'OPEN'};
     } else if (path.contains('/invitations/')) {
       data = {'alreadyInvited': false};
+    } else if (path.endsWith('/shipments')) {
+      data = shipments;
+    } else if (shipmentSupportCase != null &&
+        path == '/api/v2/support/cases/${shipmentSupportCase!['id']}') {
+      data = shipmentSupportCase;
     } else if (path.endsWith('/quotes') ||
-        path.endsWith('/shipments') ||
         path.endsWith('/invoices') ||
         path.endsWith('/returns') ||
         path.endsWith('/payments')) {

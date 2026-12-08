@@ -65,7 +65,15 @@ void main() {
       expect(req.url.path,
           '/api/v2/suppliers/$supplier/returns/$returnId/receive');
       expect(req.method, 'POST');
-      expect(jsonDecode(req.body), <String, dynamic>{});
+      expect(jsonDecode(req.body), {
+        'lines': [
+          {
+            'orderItemId': item,
+            'receivedQuantity': '2.500',
+            'condition': 'Damaged packaging'
+          }
+        ]
+      });
       return ok({
         'id': returnId,
         'status': 'RECEIVED',
@@ -74,7 +82,10 @@ void main() {
       });
     }));
     await service.receive(
-        supplierId: supplier, item: SupplierReturn.parse(returnDto(), order));
+        supplierId: supplier,
+        item: SupplierReturn.parse(returnDto(), order),
+        quantities: {item: '2.500'},
+        conditions: {item: 'Damaged packaging'});
   });
 
   test('receipt cannot bypass independent review', () async {
@@ -83,12 +94,16 @@ void main() {
     await expectLater(
         service.receive(
             supplierId: supplier,
-            item: SupplierReturn.parse(returnDto(status: 'REQUESTED'), order)),
+            item: SupplierReturn.parse(returnDto(status: 'REQUESTED'), order),
+            quantities: {item: '2.500'},
+            conditions: {item: 'Damaged packaging'}),
         throwsStateError);
     await expectLater(
         service.receive(
             supplierId: supplier,
-            item: SupplierReturn.parse(returnDto(), order)),
+            item: SupplierReturn.parse(returnDto(), order),
+            quantities: {item: '2.500'},
+            conditions: {item: 'Damaged packaging'}),
         throwsA(isA<SupplierV21Exception>()
             .having((e) => e.problem, 'problem', SupplierV21Problem.conflict)));
   });

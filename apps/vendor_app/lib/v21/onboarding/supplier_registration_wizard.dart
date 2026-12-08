@@ -3,6 +3,18 @@ import '../design/buildto_components.dart';
 import '../design/buildto_theme.dart';
 import 'supplier_application_models.dart';
 
+class SupplierRegistrationProgress {
+  final fields = <String, String>{};
+  int step = 0;
+  SupplierGstRegistration gst = SupplierGstRegistration.regular;
+
+  void clear() {
+    fields.clear();
+    step = 0;
+    gst = SupplierGstRegistration.regular;
+  }
+}
+
 /// Four-step supplier application with the same navy, amber and card language
 /// as the approved Splyzo customer design reference.
 class SupplierRegistrationWizard extends StatefulWidget {
@@ -12,8 +24,10 @@ class SupplierRegistrationWizard extends StatefulWidget {
     required this.submit,
     required this.cancel,
     required this.completed,
+    this.progress,
   });
   final String? email;
+  final SupplierRegistrationProgress? progress;
   final Future<SupplierApplicationSummary> Function(SupplierRegistrationDraft)
       submit;
   final ValueChanged<SupplierApplicationSummary> completed;
@@ -40,6 +54,32 @@ class _SupplierRegistrationWizardState
   int step = 0;
   bool busy = false;
   String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    final progress = widget.progress;
+    if (progress == null) return;
+    step = progress.step;
+    gst = progress.gst;
+    final fields = {
+      'legalName': legalName,
+      'displayName': displayName,
+      'phone': phone,
+      'gstin': gstin,
+      'line1': line1,
+      'line2': line2,
+      'city': city,
+      'state': state,
+      'pinCode': pinCode,
+    };
+    for (final entry in fields.entries) {
+      entry.value.text = progress.fields[entry.key] ?? '';
+      entry.value.addListener(() {
+        progress.fields[entry.key] = entry.value.text;
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -119,6 +159,7 @@ class _SupplierRegistrationWizardState
       }
       setState(() {
         step++;
+        widget.progress?.step = step;
         error = null;
       });
       return;
@@ -170,7 +211,7 @@ class _SupplierRegistrationWizardState
           child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('STEP ${step + 1} / 4',
+          Text('Step ${step + 1} of 4',
               style: const TextStyle(
                   color: BuildToPalette.blue,
                   fontSize: 12,
@@ -192,6 +233,15 @@ class _SupplierRegistrationWizardState
                 'Review & submit'
               ][0 + step],
               style: Theme.of(context).textTheme.headlineSmall),
+          const SizedBox(height: 8),
+          Text(
+            const [
+              'Enter your shop or business name.',
+              'Tell us how your business is registered for GST.',
+              'Enter the address used for your business bills.',
+              'Check your details before sending your application.',
+            ][step],
+          ),
           const SizedBox(height: 16),
           Form(
               key: formKey,
@@ -215,7 +265,7 @@ class _SupplierRegistrationWizardState
                                 v, 'Display name')),
                   ],
                   if (step == 1) ...[
-                    const Text('Your verified Clerk email',
+                    const Text('Your verified email',
                         style: TextStyle(fontWeight: FontWeight.w700)),
                     const SizedBox(height: 6),
                     Text(widget.email ?? 'A verified email is required',
@@ -223,17 +273,28 @@ class _SupplierRegistrationWizardState
                     const SizedBox(height: 16),
                     DropdownButtonFormField<SupplierGstRegistration>(
                       initialValue: gst,
+                      isExpanded: true,
                       decoration:
                           const InputDecoration(labelText: 'GST registration'),
                       items: SupplierGstRegistration.values
                           .map((value) => DropdownMenuItem(
-                              value: value, child: Text(value.apiValue)))
+                              value: value,
+                              child: Text(switch (value) {
+                                SupplierGstRegistration.regular => 'Regular GST',
+                                SupplierGstRegistration.composition => 'Composition scheme',
+                                SupplierGstRegistration.unregistered => 'Not registered for GST',
+                                SupplierGstRegistration.exempt => 'GST exempt',
+                              })))
                           .toList(),
                       onChanged: busy
                           ? null
                           : (value) {
                               if (value != null) {
-                                setState(() => gst = value);
+                                setState(() {
+                                  gst = value;
+                                  if (!value.needsGstin) gstin.clear();
+                                  widget.progress?.gst = value;
+                                });
                               }
                             },
                     ),
@@ -245,10 +306,10 @@ class _SupplierRegistrationWizardState
                           validator: (v) =>
                               SupplierRegistrationDraft.validateGstin(v, gst)),
                     _Field(
-                        label: 'Phone (optional)',
+                        label: 'Mobile number *',
                         controller: phone,
                         keyboard: TextInputType.phone,
-                        helper: 'E.164 format, e.g. +919876543210',
+                        helper: 'Enter your 10-digit Indian mobile number.',
                         validator: SupplierRegistrationDraft.validatePhone),
                   ],
                   if (step == 2) ...[
@@ -284,7 +345,9 @@ class _SupplierRegistrationWizardState
                   if (step == 3) ...[
                     _ReviewValue('Registered name', legalName.text),
                     _ReviewValue('Display name', displayName.text),
-                    _ReviewValue('Clerk email', widget.email ?? 'Unavailable'),
+                    _ReviewValue('Verified email', widget.email ?? 'Unavailable'),
+                    _ReviewValue('Mobile number',
+                        SupplierRegistrationDraft.normalizePhone(phone.text)),
                     _ReviewValue('GST registration', gst.apiValue),
                     if (gst.needsGstin)
                       _ReviewValue('GSTIN', gstin.text.toUpperCase()),
@@ -317,6 +380,7 @@ class _SupplierRegistrationWizardState
                       } else {
                         setState(() {
                           step--;
+                          widget.progress?.step = step;
                           error = null;
                         });
                       }

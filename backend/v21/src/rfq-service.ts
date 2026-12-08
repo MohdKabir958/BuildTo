@@ -111,6 +111,29 @@ export async function customerRfq(db:PrismaClient,userId:string,rfqId:string) {
  if(!r)throw new ApiError(404,'NOT_FOUND','RFQ not found.');
  return {...rfqDTO(r),invitedSuppliers:r.invitations.map(i=>({supplierId:i.supplierId,invitedAt:i.invitedAt.toISOString()}))};
 }
+/** Request a stocked revision without awarding, cancelling or paying for a quote. */
+export async function requestStockedRevision(db:PrismaClient,userId:string,rfqId:string,quoteId:string){
+ uuid(rfqId,'rfqId');uuid(quoteId,'quoteId');
+ return serializable(db,async tx=>{
+  const r=await lockedRfq(tx,rfqId,userId);
+  isOpen(r);
+  const quote=await tx.supplierQuote.findFirst({where:{id:quoteId,rfqId,status:'SUBMITTED',lines:{some:{listingId:null}}},select:{id:true,supplierId:true}});
+  if(!quote)throw new ApiError(409,'QUOTE_NOT_PROVISIONAL','Only a current provisional quotation can be updated.');
+  const supplier=await tx.supplier.findUnique({where:{id:quote.supplierId},select:{approval:true,suspendedAt:true}});
+  if(supplier?.approval!=='APPROVED'||supplier.suspendedAt)throw new ApiError(409,'SUPPLIER_UNAVAILABLE','Supplier is no longer approved.');
+  const previous=await tx.auditEvent.findFirst({where:{entityType:'SupplierQuote',entityId:quoteId,action:'RFQ_STOCKED_REVISION_REQUESTED'},select:{id:true}});
+  if(!previous){
+   await tx.auditEvent.create({data:{actorUserId:userId,actorRole:'RFQ_WORKFLOW',action:'RFQ_STOCKED_REVISION_REQUESTED',entityType:'SupplierQuote',entityId:quoteId}});
+   await publishOutbox(tx,{eventKey:'rfq:revision:'+quoteId,eventType:'RFQ_STOCKED_REVISION_REQUESTED',aggregateType:'Rfq',aggregateId:rfqId,payload:{rfqId,quoteId,supplierId:quote.supplierId}});
+  }
+  return {rfqId,quoteId,revisionRequested:true};
+ });
+}
+async function quotesWithRevisionRequests(db:PrismaClient,quotes:Array<{id:string}>){
+ const requests=await db.auditEvent.findMany({where:{entityType:'SupplierQuote',entityId:{in:quotes.map(q=>q.id)},action:'RFQ_STOCKED_REVISION_REQUESTED'},select:{entityId:true}});
+ const requested=new Set(requests.map(r=>r.entityId));
+ return quotes.map(q=>({...quoteDTO(q),revisionRequested:requested.has(q.id)}));
+}
 export async function openCustomerRfq(db:PrismaClient,userId:string,rfqId:string) {
  uuid(rfqId,'rfqId');
  return serializable(db,async tx=>{
@@ -260,7 +283,7 @@ export async function mySupplierQuotes(db:PrismaClient,userId:string,supplierId:
  if(!invitation)throw new ApiError(404,'NOT_FOUND','Invited RFQ not found.');
  const quotes=await db.supplierQuote.findMany({where:{rfqId,supplierId},
   select:quoteSelect,orderBy:{version:'desc'},take:50});
- return quotes.map(quoteDTO);
+ return quotesWithRevisionRequests(db,quotes);
 }
 export async function customerQuotes(db:PrismaClient,userId:string,rfqId:string) {
  uuid(rfqId,'rfqId');
@@ -269,7 +292,7 @@ export async function customerQuotes(db:PrismaClient,userId:string,rfqId:string)
  const quotes=await db.supplierQuote.findMany({where:{rfqId,
    status:{in:['SUBMITTED','ACCEPTED','REVISED','REJECTED','WITHDRAWN']}
  },select:quoteSelect,orderBy:[{supplierId:'asc'},{version:'desc'}],take:100});
- return quotes.map(quoteDTO);
+ return quotesWithRevisionRequests(db,quotes);
 }
 export async function acceptCustomerQuote(db:PrismaClient,userId:string,rfqId:string,quoteId:string) {
  uuid(rfqId,'rfqId');uuid(quoteId,'quoteId');

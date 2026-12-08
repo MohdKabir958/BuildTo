@@ -82,7 +82,7 @@ export function catalogImagePath(x:unknown):string {
   return x;
 }
 export function listingFields(x:unknown,partial=false) {
-  const o=record(x,['sku','productId','productName','categoryId','unitCode','packSize','minOrderQty','stepQty','maxOrderQty','unitPrice','mrpPaise','taxRateBps','taxInclusive','expectedVersion','imageUrl']);
+  const o=record(x,['sku','productId','productName','categoryId','unitCode','packSize','minOrderQty','stepQty','maxOrderQty','unitPrice','mrpPaise','taxRateBps','taxInclusive','expectedVersion','imageUrl','description','specification']);
   if(partial)requireNonemptyPatch(o);
   const out:Record<string,unknown>={};
   if(!partial){
@@ -90,17 +90,20 @@ export function listingFields(x:unknown,partial=false) {
     if(o.productId!==undefined && o.productName!==undefined)
       throw new ApiError(400,'UNKNOWN_FIELD','Send either an existing product or a new product name.');
     if(o.productId!==undefined){
+      if(o.description!==undefined||o.specification!==undefined)throw new ApiError(400,'IMMUTABLE_PRODUCT_DETAILS','Existing master product details are managed by catalog admins.');
       out.productId=uuid(o.productId,'productId');
       out.sku=code(o.sku,'sku');
     } else if(o.productName!==undefined){
       out.productName=requiredString(o.productName,'productName',240);
+      if(o.description!==undefined)out.description=requiredString(o.description,'description',3000);
+      if(o.specification!==undefined)out.specification=specification(o.specification);
       if(o.categoryId!==undefined)out.categoryId=uuid(o.categoryId,'categoryId');
       if(o.sku!==undefined)out.sku=code(o.sku,'sku');
     }     else throw new ApiError(400,'PRODUCT_NAME_REQUIRED','Enter the product name.');
     if(o.imageUrl!==undefined)out.imageUrl=catalogImagePath(o.imageUrl);
   }
   else {
-    if(o.productId!==undefined||o.sku!==undefined||o.unitCode!==undefined||o.productName!==undefined||o.categoryId!==undefined)
+    if(o.productId!==undefined||o.sku!==undefined||o.unitCode!==undefined||o.productName!==undefined||o.categoryId!==undefined||o.description!==undefined||o.specification!==undefined)
       throw new ApiError(400,'IMMUTABLE_LISTING_IDENTITY','Product, unit and SKU cannot be edited in-place.');
     if(o.imageUrl!==undefined)out.imageUrl=catalogImagePath(o.imageUrl);
   }

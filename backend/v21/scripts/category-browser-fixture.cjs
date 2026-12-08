@@ -59,6 +59,17 @@ async function main(){
    else await db.categoryAttributeDefinition.create({data:{categoryId:category.id,key:'strength',label:'Legacy strength',valueType:'DECIMAL',required:true}});
   }
  }
+ // A04: real audited rejected policies make the queue exceed its page size,
+ // while not adding unrelated approval buttons to the initial tests.
+ if(db.returnPolicyVersion){
+  const {createReturnPolicy,reviewReturnPolicy}=require('../dist/return-policy');
+  const maker=await db.user.findUniqueOrThrow({where:{clerkUserId:identities['category-fixture-operations']}});
+  const reviewer=await db.user.findUniqueOrThrow({where:{clerkUserId:identities['category-fixture-reviewer']}});
+  for(let i=0;i<51;i++){
+   const row=await createReturnPolicy(db,maker.id,{scope:'PLATFORM',title:'CI paging archived '+String(i).padStart(2,'0'),returnsAllowed:false,exchangeAllowed:false,windowDays:null,conditions:'Unused test-only archived terms',exclusions:'Not applicable to customer orders',supportInstructions:'Contact the isolated test support team'});
+   await reviewReturnPolicy(db,reviewer.id,row.id,{decision:'REJECTED'});
+  }
+ }
  // CI-only bounded read budget; production and write limits unchanged.
  const baseLimiter=new InMemoryTestLimiter();
  const limiter={check:(subject,max,seconds)=>baseLimiter.check(subject,subject.startsWith('api:')&&subject.endsWith(':GET')&&max===300?1200:max,seconds)};

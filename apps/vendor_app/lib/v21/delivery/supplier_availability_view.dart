@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import '../api/supplier_v21_api.dart';
 import '../catalog/supplier_catalog_models.dart';
+import '../catalog/catalog_search_sheet.dart';
 import '../catalog/supplier_catalog_repository.dart';
 import 'supplier_delivery_models.dart';
 import 'supplier_delivery_repository.dart';
@@ -57,10 +58,12 @@ class SupplierAvailabilityView extends StatefulWidget {
       {super.key,
       required this.repository,
       required this.supplierId,
-      required this.coverage});
+      required this.coverage,
+      this.pendingStore});
   final SupplierDeliveryRepository repository;
   final String supplierId;
   final List<SupplierCoverage> coverage;
+  final AvailabilityPendingStore? pendingStore;
   @override
   State<SupplierAvailabilityView> createState() =>
       _SupplierAvailabilityViewState();
@@ -85,14 +88,48 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
   bool retrySupported = false, historyVerified = false;
   bool get canEdit => !busy && !uncertain;
   bool get canSubmit =>
-      historyVerified && retrySupported && !loading && canEdit;
-  String? pendingKey;
+      historyVerified &&
+      retrySupported &&
+      storageVerified &&
+      !loading &&
+      canEdit;
+  String? pendingKey, storageKey;
+  DateTime? pendingCreated;
+  bool storageVerified = true;
   Map<String, Object?>? pendingBody;
 
   @override
   void initState() {
     super.initState();
-    unawaited(load());
+    unawaited(restorePending());
+  }
+
+  Future<void> restorePending() async {
+    final store = widget.pendingStore;
+    if (store != null) {
+      try {
+        storageKey = store.key(widget.supplierId);
+        final saved = await store.read(storageKey!);
+        if (!mounted) return;
+        if (saved != null) {
+          final savedKind = saved['kind'];
+          if (!['schedules', 'slas'].contains(savedKind) ||
+              saved['key'] is! String ||
+              saved['body'] is! Map ||
+              saved['createdAt'] is! String) {
+            throw const FormatException('Invalid saved revision');
+          }
+          kind = savedKind as String;
+          pendingKey = saved['key'] as String;
+          pendingBody = Map<String, Object?>.from(saved['body'] as Map);
+          pendingCreated = DateTime.parse(saved['createdAt'] as String);
+          uncertain = true;
+        }
+      } catch (_) {
+        storageVerified = false;
+      }
+    }
+    if (mounted) await load();
   }
 
   @override
@@ -130,7 +167,7 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
           await widget.repository.availability(widget.supplierId, kind, page);
       final offers = kind == 'slas'
           ? await SupplierCatalogRepository(widget.repository.client)
-              .listings(widget.supplierId)
+              .approvedListings(widget.supplierId)
           : <CatalogListing>[];
       if (!mounted || ticket != generation) return;
       setState(() {
@@ -245,6 +282,7 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
     pendingKey =
         'availability-${List.generate(24, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join()}';
     pendingBody = body;
+    pendingCreated = DateTime.now().toUtc();
     await submitPending();
   }
 
@@ -252,14 +290,35 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
     if (busy || pendingBody == null || pendingKey == null) return;
     final wasUncertain = uncertain;
     if (wasUncertain && !retrySupported) return;
+    if (pendingCreated != null &&
+        DateTime.now().difference(pendingCreated!) >= const Duration(days: 6)) {
+      setState(() => error =
+          'This saved revision is too old to retry safely. Contact support to check its review history.');
+      return;
+    }
     setState(() {
       busy = true;
       error = null;
       notice = null;
     });
     try {
+      final store = widget.pendingStore;
+      if (store != null) {
+        if (storageKey == null || store.key(widget.supplierId) != storageKey) {
+          throw StateError('Account changed');
+        }
+        await store.write(storageKey!, {
+          'kind': kind,
+          'key': pendingKey,
+          'body': pendingBody,
+          'createdAt': pendingCreated!.toIso8601String()
+        });
+      }
       await widget.repository.submitAvailability(
           widget.supplierId, kind, pendingBody!, pendingKey!);
+      if (widget.pendingStore != null && storageKey != null) {
+        await widget.pendingStore!.clear(storageKey!);
+      }
       if (!mounted) return;
       setState(() {
         pendingBody = null;
@@ -280,6 +339,15 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
             SupplierV21Problem.notFound,
             SupplierV21Problem.rateLimited,
           ].contains(e.problem);
+      if (rejected && widget.pendingStore != null && storageKey != null) {
+        try {
+          await widget.pendingStore!.clear(storageKey!);
+        } catch (_) {
+          if (mounted) setState(() => uncertain = true);
+          return;
+        }
+      }
+      if (!mounted) return;
       setState(() {
         uncertain = !rejected;
         if (rejected) {
@@ -287,7 +355,7 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
           pendingKey = null;
         }
         error = rejected
-            ? 'Revision rejected (${e.code ?? e.problem.name}). Correct the input or access and retry.'
+            ? 'Revision rejected. Check the details or your permissions and try again.'
             : retrySupported
                 ? 'Submission not confirmed. Retry the same revision safely.'
                 : 'Submission not confirmed. Refresh history before leaving this screen.';
@@ -314,6 +382,71 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
               enabled: !busy && !uncertain,
               keyboardType: numeric ? TextInputType.number : TextInputType.text,
               decoration: InputDecoration(labelText: label)));
+  String clockText(int minutes) =>
+      '${(minutes ~/ 60).toString().padLeft(2, '0')}:${(minutes % 60).toString().padLeft(2, '0')}';
+
+  Future<void> addHours(int day) async {
+    if (!canEdit) return;
+    final start = await showTimePicker(
+      context: context,
+      initialTime: const TimeOfDay(hour: 9, minute: 0),
+      helpText: 'Choose opening time (IST)',
+    );
+    if (!mounted || !canEdit || start == null) return;
+    final end = await showTimePicker(
+      context: context,
+      initialTime: const TimeOfDay(hour: 18, minute: 0),
+      helpText: 'Choose closing time (midnight means end of day)',
+    );
+    if (!mounted || !canEdit || end == null) return;
+    final startMinutes = start.hour * 60 + start.minute;
+    final endMinutes =
+        end.hour == 0 && end.minute == 0 ? 1440 : end.hour * 60 + end.minute;
+    try {
+      final intervals = [
+        ...parseOpeningWindows(hours[day].text),
+        [startMinutes, endMinutes],
+      ]..sort((a, b) => a.first.compareTo(b.first));
+      final value = intervals
+          .map((w) => '${clockText(w.first)}-${clockText(w.last)}')
+          .join(', ');
+      parseOpeningWindows(value);
+      setState(() {
+        hours[day].text = value;
+        error = null;
+      });
+    } on FormatException {
+      setState(() => error =
+          'Choose non-overlapping shop hours with closing after opening.');
+    }
+  }
+
+  Future<void> addHoliday() async {
+    if (!canEdit) return;
+    final now = DateTime.now();
+    final selected = await showDatePicker(
+      context: context,
+      initialDate: now,
+      firstDate: DateTime(now.year, now.month, now.day),
+      lastDate: now.add(const Duration(days: 365)),
+      helpText: 'Choose a day the shop is closed',
+    );
+    if (!mounted || !canEdit || selected == null) return;
+    try {
+      final dates = parseHolidayClosures(holidays.text).keys.toSet();
+      dates.add(selected.toIso8601String().substring(0, 10));
+      final sorted = dates.toList()..sort();
+      final value = sorted.join(', ');
+      parseHolidayClosures(value);
+      setState(() {
+        holidays.text = value;
+        error = null;
+      });
+    } on FormatException {
+      setState(() => error = 'Review the selected closure dates.');
+    }
+  }
+
   String displayDate(DateTime? d) => d == null
       ? 'Choose date'
       : d
@@ -329,7 +462,7 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
           builder: (d) => AlertDialog(
                   title: const Text('Leave unconfirmed submission?'),
                   content: const Text(
-                      'The revision may already exist. Refresh review history before submitting again. Leaving discards the current retry key.'),
+                      'The revision may already exist. Your saved request can be reopened and retried safely on this device.'),
                   actions: [
                     TextButton(
                         onPressed: () => Navigator.pop(d, false),
@@ -362,7 +495,7 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
             'Stock remains managed in Inventory. Opening hours and delivery estimates require admin approval. All dates and times are IST.'),
         SegmentedButton<String>(
             segments: const [
-              ButtonSegment(value: 'schedules', label: Text('Hours')),
+              ButtonSegment(value: 'schedules', label: Text('Shop hours')),
               ButtonSegment(value: 'slas', label: Text('Delivery ETA'))
             ],
             selected: {
@@ -380,8 +513,8 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
         const SizedBox(height: 12),
         if (kind == 'schedules') ...[
           const Text(
-              'Enter HH:mm-HH:mm intervals separated by commas. Blank means closed. Use 24:00 only as a closing time.'),
-          for (var i = 0; i < 7; i++)
+              'Choose the shop’s opening and closing times. Add more than one interval for breaks. Blank means closed.'),
+          for (var i = 0; i < 7; i++) ...[
             field(
                 [
                   'Monday',
@@ -393,21 +526,68 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
                   'Sunday'
                 ][i],
                 hours[i]),
-          field('Holiday closures (YYYY-MM-DD, comma separated)', holidays),
+            Wrap(children: [
+              TextButton.icon(
+                onPressed: canEdit ? () => unawaited(addHours(i)) : null,
+                icon: const Icon(Icons.schedule),
+                label: const Text('Add opening hours'),
+              ),
+              TextButton(
+                onPressed:
+                    canEdit ? () => setState(() => hours[i].clear()) : null,
+                child: const Text('Closed all day'),
+              ),
+            ]),
+          ],
+          field('Holiday closures', holidays),
+          Wrap(children: [
+            TextButton.icon(
+              onPressed: canEdit ? () => unawaited(addHoliday()) : null,
+              icon: const Icon(Icons.calendar_today_outlined),
+              label: const Text('Add closure date'),
+            ),
+            TextButton(
+              onPressed:
+                  canEdit ? () => setState(() => holidays.clear()) : null,
+              child: const Text('Clear closure dates'),
+            ),
+          ]),
         ] else ...[
-          DropdownButtonFormField<String>(
-              isExpanded: true,
-              initialValue:
-                  listings.any((x) => x.id == listing) ? listing : null,
-              decoration: const InputDecoration(labelText: 'Approved offer'),
-              items: [
-                for (final x in listings)
-                  DropdownMenuItem(
-                      value: x.id,
-                      child: Text('${x.productName ?? x.sku} · ${x.unitCode}',
-                          overflow: TextOverflow.ellipsis))
-              ],
-              onChanged: canEdit ? (v) => setState(() => listing = v) : null),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Approved offer'),
+            subtitle: Text(listings
+                    .where((x) => x.id == listing)
+                    .map((x) =>
+                        '${x.productName ?? x.sku} · ${x.sku} · ${x.unitCode}')
+                    .firstOrNull ??
+                'Choose an approved material offer'),
+            trailing: const Icon(Icons.search),
+            onTap: !canEdit || loading
+                ? null
+                : () async {
+                    final selected = await showModalBottomSheet<String>(
+                      context: context,
+                      isScrollControlled: true,
+                      useSafeArea: true,
+                      builder: (_) => CatalogSearchSheet(
+                        title: 'Search approved offers',
+                        selected: listing,
+                        options: [
+                          for (final x in listings)
+                            CatalogSearchOption(x.id,
+                                '${x.productName ?? x.sku} · ${x.sku} · ${x.unitCode}'),
+                        ],
+                      ),
+                    );
+                    if (mounted &&
+                        canEdit &&
+                        selected != null &&
+                        listings.any((x) => x.id == selected)) {
+                      setState(() => listing = selected);
+                    }
+                  },
+          ),
           DropdownButtonFormField<String>(
               isExpanded: true,
               initialValue: widget.coverage
@@ -443,6 +623,12 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
           Text(error!,
               style: TextStyle(color: Theme.of(context).colorScheme.error)),
         if (notice != null) Text(notice!),
+        if (!storageVerified)
+          const Text(
+              'Could not verify saved revisions on this device. Reopen this screen before submitting.'),
+        if (uncertain && pendingBody != null)
+          const Text(
+              'An earlier revision is awaiting confirmation. Retry the same saved request; do not enter another one.'),
         if (!loading && historyVerified && !retrySupported)
           const Text(
               'This server does not support safe revision submission. History is read-only.'),

@@ -53,7 +53,7 @@ async function receive(s,qty,decision='APPROVE',receipt=true){
  const ret=await req('post','/api/v2/orders/'+s.p.id+'/returns','customer',{supplierOrderId:s.c.id,reason:'Material damaged after verified handover',items:[{orderItemId:s.li.id,quantity:qty}]},k());
  assert.equal(ret.status,201,JSON.stringify(ret.body));const id=ret.body.data.id;
  if(decision){const review=await req('post','/api/v2/admin/returns/'+id+'/review','operations',{decision,note:'Verified return claim evidence and quantities'});assert.equal(review.status,200,JSON.stringify(review.body));}
- if(receipt){const r=await req('post','/api/v2/suppliers/'+s.c.supplierId+'/returns/'+id+'/receive','seller',{});assert.equal(r.status,200,JSON.stringify(r.body));}
+ if(receipt){const r=await req('post','/api/v2/suppliers/'+s.c.supplierId+'/returns/'+id+'/receive','seller',{lines:[{orderItemId:s.li.id,receivedQuantity:qty,condition:'Damaged material inspected'}]});assert.equal(r.status,200,JSON.stringify(r.body));}
  return id;
 }
 test('best selling fixtures isolate chosen saved address and use exact physical options',async()=>{
@@ -122,7 +122,7 @@ test('received returns subtract net quantity; pending approved rejected and canc
  assert.equal((await read()).items.find(x=>x.id===f.c.id).deliveredOrderCount,2);
  const approval=await req('post','/api/v2/admin/returns/'+pending+'/review','operations',{decision:'APPROVE',note:'Verified full physical return claim'});assert.equal(approval.status,200,JSON.stringify(approval.body));
  assert.equal((await read()).items.find(x=>x.id===f.c.id).deliveredOrderCount,2);
- const rec=await req('post','/api/v2/suppliers/'+full.c.supplierId+'/returns/'+pending+'/receive','seller',{});assert.equal(rec.status,200,JSON.stringify(rec.body));
+ const rec=await req('post','/api/v2/suppliers/'+full.c.supplierId+'/returns/'+pending+'/receive','seller',{lines:[{orderItemId:full.li.id,receivedQuantity:'2',condition:'Damaged material inspected'}]});assert.equal(rec.status,200,JSON.stringify(rec.body));
  assert.equal((await read()).items.find(x=>x.id===f.c.id).deliveredOrderCount,1);
  await receive(part,'1');
  assert.equal((await read()).items.find(x=>x.id===f.d.id).deliveredOrderCount,3);

@@ -111,12 +111,43 @@ class _SupplierCareViewState extends State<SupplierCareView> {
 
   Future<void> receive(SupplierReturn item) async {
     if (!widget.canReceive || !item.status.canReceive) return;
+    final quantities = {
+      for (final line in item.items)
+        line.orderItemId:
+            TextEditingController(text: line.receivedQuantity ?? '0')
+    };
+    final conditions = {
+      for (final line in item.items)
+        line.orderItemId: TextEditingController(text: line.condition ?? '')
+    };
     final yes = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: const Text('Confirm physical goods receipt?'),
-        content: const Text(
-            'Confirm only when the independently approved returned materials are physically in your possession. This does not issue a refund, credit note, or warehouse restock.'),
+        title: const Text('Confirm returned goods'),
+        content: SingleChildScrollView(
+            child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+                'Enter cumulative quantities actually received, including zero for missing goods, and their condition. This never issues a refund or restocks materials.'),
+            for (final line in item.items) ...[
+              const SizedBox(height: 12),
+              Text(
+                  'Material ${line.orderItemId.substring(line.orderItemId.length - 8)} · approved ${line.quantity}'),
+              TextField(
+                  controller: quantities[line.orderItemId],
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration:
+                      const InputDecoration(labelText: 'Total received')),
+              TextField(
+                  controller: conditions[line.orderItemId],
+                  maxLength: 500,
+                  decoration: const InputDecoration(
+                      labelText: 'Condition / missing goods')),
+            ],
+          ],
+        )),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(dialog, false),
@@ -127,10 +158,18 @@ class _SupplierCareViewState extends State<SupplierCareView> {
         ],
       ),
     );
-    if (yes != true) return;
+    final actual = quantities.map((id, c) => MapEntry(id, c.text.trim()));
+    final notes = conditions.map((id, c) => MapEntry(id, c.text.trim()));
+    for (final c in [...quantities.values, ...conditions.values]) {
+      c.dispose();
+    }
+    if (!mounted || yes != true) return;
     try {
-      await widget.repository
-          .receive(supplierId: widget.supplierId, item: item);
+      await widget.repository.receive(
+          supplierId: widget.supplierId,
+          item: item,
+          quantities: actual,
+          conditions: notes);
       if (mounted) await refresh();
     } catch (e) {
       if (!mounted) return;
@@ -180,29 +219,25 @@ class _SupplierCareViewState extends State<SupplierCareView> {
           Text('Returns & reviews',
               style: Theme.of(context).textTheme.headlineMedium),
           const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-                color: BuildToPalette.navy,
-                borderRadius: BorderRadius.circular(20)),
-            child: const Column(
+          BuildToCard(
+            padding: const EdgeInsets.all(12),
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('SPLYZO • SUPPLIER CARE',
-                    style: TextStyle(
-                        color: BuildToPalette.orange,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800)),
-                SizedBox(height: 12),
-                Text('Receipts ≠ refunds',
-                    style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 22,
-                        fontWeight: FontWeight.w800)),
-                SizedBox(height: 5),
-                Text(
-                    'Only Splyzo support approves claims. Returning goods never automatically restores stock or credits a customer.',
-                    style: TextStyle(color: Color(0xFFDDECF9))),
+                const Icon(Icons.assignment_return_outlined, color: BuildToPalette.navy),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Returns and refunds',
+                          style: Theme.of(context).textTheme.titleMedium),
+                      const SizedBox(height: 4),
+                      Text('Splyzo approves returns. Receiving goods does not automatically refund customers or add stock.',
+                          style: Theme.of(context).textTheme.bodySmall),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
@@ -221,7 +256,7 @@ class _SupplierCareViewState extends State<SupplierCareView> {
           if (section == 0) ...[
             const BuildToSectionHeading(
                 title: 'Return claims',
-                subtitle: 'Select a supplier order to review only its claims.'),
+                subtitle: 'Choose an order to see its return requests.'),
             const SizedBox(height: 10),
             if (orders.isEmpty)
               const BuildToStatePanel(
@@ -273,7 +308,7 @@ class _SupplierCareViewState extends State<SupplierCareView> {
                       const SizedBox(height: 8),
                       Text(claim.reason),
                       ...claim.items.map((line) => Text(
-                          '${line.quantity} material units • order item ${line.orderItemId.substring(line.orderItemId.length - 8)}')),
+                          '${line.quantity} requested · ${line.receivedQuantity ?? 'not verified'} received · ${line.condition ?? ''} · item ${line.orderItemId.substring(line.orderItemId.length - 8)}')),
                       if (claim.resolutionNote != null)
                         Text('Support note: ${claim.resolutionNote}'),
                       if (claim.evidenceCount > 0)
@@ -287,7 +322,7 @@ class _SupplierCareViewState extends State<SupplierCareView> {
                       if (widget.canReceive && claim.status.canReceive) ...[
                         const Divider(),
                         BuildToPrimaryButton(
-                            label: 'Confirm physical receipt',
+                            label: 'Confirm goods received',
                             icon: Icons.inventory_2_outlined,
                             onPressed: () => unawaited(receive(claim))),
                       ],
@@ -299,7 +334,7 @@ class _SupplierCareViewState extends State<SupplierCareView> {
           ] else ...[
             const BuildToSectionHeading(
                 title: 'Customer feedback',
-                subtitle: 'Moderation belongs to independent Splyzo support.'),
+                subtitle: 'Splyzo support reviews customer feedback.'),
             const SizedBox(height: 12),
             if (reviews.isEmpty)
               const BuildToStatePanel(

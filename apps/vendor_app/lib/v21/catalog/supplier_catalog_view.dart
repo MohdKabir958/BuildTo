@@ -102,29 +102,27 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
 
   Future<void> create() async {
     if (!widget.canWrite || masters == null) return;
-    final result = await showModalBottomSheet<CatalogListing>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (_) => FractionallySizedBox(
-        heightFactor: .94,
-        child: SupplierListingEditor(
+    final result = await Navigator.of(context).push<CatalogListing>(
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          body: SupplierListingEditor(
             repository: widget.repository,
             supplierId: widget.supplierId,
-            masters: masters!),
+            masters: masters!,
+          ),
+        ),
       ),
     );
     if (mounted && result != null) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
         content: Text('Listing saved. Check its approval status.'),
       ));
-      await refresh();
     }
+    if (mounted) await refresh();
   }
 
   Future<void> details(CatalogListing listing) async {
-    final result = await showModalBottomSheet<CatalogListing>(
+    await showModalBottomSheet<CatalogListing>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -139,7 +137,7 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
             canWrite: widget.canWrite),
       ),
     );
-    if (mounted && result != null) await refresh();
+    if (mounted) await refresh();
   }
 
   BuildToStatus stateChip(CatalogListingStatus state) => switch (state) {
@@ -202,9 +200,9 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                  Text('Material catalog',
+                  Text('Your products',
                       style: Theme.of(context).textTheme.headlineMedium),
-                  Text('Your products and the prices customers pay.',
+                  Text('Manage products, prices and approval.',
                       style: Theme.of(context).textTheme.bodyMedium),
                 ])),
             IconButton(
@@ -212,82 +210,7 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
                 onPressed: () => unawaited(refresh()),
                 icon: const Icon(Icons.refresh_rounded)),
           ]),
-          const SizedBox(height: 16),
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(21),
-              gradient: const LinearGradient(colors: [
-                BuildToPalette.navyDeep,
-                BuildToPalette.navy,
-                Color(0xFF0A588E),
-              ]),
-            ),
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Row(children: [
-                Icon(Icons.inventory_2_outlined, color: BuildToPalette.orange),
-                SizedBox(width: 8),
-                Expanded(
-                    child: Text('SPLYZO • PRODUCT WORKSPACE',
-                        style: TextStyle(
-                            color: Colors.white,
-                            letterSpacing: 1,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 11))),
-              ]),
-              const SizedBox(height: 15),
-              Text(
-                  bounded
-                      ? '${listings.length}+ listings'
-                      : '${listings.length} listings',
-                  style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w900,
-                      fontSize: 26)),
-              const SizedBox(height: 8),
-              const Text('Products • Prices • Availability',
-                  style: TextStyle(color: Color(0xFFE5F2FE), fontSize: 13)),
-              if (widget.canWrite) ...[
-                const SizedBox(height: 16),
-                FilledButton.icon(
-                    key: const Key('catalog-create'),
-                    style: FilledButton.styleFrom(
-                        backgroundColor: BuildToPalette.orange,
-                        foregroundColor: BuildToPalette.navyDeep),
-                    onPressed: () => unawaited(create()),
-                    icon: const Icon(Icons.add_circle_outline_rounded),
-                    label: const Text('Add a product')),
-              ],
-            ]),
-          ),
-          const SizedBox(height: 16),
-          Row(children: [
-            Expanded(
-                child: _CatalogCount(
-                    'Approved',
-                    count(CatalogListingStatus.approved),
-                    bounded,
-                    Icons.verified_outlined,
-                    BuildToPalette.success)),
-            const SizedBox(width: 8),
-            Expanded(
-                child: _CatalogCount(
-                    'In review',
-                    count(CatalogListingStatus.pending),
-                    bounded,
-                    Icons.hourglass_top_rounded,
-                    BuildToPalette.blue)),
-            const SizedBox(width: 8),
-            Expanded(
-                child: _CatalogCount(
-                    'Drafts',
-                    count(CatalogListingStatus.draft),
-                    bounded,
-                    Icons.edit_note_rounded,
-                    BuildToPalette.orange)),
-          ]),
-          const SizedBox(height: 19),
+          const SizedBox(height: 8),
           TextField(
               key: const Key('catalog-sku-search'),
               controller: search,
@@ -296,6 +219,30 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
                   labelText: 'Search your products',
                   hintText: 'e.g. cement, steel, sand'),
               onChanged: (_) => setState(() {})),
+          const SizedBox(height: 12),
+          if (widget.canWrite) ...[
+            BuildToPrimaryButton(
+              key: const Key('catalog-create'),
+              label: 'Add a product',
+              icon: Icons.add_circle_outline_rounded,
+              onPressed: () => unawaited(create()),
+            ),
+            const SizedBox(height: 12),
+          ],
+          Text(
+            bounded ? '${listings.length}+ products' : '${listings.length} products',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 12,
+            runSpacing: 4,
+            children: [
+              Text('${count(CatalogListingStatus.approved)}${bounded ? '+' : ''} approved'),
+              Text('${count(CatalogListingStatus.pending)}${bounded ? '+' : ''} in review'),
+              Text('${count(CatalogListingStatus.draft)}${bounded ? '+' : ''} drafts'),
+            ],
+          ),
           const SizedBox(height: 10),
           SizedBox(
               height: 44,
@@ -342,12 +289,12 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
                         : ClipRRect(
                             borderRadius: BorderRadius.circular(12),
                             child: Image.network(
-                              SupplierV21Config.origin
+                              widget.repository.client.origin
                                   .resolve(listing.imageUrl!)
                                   .toString(),
                               width: 52,
                               height: 52,
-                              fit: BoxFit.cover,
+                              fit: BoxFit.contain,
                               errorBuilder: (_, __, ___) => const Icon(
                                   Icons.image_not_supported_outlined),
                             ),
@@ -380,28 +327,4 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
       ),
     );
   }
-}
-
-class _CatalogCount extends StatelessWidget {
-  const _CatalogCount(
-      this.label, this.value, this.bounded, this.icon, this.accent);
-  final String label;
-  final int value;
-  final bool bounded;
-  final IconData icon;
-  final Color accent;
-  @override
-  Widget build(BuildContext context) => BuildToCard(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 12),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Icon(icon, color: accent, size: 22),
-          const SizedBox(height: 10),
-          Text(bounded ? '$value+' : '$value',
-              style: Theme.of(context).textTheme.headlineSmall),
-          Text(label,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.bodySmall),
-        ]),
-      );
 }

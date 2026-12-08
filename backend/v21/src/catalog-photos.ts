@@ -116,7 +116,14 @@ export async function adminPhotos(db:PrismaClient,actorId:string,cursor?:string)
 export async function proposeCatalogImage(tx:Tx,imageUrl:string,supplierId:string,productId:string){
  const id=imageUrl.split('/').pop()??'';
  if(!isUuid(id))throw missing();
- const saved=await tx.catalogImage.updateMany({where:{id,uploadedBySupplierId:supplierId,reviewStatus:'DRAFT',OR:[{proposedProductId:null},{proposedProductId:productId}]},data:{proposedProductId:productId}});
+ await tx.$queryRaw`SELECT id FROM "Product" WHERE id=${productId}::uuid FOR UPDATE`;
+ const row=await tx.catalogImage.findFirst({where:{id,uploadedBySupplierId:supplierId,reviewStatus:'DRAFT',OR:[{proposedProductId:null},{proposedProductId:productId}]},select:{proposedProductId:true}});
+ if(!row)throw missing();
+ if(row.proposedProductId===productId)return;
+ const used=await tx.productGalleryImage.count({where:{productId}});
+ const queued=await tx.catalogImage.count({where:{proposedProductId:productId,reviewStatus:'DRAFT',galleryEntries:{none:{productId}}}});
+ if(used+queued>=12)throw new ApiError(409,'GALLERY_FULL','All 12 gallery slots are occupied or awaiting review.');
+ const saved=await tx.catalogImage.updateMany({where:{id,uploadedBySupplierId:supplierId,reviewStatus:'DRAFT',proposedProductId:null},data:{proposedProductId:productId}});
  if(!saved.count)throw missing();
 }
 // Called inside the same serializable transaction as the photo status/audit
@@ -269,25 +276,24 @@ export async function submitSupplierGalleryPhoto(db:PrismaClient,actorId:string,
   await seller(tx,actorId,supplierId);
   const listing=await tx.supplierListing.findFirst({where:{id:listingId,supplierId,deletedAt:null,status:{not:'ARCHIVED'}},select:{productId:true}});
   if(!listing)throw missing();
-  await tx.$queryRaw`SELECT id FROM "Product" WHERE id=${listing.productId}::uuid FOR UPDATE`;
-  const row=await tx.catalogImage.findFirst({where:{id,uploadedBySupplierId:supplierId,reviewStatus:'DRAFT'},select:{proposedProductId:true}});
-  if(!row||row.proposedProductId&&row.proposedProductId!==listing.productId)throw missing();
-  if(row.proposedProductId===listing.productId)return {id,reviewStatus:'DRAFT',proposedProductId:listing.productId};
-  const used=await tx.productGalleryImage.count({where:{productId:listing.productId}});
-  const queued=await tx.catalogImage.count({where:{proposedProductId:listing.productId,reviewStatus:'DRAFT',galleryEntries:{none:{productId:listing.productId}}}});
-  if(used+queued>=12)throw new ApiError(409,'GALLERY_FULL','All 12 gallery slots are occupied or awaiting review.');
   await proposeCatalogImage(tx,pathFor(id),supplierId,listing.productId);
   return {id,reviewStatus:'DRAFT',proposedProductId:listing.productId};
  });
 }
 
-export async function supplierPhotoPage(db:PrismaClient,actorId:string,supplierId:string,listingId:string,cursor?:string){
- uuid(listingId,'listingId');if(cursor)uuid(cursor,'cursor');
+export async function supplierPhotoPage(db:PrismaClient,actorId:string,supplierId:string,listingId:string|undefined,cursor?:string,productId?:string){
+ if(Boolean(listingId)===Boolean(productId))throw new ApiError(400,'INVALID_QUERY','Choose a listing or product.');
+ if(listingId)uuid(listingId,'listingId');if(productId)uuid(productId,'productId');if(cursor)uuid(cursor,'cursor');
  return serializable(db,async tx=>{
   await requireSupplierPermission(tx,actorId,supplierId,'CATALOG_WRITE');
-  const listing=await tx.supplierListing.findFirst({where:{id:listingId,supplierId,deletedAt:null},select:{productId:true}});
-  if(!listing)throw missing();
-  const rows=await tx.catalogImage.findMany({where:{uploadedBySupplierId:supplierId,OR:[{proposedProductId:listing.productId},{proposedProductId:null,reviewStatus:'DRAFT'}],...(cursor?{id:{gt:cursor}}:{})},select:meta,orderBy:{id:'asc'},take:51});
-  return {items:rows.slice(0,50).map(row=>({...row,previewUrl:ownPath(supplierId,row.id)})),nextCursor:rows.length>50?rows[49].id:null};
+  const listing=listingId?await tx.supplierListing.findFirst({where:{id:listingId,supplierId,deletedAt:null},select:{productId:true}}):null;
+  const product=productId?await tx.product.findFirst({where:{id:productId,active:true,category:{active:true}},select:{id:true}}):null;
+  const target=listing?.productId??product?.id;
+  if(!target)throw missing();
+  const used=await tx.productGalleryImage.count({where:{productId:target}});
+  const queued=await tx.catalogImage.count({where:{proposedProductId:target,reviewStatus:'DRAFT',galleryEntries:{none:{productId:target}}}});
+  const remainingSlots=Math.max(0,12-used-queued);
+  const rows=await tx.catalogImage.findMany({where:{uploadedBySupplierId:supplierId,OR:[{proposedProductId:target},{proposedProductId:null,reviewStatus:'DRAFT'}],...(cursor?{id:{gt:cursor}}:{})},select:meta,orderBy:{id:'asc'},take:51});
+  return {items:rows.slice(0,50).map(row=>({...row,previewUrl:ownPath(supplierId,row.id)})),nextCursor:rows.length>50?rows[49].id:null,remainingSlots,maxSlots:12};
  });
 }

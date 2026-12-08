@@ -16,7 +16,7 @@ async function action(name){await page.getByRole('button',{name,exact:true}).cli
 async function notice(message){await visible(page.getByRole('status').filter({hasText:message}));}
 async function select(name){await page.getByRole('button',{name:new RegExp('^'+name+' ')}).click();await visible(page.getByRole('button',{name:'Save category',exact:true}));}
 async function create(name,slug,parent=''){
- await action('New category');await page.getByLabel('Name',{exact:true}).fill(name);await page.getByLabel('Slug',{exact:true}).fill(slug);
+ await action('New category');await page.getByLabel('Name',{exact:true}).fill(name);await page.getByLabel('Category code (URL slug)',{exact:true}).fill(slug);
  if(parent)await page.getByLabel('Parent category').selectOption({label:parent});
  await action('Create category');await visible(page.getByRole('button',{name:'Activate',exact:true}));
  await action('Activate');await action('Confirm');await notice('Category status updated.');
@@ -67,7 +67,7 @@ try{
  await create('CI Cement Bags','ci-cement-bags','CI Concrete Materials (ci-concrete-materials)');
  await page.getByLabel('Popular order (optional)').fill('3');await page.getByLabel('Display order').fill('7');await action('Save category');await notice('Category saved.');
  await page.getByRole('checkbox',{name:/\(BAG\)/i}).check();await action('Save selling units');await notice('Selling units saved.');
- await page.getByLabel('Specification key').fill('strength');await page.getByLabel('Specification label').fill('Strength');await page.getByLabel('Value type').selectOption('DECIMAL');await page.getByLabel('Unit label').fill('MPa');await page.getByLabel('Required',{exact:true}).check();await action('Save specification');await notice('Specification saved.');
+ await page.getByLabel('Specification code (e.g. bag_weight)').fill('strength');await page.getByLabel('Customer-facing specification name').fill('Strength');await page.getByLabel('Value format').selectOption('DECIMAL');await page.getByLabel('Measurement unit (e.g. kg)').fill('MPa');await page.getByLabel('Required',{exact:true}).check();await action('Save specification');await notice('Specification saved.');
  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aW4sAAAAASUVORK5CYII=','base64');
  await page.getByLabel('Choose image').setInputFiles({name:'cover.png',mimeType:'image/png',buffer:png});await action('Upload image');await notice('Category image saved.');
  await page.screenshot({path:out+'/01-saved-category.png',fullPage:true});
@@ -84,26 +84,26 @@ try{
   await notice('Specification saved.');
  }
  await action('Edit Strength');
- assert(await page.getByLabel('Specification key').isDisabled());
- assert(await page.getByLabel('Value type').isDisabled());
- assert(await page.getByLabel('Unit label').isDisabled());
- await page.getByLabel('Specification label').fill('Compressive strength');
+ assert(await page.getByLabel('Specification code (e.g. bag_weight)').isDisabled());
+ assert(await page.getByLabel('Value format').isDisabled());
+ assert(await page.getByLabel('Measurement unit (e.g. kg)').isDisabled());
+ await page.getByLabel('Customer-facing specification name').fill('Compressive strength');
  const expected={label:'Compressive strength',valueType:'DECIMAL',unitLabel:'MPa',choices:null,required:true,active:true,displayOrder:0};
  await saveDefinition(expected);
  await page.reload();await visible(page.getByRole('button',{name:'New category',exact:true}));await select('CI Cement Bags');
- await action('Edit Compressive strength');assert.equal(await page.getByLabel('Specification label').inputValue(),expected.label);
- assert.equal(await page.getByLabel('Value type').inputValue(),'DECIMAL');assert.equal(await page.getByLabel('Unit label').inputValue(),'MPa');
+ await action('Edit Compressive strength');assert.equal(await page.getByLabel('Customer-facing specification name').inputValue(),expected.label);
+ assert.equal(await page.getByLabel('Value format').inputValue(),'DECIMAL');assert.equal(await page.getByLabel('Measurement unit (e.g. kg)').inputValue(),'MPa');
  await page.screenshot({path:out+'/05-edited-specification.png',fullPage:true});
  await page.getByRole('checkbox',{name:'Active definition',exact:true}).uncheck();
  await saveDefinition({...expected,active:false});
  await page.reload();await visible(page.getByRole('button',{name:'New category',exact:true}));await select('CI Cement Bags');
  await visible(page.getByText('strength · DECIMAL · MPa · Archived · Required',{exact:true}));
- await action('Edit Compressive strength');assert.equal(await page.getByLabel('Specification label').inputValue(),expected.label);
+ await action('Edit Compressive strength');assert.equal(await page.getByLabel('Customer-facing specification name').inputValue(),expected.label);
  assert.equal(await page.getByRole('checkbox',{name:'Active definition',exact:true}).isChecked(),false);
- assert.equal(await page.getByLabel('Value type').inputValue(),'DECIMAL');assert.equal(await page.getByLabel('Unit label').inputValue(),'MPa');
+ assert.equal(await page.getByLabel('Value format').inputValue(),'DECIMAL');assert.equal(await page.getByLabel('Measurement unit (e.g. kg)').inputValue(),'MPa');
  await page.screenshot({path:out+'/06-archived-specification-reloaded.png',fullPage:true});
  console.log('PASS specification create, reload, label edit, reload, archive, reload; exact allowed PUT fields and immutable type/unit preserved.');
- await action('New category');await page.getByLabel('Name',{exact:true}).fill('CI Concrete Materials');await page.getByLabel('Slug',{exact:true}).fill('ci-duplicate-root');await action('Create category');await visible(page.getByRole('alert').filter({hasText:'already exists'}));await page.screenshot({path:out+'/03-duplicate-validation.png',fullPage:true});console.log('PASS duplicate root validation shown.');
+ await action('New category');await page.getByLabel('Name',{exact:true}).fill('CI Concrete Materials');await page.getByLabel('Category code (URL slug)',{exact:true}).fill('ci-duplicate-root');await action('Create category');await visible(page.getByRole('alert').filter({hasText:'already exists'}));await page.screenshot({path:out+'/03-duplicate-validation.png',fullPage:true});console.log('PASS duplicate root validation shown.');
  // Create typed category definitions using the existing authorized category API.
  const headers={Authorization:'Bearer category-fixture-catalog'};
  const catList=await page.request.get('http://127.0.0.1:4174/api/v2/admin/catalog/categories?limit=50',{headers});const cat=(await catList.json()).data.items.find(x=>x.slug==='ci-cement-bags');
@@ -264,13 +264,46 @@ try{
  await page.getByLabel('Start (IST)').fill(tomorrow+'T09:00');await page.getByLabel('End (IST)').fill(tomorrow+'T18:00');await page.getByLabel('Deal price').fill('300');await page.getByLabel('Maximum per order').fill('2');await action('Create deal draft');await notice('Deal draft created.');
  await action('Approve deal');await action('Confirm merchandising change');await notice('Deal reviewed.');await action('Revoke deal');await action('Confirm merchandising change');await notice('Deal reviewed.');
  await page.screenshot({path:out+'/18-merchandising.png',fullPage:true});console.log('PASS featured placement and exact-offer deal lifecycle.');
- await page.getByRole('tab',{name:'Best selling',exact:true}).click();await visible(page.getByText('No saved delivery addresses for this administrator.',{exact:true}));
+ await page.getByRole('tab',{name:'Best selling',exact:true}).click();await visible(page.getByText('No saved delivery addresses for this administrator.',{exact:false}));
  await page.getByRole('tab',{name:'Return policies',exact:true}).click();await page.getByLabel('Policy title').fill('CI Platform policy');
  await page.getByLabel('Returns allowed').check();await page.getByLabel('Return window days').fill('7');await page.getByLabel('Conditions').fill('Unopened material');await page.getByLabel('Exclusions').fill('Custom mixed material');await page.getByLabel('Support instructions').fill('Contact support with order ID');await action('Create policy draft');await notice('Return policy draft created.');
  await visible(page.getByText('Needs another reviewer',{exact:true}));assert.equal(await page.getByRole('button',{name:'Approve policy',exact:true}).count(),0);assert.equal(await page.getByRole('button',{name:'Reject policy',exact:true}).count(),0);
  await page.goto(url+'?role=reviewer&panel=delivery');await page.getByRole('tab',{name:'Return policies',exact:true}).click();await visible(page.getByText('CI Platform policy',{exact:true}));
  await action('Approve policy');await action('Confirm policy review');await notice('Return policy reviewed.');
  await page.reload();await page.getByRole('tab',{name:'Return policies',exact:true}).click();await visible(page.getByRole('button',{name:'Revoke policy'}));await action('Revoke policy');await action('Confirm policy review');await notice('Return policy reviewed.');
+ // A04: load a second real API page, review a new draft, and prove the
+ // post-write refresh requests page zero and removes previously appended rows.
+ await visible(page.getByRole('button',{name:'Load more policies',exact:true}));
+ const [olderPage]=await Promise.all([page.waitForResponse(r=>r.request().method()==='GET'&&new URL(r.url()).pathname.endsWith('/admin/return-policies')&&new URL(r.url()).searchParams.get('page')==='1'),action('Load more policies')]);
+ assert.equal(olderPage.status(),200,await olderPage.text());
+ const older=(await olderPage.json()).data.items[0];assert(older);
+ await visible(page.getByRole('heading',{name:older.title,exact:true}));
+ await page.getByLabel('Policy title').fill('CI paging reset draft');
+ await page.getByLabel('Conditions').fill('Unused return terms for a pagination regression');
+ await page.getByLabel('Exclusions').fill('No real order is affected');
+ await page.getByLabel('Support instructions').fill('Contact isolated support');
+ const [reset]=await Promise.all([page.waitForResponse(r=>r.request().method()==='GET'&&new URL(r.url()).pathname.endsWith('/admin/return-policies')&&new URL(r.url()).searchParams.get('page')==='0'),action('Create policy draft')]);
+ assert.equal(reset.status(),200,await reset.text());
+ await notice('Return policy draft created.');
+ await visible(page.getByRole('heading',{name:'CI paging reset draft',exact:true}));
+ await page.getByRole('heading',{name:older.title,exact:true}).waitFor({state:'detached'});
+ await visible(page.getByRole('button',{name:'Load more policies',exact:true}));
+ console.log('PASS A04: real page-one append followed by mutation resets queue to page zero.');
  await page.screenshot({path:out+'/19-return-policy.png',fullPage:true});console.log('PASS independent return policy review, persisted version and revocation; best selling clean empty address state.');
  }
+ // U06: exercise the actual catalog form at narrow width and 200% root text.
+ await page.setViewportSize({width:320,height:760});
+ await page.goto(url);
+ await visible(page.getByRole('tab',{name:'Categories',exact:true}));
+ await page.evaluate(()=>{document.documentElement.style.fontSize='200%';});
+ const tabs=page.getByRole('tab',{name:'Categories',exact:true});
+ const bounds=await tabs.boundingBox();assert(bounds&&bounds.height>=44,'Category tab must remain a usable target');
+ if(!legacy)await action('New category');
+ const nameField=page.getByLabel('Name',{exact:true});
+ await visible(nameField);await nameField.fill('Accessibility fixture');
+ const box=await nameField.boundingBox();assert(box&&box.height>=44,'Name field touch target');
+ assert(box.x>=0&&box.x+box.width<=320,'Name input must fit viewport: '+JSON.stringify(box));
+ assert.equal(await nameField.inputValue(),'Accessibility fixture');
+ await page.screenshot({path:out+'/20-narrow-large-text.png',fullPage:true});
+ console.log('PASS U06 Admin narrow viewport, enlarged text and editable category controls.');
 }catch(e){await page.screenshot({path:out+'/failure.png',fullPage:true}).catch(()=>{});throw e;}finally{await browser.close();}

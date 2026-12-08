@@ -343,7 +343,7 @@ class _LocationSheetBodyState extends State<_LocationSheetBody> {
             const SizedBox(width: 10),
             Expanded(
               child: Text(
-                '${fix.lat.toStringAsFixed(6)}, ${fix.lng.toStringAsFixed(6)}',
+                'Store location detected',
                 key: kLocationCoordsKey,
                 style: KraveoType.titleLg
                     .copyWith(color: k.ink, fontWeight: FontWeight.w800),
@@ -368,7 +368,7 @@ class _LocationSheetBodyState extends State<_LocationSheetBody> {
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Text(
-                  'Could not open Maps on this phone. The coordinates above are the location.  ·  मैप्स नहीं खुला, ऊपर लिखे अंक ही लोकेशन हैं।',
+                  'Could not open Maps. Try again or recapture your location.  ·  मैप्स नहीं खुला। फिर कोशिश करें।',
                   style: KraveoType.bodySm
                       .copyWith(color: k.inkMuted, fontSize: 13)),
             ),

@@ -117,7 +117,7 @@ void main() {
       (tester) async {
     final server = CatalogServer();
     await buildShell(tester, server, SupplierV21Role.owner);
-    expect(find.text('Material catalog'), findsOneWidget);
+    expect(find.text('Your products'), findsOneWidget);
     expect(find.text('Add a product'), findsOneWidget);
     await showFirstListing(tester);
     expect(find.text('CEMENT-43'), findsOneWidget);
@@ -138,7 +138,7 @@ void main() {
     await tester.tap(find.text('CEMENT-43'));
     await tester.pumpAndSettle();
     expect(find.text('Listing details'), findsOneWidget);
-    expect(find.text('Change price'), findsNothing);
+    expect(find.text('Edit product'), findsNothing);
     expect(find.text('Show to customers'), findsNothing);
     expect(tester.takeException(), isNull);
   });
@@ -174,7 +174,7 @@ void main() {
     final server = CatalogServer();
     await buildShell(tester, server, SupplierV21Role.viewer,
         size: const Size(320, 800), scale: 1.5);
-    expect(find.text('Material catalog'), findsOneWidget);
+    expect(find.text('Your products'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

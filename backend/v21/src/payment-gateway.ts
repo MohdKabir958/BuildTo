@@ -14,6 +14,7 @@ export interface GatewayPaymentInspection {
 export interface PaymentGateway {
  inspectOrderPayments?(orderId:string):Promise<GatewayPaymentInspection>;
  lookupRefund?(refundId:string):Promise<GatewayRefund>;
+ listPaymentRefunds?(paymentId:string):Promise<GatewayRefund[]>;
  readonly publicKey:string;
  createOrder(input:{amount:bigint;receipt:string}):Promise<GatewayOrder>;
  lookupOrderByReceipt?(receipt:string):Promise<GatewayOrder|null>;
@@ -99,6 +100,36 @@ export class RazorpayGateway implements PaymentGateway {
   return {id:refundId,paymentId:p.payment_id,
    amount:BigInt(p.amount),currency:'INR',
    status:p.status as GatewayRefund['status']};
+ }
+ /** Complete bounded refund history, fail closed if provider pagination is ambiguous. */
+ async listPaymentRefunds(paymentId:string):Promise<GatewayRefund[]>{
+  if(!/^pay_[A-Za-z0-9]{8,60}$/.test(paymentId))
+   throw new ApiError(400,'INVALID_PROVIDER_PAYMENT','Invalid payment ID.');
+  let response:globalThis.Response;
+  try{
+   response=await fetch('https://api.razorpay.com/v1/payments/'+encodeURIComponent(paymentId)+'/refunds?count=100&skip=0',{
+    headers:{Authorization:'Basic '+Buffer.from(this.publicKey+':'+this.secretKey).toString('base64')},
+    signal:AbortSignal.timeout(7000)
+   });
+  }catch{throw new ApiError(503,'REFUND_HISTORY_UNAVAILABLE','Provider refund history unavailable.');}
+  if(!response.ok)throw new ApiError(503,'REFUND_HISTORY_UNAVAILABLE','Provider refund history unavailable.');
+  let payload:unknown;
+  try{payload=await response.json();}catch{throw new ApiError(503,'REFUND_HISTORY_INCOMPLETE','Invalid provider history.');}
+  if(!payload||typeof payload!=='object'||Array.isArray(payload))throw new ApiError(503,'REFUND_HISTORY_INCOMPLETE','Invalid provider history.');
+  const {items,count}=payload as {items?:unknown;count?:unknown};
+  if(!Array.isArray(items)||typeof count!=='number'||!Number.isSafeInteger(count)||count!==items.length||count>=100)
+   throw new ApiError(503,'REFUND_HISTORY_INCOMPLETE','Complete refund history is required. Contact finance support.');
+  const seen=new Set<string>();
+  return items.map(item=>{
+   if(!item||typeof item!=='object'||Array.isArray(item))throw new ApiError(503,'REFUND_HISTORY_INCOMPLETE','Invalid refund entry.');
+   const p=item as Record<string,unknown>;
+   if(typeof p.id!=='string'||!/^rfnd_[A-Za-z0-9]{8,60}$/.test(p.id)||seen.has(p.id)||
+    p.payment_id!==paymentId||p.currency!=='INR'||typeof p.amount!=='number'||!Number.isSafeInteger(p.amount)||p.amount<=0||
+    !['processed','pending','failed'].includes(String(p.status)))
+    throw new ApiError(503,'REFUND_HISTORY_INCOMPLETE','Invalid or duplicate refund history entry.');
+   seen.add(p.id);
+   return {id:p.id,paymentId,amount:BigInt(p.amount),currency:'INR',status:p.status as GatewayRefund['status']};
+  });
  }
  /**
   * Read-only inspection of payments for one Razorpay Order.

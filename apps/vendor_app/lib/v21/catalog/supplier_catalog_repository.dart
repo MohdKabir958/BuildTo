@@ -15,6 +15,8 @@ class CatalogListingInput {
     required this.productId,
     required this.sku,
     this.productName,
+    this.description,
+    this.specification,
     this.categoryId,
     this.imageUrl,
     required this.unitCode,
@@ -28,13 +30,17 @@ class CatalogListingInput {
     required this.taxInclusive,
   });
   final String productId, sku, unitCode;
-  final String? productName, categoryId, imageUrl;
+  final String? productName, categoryId, imageUrl, description;
+  final Map<String, Object?>? specification;
   final String packSize, minOrderQty, stepQty, unitPrice;
   final String? maxOrderQty, mrpPaise;
   final int taxRateBps;
   final bool taxInclusive;
 
   bool get namesOwnProduct => (productName ?? '').trim().isNotEmpty;
+
+  String? get normalizedDescription =>
+      description?.trim().replaceAll(RegExp(r'[ \t]*[\r\n]+[ \t]*'), ' ');
 
   void validate() {
     if (namesOwnProduct) {
@@ -43,6 +49,7 @@ class CatalogListingInput {
         throw const FormatException('Enter a shorter product name.');
       }
       if (categoryId != null && categoryId!.isNotEmpty) catalogId(categoryId!);
+      if (description != null) catalogString(normalizedDescription, max: 3000);
     } else {
       catalogId(productId);
       catalogSku(sku);
@@ -80,6 +87,8 @@ class CatalogListingInput {
       if (expectedVersion == null) ...{
         if (namesOwnProduct) ...{
           'productName': productName!.trim(),
+          if (description != null) 'description': normalizedDescription,
+          if (specification != null) 'specification': specification,
           if (categoryId != null && categoryId!.isNotEmpty)
             'categoryId': categoryId,
         } else ...{
@@ -138,6 +147,42 @@ class SupplierCatalogRepository {
         (CatalogListing listing) => listing.id);
   }
 
+  Future<List<CatalogListing>> approvedListings(String supplierId) async {
+    final items = <CatalogListing>[];
+    final seen = <String>{};
+    String? cursor;
+    try {
+      do {
+        final response = await client.get('${_scope(supplierId)}/approved',
+            query: {if (cursor != null) 'cursor': cursor});
+        final data = response.requireObject();
+        final page = catalogList(
+            data['items'],
+            (value) => CatalogListing.fromJson(value, supplierId),
+            (CatalogListing listing) => listing.id,
+            max: 50);
+        items.addAll(page.where(
+            (x) => x.active && x.status == CatalogListingStatus.approved));
+        cursor =
+            data['nextCursor'] == null ? null : catalogId(data['nextCursor']);
+        if (cursor != null && !seen.add(cursor)) {
+          throw const FormatException('Repeated offer page.');
+        }
+      } while (cursor != null);
+      return items;
+    } on SupplierV21Exception catch (e) {
+      if (e.problem != SupplierV21Problem.notFound || items.isNotEmpty) rethrow;
+      final legacy = await listings(supplierId);
+      if (legacy.length >= 100) {
+        throw const FormatException(
+            'Update the server to load all approved offers.');
+      }
+      return legacy
+          .where((x) => x.active && x.status == CatalogListingStatus.approved)
+          .toList();
+    }
+  }
+
   Future<CatalogMasters> masters() async {
     final responses = await Future.wait([
       client.get('/api/v2/catalog/categories'),
@@ -160,10 +205,8 @@ class SupplierCatalogRepository {
     final query = <String, String>{};
     final keyword = search.trim();
     if (keyword.isNotEmpty) {
-      if (keyword.length > 80 ||
-          !RegExp(r'^[a-zA-Z0-9 ._\-/]+$').hasMatch(keyword)) {
-        throw const FormatException(
-            'Search accepts letters, digits, space, dot, dash or slash');
+      if (keyword.length > 80 || RegExp(r'[\x00-\x1f\x7f]').hasMatch(keyword)) {
+        throw const FormatException('Enter a search of up to 80 characters.');
       }
       query['search'] = keyword;
     }
@@ -201,9 +244,12 @@ class SupplierCatalogRepository {
         capabilities.contains('catalog.supplier-photo-review');
   }
 
-  Future<({List<SupplierPhotoSubmission> items, String? nextCursor})> photoPage(
-      CatalogListing listing,
-      {String? cursor}) async {
+  Future<
+      ({
+        List<SupplierPhotoSubmission> items,
+        String? nextCursor,
+        int? remainingSlots
+      })> photoPage(CatalogListing listing, {String? cursor}) async {
     final result = await client.get(
       '${_photos(listing.supplierId)}/page',
       query: {
@@ -227,7 +273,29 @@ class SupplierCatalogRepository {
     if (next != null && next == cursor) {
       throw const FormatException('Repeated photo cursor');
     }
-    return (items: items, nextCursor: next == null ? null : catalogId(next));
+    return (
+      items: items,
+      nextCursor: next == null ? null : catalogId(next),
+      remainingSlots: _remainingSlots(data)
+    );
+  }
+
+  int? _remainingSlots(Map<String, dynamic> data) {
+    final value = data['remainingSlots'];
+    if (value == null) return null;
+    if (value is! int || value < 0 || value > 12) {
+      throw const FormatException('Invalid gallery capacity');
+    }
+    return value;
+  }
+
+  Future<int?> photoCapacity(String supplierId, String productId) async {
+    if (!await supportsPhotoReview()) return null;
+    final response = await client.get(
+      '${_photos(supplierId)}/page',
+      query: {'productId': catalogId(productId)},
+    );
+    return _remainingSlots(response.requireObject());
   }
 
   Future<Uint8List> photoPreview(String supplierId, String imageId) async {

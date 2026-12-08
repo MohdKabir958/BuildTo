@@ -77,6 +77,7 @@ class _CartContentsState extends State<_CartContents> {
       if (mounted) {
         if (quantity == null) session.selectedDeals.remove(id);
         setState(() => updated = result);
+        await session.persistShopping();
       }
     } on CustomerProblem catch (problem) {
       if (!mounted) return;
@@ -117,8 +118,9 @@ class _CartContentsState extends State<_CartContents> {
       BigInt.zero,
       (sum, item) => sum + estimatedLinePaise(item),
     );
-    final canCheckout =
-        pending == null && items.every((item) => item['available'] == true);
+    final canCheckout = pending == null &&
+        session.pendingCheckout == null &&
+        items.every((item) => item['available'] == true);
     return Column(
       children: [
         Expanded(
@@ -157,6 +159,58 @@ class _CartContentsState extends State<_CartContents> {
                   ),
                 ),
               ],
+              if (session.shoppingNotice != null) Text(session.shoppingNotice!),
+              if (session.pendingCheckout != null)
+                ActionButton('Check previous order', () async {
+                  final attempt = session.pendingCheckout!;
+                  final saved = await session.api
+                      .checkoutQuote(field(attempt, 'quoteId'));
+                  if (!context.mounted) return;
+                  String orderId = field(saved, 'placedOrderId');
+                  if (orderId.isEmpty) {
+                    if (!await confirm(context, 'Recover previous checkout?',
+                        'Check the same order request for ${money(saved['totalPaise'])}. No new order request will be created.')) {
+                      return;
+                    }
+                    if (!context.mounted) return;
+                    try {
+                      final order = await session.api.place(
+                          field(attempt, 'quoteId'), field(attempt, 'key'),
+                          deliveryConfirmationIds:
+                              (attempt['confirmationIds'] as List)
+                                  .whereType<String>()
+                                  .toList());
+                      orderId = field(order, 'id');
+                    } on CustomerProblem catch (problem) {
+                      final checked = await session.api
+                          .checkoutQuote(field(attempt, 'quoteId'));
+                      orderId = field(checked, 'placedOrderId');
+                      if (orderId.isEmpty &&
+                          [
+                            'CHECKOUT_QUOTE_EXPIRED',
+                            'CHECKOUT_CHANGED',
+                            'DELIVERY_CONFIRMATION_REQUIRED',
+                            'DEAL_UNAVAILABLE',
+                            'DEAL_CUSTOMER_LIMIT',
+                            'DEAL_GLOBAL_LIMIT'
+                          ].contains(problem.code)) {
+                        await session.clearPendingCheckout();
+                        if (context.mounted) {
+                          notice(context,
+                              'No order was placed. Review a new price and delivery confirmation.');
+                        }
+                        return;
+                      }
+                      if (orderId.isEmpty) rethrow;
+                    }
+                  }
+                  if (orderId.isEmpty) {
+                    throw const CustomerProblem(
+                        'Order not confirmed. Check again.');
+                  }
+                  await session.clearPendingCheckout(placed: true);
+                  if (context.mounted) push(context, OrderPage(orderId));
+                }),
               if (error != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 12),
@@ -241,7 +295,7 @@ class _CartContentsState extends State<_CartContents> {
                 children: [
                   AmountRow('Materials subtotal', subtotal, total: true),
                   const Text(
-                    'Delivery and taxes are calculated at checkout.',
+                    'Delivery, taxes and any active deal discounts are confirmed in the final price. Only discounts shown at checkout apply.',
                     style: TextStyle(color: muted, fontSize: 11),
                   ),
                   const SizedBox(height: 10),
@@ -601,6 +655,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
   String previewKey = requestKey(), placeKey = requestKey();
   final promo = TextEditingController();
   bool applyDeals = true, deliveryAccepted = false, placing = false;
+  String? deliveryNotice;
   List<Data> get eligibleDeals =>
       widget.deals.where((d) => d['addressId'] == addressId).toList();
   List<Data> get deliverySuppliers =>
@@ -627,8 +682,18 @@ class _CheckoutPageState extends State<CheckoutPage> {
               .length ==
           1);
 
+  bool get deliveryRestartRequired => rows(quote?['deliveryConfirmations']).any(
+        (c) =>
+            c['revokedAt'] != null ||
+            (DateTime.tryParse(field(c, 'deliveryFrom'))?.isAfter(
+                  DateTime.now(),
+                ) ==
+                false),
+      );
+
   void invalidateQuote() {
     quote = null;
+    deliveryNotice = null;
     deliveryAccepted = false;
     previewKey = requestKey();
     placeKey = requestKey();
@@ -726,8 +791,24 @@ class _CheckoutPageState extends State<CheckoutPage> {
                   ? 'Link a construction site (optional)'
                   : 'Construction site linked',
               () async {
-                final sites = rows(await s.api.call('/api/v2/me/sites'));
-                if (!context.mounted) return;
+                final chosenAddress = addressId!;
+                final sites = <Data>[];
+                final seen = <String>{};
+                String? cursor;
+                do {
+                  final page =
+                      object(await s.api.call('/api/v2/me/sites', query: {
+                    'addressId': chosenAddress,
+                    if (cursor != null) 'cursor': cursor,
+                  }));
+                  if (!context.mounted || addressId != chosenAddress) return;
+                  sites.addAll(rows(page));
+                  cursor = page['nextCursor']?.toString();
+                  if (cursor != null && !seen.add(cursor)) {
+                    throw const CustomerProblem(
+                        'Could not load all sites. Try again.');
+                  }
+                } while (cursor != null);
                 final selected = await showDialog<Data>(
                   context: context,
                   builder: (c) => SimpleDialog(
@@ -869,6 +950,15 @@ class _CheckoutPageState extends State<CheckoutPage> {
                 const Section('Confirm delivery'),
                 const Text(
                     'Each supplier must confirm a delivery window before you can place the order.'),
+                if (deliveryRestartRequired)
+                  const Panel(
+                    child: Text(
+                      'A delivery window was withdrawn or has expired. '
+                      'Start a new price check. All suppliers must confirm '
+                      'again because confirmations belong to the original quote.',
+                    ),
+                  ),
+                if (deliveryNotice != null) Panel(child: Text(deliveryNotice!)),
                 for (final supplier in deliverySuppliers)
                   Builder(builder: (context) {
                     final matches = currentConfirmations
@@ -892,7 +982,21 @@ class _CheckoutPageState extends State<CheckoutPage> {
                               style:
                                   const TextStyle(fontWeight: FontWeight.w700)),
                           if (confirmation == null)
-                            const Text('Waiting for supplier confirmation')
+                            Text(
+                              rows(quote!['deliveryConfirmations']).any(
+                                (c) =>
+                                    c['supplierId'] == supplier['supplierId'] &&
+                                    c['revokedAt'] != null,
+                              )
+                                  ? 'Delivery window withdrawn by supplier'
+                                  : rows(quote!['deliveryConfirmations']).any(
+                                      (c) =>
+                                          c['supplierId'] ==
+                                          supplier['supplierId'],
+                                    )
+                                      ? 'Delivery window no longer valid'
+                                      : 'Waiting for supplier confirmation',
+                            )
                           else
                             Text(
                                 '${deliveryDate(context, confirmation['deliveryFrom'])} – ${deliveryDate(context, confirmation['deliveryUntil'])}'),
@@ -912,6 +1016,17 @@ class _CheckoutPageState extends State<CheckoutPage> {
                                 field(quote ?? {}, 'id') != id) {
                               return;
                             }
+                            if (!context.mounted) return;
+                            if (field(fresh, 'id') == id &&
+                                field(fresh, 'placedOrderId').isNotEmpty) {
+                              Navigator.of(context).pushReplacement(
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      OrderPage(field(fresh, 'placedOrderId')),
+                                ),
+                              );
+                              return;
+                            }
                             if (field(fresh, 'id') != id ||
                                 fresh['status'] != 'OPEN') {
                               setState(invalidateQuote);
@@ -921,6 +1036,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
                             setState(() {
                               quote = fresh;
                               deliveryAccepted = false;
+                              deliveryNotice = null;
                             });
                           },
                     tonal: true),
@@ -964,17 +1080,49 @@ class _CheckoutPageState extends State<CheckoutPage> {
                         }
                         setState(() => placing = true);
                         try {
+                          await s.savePendingCheckout({
+                            'quoteId': field(activeQuote, 'id'),
+                            'key': placeKey,
+                            'confirmationIds': ids
+                          });
+                          if (!context.mounted) return;
                           final order = await s.api.place(
                               field(activeQuote, 'id'), placeKey,
                               deliveryConfirmationIds: ids);
                           if (context.mounted) {
-                            s.selectedDeals.clear();
+                            await s.clearPendingCheckout(placed: true);
+                            if (!context.mounted) return;
                             Navigator.of(context)
                                 .pushReplacement(MaterialPageRoute(
                               builder: (_) => OrderPage(field(order, 'id')),
                             ));
                           }
                         } on CustomerProblem catch (problem) {
+                          Data? recovered;
+                          if (mounted) {
+                            // The server may already have placed the order.
+                            // Never infer failure from a lost response.
+                            try {
+                              recovered = await s.api.checkoutQuote(
+                                field(activeQuote, 'id'),
+                              );
+                            } catch (_) {
+                              // Keep the original request identity for retry.
+                            }
+                            if (!context.mounted) return;
+                            final existingId =
+                                field(recovered ?? {}, 'placedOrderId');
+                            if (existingId.isNotEmpty) {
+                              await s.clearPendingCheckout(placed: true);
+                              if (!context.mounted) return;
+                              Navigator.of(context).pushReplacement(
+                                MaterialPageRoute(
+                                  builder: (_) => OrderPage(existingId),
+                                ),
+                              );
+                              return;
+                            }
+                          }
                           if (mounted &&
                               [
                                 'CHECKOUT_CHANGED',
@@ -983,11 +1131,29 @@ class _CheckoutPageState extends State<CheckoutPage> {
                                 'DEAL_CUSTOMER_LIMIT',
                                 'DEAL_GLOBAL_LIMIT'
                               ].contains(problem.code)) {
-                            setState(invalidateQuote);
+                            await s.clearPendingCheckout();
+                            if (mounted) setState(invalidateQuote);
                           } else if (mounted &&
                               problem.code ==
                                   'DELIVERY_CONFIRMATION_REQUIRED') {
-                            setState(() => deliveryAccepted = false);
+                            await s.clearPendingCheckout();
+                            if (mounted) {
+                              setState(() {
+                                deliveryAccepted = false;
+                                final latest = recovered;
+                                if (latest != null &&
+                                    latest['status'] == 'OPEN' &&
+                                    field(latest, 'id') ==
+                                        field(activeQuote, 'id')) {
+                                  quote = latest;
+                                }
+                                deliveryNotice =
+                                    'Delivery confirmation is no longer valid. '
+                                    'Check the latest windows. If a window was '
+                                    'withdrawn or expired, start a new price '
+                                    'check and confirm all suppliers again.';
+                              });
+                            }
                           }
                           rethrow;
                         } finally {

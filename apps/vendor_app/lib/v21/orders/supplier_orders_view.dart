@@ -113,7 +113,7 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
         builder: (dialog) => AlertDialog(
           title: const Text('Accept supplier order?'),
           content: const Text(
-              'Splyzo will verify the captured payment or selected COD and all committed warehouse stock. This action confirms supplier fulfillment.'),
+              'Splyzo will check payment or cash-on-delivery eligibility and reserved stock before confirming this order.'),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(dialog, false),
@@ -215,6 +215,8 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
               Text('Order materials and recorded terms',
                   style: Theme.of(context).textTheme.titleLarge),
               SelectableText('Purchase order: ${order.purchaseOrderId}'),
+              if (order.siteAccessNotes?.trim().isNotEmpty == true)
+                Text('Site access: ${order.siteAccessNotes}'),
               const Text(
                   'Terms are the original order snapshots, not current catalog policies.'),
               for (final line in order.items) ...[
@@ -292,30 +294,27 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
                 tooltip: 'Refresh orders'),
           ]),
           const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: BuildToPalette.navy,
-              borderRadius: BorderRadius.circular(20),
+          BuildToCard(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(Icons.receipt_long_outlined, color: BuildToPalette.navy),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('${pending == 100 ? '100+' : pending} new orders',
+                          style: Theme.of(context).textTheme.titleMedium),
+                      const SizedBox(height: 4),
+                      Text('Check payment and available stock before accepting an order.',
+                          style: Theme.of(context).textTheme.bodySmall),
+                    ],
+                  ),
+                ),
+              ],
             ),
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('SPLYZO • ORDER OPERATIONS',
-                  style: TextStyle(
-                      color: BuildToPalette.orange,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800)),
-              const SizedBox(height: 12),
-              Text('${pending == 100 ? '100+' : pending} awaiting acceptance',
-                  style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 21,
-                      fontWeight: FontWeight.w800)),
-              const SizedBox(height: 6),
-              const Text(
-                  'Accept orders after payment or COD and stock availability are verified.',
-                  style: TextStyle(color: Color(0xFFDDECF9))),
-            ]),
           ),
           const SizedBox(height: 12),
           Wrap(spacing: 7, runSpacing: 5, children: [
@@ -377,31 +376,33 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
                           onPressed:
                               deciding ? null : () => showOrderTerms(order),
                           icon: const Icon(Icons.receipt_long_outlined),
-                          label: const Text('Materials and order terms')),
+                          label: const Text('View order details')),
                       if (order.items.any((line) => line.dailyDealId != null))
-                        const Text('Contains a daily deal'),
+                        const Text('Includes a special offer'),
                       const Divider(),
                       if (order.acceptanceBlockReason != null)
                         Text(order.acceptanceBlockReason!,
                             style: TextStyle(
                                 color: Theme.of(context).colorScheme.error)),
                       if (widget.canFulfill && order.pending)
-                        Wrap(spacing: 8, runSpacing: 7, children: [
+                        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                           FilledButton.icon(
                               onPressed: deciding || order.canAccept == false
                                   ? null
                                   : () => unawaited(accept(order)),
                               icon: const Icon(Icons.check_circle_outline),
                               label: const Text('Accept order')),
+                          const SizedBox(height: 8),
                           OutlinedButton(
                               onPressed:
                                   deciding || order.canRejectUnpaid == false
                                       ? null
                                       : () => unawaited(reject(order)),
-                              child: const Text('Refuse unpaid only')),
+                              child: const Text('Reject unpaid order')),
                         ]),
                       if (!widget.canFulfill)
-                        const Text('Read-only supplier role.',
+                        const Text(
+                            'You can view orders, but cannot make changes.',
                             style: TextStyle(color: BuildToPalette.muted)),
                       if (widget.onOpenShipments != null &&
                           (order.status.fulfillmentInProgress ||

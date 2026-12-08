@@ -59,6 +59,7 @@ describe('A07 master catalog UI',()=>{
  it('shows request failure instead of inventing empty successful data',async()=>{
   const api={get:vi.fn(async()=>{throw new Error('offline');}),write:vi.fn()};
   render(<V21ApiProvider client={api as unknown as V21ApiClient}><CatalogAdminPanel/></V21ApiProvider>);
-  expect(await screen.findByRole('alert')).toBeTruthy();
+  expect(await screen.findByText(/Could not load this section/)).toBeTruthy();
+  expect(screen.getByText(/Could not verify advanced catalog features/)).toBeTruthy();
  });
 });

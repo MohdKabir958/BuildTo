@@ -131,6 +131,38 @@ void main() {
       expect(reset, 1);
     },
   );
+  test('payment and account errors do not expose provider details', () async {
+    final api = CustomerApi(
+      origin: Uri.parse('https://api.splyzo.test'),
+      token: () async => 'token',
+      client: MockClient(
+        (_) async => http.Response(
+          '{"error":{"code":"PROVIDER_ERROR","message":"internal provider text"}}',
+          409,
+        ),
+      ),
+    );
+    addTearDown(api.close);
+    await expectLater(
+      api.call('/api/v2/orders/${id(9)}/payments', method: 'POST'),
+      throwsA(
+        isA<CustomerProblem>()
+            .having((e) => e.code, 'code', 'PROVIDER_ERROR')
+            .having((e) => e.message, 'message', contains('Check your order')),
+      ),
+    );
+    await expectLater(
+      api.me(),
+      throwsA(
+        isA<CustomerProblem>().having(
+          (e) => e.message,
+          'message',
+          isNot(contains('internal provider')),
+        ),
+      ),
+    );
+  });
+
   test('an expired token retries the exact cart write once', () async {
     final requests = <http.Request>[];
     final api = CustomerApi(

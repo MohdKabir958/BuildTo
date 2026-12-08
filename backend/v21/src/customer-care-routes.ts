@@ -3,6 +3,7 @@ import type {PrismaClient} from '../../generated/buildto-v21';
 import {ApiError} from './errors';
 import {createReturn,customerReturns,supplierReturns,customerCancelReturn,
  adminReturns,adminReviewReturn,supplierReceiveReturn} from './returns-service';
+import {disposeRejectedShipment,cancelReviewedReplacement} from './fulfillment-service';
 import {createSupportCase,customerCases,getSupportCase,
  postSupportMessage,adminCases,adminUpdateCase} from './support-service';
 import {createReview,customerReviews,supplierOwnReviews,publicSupplierReviews,
@@ -52,16 +53,20 @@ export function registerReturnsSupportReviews(app:Express,db:PrismaClient,auth:R
     requestId:res.locals.requestId});
   }catch(e){next(e);}
  });
- app.get('/api/v2/support/cases',auth,go((_req,res)=>customerCases(db,actor(res))));
+ app.get('/api/v2/support/cases',auth,go((req,res)=>customerCases(db,actor(res),req.query.orderId)));
  app.get('/api/v2/support/cases/:caseId',auth,go((req,res)=>
-  getSupportCase(db,actor(res),req.params.caseId)));
+  getSupportCase(db,actor(res),req.params.caseId,false,req.query.before)));
  app.post('/api/v2/support/cases/:caseId/messages',auth,go((req,res)=>
   postSupportMessage(db,actor(res),req.params.caseId,req.body)));
- app.get('/api/v2/admin/support/cases',auth,go((_req,res)=>adminCases(db,actor(res))));
+ app.get('/api/v2/admin/support/cases',auth,go((req,res)=>adminCases(db,actor(res),req.query.page,req.query.cursor)));
  app.get('/api/v2/admin/support/cases/:caseId',auth,go((req,res)=>
-  getSupportCase(db,actor(res),req.params.caseId,true)));
+  getSupportCase(db,actor(res),req.params.caseId,true,req.query.before)));
  app.post('/api/v2/admin/support/cases/:caseId/messages',auth,go((req,res)=>
   postSupportMessage(db,actor(res),req.params.caseId,req.body,true)));
+ app.post('/api/v2/admin/support/cases/:caseId/shipment-disposition',auth,go((req,res)=>
+  disposeRejectedShipment(db,actor(res),req.params.caseId,req.body)));
+ app.post('/api/v2/admin/support/cases/:caseId/replacements/:shipmentId/cancel',auth,go((req,res)=>
+  cancelReviewedReplacement(db,actor(res),req.params.caseId,req.params.shipmentId,req.body)));
  app.patch('/api/v2/admin/support/cases/:caseId',auth,go((req,res)=>
   adminUpdateCase(db,actor(res),req.params.caseId,req.body)));
 
@@ -71,7 +76,7 @@ export function registerReturnsSupportReviews(app:Express,db:PrismaClient,auth:R
   customerReviews(db,actor(res),req.params.orderId)));
  app.get('/api/v2/suppliers/:supplierId/reviews/manage',auth,go((req,res)=>
   supplierOwnReviews(db,actor(res),req.params.supplierId)));
- app.get('/api/v2/admin/reviews',auth,go((_req,res)=>adminReviewQueue(db,actor(res))));
+ app.get('/api/v2/admin/reviews',auth,go((req,res)=>adminReviewQueue(db,actor(res),req.query.status)));
  app.post('/api/v2/admin/reviews/:reviewId/moderate',auth,go((req,res)=>
   moderateReview(db,actor(res),req.params.reviewId,req.body)));
 }

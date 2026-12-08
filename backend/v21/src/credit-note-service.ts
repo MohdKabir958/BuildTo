@@ -57,7 +57,8 @@ export async function issueReturnCreditNote(db:PrismaClient,userId:string,
   const issued=await tx.taxInvoice.findFirst({where:{returnRequestId:returnId,kind:'CREDIT_NOTE'},
    select:creditSelect});
   if(issued)return {creditNote:creditDTO(issued),replayed:true};
-  if(source.status!=='RECEIVED')
+  const receipt=await tx.returnRequest.findUniqueOrThrow({where:{id:returnId},select:{status:true,items:{select:{quantity:true,receivedQuantity:true,receiptCondition:true}}}});
+  if(receipt.status!=='RECEIVED'||!receipt.items.length||receipt.items.some(i=>!i.receivedQuantity?.eq(i.quantity)||!i.receiptCondition))
    throw new ApiError(409,'CREDIT_NOTE_RETURN_NOT_RECEIVED',
     'Independent return approval and physical receipt are required before issuing a GST credit.');
   const fulfiller=await tx.auditEvent.findFirst({where:{

@@ -1,6 +1,7 @@
 name: BuildTo Supplier S02 Clerk and permissions
 on:
   pull_request:
+    types: [opened]
     paths:
       - 'apps/vendor_app/lib/v21/**'
       - 'apps/vendor_app/lib/main.dart'
@@ -73,3 +74,46 @@ jobs:
             --dart-define=BUILDTO_SUPPLIER_V21=true \
             --dart-define=AUTH_MODE=clerk-test \
             --dart-define=BUILDTO_V21_API_BASE_URL=https://buildto-v21-staging.onrender.com
+
+  supplier-staging-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: apps/vendor_app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.9'
+          channel: stable
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - name: Build installable staging APK with shared Clerk test instance
+        env:
+          GROZO_AUTH_MODE: clerk-test
+          GRADLE_OPTS: '-Dorg.gradle.project.disableFirebase=true'
+          CLERK_PUBLISHABLE_KEY: ${{ vars.SPLYZO_SUPPLIER_CLERK_PUBLISHABLE_KEY || vars.SPLYZO_CUSTOMER_CLERK_PUBLISHABLE_KEY || 'pk_test_aW5mb3JtZWQtZ3JpZmZvbi03Njc1LmNsZXJrLmFjY291bnRzLmRldiQ=' }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$CLERK_PUBLISHABLE_KEY" == pk_test_* ]]
+          flutter build apk --debug --no-pub --split-per-abi --target-platform android-arm64 \
+            --dart-define=BUILDTO_SUPPLIER_V21=true --dart-define=AUTH_MODE=clerk-test \
+            --dart-define=BUILDTO_V21_API_BASE_URL=https://buildto-v21-staging.onrender.com
+          mkdir -p build/supplier-staging
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-debug.apk build/supplier-staging/Splyzo-Supplier-Staging-ARM64.apk
+          cd build/supplier-staging
+          sha256sum Splyzo-Supplier-Staging-ARM64.apk > SHA256SUMS.txt
+          printf 'PR_HEAD_SHA=%s\nBUILD_COMMIT=%s\n' "$PR_HEAD_SHA" "$(git rev-parse HEAD)" > BUILD_INFO.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Splyzo-Supplier-Staging-ARM64
+          path: apps/vendor_app/build/supplier-staging/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0

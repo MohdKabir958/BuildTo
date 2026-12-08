@@ -1,8 +1,5 @@
 name: Buildto V2.1 generate reviewed greenfield SQL
 on:
-  push:
-    branches: [architecture/buildto-schema-v2.1]
-    paths: ['.github/workflows/buildto-v21-generate-ddl.yml']
   workflow_dispatch:
 permissions:
   contents: write

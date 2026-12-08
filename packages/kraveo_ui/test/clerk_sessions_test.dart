@@ -94,6 +94,49 @@ void main() {
     expect(await client.token(), isNull);
     expect(client.identity.value.signedIn, isFalse);
   });
+  test('fresh identity probe cannot overwrite a newer native account event',
+      () async {
+    await client.initialize();
+    final pending = Completer<Map<String, Object?>>();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'session') return pending.future;
+      return state;
+    });
+    final probe = client.refreshIdentity();
+    await Future<void>.delayed(Duration.zero);
+    events.add({
+      ...state,
+      'userId': 'user_FixtureB',
+      'sessionId': 'sess_FixtureB',
+    });
+    await Future<void>.delayed(Duration.zero);
+    pending.complete(state);
+    await probe;
+    expect(client.identity.value.userId, 'user_FixtureB');
+  });
+
+  test('late identity probe cannot restore a locally signed-out session',
+      () async {
+    await client.initialize();
+    final pending = Completer<Map<String, Object?>>();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'session') return pending.future;
+      if (call.method == 'signOut') {
+        return {'localCleared': true, 'remoteRevoked': true};
+      }
+      return state;
+    });
+    final probe = client.refreshIdentity();
+    await Future<void>.delayed(Duration.zero);
+    expect(await client.signOut(), isTrue);
+    pending.complete(state);
+    await probe;
+    expect(client.identity.value.signedIn, isFalse);
+    expect(await client.token(), isNull);
+  });
+
   test('account cleanup runs before native account selection', () async {
     await client.initialize();
     client.beforeAccountChange = () async {

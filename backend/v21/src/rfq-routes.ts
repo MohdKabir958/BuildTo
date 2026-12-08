@@ -4,7 +4,7 @@ import {ApiError} from './errors';
 import {
  createCustomerRfq,listCustomerRfqs,customerRfq,openCustomerRfq,
  inviteSupplier,cancelCustomerRfq,invitedSupplierRfqs,submitSupplierQuote,
- mySupplierQuotes,customerQuotes,acceptCustomerQuote
+ mySupplierQuotes,customerQuotes,acceptCustomerQuote,requestStockedRevision
 } from './rfq-service';
 import {createPromotion,listPromotions,setPromotionActive} from './promotion-service';
 
@@ -37,7 +37,7 @@ export function registerRfqAndPromotions(app:Express,db:PrismaClient,auth:Reques
  });
  app.get(rfq+'/:rfqId',auth,wrap((req,res)=>customerRfq(db,user(res),req.params.rfqId)));
  app.post(rfq+'/:rfqId/open',auth,wrap((req,res)=>
-  openCustomerRfq(db,user(res),req.params.rfqId)));
+  req.body?.quoteId!==undefined?requestStockedRevision(db,user(res),req.params.rfqId,req.body.quoteId):openCustomerRfq(db,user(res),req.params.rfqId)));
  app.post(rfq+'/:rfqId/invitations/:supplierId',auth,wrap((req,res)=>
   inviteSupplier(db,user(res),req.params.rfqId,req.params.supplierId)));
  app.post(rfq+'/:rfqId/cancel',auth,wrap((req,res)=>

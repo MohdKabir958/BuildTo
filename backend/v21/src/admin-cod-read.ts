@@ -18,10 +18,14 @@ export async function adminCodQueue(db:PrismaClient,actor:string,q:{cursor?:stri
    collectedPaise:true,currency:true,status:true,receivedAt:true,shipmentId:true},
   orderBy:{id:'asc'},take:limit+1
  });
+ const disputedIds=rows.slice(0,limit).filter(r=>r.status==='DISPUTED').map(r=>r.id);
+ const context=await db.auditEvent.findMany({where:{entityType:'CodCollection',entityId:{in:disputedIds},action:'COD_DISPUTE_CONTEXT'},select:{entityId:true,actorUserId:true,afterState:true,createdAt:true},orderBy:{createdAt:'desc'}});
+ const latest=new Map(context.reverse().map(e=>[e.entityId,e]));
  return {items:rows.slice(0,limit).map(r=>({
   id:r.id,receiptNumber:r.receiptNumber,supplierId:r.supplierId,supplierOrderId:r.supplierOrderId,
   collectedPaise:r.collectedPaise.toString(),currency:r.currency,status:r.status,
-  receivedAt:r.receivedAt.toISOString(),shipmentId:r.shipmentId
+  receivedAt:r.receivedAt.toISOString(),shipmentId:r.shipmentId,
+  dispute:r.status==='DISPUTED'?{reason:(latest.get(r.id)?.afterState as {reason?:string}|null)?.reason??null,reviewerId:latest.get(r.id)?.actorUserId??null,recordedAt:latest.get(r.id)?.createdAt.toISOString()??null}:null
  })),nextCursor:rows.length>limit?rows[limit-1].id:null,
  note:'A recorded COD receipt is supplier-held cash, not a platform bank deposit.'};
 }

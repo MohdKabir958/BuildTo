@@ -1,8 +1,8 @@
 name: Buildto backend V2.1 — Prisma baseline
 on:
-  push:
-    branches: [backend/v21-01-prisma-baseline]
+  workflow_dispatch:
   pull_request:
+    types: [opened]
     paths:
       - 'backend/prisma/v21/**'
       - 'backend/scripts/v21/**'

@@ -143,7 +143,7 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
                               style: Theme.of(context).textTheme.titleMedium,
                             ),
                             Text(
-                              'Supplier • ${widget.verifiedSupplier!.supplierId.substring(widget.verifiedSupplier!.supplierId.length - 8)} · ${widget.verifiedSupplier!.role.name.toUpperCase()}',
+                              'Supplier account',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: Theme.of(context).textTheme.bodySmall,
@@ -232,7 +232,7 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
                     if (widget.verifiedSupplier != null &&
                         widget.ordersRepository != null)
                       SupplierOrdersView(
-                        key: ValueKey(widget.verifiedSupplier!.supplierId),
+                        key: ValueKey('orders-${widget.verifiedSupplier!.supplierId}'),
                         supplierId: widget.verifiedSupplier!.supplierId,
                         repository: widget.ordersRepository!,
                         canFulfill: const {
@@ -255,7 +255,7 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
                     if (widget.verifiedSupplier != null &&
                         widget.catalogRepository != null)
                       SupplierCatalogView(
-                        key: ValueKey(widget.verifiedSupplier!.supplierId),
+                        key: ValueKey('catalog-${widget.verifiedSupplier!.supplierId}'),
                         supplierId: widget.verifiedSupplier!.supplierId,
                         repository: widget.catalogRepository!,
                         canWrite: const {
@@ -277,7 +277,7 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
                         widget.inventoryRepository != null &&
                         widget.catalogRepository != null)
                       SupplierInventoryView(
-                        key: ValueKey(widget.verifiedSupplier!.supplierId),
+                        key: ValueKey('stock-${widget.verifiedSupplier!.supplierId}'),
                         supplierId: widget.verifiedSupplier!.supplierId,
                         repository: widget.inventoryRepository!,
                         catalog: widget.catalogRepository!,
@@ -304,7 +304,7 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
                         widget.financeRepository != null &&
                         widget.shipmentsRepository != null)
                       SupplierBusinessView(
-                        key: ValueKey(widget.verifiedSupplier!.supplierId),
+                        key: ValueKey('more-${widget.verifiedSupplier!.supplierId}'),
                         supplierId: widget.verifiedSupplier!.supplierId,
                         role: widget.verifiedSupplier!.role,
                         delivery: widget.deliveryRepository!,
@@ -314,6 +314,9 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
                         finance: widget.financeRepository!,
                         shipments: widget.shipmentsRepository!,
                         onRecheckAccess: widget.onRefresh,
+                        onOpenApplications: widget.onOpenApplications,
+                        onSignOut: widget.onSignOut,
+                        isVisible: selected == BuildToSupplierTab.more,
                       )
                     else
                       _RestrictedTab(

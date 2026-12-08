@@ -5,11 +5,11 @@ import '../api/supplier_v21_api.dart';
 import '../design/buildto_components.dart';
 import '../design/buildto_theme.dart';
 import '../screens/supplier_shell.dart';
-import '../catalog/supplier_photo_picker_activity.dart';
 import 'supplier_auth_controller.dart';
 import 'supplier_clerk_port.dart';
 import 'supplier_release_policy.dart';
 import '../onboarding/supplier_onboarding_flow.dart';
+import '../onboarding/supplier_registration_wizard.dart';
 
 /// Opt-in staging experience. Android's official native Clerk UI authenticates,
 /// but only /me and /suppliers/:id/access can unlock a supplier workspace.
@@ -27,9 +27,14 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
   String? _setupFailure;
   bool _ownsController = false;
   bool _applicationsOpen = false;
+  SupplierRegistrationProgress _registrationProgress =
+      SupplierRegistrationProgress();
   GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   String? _navigationScope;
   String? _navigationSession;
+  bool _wasBackgrounded = false;
+  bool _showLaunchArtwork = false;
+  Timer? _launchTimer;
 
   void _handleAccessChange() {
     final controller = _controller;
@@ -43,6 +48,7 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
       // Replacing only the home widget would leave private overlays visible.
       _navigatorKey = GlobalKey<NavigatorState>();
       if (_navigationSession != controller.sessionKey) {
+        _registrationProgress = SupplierRegistrationProgress();
         _applicationsOpen = false;
       }
       _navigationSession = controller.sessionKey;
@@ -97,28 +103,36 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _initController();
+    if (widget.controller == null) {
+      _showLaunchArtwork = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _launchTimer = Timer(const Duration(milliseconds: 1600), () {
+          if (mounted) setState(() => _showLaunchArtwork = false);
+        });
+      });
+    }
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      // Returning from Android's image picker is not an account switch.
-      // Rebuilding the navigator here would discard an unsaved listing.
-      // Native Clerk identity changes and explicit access checks still apply.
-      if (SupplierPhotoPickerActivity.isActive) return;
-      final controller = _controller;
-      if (controller != null &&
-          controller.stage != SupplierAccessStage.signedOut &&
-          controller.stage != SupplierAccessStage.starting &&
-          controller.stage != SupplierAccessStage.misconfigured) {
-        // Re-evaluate membership and suspension whenever the user returns.
-        unawaited(controller.refresh());
-      }
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      _wasBackgrounded = true;
+    }
+    if (state != AppLifecycleState.resumed || !_wasBackgrounded) return;
+    _wasBackgrounded = false;
+    // Notification shade / transient focus changes do not restart the app.
+    // Real background returns verify access without discarding open forms.
+    final controller = _controller;
+    if (controller != null) {
+      unawaited(controller.revalidateOnResume());
     }
   }
 
   @override
   void dispose() {
+    _launchTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _controller?.removeListener(_handleAccessChange);
     if (_ownsController) _controller?.dispose();
@@ -131,6 +145,72 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
         title: 'Splyzo Supplier',
         debugShowCheckedModeBanner: false,
         theme: BuildToTheme.light(),
+        builder: (context, child) {
+          final controller = _controller;
+          Widget frame(bool blocked) => Stack(
+                fit: StackFit.expand,
+                children: [
+                  ExcludeSemantics(
+                    excluding: blocked || _showLaunchArtwork,
+                    child: ExcludeFocus(
+                      excluding: blocked || _showLaunchArtwork,
+                      child: AbsorbPointer(
+                        absorbing: blocked || _showLaunchArtwork,
+                        child: child ?? const SizedBox.shrink(),
+                      ),
+                    ),
+                  ),
+                  if (blocked && controller != null)
+                    Material(
+                      color: Colors.white,
+                      child: Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (controller.resumeChecking)
+                                const CircularProgressIndicator(),
+                              const SizedBox(height: 16),
+                              Text(
+                                controller.resumeFailure ??
+                                    'Checking account access…',
+                                textAlign: TextAlign.center,
+                              ),
+                              if (!controller.resumeChecking) ...[
+                                const SizedBox(height: 12),
+                                FilledButton(
+                                  onPressed: controller.revalidateOnResume,
+                                  child: const Text('Retry connection'),
+                                ),
+                                TextButton(
+                                  onPressed: controller.signOut,
+                                  child: const Text('Sign out'),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (_showLaunchArtwork)
+                    Material(
+                      color: const Color(0xFFEAF3FC),
+                      child: Image.asset(
+                        'assets/images/splyzo_launch.webp',
+                        fit: BoxFit.contain,
+                        semanticLabel: 'Splyzo — Your building needs, just nearby.',
+                      ),
+                    ),
+                ],
+              );
+          return controller == null
+              ? frame(false)
+              : AnimatedBuilder(
+                  animation: controller,
+                  builder: (_, __) => frame(controller.resumeBlocked),
+                );
+        },
         home: _setupFailure == null
             ? AnimatedBuilder(
                 animation: _controller!,
@@ -151,12 +231,14 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
                       key: ValueKey(controller.sessionKey),
                       controller: controller,
                       api: controller.applications,
+                      registrationProgress: _registrationProgress,
                       leaveWhenApproved: _returnHomeOnApproval,
                       onApproved: _departAfterApproval,
                       onClose: () => setState(() {
                         _applicationsOpen = false;
                         _returnHomeOnApproval = false;
                         _approvalDepartureStarted = false;
+                        _registrationProgress.clear();
                       }),
                     );
                   }
@@ -219,7 +301,7 @@ class _SupplierAccessView extends StatelessWidget {
         displayName: controller.account?.displayName,
         onSwitchSupplier: controller.showSupplierChooser,
         onSignOut: controller.signOut,
-        onRefresh: controller.refresh,
+        onRefresh: controller.revalidateOnResume,
         onOpenApplications: openApplications,
         canSwitchSupplier: (controller.account?.suppliers.length ?? 0) > 1,
       );
@@ -254,14 +336,13 @@ class _SupplierAccessView extends StatelessWidget {
           Icons.storefront_outlined,
         ),
       SupplierAccessStage.noSupplier => (
-          'Your account is in review',
-          'Your registration is awaiting admin approval. Once accepted by Splyzo administration, your supplier workspace will activate immediately.',
+          'Your account is ready',
+          'Register your business or check an application you have already submitted.',
           Icons.domain_verification_outlined,
         ),
       SupplierAccessStage.accessDenied => (
           'Supplier access unavailable',
-          'The backend denied or changed your supplier membership. '
-              'No protected business data is shown.',
+          'You no longer have access to this business. Contact Splyzo support or sign in with another account.',
           Icons.lock_person_outlined,
         ),
       SupplierAccessStage.sessionExpired => (
@@ -271,8 +352,7 @@ class _SupplierAccessView extends StatelessWidget {
         ),
       SupplierAccessStage.unavailable => (
           'Cannot verify your access',
-          'The connection or identity provider is unavailable. '
-              'We will not use cached roles while offline.',
+          'Check your internet connection and try again. Your business information is protected.',
           Icons.wifi_off_outlined,
         ),
       SupplierAccessStage.misconfigured => (
@@ -421,7 +501,7 @@ class _AccessScaffold extends StatelessWidget {
                   if (email != null && email!.isNotEmpty) ...[
                     const SizedBox(height: 14),
                     Text(
-                      'Clerk account: ${email!}',
+                      'Signed in as: ${email!}',
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ],

@@ -8,16 +8,16 @@ import {isUuid,requireAdminPermission,requireSupplierPermission} from './permiss
 
 type Tx=Prisma.TransactionClient;
 const returnSelect={
- id:true,supplierOrderId:true,customerId:true,reason:true,status:true,
+ id:true,supplierOrderId:true,customerId:true,reason:true,claimKind:true,status:true,
  resolutionNote:true,createdAt:true,updatedAt:true,
- items:{select:{supplierOrderItemId:true,quantity:true},orderBy:{supplierOrderItemId:'asc' as const}},
+ items:{select:{supplierOrderItemId:true,quantity:true,receivedQuantity:true,receiptCondition:true},orderBy:{supplierOrderItemId:'asc' as const}},
  evidence:{select:{mediaId:true},orderBy:{createdAt:'asc' as const}}
 } as const;
 function dto(r:any){
  return {id:r.id,supplierOrderId:r.supplierOrderId,customerId:r.customerId,
-  reason:r.reason,status:r.status,resolutionNote:r.resolutionNote,
+  reason:r.reason,claimKind:r.claimKind,status:r.status,resolutionNote:r.resolutionNote,
   createdAt:r.createdAt.toISOString(),updatedAt:r.updatedAt.toISOString(),
-  items:r.items.map((i:any)=>({orderItemId:i.supplierOrderItemId,quantity:i.quantity.toString()})),
+  items:r.items.map((i:any)=>({orderItemId:i.supplierOrderItemId,quantity:i.quantity.toString(),receivedQuantity:i.receivedQuantity?.toString()??null,receiptCondition:i.receiptCondition})), 
   evidenceMediaIds:r.evidence.map((e:any)=>e.mediaId),
   financialStatus:'NOT_REFUNDED'};
 }
@@ -56,9 +56,11 @@ async function event(tx:Tx,entityId:string,actorId:string,action:string,role:str
   aggregateType:'ReturnRequest',aggregateId:entityId,payload:{returnId:entityId}});
 }
 function parse(body:unknown){
- const data=inputRecord(body,['supplierOrderId','reason','items','evidenceMediaIds']);
+ const data=inputRecord(body,['supplierOrderId','reason','items','evidenceMediaIds','claimKind']);
  const supplierOrderId=uuid(data.supplierOrderId);
  const reason=text(data.reason,12,300);
+ const claimKind=data.claimKind??'LEGACY_REVIEW';
+ if(typeof claimKind!=='string'||!['STANDARD','DAMAGED_OR_WRONG','LEGACY_REVIEW'].includes(claimKind)||data.claimKind==='LEGACY_REVIEW')throw new ApiError(400,'INVALID_RETURN_KIND','Choose standard return or damaged/wrong material.');
  if(!Array.isArray(data.items)||data.items.length===0||data.items.length>40)
   throw new ApiError(400,'RETURN_LINES_REQUIRED','Provide 1-40 return lines.');
  const seen=new Set<string>();
@@ -74,7 +76,7 @@ function parse(body:unknown){
     evidenceMediaIds.some(x=>!isUuid(x))||
     new Set(evidenceMediaIds).size!==evidenceMediaIds.length)
   throw new ApiError(400,'INVALID_RETURN_EVIDENCE','Invalid evidence identifiers.');
- return {supplierOrderId,reason,items,evidenceMediaIds:evidenceMediaIds as string[]};
+ return {supplierOrderId,reason,claimKind,items,evidenceMediaIds:evidenceMediaIds as string[]};
 }
 /** Single parent-order lock serializes independent requests for the same delivered units. */
 export async function createReturn(db:PrismaClient,customerId:string,orderId:string,key:string,body:unknown){
@@ -88,8 +90,8 @@ export async function createReturn(db:PrismaClient,customerId:string,orderId:str
    const child=await tx.supplierOrder.findFirst({where:{
     id:cmd.supplierOrderId,purchaseOrderId:orderId,purchaseOrder:{customerId}
    },select:{id:true,status:true,items:{select:{
-    id:true,quantity:true,shipmentLines:{select:{
-     deliveredQty:true,returnedQty:true,shipment:{select:{status:true}}}}
+    id:true,quantity:true,returnPolicySnapshot:true,shipmentLines:{select:{
+     deliveredQty:true,returnedQty:true,shipment:{select:{status:true,deliveredAt:true}}}}
    }}}});
    if(!child)throw new ApiError(404,'NOT_FOUND','Supplier order not found.');
    if(!['PARTIALLY_DELIVERED','DELIVERED'].includes(child.status))
@@ -105,8 +107,21 @@ export async function createReturn(db:PrismaClient,customerId:string,orderId:str
    for(const line of cmd.items){
     const item=owned.get(line.orderItemId);
     if(!item)throw new ApiError(404,'NOT_FOUND','Return line does not belong to this supplier order.');
+    const policy=item.returnPolicySnapshot;
+    if(cmd.claimKind==='LEGACY_REVIEW'&&policy&&typeof policy==='object'&&!Array.isArray(policy)&&typeof policy.returnsAllowed==='boolean')
+     throw new ApiError(400,'RETURN_KIND_REQUIRED','Choose standard return or report damaged or incorrect materials.');
+    if(cmd.claimKind==='STANDARD'){
+     if(!policy||typeof policy!=='object'||Array.isArray(policy)||policy.returnsAllowed!==true||typeof policy.windowDays!=='number'||!Number.isInteger(policy.windowDays)||policy.windowDays<0)
+      throw new ApiError(409,'STANDARD_RETURN_NOT_ALLOWED','Saved purchase terms do not confirm a standard return. Report damaged or wrong materials separately.');
+     const now=Date.now();
+     // Count only units still within the saved delivery-based window.
+     const eligible=item.shipmentLines.filter(s=>['DELIVERED','PARTIALLY_DELIVERED'].includes(s.shipment.status)&&s.shipment.deliveredAt&&s.shipment.deliveredAt.getTime()<=now&&now-s.shipment.deliveredAt.getTime()<=(policy.windowDays as number)*86400000)
+      .reduce((sum,s)=>sum.plus(s.deliveredQty.minus(s.returnedQty)),new Prisma.Decimal(0));
+     if(eligible.lt(line.quantity.plus(allocated.get(line.orderItemId)??new Prisma.Decimal(0))))
+      throw new ApiError(409,'STANDARD_RETURN_WINDOW_EXCEEDED','Requested quantity is outside the saved standard return window. Report damaged or wrong materials separately.');
+    }
     const delivered=item.shipmentLines
-      .filter(s=>s.shipment.status==='DELIVERED')
+      .filter(s=>s.shipment.status==='DELIVERED'||s.shipment.status==='PARTIALLY_DELIVERED')
       .reduce((sum,s)=>sum.plus(s.deliveredQty.minus(s.returnedQty)),new Prisma.Decimal(0));
     if(delivered.lt(line.quantity.plus(allocated.get(line.orderItemId)??new Prisma.Decimal(0))))
      throw new ApiError(409,'RETURN_QUANTITY_EXCEEDED','Requested units exceed available delivered, unclaimed quantities.');
@@ -119,7 +134,7 @@ export async function createReturn(db:PrismaClient,customerId:string,orderId:str
      throw new ApiError(404,'NOT_FOUND','Owned return evidence not found.');
    }
    const created=await tx.returnRequest.create({data:{
-    supplierOrderId:child.id,customerId,reason:cmd.reason,
+    supplierOrderId:child.id,customerId,reason:cmd.reason,claimKind:cmd.claimKind,
     items:{create:cmd.items.map(i=>({supplierOrderItemId:i.orderItemId,quantity:i.quantity}))},
     ...(cmd.evidenceMediaIds.length?{evidence:{create:cmd.evidenceMediaIds.map(mediaId=>({mediaId}))}}:{})
    },select:{id:true}});
@@ -177,8 +192,8 @@ export async function adminReviewReturn(db:PrismaClient,adminId:string,returnId:
  uuid(returnId);
  const input=inputRecord(body,['decision','note']);
  const decision=input.decision;
- if(typeof decision!=='string'||!['REVIEW','APPROVE','REJECT'].includes(decision))
-  throw new ApiError(400,'INVALID_RETURN_DECISION','Use REVIEW, APPROVE or REJECT.');
+ if(typeof decision!=='string'||!['REVIEW','APPROVE','REJECT','RECOVER_RECEIPT'].includes(decision))
+  throw new ApiError(400,'INVALID_RETURN_DECISION','Use REVIEW, APPROVE, REJECT or RECOVER_RECEIPT.');
  const note=text(input.note,12,500);
  return serializable(db,async tx=>{
   await requireAdminPermission(tx,adminId,'SUPPORT_MANAGE');
@@ -187,13 +202,33 @@ export async function adminReviewReturn(db:PrismaClient,adminId:string,returnId:
   if(!found)throw new ApiError(404,'NOT_FOUND','Return not found.');
   await lockParent(tx,found.supplierOrder.purchaseOrderId);
   const current=await tx.returnRequest.findUniqueOrThrow({where:{id:returnId}});
-  if(!['REQUESTED','UNDER_REVIEW'].includes(current.status))
-   throw new ApiError(409,'RETURN_ALREADY_DECIDED','Return has already been decided.');
+
   const member=await tx.supplierMember.findUnique({where:{
    supplierId_userId:{supplierId:found.supplierOrder.supplierId,userId:adminId}},
    select:{active:true,revokedAt:true}});
   if(member?.active&&!member.revokedAt)
    throw new ApiError(403,'INDEPENDENT_RETURN_REVIEW_REQUIRED','Supplier personnel cannot approve their own return claims.');
+  if(decision==='RECOVER_RECEIPT'){
+   // Legacy receipt status is not proof of physical quantities. Support may
+   // reopen it for the supplier to inspect and record actual evidence, never
+   // manufacture quantities or rewrite a completed financial document.
+   const receipt=await tx.returnRequest.findUniqueOrThrow({where:{id:returnId},select:{
+    status:true,items:{select:{quantity:true,receivedQuantity:true,receiptCondition:true}},
+    creditNote:{select:{id:true}},refundRequest:{select:{id:true}}
+   }});
+   if(receipt.status!=='RECEIVED'||!receipt.items.length||
+      receipt.items.every(i=>i.receivedQuantity?.eq(i.quantity)&&i.receiptCondition?.trim()))
+    throw new ApiError(409,'RETURN_RECOVERY_NOT_REQUIRED','Only legacy received returns with incomplete physical evidence can be reopened.');
+   if(receipt.creditNote||receipt.refundRequest)
+    throw new ApiError(409,'RETURN_FINANCIAL_RECORD_EXISTS','Existing financial evidence requires separate finance investigation; receipt cannot be reopened.');
+   const status=receipt.items.some(i=>i.receivedQuantity?.gt(0))?'IN_TRANSIT':'APPROVED';
+   await tx.returnRequest.update({where:{id:returnId},data:{status}});
+   await tx.auditEvent.create({data:{entityType:'ReturnRequest',entityId:returnId,actorUserId:adminId,actorRole:'ADMIN_SUPPORT',action:'LEGACY_RETURN_RECEIPT_REOPENED',beforeState:{status:'RECEIVED'},afterState:{status,note}}});
+   await publishOutbox(tx,{eventKey:'return:'+randomUUID(),eventType:'LEGACY_RETURN_RECEIPT_REOPENED',aggregateType:'ReturnRequest',aggregateId:returnId,payload:{returnId}});
+   return {id:returnId,status,financialStatus:'NOT_REFUNDED'};
+  }
+  if(!['REQUESTED','UNDER_REVIEW'].includes(current.status))
+   throw new ApiError(409,'RETURN_ALREADY_DECIDED','Return has already been decided.');
   const next=decision==='REVIEW'?'UNDER_REVIEW':decision==='APPROVE'?'APPROVED':'REJECTED';
   await tx.returnRequest.update({where:{id:returnId},data:{status:next,resolutionNote:note}});
   await event(tx,returnId,adminId,'RETURN_'+next,'ADMIN_SUPPORT');
@@ -202,7 +237,7 @@ export async function adminReviewReturn(db:PrismaClient,adminId:string,returnId:
 }
 /** Physical receipt, not payment, must never restock goods without inspection. */
 export async function supplierReceiveReturn(db:PrismaClient,userId:string,supplierId:string,returnId:string,body:unknown){
- uuid(supplierId);uuid(returnId);inputRecord(body,[]);
+ uuid(supplierId);uuid(returnId);
  return serializable(db,async tx=>{
   await requireSupplierPermission(tx,userId,supplierId,'ORDERS_FULFILL');
   const found=await tx.returnRequest.findFirst({where:{
@@ -210,12 +245,41 @@ export async function supplierReceiveReturn(db:PrismaClient,userId:string,suppli
   },select:{id:true,status:true,supplierOrder:{select:{purchaseOrderId:true}}}});
   if(!found)throw new ApiError(404,'NOT_FOUND','Return not found.');
   await lockParent(tx,found.supplierOrder.purchaseOrderId);
-  const current=await tx.returnRequest.findUniqueOrThrow({where:{id:returnId}});
-  if(current.status==='RECEIVED')return {id:returnId,status:'RECEIVED',replayed:true,financialStatus:'NOT_REFUNDED'};
-  if(!['APPROVED','IN_TRANSIT'].includes(current.status))
+  const current=await tx.returnRequest.findUniqueOrThrow({where:{id:returnId},include:{items:true}});
+  if(!['APPROVED','IN_TRANSIT','RECEIVED'].includes(current.status))
    throw new ApiError(409,'RETURN_NOT_APPROVED','Return must be independently approved before receipt.');
-  await tx.returnRequest.update({where:{id:returnId},data:{status:'RECEIVED'}});
-  await event(tx,returnId,userId,'SUPPLIER_RETURN_PHYSICALLY_RECEIVED','SUPPLIER_FULFILLMENT');
-  return {id:returnId,status:'RECEIVED',replayed:false,financialStatus:'NOT_REFUNDED'};
+  const input=inputRecord(body,['lines']);
+  if(!Array.isArray(input.lines)||input.lines.length!==current.items.length||!current.items.length)
+   throw new ApiError(400,'RETURN_RECEIPT_LINES_REQUIRED','Record actual cumulative received quantity and condition for every line.');
+  const submitted=new Map<string,{quantity:Prisma.Decimal;condition:string}>();
+  for(const raw of input.lines){
+   const row=inputRecord(raw,['orderItemId','receivedQuantity','condition']);
+   const id=uuid(row.orderItemId);
+   if(submitted.has(id))throw new ApiError(400,'RETURN_ITEM_DUPLICATE','Duplicate receipt line.');
+   const qty=row.receivedQuantity==='0'?new Prisma.Decimal(0):decimal(row.receivedQuantity);
+   submitted.set(id,{quantity:qty,condition:text(row.condition,3,500)});
+  }
+  let full=true,changed=false,any=false;
+  for(const line of current.items){
+   const actual=submitted.get(line.supplierOrderItemId);
+   if(!actual||actual.quantity.gt(line.quantity)||actual.quantity.lt(line.receivedQuantity??0))
+    throw new ApiError(409,'RETURN_RECEIPT_QUANTITY_INVALID','Received quantities must be cumulative, non-decreasing and no greater than the approved claim.');
+   full=full&&actual.quantity.eq(line.quantity);
+   any=any||actual.quantity.gt(0);
+   changed=changed||!line.receivedQuantity?.eq(actual.quantity)||line.receiptCondition!==actual.condition;
+  }
+  if(current.status==='RECEIVED'){
+   if(changed||!full)throw new ApiError(409,'RETURN_RECEIPT_FINAL','Recorded receipt is final. Contact support for correction.');
+   return {id:returnId,status:'RECEIVED',replayed:true,financialStatus:'NOT_REFUNDED'};
+  }
+  for(const line of current.items){
+   const actual=submitted.get(line.supplierOrderItemId)!;
+   await tx.returnItem.update({where:{id:line.id},data:{receivedQuantity:actual.quantity,receiptCondition:actual.condition}});
+  }
+  const status=full?'RECEIVED':any?'IN_TRANSIT':'APPROVED';
+  await tx.returnRequest.update({where:{id:returnId},data:{status}});
+  await tx.auditEvent.create({data:{entityType:'ReturnRequest',entityId:returnId,actorUserId:userId,actorRole:'SUPPLIER_FULFILLMENT',action:'SUPPLIER_RETURN_RECEIPT_LINES',afterState:{lines:input.lines as Prisma.InputJsonArray}}});
+  await event(tx,returnId,userId,full?'SUPPLIER_RETURN_PHYSICALLY_RECEIVED':'SUPPLIER_RETURN_RECEIPT_RECORDED','SUPPLIER_FULFILLMENT');
+  return {id:returnId,status,replayed:!changed,financialStatus:'NOT_REFUNDED'};
  });
 }

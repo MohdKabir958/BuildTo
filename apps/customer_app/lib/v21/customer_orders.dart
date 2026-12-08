@@ -114,7 +114,7 @@ Future<void> launchCustomerPayment(Data payment) async {
   }
   if (payment['providerOrderId'] == null || field(payment, 'keyId').isEmpty) {
     throw const CustomerProblem(
-      'Payment is being prepared. Refresh and retry shortly.',
+      'Payment not confirmed yet. Check status before trying again.',
     );
   }
   final result = Completer<void>();
@@ -263,7 +263,18 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                     'No active payment window was found. Refresh this order for its latest status.',
                   );
                 }
-                await launchCustomerPayment(active.first);
+                if (active.length != 1) {
+                  throw const CustomerProblem(
+                    'Payment status is unclear. Contact support before paying again.',
+                  );
+                }
+                final payment = object(await api.call(
+                  '/api/v2/orders/${widget.id}/payments/${field(active.single, 'id')}/resume',
+                  method: 'POST',
+                  body: {},
+                ));
+                if (!context.mounted) return;
+                await launchCustomerPayment(payment);
                 if (context.mounted) refresh();
               }, icon: Icons.lock_outline),
               const SizedBox(height: 10),
@@ -633,6 +644,44 @@ class PaymentAttemptsPage extends StatelessWidget {
   }
 }
 
+String _replacementTrackingMessage(Data original, List<Data> shipments) {
+  const unknown =
+      'Replacement status unavailable. Refresh shipment tracking or contact Support.';
+  final originalId = original['id'];
+  final replacementId =
+      object(original['failureReview'])['replacementShipmentId'];
+  if (originalId is! String ||
+      originalId.isEmpty ||
+      replacementId is! String ||
+      replacementId.isEmpty ||
+      replacementId == originalId) {
+    return unknown;
+  }
+  final matches = shipments.where((row) => row['id'] == replacementId);
+  if (matches.length != 1 ||
+      matches.single['replacementForShipmentId'] != originalId) {
+    return unknown;
+  }
+  const cancelledMessage =
+      'Replacement cancelled. Contact Support with your case reference for next steps.';
+  const preparedMessage =
+      'Replacement is being prepared. Check shipment tracking for updates.';
+  const onTheWayMessage =
+      'Replacement is on its way. Track the linked shipment here.';
+  const deliveredMessage =
+      'Replacement delivered. Check the recorded delivery details.';
+  const reviewMessage =
+      'Replacement needs further review. Check the shipment and contact Support.';
+  return switch (matches.single['status']) {
+    'CANCELLED' => cancelledMessage,
+    'PLANNED' || 'PACKED' => preparedMessage,
+    'DISPATCHED' || 'OUT_FOR_DELIVERY' => onTheWayMessage,
+    'DELIVERED' => deliveredMessage,
+    'FAILED' || 'PARTIALLY_DELIVERED' || 'RETURNED' => reviewMessage,
+    _ => unknown,
+  };
+}
+
 class ShipmentsPage extends StatelessWidget {
   const ShipmentsPage(this.id, {super.key});
   final String id;
@@ -673,9 +722,13 @@ class ShipmentsPage extends StatelessWidget {
                         padding: const EdgeInsets.only(bottom: 14),
                         child: Row(
                           children: [
-                            const Icon(
-                              Icons.check_circle_outline_rounded,
-                              color: green,
+                            Icon(
+                              e['toStatus'] == 'FAILED'
+                                  ? Icons.error_outline
+                                  : Icons.check_circle_outline_rounded,
+                              color: e['toStatus'] == 'FAILED'
+                                  ? const Color(0xFFAB382C)
+                                  : green,
                               size: 19,
                             ),
                             const SizedBox(width: 10),
@@ -701,26 +754,66 @@ class ShipmentsPage extends StatelessWidget {
                       SelectableText(
                         'Tracking reference: ${p['trackingReference']}',
                       ),
+                    if (p['replacementForShipmentId'] != null)
+                      const Text('Authorized replacement shipment'),
+                    if (p['failureReview'] is Map) ...[
+                      Text(p['status'] == 'FAILED'
+                          ? 'All materials rejected. No delivery recorded.'
+                          : 'Replacement partially rejected.'),
+                      for (final item in rows(p['items']))
+                        Text(
+                            'Accepted: ${item['deliveredQty']} · Rejected: ${item['rejectedQty']}'),
+                      Text(
+                          'Support case: ${field(object(p['failureReview']), 'caseNumber')}'),
+                      Text(switch (object(p['failureReview'])['disposition']) {
+                        'REPLACE' => _replacementTrackingMessage(p, list),
+                        'LEAVE_UNDELIVERED' =>
+                          'Reviewed: rejected quantities remain undelivered. Contact Support for separate financial review.',
+                        _ =>
+                          'Awaiting explicit Support disposition. No refund or replacement has been automatically issued.',
+                      }),
+                      ActionButton(
+                        'Open shipment support case',
+                        () async => push(
+                          c,
+                          ConversationPage(
+                              field(object(p['failureReview']), 'caseId')),
+                        ),
+                        tonal: true,
+                      ),
+                    ],
                     if (p['status'] == 'OUT_FOR_DELIVERY') ...[
                       const SizedBox(height: 15),
                       ActionButton('Get delivery confirmation code', () async {
-                        final otp = object(
-                          await api.call(
-                            '/api/v2/orders/$id/shipments/${p['id']}/otp',
-                            method: 'POST',
-                            body: {},
-                          ),
-                        );
+                        final path =
+                            '/api/v2/orders/$id/shipments/${p['id']}/otp';
+                        Data otp;
+                        try {
+                          otp = object(
+                              await api.call(path, method: 'POST', body: {}));
+                        } on CustomerProblem catch (error) {
+                          if (error.code != 'OTP_ALREADY_ISSUED') rethrow;
+                          if (!c.mounted) return;
+                          if (!await confirm(
+                            c,
+                            'Replace lost delivery code?',
+                            'The previous code will stop working. You can replace a code one minute after it was issued.',
+                          )) {
+                            return;
+                          }
+                          otp = object(await api.call(path,
+                              method: 'POST', body: {'replace': true}));
+                        }
                         if (!c.mounted) return;
                         await showDialog<void>(
                           context: c,
                           builder: (d) => AlertDialog(
-                            title: const Text('Confirm only after receipt'),
+                            title: const Text('Verify actual handover'),
                             content: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 const Text(
-                                  'Check the delivered materials before sharing this code with your supplier.',
+                                  'Check the materials and confirm the actual accepted quantities and rejection reasons before sharing this code. All rejected means failed handover, not delivery.',
                                 ),
                                 const SizedBox(height: 20),
                                 Text(
@@ -731,6 +824,8 @@ class ShipmentsPage extends StatelessWidget {
                                     letterSpacing: 5,
                                   ),
                                 ),
+                                Text(
+                                    'Expires: ${DateTime.tryParse(field(otp, 'expiresAt'))?.toLocal().toString().split('.').first ?? '5 minutes after issue'}'),
                               ],
                             ),
                             actions: [
@@ -788,16 +883,32 @@ class InvoicesPage extends StatelessWidget {
                     const SizedBox(height: 10),
                     StatusPill(field(p, 'kind')),
                     const SizedBox(height: 16),
-                    Text(addressText(object(p['seller']))),
+                    Text(field(object(p['seller']), 'legalName')),
+                    Text(addressText(object(object(p['seller'])['address']))),
                     AmountRow('Taxable amount', p['taxablePaise']),
                     AmountRow('Tax', p['taxPaise']),
                     AmountRow('Total', p['totalPaise'], total: true),
-                    ...rows(p['lines']).map(
-                      (l) => Text(
-                        '${l['name'] ?? l['description'] ?? ''} · ${l['quantity'] ?? ''}',
-                        style: const TextStyle(color: muted, fontSize: 12),
-                      ),
-                    ),
+                    for (final l in rows(p['lines'] is List
+                        ? p['lines']
+                        : object(p['lines'])['items'])) ...[
+                      const Divider(),
+                      Text(
+                          '${l['name'] ?? l['description'] ?? ''} · ${l['quantity'] ?? ''} ${l['unitCode'] ?? ''}'),
+                      if (l['unitPrice'] != null)
+                        Text('Unit price: ₹${l['unitPrice']}'),
+                      if (l['discountPaise'] != null)
+                        AmountRow('Discount', l['discountPaise']),
+                      if (l['taxPaise'] != null)
+                        AmountRow('Tax', l['taxPaise']),
+                      if (l['lineTotalPaise'] != null)
+                        AmountRow('Line total', l['lineTotalPaise']),
+                    ],
+                    if (object(object(p['lines'])['delivery'])['amountPaise'] !=
+                        null)
+                      AmountRow(
+                          'Delivery charge',
+                          object(
+                              object(p['lines'])['delivery'])['amountPaise']),
                   ],
                 ),
               ),
@@ -867,6 +978,7 @@ class _ReturnEditorState extends State<ReturnEditor> {
   final selected = <String>{};
   final key = requestKey();
   final evidence = <Data>[];
+  String claimKind = 'STANDARD';
   @override
   void initState() {
     super.initState();
@@ -896,6 +1008,19 @@ class _ReturnEditorState extends State<ReturnEditor> {
         children: [
           const Text(
             'Select the materials and quantities you want reviewed. Eligibility is checked against delivered quantities.',
+          ),
+          DropdownButtonFormField<String>(
+            initialValue: claimKind,
+            decoration: const InputDecoration(labelText: 'Reason for return'),
+            items: const [
+              DropdownMenuItem(
+                  value: 'STANDARD', child: Text('Standard return')),
+              DropdownMenuItem(
+                  value: 'DAMAGED_OR_WRONG',
+                  child: Text('Damaged or incorrect materials')),
+            ],
+            onChanged: (value) =>
+                setState(() => claimKind = value ?? 'STANDARD'),
           ),
           const SizedBox(height: 20),
           ...rows(widget.supplier['items']).map(
@@ -1028,6 +1153,7 @@ class _ReturnEditorState extends State<ReturnEditor> {
               key: key,
               body: {
                 'supplierOrderId': widget.supplier['id'],
+                'claimKind': claimKind,
                 'evidenceMediaIds': evidence.map((e) => e['id']).toList(),
                 'reason': reason.text.trim(),
                 'items': selected
@@ -1075,86 +1201,139 @@ class _ReviewPageState extends State<ReviewPage> {
   @override
   Widget build(BuildContext c) {
     final api = CustomerScope.of(c).api;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Review your supplier')),
-      body: ListView(
-        padding: const EdgeInsets.all(22),
-        children: [
-          Text(
-            'Help others build better.',
-            style: Theme.of(c).textTheme.headlineSmall,
-          ),
-          const SizedBox(height: 18),
-          DropdownButtonFormField<String>(
-            isExpanded: true,
-            decoration: const InputDecoration(
-              label: RequiredLabel('Delivered supplier order'),
+    return RemotePage<List<Data>>(
+      title: 'Review your supplier',
+      beforeRefresh: () => supplierOrder = null,
+      load: () async {
+        final order = await api.order(widget.orderId);
+        final delivered = rows(order['suppliers'])
+            .where((s) => s['status'] == 'DELIVERED')
+            .toList();
+        if (delivered.any((s) => !s.containsKey('reviewStatus'))) {
+          final reviews = rows(
+            await api.call('/api/v2/orders/${widget.orderId}/reviews'),
+          );
+          final statuses = {
+            for (final review in reviews)
+              field(review, 'supplierOrderId'): field(review, 'status'),
+          };
+          return [
+            for (final supplier in delivered)
+              {
+                ...supplier,
+                'reviewStatus':
+                    supplier['reviewStatus'] ?? statuses[field(supplier, 'id')],
+              },
+          ];
+        }
+        return delivered;
+      },
+      builder: (delivered, reload) {
+        final eligible =
+            delivered.where((s) => s['reviewStatus'] == null).toList();
+        String shop(Data supplier) => field(
+              supplier,
+              'supplierName',
+              'Supplier order ${delivered.indexOf(supplier) + 1}',
+            );
+        return ListView(
+          padding: const EdgeInsets.all(22),
+          children: [
+            Text(
+              'Help others build better.',
+              style: Theme.of(c).textTheme.headlineSmall,
             ),
-            items: widget.suppliers
-                .asMap()
-                .entries
-                .where((e) => e.value['status'] == 'DELIVERED')
-                .map(
-                  (e) => DropdownMenuItem(
-                    value: field(e.value, 'id'),
-                    child: Text('Supplier order ${e.key + 1}'),
-                  ),
-                )
-                .toList(),
-            onChanged: (v) => supplierOrder = v,
-          ),
-          const SizedBox(height: 20),
-          Wrap(
-            children: List.generate(
-              5,
-              (i) => IconButton(
-                tooltip: '${i + 1} stars',
-                onPressed: () => setState(() => rating = i + 1),
-                icon: Icon(
-                  i < rating ? Icons.star_rounded : Icons.star_border_rounded,
-                  color: accent,
-                  size: 32,
+            const SizedBox(height: 18),
+            for (final supplier in delivered)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(shop(supplier)),
+                subtitle: Text(
+                  supplier['reviewStatus'] == null
+                      ? 'Ready to review'
+                      : 'Review submitted · ${field(supplier, 'reviewStatus')}',
                 ),
               ),
-            ),
-          ),
-          const SizedBox(height: 20),
-          TextField(
-            controller: comment,
-            maxLength: 1500,
-            maxLines: 4,
-            decoration: const InputDecoration(
-              labelText: 'Your experience (optional, 8+ characters)',
-            ),
-          ),
-          const SizedBox(height: 20),
-          ActionButton('Submit review', () async {
-            if (supplierOrder == null) {
-              throw const CustomerProblem('Choose a delivered supplier order.');
-            }
-            if (comment.text.trim().isNotEmpty &&
-                comment.text.trim().length < 8) {
-              throw const CustomerProblem(
-                'Use at least 8 characters for your review.',
-              );
-            }
-            await api.call(
-              '/api/v2/orders/${widget.orderId}/reviews',
-              method: 'POST',
-              body: {
-                'supplierOrderId': supplierOrder,
-                'rating': rating,
-                if (comment.text.trim().isNotEmpty)
-                  'comment': comment.text.trim(),
-              },
-            );
-            if (c.mounted) {
-              notice(c, 'Review submitted for moderation.');
-              Navigator.pop(c);
-            }
-          }),
-        ],
-      ),
+            if (eligible.isEmpty)
+              const EmptyState(
+                'No new reviews available',
+                'Only delivered supplier orders that have not been reviewed '
+                    'can be reviewed.',
+              )
+            else ...[
+              DropdownButtonFormField<String>(
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  label: RequiredLabel('Delivered supplier order'),
+                ),
+                items: eligible
+                    .map(
+                      (supplier) => DropdownMenuItem(
+                        value: field(supplier, 'id'),
+                        child: Text(shop(supplier)),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (v) => supplierOrder = v,
+              ),
+              const SizedBox(height: 20),
+              Wrap(
+                children: List.generate(
+                  5,
+                  (i) => IconButton(
+                    tooltip: '${i + 1} stars',
+                    onPressed: () => setState(() => rating = i + 1),
+                    icon: Icon(
+                      i < rating
+                          ? Icons.star_rounded
+                          : Icons.star_border_rounded,
+                      color: accent,
+                      size: 32,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+              TextField(
+                controller: comment,
+                maxLength: 1500,
+                maxLines: 4,
+                decoration: const InputDecoration(
+                  labelText: 'Your experience (optional, 8+ characters)',
+                ),
+              ),
+              const SizedBox(height: 20),
+              ActionButton('Submit review', () async {
+                if (!eligible.any((s) => s['id'] == supplierOrder)) {
+                  throw const CustomerProblem(
+                    'Choose an unreviewed delivered supplier order.',
+                  );
+                }
+                if (comment.text.trim().isNotEmpty &&
+                    comment.text.trim().length < 8) {
+                  throw const CustomerProblem(
+                    'Use at least 8 characters for your review.',
+                  );
+                }
+                await api.call(
+                  '/api/v2/orders/${widget.orderId}/reviews',
+                  method: 'POST',
+                  body: {
+                    'supplierOrderId': supplierOrder,
+                    'rating': rating,
+                    if (comment.text.trim().isNotEmpty)
+                      'comment': comment.text.trim(),
+                  },
+                );
+                if (c.mounted) {
+                  notice(c, 'Review submitted for moderation.');
+                  Navigator.pop(c);
+                }
+              }),
+            ],
+          ],
+        );
+      },
     );
   }
 }

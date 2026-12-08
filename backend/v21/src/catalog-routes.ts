@@ -6,7 +6,7 @@ import {createCategory,updateCategory,createBrand,createProduct,updateProduct,ad
 import {adminCategories,adminBrands,adminProducts} from './catalog-admin-read';
 import {families,createFamily,updateFamily,productSetupDetail} from './product-setup';
 import {categoryDetail,saveCategoryUnits,saveCategoryDefinition,uploadCategoryImage,categoryImagePreview} from './category-setup';
-import {createListing,ownListings,updateListing,submitListing,replacePriceTiers,pendingListings,reviewListing,adminListingPage} from './catalog-listings';
+import {createListing,ownListings,ownApprovedListings,updateListing,submitListing,replacePriceTiers,pendingListings,reviewListing,adminListingPage} from './catalog-listings';
 import {productPhotoContentType,readProductPhoto,storeProductPhoto,supplierPhoto,adminPhoto,supplierPhotos,adminPhotos,withdrawSupplierPhoto,reviewCatalogPhoto,adminProductGallery,adminPhotoPreview,saveAdminGallery,uploadAdminGalleryPhoto,supplierPhotoPreview,submitSupplierGalleryPhoto,supplierPhotoPage} from './catalog-photos';
 
 const queryString=(x:unknown,name:string):string|undefined=>{
@@ -106,7 +106,7 @@ export function registerProtectedCatalog(app:Express,db:PrismaClient,auth:Reques
   try{const photo=await read(req,res);res.setHeader('Cache-Control','private, no-store');res.setHeader('X-Content-Type-Options','nosniff');res.type(photo.mimeType).send(Buffer.from(photo.bytes));}catch(e){next(e);}
  };
  app.get(photos,auth,handlers((req,res)=>supplierPhotos(db,owned(res),req.params.supplierId)));
- app.get(photos+'/page',auth,handlers((req,res)=>supplierPhotoPage(db,owned(res),req.params.supplierId,queryString(req.query.listingId,'listingId')??'',queryString(req.query.cursor,'cursor'))));
+ app.get(photos+'/page',auth,handlers((req,res)=>supplierPhotoPage(db,owned(res),req.params.supplierId,queryString(req.query.listingId,'listingId'),queryString(req.query.cursor,'cursor'),queryString(req.query.productId,'productId'))));
  app.get(photos+'/:imageId/preview',auth,handlers((req,res)=>supplierPhotoPreview(db,owned(res),req.params.supplierId,req.params.imageId)));
  app.post(photos+'/:imageId/submit',auth,handlers((req,res)=>submitSupplierGalleryPhoto(db,owned(res),req.params.supplierId,req.params.imageId,req.body)));
  app.get(photos+'/:imageId',auth,sendPhoto((req,res)=>supplierPhoto(db,owned(res),req.params.supplierId,req.params.imageId)));
@@ -120,6 +120,7 @@ export function registerProtectedCatalog(app:Express,db:PrismaClient,auth:Reques
  app.post(a+'/photos/:imageId/review',auth,handlers((req,res)=>reviewCatalogPhoto(db,owned(res),req.params.imageId,req.body)));
  const s='/api/v2/suppliers/:supplierId/listings';
  app.get(s,auth,handlers((req,res)=>ownListings(db,owned(res),req.params.supplierId)));
+ app.get(s+'/approved',auth,handlers((req,res)=>ownApprovedListings(db,owned(res),req.params.supplierId,queryString(req.query.cursor,'cursor'))));
  app.post(s,auth,async(req,res,next)=>{
    try{
      const key=req.header('Idempotency-Key');

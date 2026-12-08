@@ -15,11 +15,13 @@ const u={},tokens={},state={};
 const paymentProvider={id:'rfnd_1234567890abcdefgh',amount:11800n,currency:'INR',
  paymentId:'',status:'pending'};
 let lookupCalled=0;
+let replacementHistory=null;
 const gateway={publicKey:'rzp_test_mockRefunds',createOrder:async()=>{throw Error('PROVIDER_POST_FORBIDDEN')},
  lookupRefund:async providerId=>{
   lookupCalled++;
+  if(replacementHistory)return replacementHistory.find(r=>r.id===providerId)??(()=>{throw new ApiError(404,'NOT_FOUND','Provider refund unavailable.');})();
   return {...paymentProvider,id:providerId};
- }};
+ },listPaymentRefunds:async paymentId=>replacementHistory?.filter(r=>r.paymentId===paymentId)??[]};
 const api=request(createV21App({db,allowedOrigins:[],proxyHops:0,
  limiter:new InMemoryTestLimiter(),log:()=>{},paymentGateway:gateway,
  identityVerifier:{verify:async token=>{
@@ -95,7 +97,7 @@ async function orderWithReturn({received=true,returnedQty=2,method='RAZORPAY'}={
   supplierOrderId:child.id,customerId:u.customer.id,
   reason:'Full material return after delivery verification',
   status:received?'RECEIVED':'REQUESTED',
-  items:{create:{supplierOrderItemId:item.id,quantity:Dec(returnedQty)}}
+  items:{create:{supplierOrderItemId:item.id,quantity:Dec(returnedQty),...(received?{receivedQuantity:Dec(returnedQty),receiptCondition:'Verified physical receipt'}:{})}}
  }});
  if(received)await db.auditEvent.create({data:{
   entityType:'ReturnRequest',entityId:ret.id,action:'SUPPLIER_RETURN_PHYSICALLY_RECEIVED',
@@ -105,7 +107,7 @@ async function orderWithReturn({received=true,returnedQty=2,method='RAZORPAY'}={
  return {purchaseOrder,child,item,shipment,payment,invoice,ret};
 }
 test('fixture: approved GST supplier, verified payment, independent roles and physical return',async()=>{
- for(const role of ['customer','outsider','issuer','receiver','maker','checker','conflicted','viewer']){
+ for(const role of ['customer','outsider','issuer','receiver','maker','checker','conflicted','viewer','support','linkedSupport']){
   const user=await db.user.create({data:{clerkUserId:uid(),displayName:'Refund '+role}});
   u[role]=user;tokens[role]=user.clerkUserId;
  }
@@ -118,12 +120,15 @@ test('fixture: approved GST supplier, verified payment, independent roles and ph
   {supplierId:state.supplier.id,userId:u.issuer.id,role:'FINANCE',active:true},
   {supplierId:state.supplier.id,userId:u.receiver.id,role:'FULFILLMENT',active:true},
   {supplierId:state.supplier.id,userId:u.conflicted.id,role:'OWNER',active:true},
-  {supplierId:state.supplier.id,userId:u.viewer.id,role:'VIEWER',active:true}
+  {supplierId:state.supplier.id,userId:u.viewer.id,role:'VIEWER',active:true},
+  {supplierId:state.supplier.id,userId:u.linkedSupport.id,role:'OWNER',active:true}
  ]});
  await db.adminMembership.createMany({data:[
   {userId:u.maker.id,role:'FINANCE',active:true},
   {userId:u.checker.id,role:'FINANCE',active:true},
-  {userId:u.conflicted.id,role:'FINANCE',active:true}
+  {userId:u.conflicted.id,role:'FINANCE',active:true},
+  {userId:u.support.id,role:'SUPPORT',active:true},
+  {userId:u.linkedSupport.id,role:'SUPPORT',active:true}
  ]});
  state.online=await orderWithReturn({});
  paymentProvider.paymentId=state.online.payment.providerPayRef;
@@ -287,6 +292,24 @@ test('provider-failed status stays MANUAL_REVIEW with reserved budget, not SUCCE
   'maker',{},key())).status,409);
  assert.equal((await send('post',finance('/refunds/'+created.body.data.id+'/approve'),
   'checker',{})).status,409);
+ const endpoint=finance('/refunds/'+created.body.data.id+'/reconcile');
+ assert.equal((await send('post',endpoint,'checker',{providerRefundId:paymentProvider.id})).status,400);
+ assert.equal((await send('post',endpoint,'conflicted',{providerRefundId:paymentProvider.id,reviewNote:'Provider confirmed investigation status'})).status,403);
+ assert.equal((await send('post',endpoint,'checker',{providerRefundId:'rfnd_other123456789',reviewNote:'Provider confirmed investigation status'})).status,409);
+ const reviewNote='Provider investigated the existing refund reference';
+ const again=await send('post',endpoint,'checker',{providerRefundId:paymentProvider.id,reviewNote});
+ assert.equal(again.status,200,JSON.stringify(again.body));
+ assert.equal(again.body.data.refund.status,'MANUAL_REVIEW');
+ paymentProvider.status='pending';
+ const pending=await send('post',endpoint,'checker',{providerRefundId:paymentProvider.id,reviewNote});
+ assert.equal(pending.status,200,JSON.stringify(pending.body));
+ assert.equal(pending.body.data.refund.status,'PROCESSING');
+ paymentProvider.status='processed';
+ const recovered=await send('post',endpoint,'checker',{providerRefundId:paymentProvider.id});
+ assert.equal(recovered.status,200,JSON.stringify(recovered.body));
+ assert.equal(recovered.body.data.refund.status,'SUCCEEDED');
+ assert.equal(await db.ledgerJournal.count({where:{referenceKey:'refund:processed:'+created.body.data.id}}),1);
+ assert.equal(await db.auditEvent.count({where:{entityType:'RefundRequest',entityId:created.body.data.id,action:'RAZORPAY_REFUND_PENDING'}}),1);
  Object.assign(paymentProvider,old);
 });
 test('database rejects mutation of posted refund, issued GST credit and its original invoice',async()=>{
@@ -319,4 +342,70 @@ test('refund evidence selects captured payment despite a failed earlier attempt'
  const saved=await db.refundRequest.findUniqueOrThrow({where:{id:requested.body.data.id}});
  assert.equal(saved.paymentAttemptId,order.payment.id,
   'refund must link the actual captured attempt, never the failed attempt');
+});
+
+test('S10: legacy receipt recovery requires independent support and actual physical quantities',async()=>{
+ const fixture=await orderWithReturn({});
+ await db.returnItem.updateMany({where:{returnId:fixture.ret.id},data:{receivedQuantity:null,receiptCondition:null}});
+ const review='/api/v2/admin/returns/'+fixture.ret.id+'/review';
+ const receive='/api/v2/suppliers/'+state.supplier.id+'/returns/'+fixture.ret.id+'/receive';
+ const reopen={decision:'RECOVER_RECEIPT',note:'Legacy receipt has no recorded physical quantity; inspect returned goods again.'};
+ const line=(receivedQuantity,condition)=>({lines:[{orderItemId:fixture.item.id,receivedQuantity,condition}]});
+ assert.equal((await send('post',credit(fixture.ret),'issuer',{})).status,409);
+ assert.equal((await send('post',review,'outsider',reopen)).status,403);
+ assert.equal((await send('post',review,'linkedSupport',reopen)).status,403);
+ assert.equal((await send('post',review,'support',reopen)).status,200);
+ assert.equal((await send('post',review,'support',reopen)).status,409);
+ assert.equal((await send('post',receive,'receiver',line('0','Nothing physically received'))).body.data.status,'APPROVED');
+ assert.equal((await send('post',receive,'receiver',line('1','One bag physically inspected'))).body.data.status,'IN_TRANSIT');
+ assert.equal((await send('post',credit(fixture.ret),'issuer',{})).status,409);
+ assert.equal((await send('post',receive,'receiver',line('3','Excess quantity'))).status,409);
+ assert.equal((await send('post',receive,'receiver',line('0','Cannot reduce quantity'))).status,409);
+ assert.equal((await send('post',receive,'receiver',line('2','Both bags physically inspected'))).body.data.status,'RECEIVED');
+ assert.equal((await send('post',review,'support',reopen)).status,409);
+ assert.equal(await db.refundRequest.count({where:{returnRequestId:fixture.ret.id}}),0);
+ assert.equal(await db.taxInvoice.count({where:{returnRequestId:fixture.ret.id}}),0);
+ assert.equal(await db.auditEvent.count({where:{entityType:'ReturnRequest',entityId:fixture.ret.id,action:'LEGACY_RETURN_RECEIPT_REOPENED'}}),1);
+});
+
+test('A08: reconcile a processed replacement only after complete original-failure evidence',async()=>{
+ const f=await orderWithReturn({});
+ assert.equal((await send('post',credit(f.ret),'issuer',{})).status,201);
+ const created=await send('post',finance('/refunds/requests/'+f.ret.id),'maker',{},key());
+ assert.equal(created.status,201,JSON.stringify(created.body));
+ const refundId=created.body.data.id;
+ assert.equal((await send('post',finance('/refunds/'+refundId+'/approve'),'checker',{})).status,200);
+ const endpoint=finance('/refunds/'+refundId+'/reconcile');
+ const original={id:'rfnd_'+id().replaceAll('-').slice(0,22),paymentId:f.payment.providerPayRef,amount:11800n,currency:'INR',status:'failed'};
+ const successor={...original,id:'rfnd_'+id().replaceAll('-').slice(0,22),status:'processed'};
+ const body={providerRefundId:successor.id,replacementOf:original.id,reviewNote:'Provider support confirmed replacement for failed original refund'};
+ replacementHistory=[original];
+ try{
+  assert.equal((await send('post',endpoint,'checker',{providerRefundId:original.id})).body.data.refund.status,'MANUAL_REVIEW');
+  assert.equal((await send('post',endpoint,'checker',body)).status,404);
+  replacementHistory=[{...original,status:'pending'},successor];
+  assert.equal((await send('post',endpoint,'checker',body)).status,409);
+  replacementHistory=[original,{...successor,status:'pending'}];
+  assert.equal((await send('post',endpoint,'checker',body)).status,409);
+  replacementHistory=[original,successor,{...successor,id:'rfnd_'+id().replaceAll('-').slice(0,22),status:'pending'}];
+  assert.equal((await send('post',endpoint,'checker',body)).status,409);
+  replacementHistory=[original,successor];
+  assert.equal((await send('post',endpoint,'outsider',body)).status,403);
+  assert.equal((await send('post',endpoint,'conflicted',body)).status,403);
+  assert.equal((await send('post',endpoint,'checker',{providerRefundId:successor.id})).status,409);
+  assert.equal(await db.ledgerJournal.count({where:{referenceKey:'refund:processed:'+refundId}}),0);
+  assert.equal((await db.refundRequest.findUniqueOrThrow({where:{id:refundId}})).providerRefundRef,original.id);
+  const result=await send('post',endpoint,'checker',body);
+  assert.equal(result.status,200,JSON.stringify(result.body));
+  assert.equal(result.body.data.refund.status,'SUCCEEDED');
+  assert.equal(result.body.data.refund.providerRefundId,successor.id);
+  const refs=await db.refundProviderReference.findMany({where:{refundId}});
+  assert.equal(refs.length,2);
+  assert.equal(refs.find(x=>x.providerRef===successor.id).supersedesRef,original.id);
+  assert.equal(refs.find(x=>x.providerRef===successor.id).reviewerId,u.checker.id);
+  assert.equal((await send('post',endpoint,'checker',body)).body.data.replayed,true);
+  assert.equal(await db.ledgerJournal.count({where:{referenceKey:'refund:processed:'+refundId}}),1);
+  await assert.rejects(db.refundProviderReference.delete({where:{providerRef:original.id}}));
+  await assert.rejects(db.refundRequest.update({where:{id:refundId},data:{providerRefundRef:original.id}}));
+ }finally{replacementHistory=null;}
 });

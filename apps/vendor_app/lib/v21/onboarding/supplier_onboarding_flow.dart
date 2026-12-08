@@ -18,11 +18,13 @@ class SupplierOnboardingFlow extends StatefulWidget {
     required this.onClose,
     this.leaveWhenApproved = false,
     this.onApproved,
+    this.registrationProgress,
   });
   final SupplierAuthController controller;
   final SupplierApplicationsApi api;
   final VoidCallback onClose;
   final bool leaveWhenApproved;
+  final SupplierRegistrationProgress? registrationProgress;
 
   /// Returns true when a one-time access check has started. The registration
   /// screen should not paint again while that check is in flight.
@@ -37,6 +39,8 @@ class _SupplierOnboardingFlowState extends State<SupplierOnboardingFlow> {
   bool loading = true, showWizard = false, linking = false;
   String? selectedId, error;
   int generation = 0;
+  bool submitting = false;
+  bool confirmingExit = false;
 
   bool get sessionOk =>
       widget.controller.sessionKey != null &&
@@ -73,6 +77,7 @@ class _SupplierOnboardingFlowState extends State<SupplierOnboardingFlow> {
   }
 
   Future<void> load({String? openId}) async {
+    if (submitting || (showWizard && openId == null)) return;
     final version = ++generation;
     final session = widget.controller.sessionKey;
     setState(() {
@@ -171,6 +176,99 @@ class _SupplierOnboardingFlowState extends State<SupplierOnboardingFlow> {
     }
   }
 
+  Future<void> resubmit(SupplierApplicationDetail current) async {
+    if (linking || !sessionOk || !current.canResubmit) return;
+    final session = widget.controller.sessionKey;
+    var note = '';
+    final correction = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Resubmit your application'),
+          content: TextField(
+            maxLength: 400,
+            maxLines: 4,
+            decoration: const InputDecoration(
+              labelText: 'What did you correct?',
+              helperText: 'At least 8 characters.',
+            ),
+            onChanged: (value) => setDialogState(() => note = value),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: note.trim().length < 8
+                  ? null
+                  : () => Navigator.pop(dialogContext, note.trim()),
+              child: const Text('Submit for review'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted ||
+        correction == null ||
+        !sessionOk ||
+        session != widget.controller.sessionKey) {
+      return;
+    }
+    setState(() {
+      linking = true;
+      error = null;
+    });
+    try {
+      await widget.api.resubmit(current.summary.id, correction);
+      if (!mounted || !sessionOk || session != widget.controller.sessionKey) {
+        return;
+      }
+      await load(openId: current.summary.id);
+    } catch (failure) {
+      if (mounted && sessionOk && session == widget.controller.sessionKey) {
+        setState(() => error = errorMessage(failure));
+      }
+    } finally {
+      if (mounted) setState(() => linking = false);
+    }
+  }
+
+  Future<void> leaveRegistration({bool close = false}) async {
+    if (submitting || confirmingExit) return;
+    if (showWizard) {
+      confirmingExit = true;
+      final discard = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: const Text('Discard registration?'),
+          content: const Text('Your unsaved business details will be lost.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialog, false),
+                child: const Text('Keep editing')),
+            FilledButton(onPressed: () => Navigator.pop(dialog, true),
+                child: const Text('Discard')),
+          ],
+        ),
+      );
+      confirmingExit = false;
+      if (!mounted || discard != true) return;
+      widget.registrationProgress?.clear();
+      setState(() => showWizard = false);
+    }
+    if (close && mounted) widget.onClose();
+  }
+
+  Future<SupplierApplicationSummary> submitDraft(
+      SupplierRegistrationDraft draft) async {
+    setState(() => submitting = true);
+    try {
+      return await widget.api.submit(draft);
+    } finally {
+      if (mounted) setState(() => submitting = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!sessionOk) {
@@ -192,12 +290,12 @@ class _SupplierOnboardingFlowState extends State<SupplierOnboardingFlow> {
         title: const Text('Supplier registration'),
         leading: IconButton(
             tooltip: 'Back',
-            onPressed: widget.onClose,
+            onPressed: submitting ? null : () => leaveRegistration(close: true),
             icon: const Icon(Icons.arrow_back_rounded)),
         actions: [
           IconButton(
               tooltip: 'Refresh applications',
-              onPressed: loading ? null : () => load(),
+              onPressed: loading || showWizard || submitting ? null : () => load(),
               icon: const Icon(Icons.refresh_rounded))
         ],
       ),
@@ -231,10 +329,12 @@ class _SupplierOnboardingFlowState extends State<SupplierOnboardingFlow> {
                           if (showWizard)
                             SupplierRegistrationWizard(
                               email: widget.controller.signedInEmail,
-                              cancel: () => setState(() => showWizard = false),
-                              submit: widget.api.submit,
+                              progress: widget.registrationProgress,
+                              cancel: () => leaveRegistration(),
+                              submit: submitDraft,
                               completed: (submitted) {
                                 if (!mounted) return;
+                                widget.registrationProgress?.clear();
                                 setState(() => selectedId = submitted.id);
                                 load(openId: submitted.id);
                               },
@@ -246,7 +346,9 @@ class _SupplierOnboardingFlowState extends State<SupplierOnboardingFlow> {
                                     load(openId: details!.summary.id),
                                 onRecheckAccess: widget.controller.refresh,
                                 onLinkEvidence:
-                                    linking ? null : () => linkMedia(details!)),
+                                    linking ? null : () => linkMedia(details!),
+                                onResubmit:
+                                    linking ? null : () => resubmit(details!)),
                             const SizedBox(height: 18),
                             OutlinedButton.icon(
                                 onPressed: () {
@@ -350,10 +452,11 @@ class _ReviewDetail extends StatelessWidget {
       {required this.detail,
       required this.onRefresh,
       required this.onRecheckAccess,
-      required this.onLinkEvidence});
+      required this.onLinkEvidence,
+      required this.onResubmit});
   final SupplierApplicationDetail detail;
   final VoidCallback onRefresh, onRecheckAccess;
-  final VoidCallback? onLinkEvidence;
+  final VoidCallback? onLinkEvidence, onResubmit;
   @override
   Widget build(BuildContext context) {
     final application = detail.summary;
@@ -389,6 +492,22 @@ class _ReviewDetail extends StatelessWidget {
             style: Theme.of(context).textTheme.headlineSmall),
         const SizedBox(height: 10),
         BuildToStatusChip(label: statusLabel, status: statusStyle),
+        if (application.approval == SupplierApplicationStatus.rejected) ...[
+          const SizedBox(height: 12),
+          Text(
+            detail.supplierFeedback ??
+                'Review the document feedback below and contact support if the correction is unclear.',
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Upload corrected evidence, then submit this same application for review.',
+          ),
+          if (detail.canResubmit)
+            OutlinedButton(
+              onPressed: onResubmit,
+              child: const Text('Fix and resubmit'),
+            ),
+        ],
         const SizedBox(height: 16),
         const _StepStatus(
             'Application received', 'Your registration was submitted.', true),

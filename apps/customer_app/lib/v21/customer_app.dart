@@ -25,11 +25,22 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
   CustomerSession? session;
   String? setupError;
   int epoch = 0;
+  bool showLaunchArtwork = false;
+  Timer? launchTimer;
   GlobalKey<NavigatorState> nav = GlobalKey<NavigatorState>();
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (widget.session == null) {
+      showLaunchArtwork = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        launchTimer = Timer(const Duration(milliseconds: 1600), () {
+          if (mounted) setState(() => showLaunchArtwork = false);
+        });
+      });
+    }
     try {
       if (widget.session != null) {
         session = widget.session;
@@ -87,6 +98,25 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
         nav = GlobalKey<NavigatorState>();
       });
     }
+    final intent = session!.takeResumeOffer();
+    if (intent != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted ||
+            session?.signedIn != true ||
+            session?.epoch != intent.epoch) {
+          return;
+        }
+        nav.currentState?.push(
+          MaterialPageRoute(
+            builder: (_) => ProductPage(
+              {'id': intent.productId, 'name': intent.name},
+              initialOfferId: intent.offerId,
+              initialQuantity: intent.quantity,
+            ),
+          ),
+        );
+      });
+    }
   }
 
   @override
@@ -98,6 +128,7 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
 
   @override
   void dispose() {
+    launchTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     session?.removeListener(changed);
     if (widget.session == null) session?.dispose();
@@ -111,6 +142,30 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
       theme: customerTheme(),
       debugShowCheckedModeBanner: false,
       navigatorKey: nav,
+      builder: (context, child) => Stack(
+        fit: StackFit.expand,
+        children: [
+          ExcludeSemantics(
+            excluding: showLaunchArtwork,
+            child: ExcludeFocus(
+              excluding: showLaunchArtwork,
+              child: AbsorbPointer(
+                absorbing: showLaunchArtwork,
+                child: child ?? const SizedBox.shrink(),
+              ),
+            ),
+          ),
+          if (showLaunchArtwork)
+            Material(
+              color: const Color(0xFFEAF3FC),
+              child: Image.asset(
+                'assets/images/splyzo_launch.webp',
+                fit: BoxFit.contain,
+                semanticLabel: 'Splyzo — Your building needs, just nearby.',
+              ),
+            ),
+        ],
+      ),
       home: session == null
           ? Scaffold(
               body: SafeArea(

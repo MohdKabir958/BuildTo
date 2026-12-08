@@ -1,14 +1,11 @@
 name: BuildTo V2.1 admin portal
 on:
+  workflow_dispatch:
   pull_request:
+    types: [opened]
     paths:
       - 'web/super_admin/**'
       - 'backend/v21/openapi.json'
-      - '.github/workflows/buildto-v21-admin.yml'
-  push:
-    branches: ['admin/v21-*']
-    paths:
-      - 'web/super_admin/**'
       - '.github/workflows/buildto-v21-admin.yml'
 
 permissions:

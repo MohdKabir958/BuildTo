@@ -53,6 +53,7 @@ SupplierAuthController makeController(
   UiClerk clerk, {
   bool multi = false,
   Completer<http.Response>? delayedMe,
+  Future<http.Response?> Function()? onMe,
 }) {
   final api = SupplierV21Api(
     origin: Uri.parse('https://buildto-v21-staging.onrender.com'),
@@ -60,6 +61,8 @@ SupplierAuthController makeController(
     httpClient: MockClient((request) async {
       if (request.url.path == '/api/v2/me') {
         if (delayedMe != null) return delayedMe.future;
+        final override = await onMe?.call();
+        if (override != null) return override;
         return http.Response(
           jsonEncode({
             'data': {
@@ -106,6 +109,123 @@ Future<void> pumpPhone(WidgetTester tester, Widget child, Size size) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets('background checks preserve a draft and revoke changed access',
+      (tester) async {
+    final clerk = UiClerk();
+    Completer<http.Response?>? pending;
+    var checks = 0;
+    final controller = makeController(clerk, onMe: () async {
+      checks++;
+      return pending == null ? null : await pending!.future;
+    });
+    addTearDown(() {
+      controller.dispose();
+      clerk.state.dispose();
+    });
+    await pumpPhone(tester, BuildToSupplierV21App(controller: controller),
+        const Size(393, 852));
+    await controller.authenticate();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Stock'));
+    await tester.pumpAndSettle();
+    final shell = tester.state(find.byType(BuildToSupplierShell));
+    expect(tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex, 3);
+    final context = tester.element(find.byType(BuildToSupplierShell));
+    unawaited(showModalBottomSheet<void>(
+      context: context,
+      builder: (_) => const TextField(key: Key('unsaved-material')),
+    ));
+    await tester.pumpAndSettle();
+    final input = find.byKey(const Key('unsaved-material'));
+    await tester.enterText(input, 'Cement 50 kg');
+    tester.testTextInput.hide();
+    final initialChecks = checks;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(checks, initialChecks);
+    expect(find.text('Cement 50 kg'), findsOneWidget);
+    expect(tester.state(find.byType(BuildToSupplierShell)), same(shell));
+
+    pending = Completer<http.Response?>();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(controller.resumeBlocked, isTrue);
+    expect(find.text('Checking account access…'), findsOneWidget);
+    pending!.complete(null);
+    await tester.pumpAndSettle();
+    expect(controller.resumeBlocked, isFalse);
+    expect(find.text('Cement 50 kg'), findsOneWidget);
+
+    pending = Completer<http.Response?>();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    pending!.complete(http.Response(
+      '{"error":{"code":"UNAVAILABLE"}}',
+      503,
+    ));
+    await tester.pumpAndSettle();
+    expect(controller.resumeBlocked, isTrue);
+    expect(find.text('Retry connection'), findsOneWidget);
+    pending = null;
+    await tester.tap(find.text('Retry connection'));
+    await tester.pumpAndSettle();
+    expect(controller.resumeBlocked, isFalse);
+    expect(find.text('Cement 50 kg'), findsOneWidget);
+    expect(tester.state(find.byType(BuildToSupplierShell)), same(shell));
+    expect(tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex, 3);
+
+    pending = Completer<http.Response?>();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    pending!.complete(http.Response(
+      '{"data":{"id":"db-account","displayName":"Splyzo Verified","suppliers":[]}}',
+      200,
+    ));
+    await tester.pumpAndSettle();
+    expect(input, findsNothing);
+    expect(find.text('Your account is in review'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('temporary native session uncertainty retains the current tab',
+      (tester) async {
+    final clerk = UiClerk();
+    final controller = makeController(clerk);
+    addTearDown(() {
+      controller.dispose();
+      clerk.state.dispose();
+    });
+    await pumpPhone(tester, BuildToSupplierV21App(controller: controller),
+        const Size(393, 852));
+    await controller.authenticate();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Catalog'));
+    await tester.pumpAndSettle();
+    final shell = tester.state(find.byType(BuildToSupplierShell));
+    expect(tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+        2);
+    clerk.state.value = const ClerkIdentity(ready: false, signedIn: false);
+    await tester.pumpAndSettle();
+    expect(controller.resumeBlocked, isTrue);
+    expect(find.text('Retry connection'), findsOneWidget);
+    expect(tester.state(find.byType(BuildToSupplierShell)), same(shell));
+    await clerk.authenticate();
+    await tester.pumpAndSettle();
+    expect(controller.resumeBlocked, isFalse);
+    expect(tester.state(find.byType(BuildToSupplierShell)), same(shell));
+    expect(tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+        2);
+    clerk.state.value = const ClerkIdentity(ready: true, signedIn: false);
+    await tester.pumpAndSettle();
+    expect(find.byType(BuildToSupplierShell), findsNothing);
+    expect(find.text('Welcome to Splyzo Supplier'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('private overlays are disposed when a supplier signs out',
       (tester) async {
     final clerk = UiClerk();

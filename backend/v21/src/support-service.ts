@@ -5,6 +5,7 @@ import {serializable} from './transaction';
 import {executeIdempotently} from './idempotency';
 import {publishOutbox} from './outbox';
 import {isUuid,requireAdminPermission} from './permissions';
+import {legacyDispositionMessage,shipmentReviewForCase} from './fulfillment-service';
 
 type Tx=Prisma.TransactionClient;
 const summarySelect={id:true,publicNumber:true,customerId:true,purchaseOrderId:true,
@@ -62,20 +63,27 @@ export async function createSupportCase(db:PrismaClient,userId:string,key:string
  if(!c)throw new ApiError(404,'NOT_FOUND','Support case not found.');
  return {value:summary(c),replayed:result.kind==='replayed'};
 }
-export async function customerCases(db:PrismaClient,userId:string){
- const rows=await db.supportCase.findMany({where:{customerId:userId},
+export async function customerCases(db:PrismaClient,userId:string,order?:unknown){
+ const orderId=order===undefined?undefined:uuid(order);
+ const rows=await db.supportCase.findMany({where:{customerId:userId,...(orderId?{purchaseOrderId:orderId}:{})},
   select:summarySelect,orderBy:{createdAt:'desc'},take:100});
  return rows.map(summary);
 }
-export async function getSupportCase(db:PrismaClient,userId:string,id:string,admin=false){
+export async function getSupportCase(db:PrismaClient,userId:string,id:string,admin=false,before?:unknown){
  uuid(id);
  if(admin)await requireAdminPermission(db,userId,'SUPPORT_MANAGE');
- const row=await db.supportCase.findFirst({where:{id,...(admin?{}:{customerId:userId})},
-  select:{...summarySelect,messages:{
-   where:admin?{}:{internal:false},select:messageSelect,
-   orderBy:{createdAt:'asc' as const},take:200}}});
+ const row=await db.supportCase.findFirst({where:{id,...(admin?{}:{customerId:userId})},select:summarySelect});
  if(!row)throw new ApiError(404,'NOT_FOUND','Support case not found.');
- return {...summary(row),messages:row.messages.map(message)};
+ const scope={caseId:id,...(admin?{}:{internal:false})};
+ const anchor=before===undefined?null:await db.supportMessage.findFirst({where:{...scope,id:uuid(before)},select:{id:true,createdAt:true}});
+ if(before!==undefined&&!anchor)throw new ApiError(404,'NOT_FOUND','Message cursor not found.');
+ const messages=await db.supportMessage.findMany({where:{...scope,...(anchor?{OR:[{createdAt:{lt:anchor.createdAt}},{createdAt:anchor.createdAt,id:{lt:anchor.id}}]}:{})},
+  select:messageSelect,orderBy:[{createdAt:'desc'},{id:'desc'}],take:201});
+ const page=messages.slice(0,200);
+ const legacy=await legacyDispositionMessage(db,row);
+ return {...summary(row),shipmentReview:await shipmentReviewForCase(db,row,admin?userId:undefined),
+  messages:page.reverse().map(m=>message(legacy?.id===m.id&&!admin?{...m,body:legacy.body}:m)),
+  previousCursor:messages.length>200?messages[199].id:null};
 }
 export async function postSupportMessage(db:PrismaClient,userId:string,id:string,body:unknown,admin=false){
  uuid(id);
@@ -99,11 +107,18 @@ export async function postSupportMessage(db:PrismaClient,userId:string,id:string
   return message(entry);
  });
 }
-export async function adminCases(db:PrismaClient,adminId:string){
+export async function adminCases(db:PrismaClient,adminId:string,page?:unknown,cursor?:unknown){
  await requireAdminPermission(db,adminId,'SUPPORT_MANAGE');
- const rows=await db.supportCase.findMany({where:{status:{not:'CLOSED'}},
-  select:summarySelect,orderBy:{createdAt:'asc'},take:100});
- return rows.map(summary);
+ if(page!==undefined&&page!=='true')throw new ApiError(400,'INVALID_QUERY','Use page=true.');
+ if(cursor!==undefined&&page!=='true')throw new ApiError(400,'INVALID_QUERY','Pagination requires page=true.');
+ const anchor=cursor===undefined?null:await db.supportCase.findUnique({where:{id:uuid(cursor)},select:{id:true,createdAt:true}});
+ if(cursor!==undefined&&!anchor)throw new ApiError(404,'NOT_FOUND','Support cursor not found.');
+ const rows=await db.supportCase.findMany({where:{AND:[
+  {OR:[{status:{not:'CLOSED'}},{publicNumber:{startsWith:'SUP-SH-'}}]},
+  ...(anchor?[{OR:[{createdAt:{gt:anchor.createdAt}},{createdAt:anchor.createdAt,id:{gt:anchor.id}}]}]:[])]},
+  select:summarySelect,orderBy:[{createdAt:'asc'},{id:'asc'}],take:page==='true'?101:100});
+ const items=rows.slice(0,100).map(summary);
+ return page==='true'?{items,nextCursor:rows.length>100?rows[99].id:null}:items;
 }
 export async function adminUpdateCase(db:PrismaClient,adminId:string,id:string,body:unknown){
  uuid(id);

@@ -112,10 +112,18 @@ void main() {
           ),
           size);
       expect(find.text('Your supplier overview'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Business at a glance'),
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
       expect(find.text('Business at a glance'), findsOneWidget);
-      expect(find.text('Awaiting acceptance'), findsOneWidget);
+      expect(find.text('New orders'), findsOneWidget);
+      expect(find.text('What do you want to do?'), findsNothing);
+      expect(find.text('SPLYZO • BUSINESS PULSE'), findsNothing);
       expect(find.text('1'), findsWidgets);
-      expect(find.text('Open RFQ invites'), findsNothing);
+      expect(find.text('Price requests'), findsNothing);
       expect(find.textContaining('₹'), findsNothing);
       expect(find.text('Revenue'), findsNothing);
       expect(tester.takeException(), isNull, reason: 'overflow at $size');
@@ -137,20 +145,20 @@ void main() {
         ),
         const Size(393, 852));
     await tester.scrollUntilVisible(
-      find.text('Orders & fulfillment'),
+      find.text('New orders'),
       180,
       scrollable: find.byType(Scrollable).first,
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Orders & fulfillment'));
+    await tester.tap(find.text('New orders'));
     expect(tabs, [DashboardDestination.orders]);
     await tester.scrollUntilVisible(
-      find.text('Product catalog'),
+      find.text('Products'),
       150,
       scrollable: find.byType(Scrollable).first,
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Product catalog'));
+    await tester.tap(find.text('Products'));
     expect(tabs.last, DashboardDestination.catalog);
   });
 
@@ -166,12 +174,12 @@ void main() {
           onNavigate: (_) {},
         ),
         const Size(393, 852));
-    expect(find.text('Awaiting acceptance'), findsOneWidget);
+    expect(find.byKey(const Key('supplier-dashboard-loaded')), findsOneWidget);
     backend.denied = true;
-    await tester.tap(find.text('Refresh'));
+    await tester.tap(find.byTooltip('Refresh'));
     await tester.pumpAndSettle();
     expect(find.text('Dashboard unavailable'), findsOneWidget);
-    expect(find.text('Awaiting acceptance'), findsNothing);
+    expect(find.text('New orders'), findsNothing);
     expect(
         find.textContaining('Recheck your active membership'), findsOneWidget);
     expect(find.byKey(const Key('supplier-dashboard-loaded')), findsNothing);

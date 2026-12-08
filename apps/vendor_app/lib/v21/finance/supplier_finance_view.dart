@@ -48,6 +48,8 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
   String? chosenOrder;
   String? error;
   bool loading = true, orderLoading = false, actionBusy = false;
+  bool invoicesVerified = false;
+  final orderErrors = <String, String>{};
   int generation = 0, orderGeneration = 0, tab = 0;
 
   @override
@@ -135,56 +137,56 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
 
   Future<void> loadOrder(String orderId) async {
     final ticket = ++orderGeneration;
+    final supplierId = widget.supplierId;
     setState(() {
       chosenOrder = orderId;
       orderLoading = true;
+      invoicesVerified = false;
+      orderErrors.clear();
       invoices = const [];
       cod = const [];
       returns = const [];
       shipments = const [];
     });
-    try {
-      final data = await Future.wait<Object>([
-        if (widget.canRead) widget.finance.invoices(widget.supplierId, orderId),
-        if (widget.canRead)
-          widget.finance.codReceipts(widget.supplierId, orderId),
-        if (widget.canRead) widget.care.returns(widget.supplierId, orderId),
-        if (widget.canRecordCod)
-          widget.shipments.list(widget.supplierId, orderId),
-      ]);
-      if (!mounted || ticket != orderGeneration) return;
-      var i = 0;
-      final nextInvoices = widget.canRead
-          ? data[i++] as List<SupplierInvoice>
-          : <SupplierInvoice>[];
-      final nextCod = widget.canRead
-          ? data[i++] as List<SupplierCodReceipt>
-          : <SupplierCodReceipt>[];
-      final nextReturns = widget.canRead
-          ? data[i++] as List<SupplierReturn>
-          : <SupplierReturn>[];
-      final nextShipments = widget.canRecordCod
-          ? data[i++] as List<SupplierShipment>
-          : <SupplierShipment>[];
-      setState(() {
-        invoices = nextInvoices;
-        cod = nextCod;
-        returns = nextReturns;
-        shipments = nextShipments;
-        orderLoading = false;
-      });
-    } catch (e) {
-      if (!mounted || ticket != orderGeneration) return;
-      setState(() {
-        orderLoading = false;
-        invoices = const [];
-        cod = const [];
-        returns = const [];
-        shipments = const [];
-      });
-      _notice(
-          'Order finance records unavailable or access revoked. Recheck permissions.');
+
+    bool current() =>
+        mounted && ticket == orderGeneration && supplierId == widget.supplierId;
+
+    Future<void> read<T>(
+      String section,
+      Future<T> Function() request,
+      void Function(T) apply,
+    ) async {
+      try {
+        final result = await request();
+        if (current()) setState(() => apply(result));
+      } catch (e) {
+        if (current()) {
+          setState(() => orderErrors[section] = _failure(e));
+        }
+      }
     }
+
+    await Future.wait<void>([
+      if (widget.canRead)
+        read('Invoices', () => widget.finance.invoices(supplierId, orderId),
+            (value) {
+          invoices = value;
+          invoicesVerified = true;
+        }),
+      if (widget.canRead)
+        read(
+            'Cash receipts',
+            () => widget.finance.codReceipts(supplierId, orderId),
+            (value) => cod = value),
+      if (widget.canRead)
+        read('Returns', () => widget.care.returns(supplierId, orderId),
+            (value) => returns = value),
+      if (widget.canRecordCod)
+        read('Shipments', () => widget.shipments.list(supplierId, orderId),
+            (value) => shipments = value),
+    ]);
+    if (current()) setState(() => orderLoading = false);
   }
 
   void _notice(String message) {
@@ -206,7 +208,7 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
       };
 
   Future<void> _issueInvoice(SupplierOrder order) async {
-    if (!widget.canIssue || actionBusy) return;
+    if (!widget.canIssue || actionBusy || !invoicesVerified) return;
     final approved = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -304,7 +306,7 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
         context: context,
         builder: (ctx) => StatefulBuilder(
             builder: (ctx, change) => AlertDialog(
-                  title: const Text('Record supplier-held COD'),
+                  title: const Text('Record cash from delivery'),
                   content: SingleChildScrollView(
                       child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -336,7 +338,7 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
                           controller: note,
                           maxLength: 300,
                           decoration: const InputDecoration(
-                              labelText: 'Audit note (optional)')),
+                              labelText: 'Note (optional)')),
                       if (error != null)
                         Text(error!,
                             style:
@@ -377,7 +379,7 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
                                   });
                                 }
                               },
-                        child: const Text('Record unverified collection')),
+                        child: const Text('Submit cash record')),
                   ],
                 )),
       );
@@ -432,31 +434,27 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
           Text('Finance & GST',
               style: Theme.of(context).textTheme.headlineMedium),
           const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-                color: BuildToPalette.navy,
-                borderRadius: BorderRadius.circular(20)),
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('SPLYZO • VERIFIED MONEY RECORDS',
-                  style: TextStyle(
-                      color: BuildToPalette.orange,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 12)),
-              const SizedBox(height: 12),
-              const Text('Clear cash. Clear accountability.',
-                  style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 22,
-                      fontWeight: FontWeight.w800)),
-              const SizedBox(height: 10),
-              Text(
-                  widget.canRead
-                      ? 'Payout intent and provider-processed status do not prove a bank credit.'
-                      : 'Cash collected at delivery is not verified until independent finance review.',
-                  style: const TextStyle(color: Color(0xFFDDECF9))),
-            ]),
+          BuildToCard(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(Icons.account_balance_wallet_outlined, color: BuildToPalette.navy),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Payments and invoices',
+                          style: Theme.of(context).textTheme.titleMedium),
+                      const SizedBox(height: 4),
+                      Text(widget.canRead ? 'A transfer marked processed may not have reached your bank yet.' : 'Cash collected at delivery needs finance approval.',
+                          style: Theme.of(context).textTheme.bodySmall),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: 15),
           if (widget.canRead)
@@ -484,7 +482,7 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
           if (widget.canRead && tab == 0) ...[
             const BuildToSectionHeading(
                 title: 'Settlement statements',
-                subtitle: 'Your latest approved settlement records.'),
+                subtitle: 'Your latest approved payment statements.'),
             const SizedBox(height: 10),
             if (statement!.settlements.isEmpty)
               const BuildToStatePanel(
@@ -511,15 +509,15 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
                         Text(
                             'Refund allocation: ${financeMoney(s.refundPaise)}'),
                         Text(
-                            'Provider / evidence: ${s.payoutState.replaceAll('_', ' ')}'),
-                        const Text('Bank credit not verified by supplier API.',
+                            'Transfer status: ${s.payoutState.replaceAll('_', ' ')}'),
+                        const Text('Bank deposit not confirmed yet.',
                             style: TextStyle(color: BuildToPalette.warning)),
                       ]),
                 )),
             const SizedBox(height: 20),
-            const BuildToSectionHeading(title: 'COD commission receivables'),
+            const BuildToSectionHeading(title: 'Commission due on cash orders'),
             if (statement!.receivables.isEmpty)
-              const Text('No COD commission receivables reported.'),
+              const Text('No commission due on cash orders reported.'),
             ...statement!.receivables.map((c) => BuildToCard(
                     child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -529,9 +527,9 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
                           'Offset: ${financeMoney(c.offsetPaise)} · ${c.status}'),
                     ]))),
             const SizedBox(height: 20),
-            const BuildToSectionHeading(title: 'Masked payout beneficiaries'),
+            const BuildToSectionHeading(title: 'Saved bank accounts'),
             if (beneficiaries.isEmpty)
-              const Text('No verified payout beneficiary on record.'),
+              const Text('No verified bank account on record.'),
             ...beneficiaries.map((b) => BuildToCard(
                     child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -544,8 +542,9 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
                   ],
                 ))),
             const SizedBox(height: 20),
-            const BuildToSectionHeading(title: 'Payout evidence'),
-            if (payouts.isEmpty) const Text('No payout intents recorded.'),
+            const BuildToSectionHeading(title: 'Bank transfer status'),
+            if (payouts.isEmpty)
+              const Text('No bank transfer requests recorded.'),
             ...payouts.map((p) => BuildToCard(
                     child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -568,7 +567,7 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
           ],
           if ((!widget.canRead || tab == 1 || tab == 2)) ...[
             const BuildToSectionHeading(
-                title: 'Supplier order finance',
+                title: 'Order payments',
                 subtitle:
                     'Only actual supplier orders and verified financial documents.'),
             const SizedBox(height: 12),
@@ -598,13 +597,35 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
               ),
             const SizedBox(height: 14),
             if (orderLoading) const BuildToSkeleton(height: 130),
+            for (final entry in orderErrors.entries)
+              BuildToCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('${entry.key} could not load.'),
+                    Text(entry.value),
+                    TextButton(
+                      onPressed:
+                          orderLoading || actionBusy || chosenOrder == null
+                              ? null
+                              : () => unawaited(loadOrder(chosenOrder!)),
+                      child: const Text('Retry order records'),
+                    ),
+                  ],
+                ),
+              ),
             if (!orderLoading &&
                 order != null &&
                 widget.canRead &&
                 tab == 1) ...[
-              Text('Server-priced invoices',
+              Text('GST invoices',
                   style: Theme.of(context).textTheme.titleMedium),
-              if (invoices.isEmpty) const Text('No issued GST document yet.'),
+              if (!invoicesVerified)
+                OutlinedButton(
+                    onPressed: () => unawaited(loadOrder(order.id)),
+                    child: const Text('Could not check invoices. Try again'))
+              else if (invoices.isEmpty)
+                const Text('No issued GST document yet.'),
               ...invoices.map((invoice) => BuildToCard(
                       child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -621,6 +642,7 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
                     ],
                   ))),
               if (widget.canIssue &&
+                  invoicesVerified &&
                   invoices.isEmpty &&
                   {
                     DashboardOrderStatus.dispatched,
@@ -628,12 +650,12 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
                     DashboardOrderStatus.delivered
                   }.contains(order.status))
                 BuildToPrimaryButton(
-                    label: 'Issue server-calculated GST document',
+                    label: 'Issue GST invoice',
                     icon: Icons.receipt_long_outlined,
                     busy: actionBusy,
                     onPressed: () => unawaited(_issueInvoice(order))),
               const SizedBox(height: 14),
-              Text('Received-return credit notes',
+              Text('Credit notes for received returns',
                   style: Theme.of(context).textTheme.titleMedium),
               ...returns
                   .where((r) => r.status == SupplierReturnStatus.received)
@@ -661,7 +683,8 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
               if (widget.canRead) ...[
                 Text('Recorded COD collections',
                     style: Theme.of(context).textTheme.titleMedium),
-                if (cod.isEmpty) const Text('No COD cash receipt recorded.'),
+                if (cod.isEmpty && !orderErrors.containsKey('Cash receipts'))
+                  const Text('No COD cash receipt recorded.'),
                 ...cod.map((c) => BuildToCard(
                         child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -681,13 +704,13 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
               if (widget.canRecordCod &&
                   order.status == DashboardOrderStatus.delivered)
                 BuildToPrimaryButton(
-                    label: 'Record verified-handover COD claim',
+                    label: 'Record cash collected at delivery',
                     icon: Icons.payments_outlined,
                     busy: actionBusy,
                     onPressed: () => unawaited(_recordCod(order))),
               if (!widget.canRecordCod)
                 const Text(
-                    'Cash collection entry requires the fulfillment role.'),
+                    'Only staff with delivery permissions can record cash collection.'),
             ],
           ],
         ],

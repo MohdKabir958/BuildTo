@@ -96,6 +96,7 @@ class SupplierV21Api {
         _ownsClient = httpClient == null;
 
   final Uri _origin;
+  Uri get origin => _origin;
   final SupplierAccessToken _token;
   final http.Client _client;
   final bool _ownsClient;

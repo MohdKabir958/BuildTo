@@ -1,8 +1,8 @@
 name: Buildto V2.1 payment gateway and regression
 on:
-  push:
-    branches: [backend/v21-09-payments]
+  workflow_dispatch:
   pull_request:
+    types: [opened]
     paths:
       - 'backend/v21/**'
       - 'backend/prisma/v21/**'

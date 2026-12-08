@@ -30,8 +30,9 @@ dependencies:
   # "Open in Google Maps to check" link (external app / browser; the vendor app has no Maps key).
   url_launcher: ^6.3.3
 
-dev_dependencies:
   flutter_secure_storage: ^10.0.0
+
+dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^3.0.0
@@ -42,6 +43,7 @@ flutter:
   assets:
     # Same alarm tone as android/app/src/main/res/raw/new_order_alarm.ogg (in-app alarm, no network needed).
     - assets/audio/new_order_alarm.ogg
+    - assets/images/splyzo_launch.webp
 
 flutter_launcher_icons:
   android: true

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../api/supplier_v21_api.dart';
 import '../catalog/supplier_catalog_models.dart';
+import '../catalog/catalog_search_sheet.dart';
 import '../catalog/supplier_catalog_repository.dart';
 import '../design/buildto_components.dart';
 import '../design/buildto_theme.dart';
@@ -169,45 +170,39 @@ class _SupplierRfqViewState extends State<SupplierRfqView> {
             ),
           ]),
           const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: BuildToPalette.navy,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Column(
+          BuildToCard(
+            padding: const EdgeInsets.all(12),
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('SPLYZO • MATERIAL PROCUREMENT',
-                    style: TextStyle(
-                        color: BuildToPalette.orange,
-                        fontWeight: FontWeight.w800,
-                        fontSize: 12)),
-                const SizedBox(height: 12),
-                Text(
-                    '${invitations.length == 100 ? '100+' : invitations.length} open invitations',
-                    style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 22,
-                        fontWeight: FontWeight.w800)),
-                const SizedBox(height: 5),
-                const Text(
-                    'Price every requested material. A submitted or awarded quote is not a paid order.',
-                    style: TextStyle(color: Color(0xFFE0EEFA))),
+                const Icon(Icons.request_quote_outlined, color: BuildToPalette.navy),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('${invitations.length == 100 ? '100+' : invitations.length} price requests',
+                          style: Theme.of(context).textTheme.titleMedium),
+                      const SizedBox(height: 4),
+                      Text('Send a price for every requested product. A quote is not a paid order.',
+                          style: Theme.of(context).textTheme.bodySmall),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
           const SizedBox(height: 22),
           const BuildToSectionHeading(
-            title: 'Invited RFQs',
-            subtitle: 'Only invitations authorized for your verified supplier.',
+            title: 'Customer price requests',
+            subtitle: 'Choose a request to send your price.',
           ),
           const SizedBox(height: 12),
           if (invitations.isEmpty)
             const BuildToStatePanel(
               title: 'No open invitations',
               message:
-                  'When customers invite this supplier to an open construction RFQ, it appears here.',
+                  'Customer requests for prices will appear here.',
               icon: Icons.request_quote_outlined,
             ),
           ...invitations.map((request) => BuildToCard(
@@ -312,7 +307,7 @@ class _RfqDetailsState extends State<_RfqDetails> {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 10, 20, 18),
       child: Column(children: [
-        Text('RFQ • ${request.publicNumber}',
+        Text('Request ${request.publicNumber}',
             style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 6),
         const Text('Exact quantities and all requested units must match.'),
@@ -367,7 +362,7 @@ class _RfqDetailsState extends State<_RfqDetails> {
                 Text('Customer notes: ${request.notes}'),
               const SizedBox(height: 18),
               const BuildToSectionHeading(
-                title: 'Quote revisions',
+                title: 'Previous quotes',
                 subtitle:
                     'A customer award is not payment or order fulfillment.',
               ),
@@ -393,6 +388,12 @@ class _RfqDetailsState extends State<_RfqDetails> {
                                           ? BuildToStatus.pending
                                           : BuildToStatus.neutral),
                         ]),
+                        if (quote.revisionRequested &&
+                            quote.status == SupplierQuoteStatus.submitted)
+                          const Text(
+                            'Customer requested an update. Link every material to an approved stocked offer and submit a revision.',
+                            style: TextStyle(fontWeight: FontWeight.w700),
+                          ),
                         const SizedBox(height: 7),
                         Text(
                             'Quoted total (provisional): ${rfqMoney(quote.totalPaise)}',
@@ -484,7 +485,7 @@ class _QuoteEditorState extends State<_QuoteEditor> {
     });
     try {
       final offers = await SupplierCatalogRepository(widget.repository.client)
-          .listings(widget.supplierId);
+          .approvedListings(widget.supplierId);
       if (!mounted) return;
       setState(() {
         availableOffers = offers
@@ -672,31 +673,55 @@ class _QuoteEditorState extends State<_QuoteEditor> {
                   Text(
                       '${widget.request.items[i].quantity} ${widget.request.items[i].unitCode}'),
                   const SizedBox(height: 12),
-                  DropdownButton<String>(
-                    isExpanded: true,
-                    value: matchingOffers(widget.request.items[i]).any(
-                            (offer) =>
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Approved offer'),
+                    subtitle: Text(matchingOffers(widget.request.items[i])
+                            .where((offer) =>
                                 offer.id ==
                                 selectedOffers[widget.request.items[i].id])
-                        ? selectedOffers[widget.request.items[i].id]
-                        : null,
-                    hint: const Text('No approved offer linked (provisional)'),
-                    items: [
-                      const DropdownMenuItem<String>(
-                          value: null, child: Text('Provisional / not linked')),
-                      for (final offer
-                          in matchingOffers(widget.request.items[i]))
-                        DropdownMenuItem(
-                            value: offer.id,
-                            child: Text(
-                                '${offer.productName ?? offer.sku} · ${offer.sku} · ${offer.unitCode}',
-                                overflow: TextOverflow.ellipsis)),
-                    ],
-                    onChanged: saving || offersLoading || offersError != null
+                            .map((offer) =>
+                                '${offer.productName ?? offer.sku} · ${offer.sku} · ${offer.unitCode}')
+                            .firstOrNull ??
+                        'No approved offer linked (provisional)'),
+                    trailing: const Icon(Icons.search),
+                    onTap: saving || offersLoading || offersError != null
                         ? null
-                        : (v) => setState(() =>
-                            selectedOffers[widget.request.items[i].id] = v),
+                        : () async {
+                            final item = widget.request.items[i];
+                            final selected = await showModalBottomSheet<String>(
+                              context: context,
+                              isScrollControlled: true,
+                              useSafeArea: true,
+                              builder: (_) => CatalogSearchSheet(
+                                title: 'Search approved offers',
+                                selected: selectedOffers[item.id],
+                                options: [
+                                  for (final offer in matchingOffers(item))
+                                    CatalogSearchOption(offer.id,
+                                        '${offer.productName ?? offer.sku} · ${offer.sku} · ${offer.unitCode}'),
+                                ],
+                              ),
+                            );
+                            if (mounted &&
+                                !saving &&
+                                selected != null &&
+                                matchingOffers(item)
+                                    .any((offer) => offer.id == selected)) {
+                              setState(
+                                  () => selectedOffers[item.id] = selected);
+                            }
+                          },
                   ),
+                  if (selectedOffers[widget.request.items[i].id] != null)
+                    TextButton(
+                      onPressed: saving
+                          ? null
+                          : () => setState(() =>
+                              selectedOffers[widget.request.items[i].id] =
+                                  null),
+                      child: const Text('Remove offer link (provisional)'),
+                    ),
                   TextField(
                     controller: prices[i],
                     keyboardType:
@@ -766,7 +791,7 @@ class _QuoteEditorState extends State<_QuoteEditor> {
                 keyboardType:
                     const TextInputType.numberWithOptions(decimal: true),
                 decoration: const InputDecoration(
-                  labelText: 'Quoted delivery charge (₹)',
+                  labelText: 'Delivery charge (₹)',
                 ),
               ),
             const SizedBox(height: 12),

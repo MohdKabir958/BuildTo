@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../api/supplier_v21_api.dart';
+import '../catalog/supplier_catalog_models.dart';
 import '../dashboard/supplier_dashboard_models.dart';
 import '../design/buildto_components.dart';
 import '../design/buildto_theme.dart';
@@ -122,8 +123,11 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
     unawaited(refresh());
   }
 
+  bool get rejectionReviewRequired =>
+      shipments.any((s) => s.rejectionReviewRequired);
+
   Future<void> plan() async {
-    if (!widget.canFulfill) return;
+    if (!widget.canFulfill || rejectionReviewRequired) return;
     final available = warehouses.where((w) => w.active).toList();
     if (available.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -137,12 +141,12 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
     final selected = <String>{};
     final quantity = {
       for (final line in widget.order.items)
-        line.id: TextEditingController(text: line.quantity),
+        line.id: TextEditingController(),
     };
     final carrier = TextEditingController();
     final tracking = TextEditingController();
-    String chosenWarehouse = available.first.id;
-    final intent = supplierInventoryIntent();
+    String? chosenWarehouse = available.length == 1 ? available.single.id : null;
+    String intent = supplierInventoryIntent();
     bool busy = false;
     bool uncertain = false;
     String? notice;
@@ -152,8 +156,12 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
         isScrollControlled: true,
         useSafeArea: true,
         showDragHandle: true,
+        isDismissible: false,
+        enableDrag: false,
         builder: (sheet) => StatefulBuilder(
-          builder: (sheet, change) => FractionallySizedBox(
+          builder: (sheet, change) => PopScope(
+            canPop: !busy,
+            child: FractionallySizedBox(
             heightFactor: .92,
             child: Padding(
               padding: EdgeInsets.fromLTRB(
@@ -161,17 +169,21 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Plan warehouse shipment',
+                  Text('Plan a delivery',
                       style: Theme.of(sheet).textTheme.headlineSmall),
                   const SizedBox(height: 8),
+                  Expanded(
+                    child: ListView(
+                      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                      children: [
                   const Text(
-                      'Choose committed warehouse stock and exact order quantities. Allocation is rechecked by Splyzo.'),
+                      'Choose a warehouse and enter how much of each product you will send.'),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
                     initialValue: chosenWarehouse,
                     isExpanded: true,
                     decoration: const InputDecoration(
-                        labelText: 'Active dispatch warehouse'),
+                        labelText: 'Send from warehouse'),
                     items: available
                         .map((w) => DropdownMenuItem(
                               value: w.id,
@@ -184,14 +196,12 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                             () => chosenWarehouse = value ?? chosenWarehouse),
                   ),
                   const SizedBox(height: 10),
-                  Expanded(
-                      child: ListView(children: [
                     for (final line in widget.order.items)
                       BuildToCard(
                           child: Column(children: [
                         CheckboxListTile(
                           contentPadding: EdgeInsets.zero,
-                          title: Text(line.sku),
+                          title: Text(line.name),
                           subtitle:
                               Text('Ordered ${line.quantity} ${line.unitCode}'),
                           value: selected.contains(line.id),
@@ -207,41 +217,76 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                         ),
                         if (selected.contains(line.id))
                           TextField(
+                            key: ValueKey('shipment-plan-quantity-${line.id}'),
                             controller: quantity[line.id],
+                            enabled: !busy && !uncertain,
                             keyboardType: const TextInputType.numberWithOptions(
                                 decimal: true),
                             decoration: InputDecoration(
                               labelText: 'Quantity to ship (${line.unitCode})',
                               helperText:
-                                  'May not exceed unallocated committed warehouse stock',
+                                  'Enter only the amount you plan to send',
                             ),
                           ),
                       ])),
                     const SizedBox(height: 9),
                     TextField(
                         controller: carrier,
+                        enabled: !busy && !uncertain,
                         maxLength: 160,
                         decoration: const InputDecoration(
                             labelText: 'Carrier name (optional)')),
                     const SizedBox(height: 9),
                     TextField(
                         controller: tracking,
+                        enabled: !busy && !uncertain,
                         maxLength: 100,
                         decoration: const InputDecoration(
                             labelText: 'Tracking reference (optional)')),
-                    if (notice != null)
-                      Text(notice!,
-                          style: const TextStyle(color: BuildToPalette.danger)),
-                  ])),
+                      ],
+                    ),
+                  ),
+                  if (notice != null)
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 76),
+                      child: SingleChildScrollView(
+                        child: Text(notice!,
+                            style: const TextStyle(color: BuildToPalette.danger)),
+                      ),
+                    ),
                   const SizedBox(height: 10),
+                  if (!uncertain)
+                    TextButton(
+                      onPressed: busy ? null : () => Navigator.pop(sheet, false),
+                      child: const Text('Cancel'),
+                    ),
                   BuildToPrimaryButton(
-                    label: uncertain
-                        ? 'Refresh to reconcile shipment'
-                        : 'Create server-validated shipment',
+                    label: uncertain ? 'Close and check deliveries' : 'Create delivery',
                     busy: busy,
-                    onPressed: busy || uncertain || selected.isEmpty
+                    onPressed: busy
                         ? null
-                        : () async {
+                        : uncertain
+                            ? () => Navigator.pop(sheet, false)
+                            : selected.isEmpty || chosenWarehouse == null
+                                ? null
+                                : () async {
+                            // Validate before sending. Never silently use the full order quantity.
+                            try {
+                              for (final line in widget.order.items.where(
+                                  (line) => selected.contains(line.id))) {
+                                final amount = catalogScaled(
+                                    quantity[line.id]!.text.trim(),
+                                    whole: 15, scale: 3);
+                                if (amount > catalogScaled(line.quantity,
+                                    whole: 15, scale: 3)) {
+                                  throw const FormatException('Quantity exceeds the order.');
+                                }
+                              }
+                            } on FormatException {
+                              change(() => notice =
+                                  'Enter a valid quantity greater than zero for every selected product, no more than ordered.');
+                              return;
+                            }
                             change(() {
                               busy = true;
                               notice = null;
@@ -250,7 +295,7 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                               await widget.repository.plan(
                                 supplierId: widget.supplierId,
                                 order: widget.order,
-                                warehouseId: chosenWarehouse,
+                                warehouseId: chosenWarehouse!,
                                 lines: [
                                   for (final id in selected)
                                     SupplierShipmentPlanLine(
@@ -265,11 +310,16 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                               if (sheet.mounted) {
                                 change(() {
                                   busy = false;
-                                  uncertain = e is SupplierV21Exception &&
-                                      e.problem == SupplierV21Problem.network;
+                                  // Only a definitive validation response permits editing
+                                  // this new intent. Any ambiguous result requires reconciliation.
+                                  // A FormatException may come from parsing a
+                                  // successful response, not just local validation.
+                                  uncertain = !(e is SupplierV21Exception &&
+                                      e.problem == SupplierV21Problem.validation);
+                                  if (!uncertain) intent = supplierInventoryIntent();
                                   notice = uncertain
-                                      ? 'Outcome may have committed. Close and refresh to reconcile; do not create a duplicate.'
-                                      : 'Shipment was not confirmed. Check selection, available stock and status.';
+                                      ? 'We could not confirm this delivery. Close and check the delivery list before trying again.'
+                                      : 'Check the quantity and available stock, then try again.';
                                 });
                               }
                             }
@@ -278,10 +328,11 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                 ],
               ),
             ),
+            ),
           ),
         ),
       );
-      if (saved == true && mounted) await refresh();
+      if (mounted && (saved == true || uncertain)) await refresh();
     } finally {
       for (final controller in [...quantity.values, carrier, tracking]) {
         controller.dispose();
@@ -330,14 +381,22 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
     }
     final code = TextEditingController();
     final recipient = TextEditingController();
+    final accepted = {
+      for (final item in shipment.items)
+        item.orderItemId: TextEditingController(text: item.quantity)
+    };
+    final rejectionReasons = <String, String>{};
     bool busy = false;
     bool uncertain = false;
     String? notice;
     try {
       final saved = await showDialog<bool>(
         context: context,
+        barrierDismissible: false,
         builder: (dialog) => StatefulBuilder(
-          builder: (dialog, change) => AlertDialog(
+          builder: (dialog, change) => PopScope(
+            canPop: !busy,
+            child: AlertDialog(
             title: const Text('Customer delivery OTP'),
             content: SingleChildScrollView(
                 child: Column(
@@ -349,6 +408,7 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                 const SizedBox(height: 14),
                 TextField(
                   controller: code,
+                  enabled: !busy && !uncertain,
                   keyboardType: TextInputType.number,
                   maxLength: 6,
                   obscureText: true,
@@ -357,9 +417,51 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                 ),
                 TextField(
                     controller: recipient,
+                    enabled: !busy && !uncertain,
                     maxLength: 160,
                     decoration: const InputDecoration(
                         labelText: 'Received by (optional)')),
+                const SizedBox(height: 12),
+                const Text(
+                    'Enter the quantity actually accepted for each material. If all quantities are zero, this records a failed handover and opens a support review, not a delivery.'),
+                for (final item in shipment.items) ...[
+                  TextField(
+                      controller: accepted[item.orderItemId],
+                      enabled: !busy && !uncertain,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      decoration: InputDecoration(
+                          labelText:
+                              'Accepted: ${widget.order.items.firstWhere((line) => line.id == item.orderItemId).name} (shipped ${item.quantity})')),
+                  DropdownButtonFormField<String>(
+                    initialValue: rejectionReasons[item.orderItemId],
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                        labelText: 'Reason if any quantity rejected'),
+                    items: const [
+                      DropdownMenuItem(
+                          value: 'DAMAGED', child: Text('Damaged')),
+                      DropdownMenuItem(
+                          value: 'WRONG_MATERIAL',
+                          child: Text('Wrong material')),
+                      DropdownMenuItem(
+                          value: 'SHORT_DELIVERY',
+                          child: Text('Short delivery')),
+                      DropdownMenuItem(
+                          value: 'CUSTOMER_REFUSED',
+                          child: Text('Customer refused')),
+                      DropdownMenuItem(value: 'OTHER', child: Text('Other')),
+                    ],
+                    onChanged: busy || uncertain
+                        ? null
+                        : (value) {
+                            if (value != null) {
+                              change(() =>
+                                  rejectionReasons[item.orderItemId] = value);
+                            }
+                          },
+                  ),
+                ],
                 if (notice != null)
                   Text(notice!,
                       style: const TextStyle(color: BuildToPalette.danger)),
@@ -368,7 +470,7 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
             actions: [
               TextButton(
                   onPressed: busy ? null : () => Navigator.pop(dialog, false),
-                  child: const Text('Cancel')),
+                  child: Text(uncertain ? 'Close and check' : 'Cancel')),
               FilledButton(
                 onPressed: busy || uncertain
                     ? null
@@ -383,6 +485,9 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                             shipment: shipment,
                             otp: code.text.trim(),
                             receivedBy: recipient.text,
+                            acceptedQuantities: accepted.map((id, controller) =>
+                                MapEntry(id, controller.text.trim())),
+                            rejectionReasons: rejectionReasons,
                           );
                           if (dialog.mounted) Navigator.pop(dialog, true);
                         } catch (e) {
@@ -390,24 +495,34 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                             change(() {
                               busy = false;
                               uncertain = e is SupplierV21Exception &&
-                                  e.problem == SupplierV21Problem.network;
+                                  const {
+                                    SupplierV21Problem.network,
+                                    SupplierV21Problem.server,
+                                    SupplierV21Problem.invalidResponse,
+                                  }.contains(e.problem);
                               notice = uncertain
                                   ? 'Outcome uncertain. Close and refresh before any retry.'
-                                  : 'Verification failed, expired or locked. Use a valid customer-issued code. Never guess.';
+                                  : e is FormatException
+                                      ? e.message.toString()
+                                      : 'Verification failed, expired or locked. Use a valid customer-issued code. Never guess.';
                             });
                           }
                         }
                       },
-                child: const Text('Verify handover'),
+                child: const Text('Confirm delivery'),
               ),
             ],
+            ),
           ),
         ),
       );
-      if (saved == true && mounted) await refresh();
+      if (mounted && (saved == true || uncertain)) await refresh();
     } finally {
       code.dispose();
       recipient.dispose();
+      for (final controller in accepted.values) {
+        controller.dispose();
+      }
     }
   }
 
@@ -473,6 +588,33 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
     }
   }
 
+  String replacementNextStep(SupplierShipment original) {
+    final replacement = shipments
+        .where((s) =>
+            s.id == original.replacementShipmentId &&
+            s.replacementForShipmentId == original.id)
+        .firstOrNull;
+    return switch (replacement?.status) {
+      SupplierShipmentStatus.cancelled =>
+        'Replacement cancelled. Contact Support with this case reference for next steps.',
+      SupplierShipmentStatus.planned =>
+        'Replacement planned. Open the assigned shipment to confirm packing.',
+      SupplierShipmentStatus.packed =>
+        'Replacement packed. Open the assigned shipment to confirm dispatch.',
+      SupplierShipmentStatus.dispatched ||
+      SupplierShipmentStatus.outForDelivery =>
+        'Replacement on its way. Follow the current shipment status.',
+      SupplierShipmentStatus.delivered =>
+        'Replacement delivered. Check the recorded delivery details.',
+      SupplierShipmentStatus.partiallyDelivered ||
+      SupplierShipmentStatus.failed ||
+      SupplierShipmentStatus.returned =>
+        'Replacement needs further review. Check its shipment and contact Support.',
+      null =>
+        'Replacement status unavailable. Refresh shipments or contact Support with this case reference.',
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     if (loading) {
@@ -494,6 +636,7 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
       ]);
     }
     final eligible = widget.canFulfill &&
+        !rejectionReviewRequired &&
         !{
           DashboardOrderStatus.pendingAcceptance,
           DashboardOrderStatus.cancelled,
@@ -511,34 +654,23 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
           Text('Order shipments',
               style: Theme.of(context).textTheme.headlineMedium),
           const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-                color: BuildToPalette.navy,
-                borderRadius: BorderRadius.circular(20)),
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('SPLYZO • MATERIAL HANDOVER',
-                  style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
-                      color: BuildToPalette.orange)),
-              const SizedBox(height: 12),
-              Text(
-                  '${shipments.length == 100 ? '100+' : shipments.length} verified shipments',
-                  style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 21,
-                      fontWeight: FontWeight.w800)),
-              const SizedBox(height: 8),
-              const Text('Supplier-arranged dispatch • customer-issued OTP',
-                  style: TextStyle(color: Color(0xFFDDECF9))),
+          BuildToCard(
+            padding: const EdgeInsets.all(12),
+            child: Row(children: [
+              const Icon(Icons.local_shipping_outlined, color: BuildToPalette.navy),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  '${shipments.length == 100 ? '100+' : shipments.length} deliveries planned',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
             ]),
           ),
           const SizedBox(height: 14),
           if (eligible)
             BuildToPrimaryButton(
-              label: 'Plan shipment from warehouse',
+              label: 'Plan a delivery',
               icon: Icons.add_road_rounded,
               onPressed: () => unawaited(plan()),
             ),
@@ -546,6 +678,11 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
             const Text(
                 'Activate a warehouse in Stock before allocating shipments.'),
           const SizedBox(height: 15),
+          if (rejectionReviewRequired)
+            const BuildToStatePanel(
+                title: 'Shipment review required',
+                message:
+                    'New shipments are on hold. Contact Support with the case reference below. Existing assigned shipments may continue.'),
           if (shipments.isEmpty)
             const BuildToStatePanel(
                 title: 'No shipments planned',
@@ -578,10 +715,10 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                     Text('Tracking: ${shipment.trackingReference}'),
                   const Divider(),
                   ...shipment.items.map((line) => Text(
-                      '${widget.order.items.where((e) => e.id == line.orderItemId).map((e) => e.sku).firstOrNull ?? 'Material'} • ${line.quantity}')),
+                      '${widget.order.items.where((e) => e.id == line.orderItemId).map((e) => e.name).firstOrNull ?? 'Material'} • ${line.quantity} ${widget.order.items.where((e) => e.id == line.orderItemId).map((e) => e.unitCode).firstOrNull ?? ''}')),
                   if (shipment.events.isNotEmpty) ...[
                     const SizedBox(height: 10),
-                    const Text('Verified movement history',
+                    const Text('Delivery history',
                         style: TextStyle(fontWeight: FontWeight.w700)),
                     ...shipment.events.take(5).map((event) => Text(
                         '${event.to.label} · ${event.at.toLocal().toString().split('.').first}',
@@ -600,6 +737,7 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                       }),
                     ),
                   if (widget.canFulfill &&
+                      shipment.replacementForShipmentId == null &&
                       (shipment.status == SupplierShipmentStatus.planned ||
                           shipment.status == SupplierShipmentStatus.packed))
                     Padding(
@@ -615,12 +753,34 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                   if (widget.canFulfill &&
                       shipment.status == SupplierShipmentStatus.outForDelivery)
                     BuildToPrimaryButton(
-                      label: 'Verify customer handover OTP',
+                      label: 'Confirm delivery with OTP',
                       icon: Icons.verified_user_outlined,
                       onPressed: () => unawaited(handover(shipment)),
                     ),
-                  if (shipment.handoverVerified)
-                    const Text('Delivery verified by backend.',
+                  if (shipment.replacementForShipmentId != null)
+                    Text(shipment.status == SupplierShipmentStatus.cancelled
+                        ? 'Replacement cancelled. Contact Support for next steps.'
+                        : 'Authorized replacement. Follow the current shipment status and available actions.'),
+                  if (shipment.failureCaseNumber != null) ...[
+                    Text(
+                        shipment.status == SupplierShipmentStatus.failed
+                            ? 'All materials rejected. No delivery recorded.'
+                            : 'Replacement partially rejected.',
+                        style: const TextStyle(color: BuildToPalette.danger)),
+                    for (final line in shipment.items)
+                      Text(
+                          'Accepted: ${line.deliveredQty} · Rejected: ${line.rejectedQty}'),
+                    Text('Support case: ${shipment.failureCaseNumber}'),
+                    Text(switch (shipment.rejectionDisposition) {
+                      'REPLACE' => replacementNextStep(shipment),
+                      'LEAVE_UNDELIVERED' =>
+                        'Reviewed: rejected quantities remain undelivered. Contact Support for separate financial review.',
+                      _ =>
+                        'Keep rejected goods separate from sellable stock. Await explicit Support disposition.',
+                    }),
+                  ] else if (shipment.handoverVerified &&
+                      shipment.status != SupplierShipmentStatus.failed)
+                    const Text('Delivery confirmed.',
                         style: TextStyle(color: BuildToPalette.success)),
                 ],
               ))),

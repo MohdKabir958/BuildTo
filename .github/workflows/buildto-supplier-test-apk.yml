@@ -1,11 +1,8 @@
 name: Splyzo Supplier Staging Android APK
 on:
-  push:
-    branches:
-      - buildto/supplier-apk-test-20261106
-      - fix/v21-backend-audit-all-phases
-      - main
-      - branding/splyzo-rebrand-20261111
+  pull_request:
+    types: [opened]
+    branches: [main]
     paths:
       - '.github/workflows/buildto-supplier-test-apk.yml'
       - 'apps/vendor_app/**'

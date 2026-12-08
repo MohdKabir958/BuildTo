@@ -158,7 +158,7 @@ export async function supplierSuggestions(db:PrismaClient,actorId:string,supplie
  requestId(supplierId);
  return serializable(db,async tx=>{
   await supplierScope(tx,actorId,supplierId);
-  return page(await tx.productSourcingRequest.findMany({...await pageWhere(tx,{assignedSupplierId:supplierId,status:'UNDER_REVIEW'},{cursor}),select:supplierSelect}));
+  return page(await tx.productSourcingRequest.findMany({...await pageWhere(tx,{assignedSupplierId:supplierId},{cursor,status:'UNDER_REVIEW'}),select:supplierSelect}));
  });
 }
 export async function getSupplierSuggestion(db:PrismaClient,actorId:string,supplierId:string,id:string){

@@ -22,6 +22,7 @@ class _SupplierPhotoReviewViewState extends State<SupplierPhotoReviewView> {
   String? error;
   Uint8List? preview;
   String? nextCursor;
+  int? remainingSlots;
   String get supplier => widget.listing.supplierId;
   @override
   void initState() {
@@ -38,6 +39,7 @@ class _SupplierPhotoReviewViewState extends State<SupplierPhotoReviewView> {
       if (!more) {
         rows = [];
         nextCursor = null;
+        remainingSlots = null;
         preview = null;
       }
     });
@@ -51,6 +53,7 @@ class _SupplierPhotoReviewViewState extends State<SupplierPhotoReviewView> {
             ...page.items.where((x) => !rows.any((r) => r.id == x.id))
           ];
           nextCursor = page.nextCursor;
+          remainingSlots = page.remainingSlots;
         });
       }
     } catch (_) {
@@ -82,7 +85,7 @@ class _SupplierPhotoReviewViewState extends State<SupplierPhotoReviewView> {
   }
 
   Future<void> upload() async {
-    if (busy) return;
+    if (busy || remainingSlots == 0) return;
     await run(() async {
       SupplierPhotoPickerActivity.begin();
       try {
@@ -137,8 +140,16 @@ class _SupplierPhotoReviewViewState extends State<SupplierPhotoReviewView> {
         const Text(
             'Only approved photos appear in the shared catalog. You cannot reorder or remove another supplier’s photos.'),
         const SizedBox(height: 12),
+        Text(remainingSlots == null
+            ? 'Photo capacity is checked when submitting.'
+            : '$remainingSlots of 12 gallery slots available (including pending reviews).'),
+        if (remainingSlots == 0)
+          const Text(
+              'Gallery full. Withdraw your pending photo or ask support to review the gallery.'),
         FilledButton.icon(
-            onPressed: busy || loading ? null : () => unawaited(upload()),
+            onPressed: busy || loading || remainingSlots == 0
+                ? null
+                : () => unawaited(upload()),
             icon: const Icon(Icons.add_a_photo_outlined),
             label: const Text('Upload photo for review')),
         OutlinedButton(

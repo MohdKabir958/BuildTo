@@ -70,6 +70,23 @@ class SupplierApplicationsApi {
     return result;
   }
 
+  Future<void> resubmit(String supplierId, String correctionNote) async {
+    if (!_uuid.hasMatch(supplierId)) {
+      throw const FormatException('Invalid supplier application ID');
+    }
+    final response = await client.request(
+      'POST',
+      '/api/v2/me/supplier-applications/$supplierId',
+      body: {'correctionNote': correctionNote},
+    );
+    final result =
+        SupplierApplicationSummary.fromJson(response.requireObject());
+    if (result.id != supplierId ||
+        result.approval != SupplierApplicationStatus.pending) {
+      throw const FormatException('Unexpected supplier application transition');
+    }
+  }
+
   /// This links a *previously provisioned*, privately owned media record.
   /// It does not upload a file, create a MediaAsset or expose the media key.
   Future<SupplierEvidenceReview> attachExistingEvidence({

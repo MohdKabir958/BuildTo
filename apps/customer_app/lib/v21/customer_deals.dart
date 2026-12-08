@@ -87,8 +87,9 @@ class DailyDealCard extends StatelessWidget {
                             session.address?['id'] != address) {
                           return;
                         }
-                        final current = await session.api
-                            .offerAvailability(listing, address, quantity);
+                        final current = await session.api.offerAvailability(
+                            listing, address, quantity,
+                            areaId: area);
                         if (!context.mounted ||
                             session.epoch != epoch ||
                             session.address?['id'] != address) {
@@ -111,6 +112,8 @@ class DailyDealCard extends StatelessWidget {
                           ...deal,
                           'addressId': address
                         };
+                        await session.persistShopping();
+                        if (!context.mounted) return;
                         push(context, const CartPage());
                       }),
           ],

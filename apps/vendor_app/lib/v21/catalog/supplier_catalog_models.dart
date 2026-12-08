@@ -166,12 +166,92 @@ enum CatalogListingStatus {
   bool get canPrice => this != archived && this != suspended;
 }
 
+class CatalogAttributeDefinition {
+  const CatalogAttributeDefinition({
+    required this.key,
+    required this.label,
+    required this.type,
+    required this.required,
+    this.unitLabel,
+    this.choices = const [],
+  });
+  final String key, label, type;
+  final bool required;
+  final String? unitLabel;
+  final List<String> choices;
+
+  factory CatalogAttributeDefinition.fromJson(Object? input) {
+    final row = catalogObject(input);
+    final key = catalogString(row['key'], max: 40);
+    final type = catalogString(row['valueType'], max: 16);
+    if (!RegExp(r'^[a-z][a-z0-9_]{0,39}$').hasMatch(key) ||
+        !['TEXT', 'INTEGER', 'DECIMAL', 'BOOLEAN', 'CHOICE'].contains(type) ||
+        row['required'] is! bool) {
+      throw const FormatException('Invalid category specification');
+    }
+    return CatalogAttributeDefinition(
+      key: key,
+      label: catalogString(row['label']),
+      type: type,
+      required: row['required'] as bool,
+      unitLabel: row['unitLabel'] == null
+          ? null
+          : catalogString(row['unitLabel'], max: 40),
+      choices: row['choices'] == null
+          ? const []
+          : catalogList(row['choices'], (v) => catalogString(v, max: 160),
+              (String v) => v,
+              max: 50),
+    );
+  }
+
+  Object? parse(String? raw) {
+    final value = (raw ?? '').trim();
+    if (value.isEmpty) {
+      if (required) throw FormatException('Enter $label.');
+      return null;
+    }
+    switch (type) {
+      case 'TEXT':
+        return catalogString(value, max: 240);
+      case 'CHOICE':
+        if (choices.contains(value)) return value;
+        break;
+      case 'BOOLEAN':
+        if (value == 'Yes') return true;
+        if (value == 'No') return false;
+        break;
+      case 'INTEGER':
+        final number = int.tryParse(value);
+        if (RegExp(r'^-?[0-9]+$').hasMatch(value) &&
+            number != null &&
+            number.abs() <= 9007199254740991) {
+          return number;
+        }
+        break;
+      case 'DECIMAL':
+        final number = double.tryParse(value);
+        if (RegExp(r'^-?[0-9]+(?:\.[0-9]+)?$').hasMatch(value) &&
+            number != null &&
+            number.isFinite &&
+            number.abs() <= 1e12) {
+          return number;
+        }
+        break;
+    }
+    throw FormatException('Enter a valid $label.');
+  }
+}
+
 class CatalogCategory {
   const CatalogCategory(this.id, this.name,
-      {this.parentId, this.allowedUnitCodes = const []});
+      {this.parentId,
+      this.allowedUnitCodes = const [],
+      this.attributeDefinitions});
   final String id, name;
   final String? parentId;
   final List<String> allowedUnitCodes;
+  final List<CatalogAttributeDefinition>? attributeDefinitions;
   factory CatalogCategory.fromJson(Object? input) {
     final data = catalogObject(input);
     return CatalogCategory(catalogId(data['id']), catalogString(data['name']),
@@ -179,7 +259,14 @@ class CatalogCategory {
         allowedUnitCodes: data['allowedUnitCodes'] == null
             ? const []
             : catalogList(data['allowedUnitCodes'],
-                (v) => catalogString(v, max: 20), (String v) => v));
+                (v) => catalogString(v, max: 20), (String v) => v),
+        attributeDefinitions: data['attributeDefinitions'] == null
+            ? null
+            : catalogList(
+                data['attributeDefinitions'],
+                CatalogAttributeDefinition.fromJson,
+                (CatalogAttributeDefinition v) => v.key,
+                max: 100));
   }
 }
 

@@ -83,7 +83,7 @@ function card(row:ProductRow,counts:Map<string,number>){
   optionCount:row.familyId?counts.get(row.familyId)??0:row._count.listings>0?1:0,...summarize(row)};
 }
 function checkCursor(cursor?:string){if(cursor!==undefined)uuid(cursor,'cursor');}
-const categorySelect={id:true,parentId:true,slug:true,name:true,displayOrder:true,popularOrder:true,allowedUnits:{where:{active:true,unit:{active:true}},select:{unitCode:true},orderBy:{unitCode:'asc' as const}},image:{select:{id:true,reviewStatus:true}}} as const;
+const categorySelect={id:true,parentId:true,slug:true,name:true,displayOrder:true,popularOrder:true,attributeDefinitions:{where:{active:true},orderBy:{displayOrder:'asc',key:'asc'},select:{key:true,label:true,valueType:true,unitLabel:true,choices:true,required:true}},allowedUnits:{where:{active:true,unit:{active:true}},select:{unitCode:true},orderBy:{unitCode:'asc' as const}},image:{select:{id:true,reviewStatus:true}}} as const;
 function categoryDTO(row:Prisma.CategoryGetPayload<{select:typeof categorySelect}>){
  const {image,allowedUnits,...rest}=row;return {...rest,allowedUnitCodes:allowedUnits.map(x=>x.unitCode),imageUrl:image?.reviewStatus==='APPROVED'?'/api/v2/catalog/images/'+image.id:null};
 }
@@ -139,13 +139,19 @@ export async function publicProducts(db:PrismaClient,params:ProductQuery){
  checkCursor(params.cursor);
  if(params.search!==undefined&&(params.search.length>80||/[\x00-\x1f\x7f]/.test(params.search)))throw new ApiError(400,'INVALID_SEARCH','Invalid search filter.');
  const search=params.search?.trim();
+ const weight=search?.match(/^(?:(.*?)\s+)?(\d{1,10}(?:\.\d{1,3})?)\s*(?:kg|kilograms?)$/i);
+ const label=weight?.[1]?.trim();
+ const searchable=(term:string)=>[{name:{contains:term,mode:'insensitive' as const}},{code:{contains:term,mode:'insensitive' as const}},{optionLabel:{contains:term,mode:'insensitive' as const}},{optionKey:{contains:term,mode:'insensitive' as const}},{brand:{name:{contains:term,mode:'insensitive' as const}}}];
  return serializable(db,async tx=>{
   const ids=await activeCategoryIds(tx,params.categoryId);
   const now=new Date();
   const products=await tx.product.findMany({where:{...visibleProductWhere(ids),
    ...(params.brandId?{brandId:params.brandId}:{}),
    ...(params.supplierId?{listings:{some:discoveredListing(now,params.supplierId)}}:{}),
-   ...(search?{name:{contains:search,mode:'insensitive' as const}}:{}),
+   ...(search?{AND:[{OR:[
+    ...searchable(search),
+    ...(weight?[{netWeightKg:new Prisma.Decimal(weight[2]),...(label?{OR:searchable(label)}:{})}]:[])
+   ]}]}:{}),
    ...(params.cursor?{id:{gt:params.cursor}}:{})},
    select:productSelect(now,params.supplierId),orderBy:{id:'asc'},take:26});
   const page=products.slice(0,25),counts=await optionCounts(tx,page,ids,now,params.supplierId);

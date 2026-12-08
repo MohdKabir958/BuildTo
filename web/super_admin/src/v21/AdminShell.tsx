@@ -28,6 +28,8 @@ const byId=(id:SectionId):Section=>SECTIONS.find(s=>s.id===id)!;
 export function AdminShell({apiBaseUrl,administrator,onSignOut}:Props) {
   const [active,setActive]=useState<SectionId>('overview');
   const [mobileOpen,setMobileOpen]=useState(false);
+  const [quickOpen,setQuickOpen]=useState(false);
+  const [query,setQuery]=useState('');
   const origin=apiBaseUrl??import.meta.env.VITE_API_BASE_URL??'';
   const [connection,setConnection]=useState<Connection>({state:origin?'checking':'unconfigured'});
   const [refresh,setRefresh]=useState(0);
@@ -51,8 +53,19 @@ export function AdminShell({apiBaseUrl,administrator,onSignOut}:Props) {
     return ()=>document.removeEventListener('keydown',onKey);
   },[mobileOpen]);
 
+  useEffect(()=>{
+    const shortcut=(event:KeyboardEvent)=>{
+      if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'){
+        event.preventDefault();setMobileOpen(false);setQuickOpen(value=>!value);setQuery('');
+      }
+      if(event.key==='Escape')setQuickOpen(false);
+    };
+    document.addEventListener('keydown',shortcut);
+    return ()=>document.removeEventListener('keydown',shortcut);
+  },[]);
   const navigate=(section:SectionId)=>{
-    setActive(section);setMobileOpen(false);
+    if(!visibleSections.some(item=>item.id===section))return;
+    setActive(section);setMobileOpen(false);setQuickOpen(false);setQuery('');
   };
   const statusText={
     unconfigured:'API origin not configured',
@@ -73,7 +86,7 @@ export function AdminShell({apiBaseUrl,administrator,onSignOut}:Props) {
       <nav aria-label="Admin sections" className="flex-1 overflow-y-auto px-3 py-5">
         {groupNames.map(group=>(
           <div key={group} className="mb-7">
-            <p className="px-3 pb-3 text-[10px] font-bold uppercase tracking-[0.19em] text-slate-400">{group}</p>
+            <p className="px-3 pb-3 text-xs font-bold uppercase tracking-[0.19em] text-slate-400">{group}</p>
             <div className="space-y-1">
               {visibleSections.filter(section=>section.group===group).map(section=>{
                 const Icon=section.icon;
@@ -82,9 +95,9 @@ export function AdminShell({apiBaseUrl,administrator,onSignOut}:Props) {
                   type="button"
                   onClick={()=>navigate(section.id)}
                   aria-current={active===section.id?'page':undefined}
-                  className={`group flex min-h-[46px] w-full items-center gap-3 rounded-xl px-3.5 text-left text-[13px] font-semibold transition-all ${active===section.id?'bg-white text-[#122f58] shadow-[0_6px_18px_rgba(3,18,41,0.17)]':'text-slate-300 hover:bg-white/10 hover:text-white'}`}>
-                  <Icon size={18} aria-hidden="true"/>
-                  <span>{section.label}</span>
+                  className={`group flex min-h-[48px] w-full items-center gap-3 rounded-xl px-3.5 text-left text-sm font-semibold transition-all ${active===section.id?'bg-white text-[#122f58] shadow-[0_6px_18px_rgba(3,18,41,0.17)]':'text-slate-300 hover:bg-white/10 hover:text-white'}`}>
+                  <Icon size={18} className="shrink-0" aria-hidden="true"/>
+                  <span className="min-w-0 break-words">{section.label}</span>
                 </button>;
               })}
             </div>
@@ -109,20 +122,29 @@ export function AdminShell({apiBaseUrl,administrator,onSignOut}:Props) {
       {mobileOpen&&<div className="fixed inset-0 z-40 lg:hidden">
         <div className="absolute inset-0 bg-[#10213D]/70" aria-hidden="true" onClick={()=>setMobileOpen(false)}/>
         <div role="dialog" aria-modal="true" aria-label="Mobile navigation" className="absolute inset-y-0 left-0 flex w-[min(85vw,300px)] flex-col bg-[#102B4D] shadow-2xl">
-          <button type="button" className="absolute right-3 top-3 z-10 flex h-9 w-9 items-center justify-center rounded-full text-white hover:bg-white/10" aria-label="Close navigation" onClick={()=>setMobileOpen(false)}><X size={19}/></button>
+          <button type="button" className="absolute right-3 top-3 z-10 flex h-11 w-11 items-center justify-center rounded-full text-white hover:bg-white/10" aria-label="Close navigation" onClick={()=>setMobileOpen(false)}><X size={19}/></button>
           {sidebar}
         </div>
       </div>}
+      {quickOpen&&<div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/60 p-4 pt-16">
+        <section role="dialog" aria-modal="true" aria-label="Quick workspace navigation" className="w-full max-w-lg rounded-2xl bg-white p-4 shadow-xl">
+          <div className="flex items-center justify-between gap-2"><h2 className="font-bold">Find a workspace module</h2><button type="button" aria-label="Close quick navigation" onClick={()=>setQuickOpen(false)} className="min-h-11 min-w-11"><X size={20}/></button></div>
+          <input autoFocus aria-label="Search workspace modules" value={query} onChange={event=>setQuery(event.target.value)} placeholder="Search modules" className="my-3 w-full rounded-xl border border-slate-300 p-3"/>
+          <div className="space-y-1">{visibleSections.filter(item=>(item.label+' '+item.caption).toLowerCase().includes(query.trim().toLowerCase())).map(item=><button key={item.id} type="button" onClick={()=>navigate(item.id)} className="block min-h-11 w-full rounded-lg px-3 py-2 text-left font-semibold hover:bg-slate-100">{item.label}</button>)}</div>
+          {!visibleSections.some(item=>(item.label+' '+item.caption).toLowerCase().includes(query.trim().toLowerCase()))&&<p className="p-3 text-sm text-slate-600">No matching modules.</p>}
+        </section>
+      </div>}
       <div className="min-w-0 flex-1">
-        <header className="sticky top-0 z-20 flex min-h-[84px] items-center justify-between border-b border-slate-200/80 bg-white/95 px-4 shadow-[0_1px_15px_rgba(10,40,76,0.035)] backdrop-blur-xl sm:px-8">
-          <div className="flex items-center gap-4">
-            <button type="button" className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 lg:hidden" aria-label="Open navigation" onClick={()=>setMobileOpen(true)}><Menu size={21}/></button>
+        <header className="sticky top-0 z-20 flex min-h-[84px] flex-wrap items-center justify-between gap-2 py-2 border-b border-slate-200/80 bg-white/95 px-4 shadow-[0_1px_15px_rgba(10,40,76,0.035)] backdrop-blur-xl sm:px-8">
+          <div className="flex min-w-0 items-center gap-3">
+            <button type="button" className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 lg:hidden" aria-label="Open navigation" onClick={()=>setMobileOpen(true)}><Menu size={21}/></button>
             <div>
-              <p className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-[#6181ac]">Splyzo / Administration</p>
+              <p className="text-xs font-extrabold uppercase tracking-[0.18em] text-[#36577d]">Splyzo / Administration</p>
               <h1 className="mt-1 text-2xl font-extrabold tracking-[-0.035em] text-[#152f50] sm:text-[27px]">{current.label}</h1>
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <button type="button" aria-label="Find workspace module" onClick={()=>{setMobileOpen(false);setQuery('');setQuickOpen(true);}} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 px-3 text-xs font-semibold"><Command size={16}/><span className="hidden sm:inline">Find module</span></button>
             {administrator&&<span className="hidden rounded-full border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 sm:inline-flex">{administrator.role}</span>}
             <span className="flex items-center gap-2 rounded-full border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800" title="Production is disabled"><span className="h-2 w-2 rounded-full bg-amber-500" aria-hidden="true"/>Staging</span>
             {administrator&&onSignOut&&<button type="button" onClick={onSignOut} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"><LogOut size={15}/>Sign out</button>}
@@ -131,9 +153,9 @@ export function AdminShell({apiBaseUrl,administrator,onSignOut}:Props) {
         <main id="main-content" className="mx-auto max-w-[1480px] px-4 py-7 sm:px-8 sm:py-9">
           <div className="mb-7 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/70 pb-5">
             <p className="text-sm text-slate-500">{current.caption}</p>
-            <div className="flex items-center gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
               <span role="status" className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${connection.state==='connected'?'border-emerald-200 bg-emerald-50 text-emerald-800':connection.state==='failed'?'border-rose-200 bg-rose-50 text-rose-700':'border-slate-200 bg-white text-slate-600'}`}>{statusText}</span>
-              {origin&&<button type="button" aria-label="Recheck staging API" onClick={()=>setRefresh(n=>n+1)} className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-slate-950"><RefreshCw size={17}/></button>}
+              {origin&&<button type="button" aria-label="Recheck staging API" onClick={()=>setRefresh(n=>n+1)} className="flex h-11 w-11 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-slate-950"><RefreshCw size={17}/></button>}
             </div>
           </div>
           {active==='overview'

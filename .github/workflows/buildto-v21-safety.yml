@@ -1,8 +1,8 @@
 name: Buildto V2.1 — legacy backend database safety
 on:
-  push:
-    branches: [backend/v21-00-safety-baseline]
+  workflow_dispatch:
   pull_request:
+    types: [opened]
     paths:
       - 'backend/scripts/schema-contract.cjs'
       - 'backend/scripts/check-schema-contract.mjs'

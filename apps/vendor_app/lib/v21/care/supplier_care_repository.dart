@@ -62,12 +62,22 @@ enum SupplierReturnStatus {
 }
 
 class SupplierReturnLine {
-  const SupplierReturnLine(this.orderItemId, this.quantity);
+  const SupplierReturnLine(this.orderItemId, this.quantity,
+      {this.receivedQuantity, this.condition});
   final String orderItemId, quantity;
+  final String? receivedQuantity, condition;
   factory SupplierReturnLine.parse(Object? raw) {
     final row = catalogObject(raw);
+    final received = row['receivedQuantity']?.toString();
+    if (received != null &&
+        catalogScaled(received, whole: 15, scale: 3, positive: false) >
+            catalogScaled(catalogQty(row['quantity']), whole: 15, scale: 3)) {
+      throw const FormatException('Invalid receipt quantity');
+    }
     return SupplierReturnLine(
-        catalogId(row['orderItemId']), catalogQty(row['quantity']));
+        catalogId(row['orderItemId']), catalogQty(row['quantity']),
+        receivedQuantity: received,
+        condition: row['receiptCondition']?.toString());
   }
 }
 
@@ -201,17 +211,36 @@ class SupplierCareRepository {
   Future<void> receive({
     required String supplierId,
     required SupplierReturn item,
+    required Map<String, String> quantities,
+    required Map<String, String> conditions,
   }) async {
     if (!item.status.canReceive) {
       throw StateError('Independent return approval required');
     }
+    final lines = <Map<String, String>>[];
+    for (final line in item.items) {
+      final quantity = quantities[line.orderItemId] ?? '';
+      final amount =
+          catalogScaled(quantity, whole: 15, scale: 3, positive: false);
+      final previous = catalogScaled(line.receivedQuantity ?? '0',
+          whole: 15, scale: 3, positive: false);
+      if (amount < previous ||
+          amount > catalogScaled(line.quantity, whole: 15, scale: 3)) {
+        throw const FormatException('Check the cumulative received quantities');
+      }
+      lines.add({
+        'orderItemId': line.orderItemId,
+        'receivedQuantity': amount == BigInt.zero ? '0' : quantity,
+        'condition': _careNote(conditions[line.orderItemId], max: 500),
+      });
+    }
     final data = (await client.request('POST',
             '${_base(supplierId)}/returns/${catalogId(item.id)}/receive',
-            body: {}))
+            body: {'lines': lines}))
         .data;
     final json = catalogObject(data);
     if (catalogId(json['id']) != item.id ||
-        json['status'] != 'RECEIVED' ||
+        !['RECEIVED', 'IN_TRANSIT', 'APPROVED'].contains(json['status']) ||
         json['financialStatus'] != 'NOT_REFUNDED' ||
         json['replayed'] is! bool) {
       throw const FormatException('Physical receipt not confirmed');

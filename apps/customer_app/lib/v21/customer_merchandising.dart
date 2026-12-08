@@ -14,7 +14,7 @@ class HomeFeedSection extends StatelessWidget {
     final address = session.address?['id']?.toString();
     if (!session.signedIn || address == null) return const SizedBox.shrink();
     return _HomeFeed(
-      key: ValueKey('${session.epoch}|$address|$kind'),
+      key: ValueKey('${session.epoch}|$address|$kind|${session.homeAreaId}'),
       kind: kind,
       title: title,
       address: address,
@@ -37,7 +37,6 @@ class _HomeFeed extends StatefulWidget {
 
 class _HomeFeedState extends State<_HomeFeed> {
   Future<Data>? request;
-  String? area;
   String get capability =>
       widget.kind == 'deals' ? 'home.daily-deals' : 'home.${widget.kind}';
 
@@ -48,7 +47,9 @@ class _HomeFeedState extends State<_HomeFeed> {
   }
 
   Future<Data> load() async {
-    final api = CustomerScope.of(context).api;
+    final session = CustomerScope.of(context);
+    final api = session.api;
+    final area = session.homeAreaId;
     if (!await api.supports(capability)) return {'unsupported': true};
     final areas = rows(await api.call(
       '/api/v2/me/addresses/${widget.address}/areas',
@@ -115,8 +116,7 @@ class _HomeFeedState extends State<_HomeFeed> {
                       ),
                   ],
                   onChanged: (value) {
-                    area = value;
-                    reload();
+                    CustomerScope.of(context).chooseHomeArea(value);
                   },
                 ),
               if (areas.isEmpty)

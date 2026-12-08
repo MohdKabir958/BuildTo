@@ -551,7 +551,7 @@ class WishlistPage extends StatelessWidget {
                             ProductPage({
                               'id': p['productId'],
                               'name': p['productName'],
-                            }),
+                            }, initialOfferId: p['listingId']?.toString()),
                           ),
                         ),
                         TextButton(
@@ -599,13 +599,16 @@ class _NotificationsPageState extends State<NotificationsPage> {
       appBar: AppBar(title: const Text('Notifications')),
       body: SignedIn(
         child: RemotePage<Data>(
+          beforeRefresh: () => cursor = null,
           load: () async {
+            final requestedCursor = cursor;
             final p = object(
               await s.api.call(
                 '/api/v2/me/notifications',
-                query: {if (cursor != null) 'cursor': cursor!},
+                query: {if (requestedCursor != null) 'cursor': requestedCursor},
               ),
             );
+            if (requestedCursor == null) items.clear();
             for (final i in rows(p)) {
               if (!items.any((x) => x['id'] == i['id'])) items.add(i);
             }
@@ -702,7 +705,8 @@ class SupportPage extends StatelessWidget {
       appBar: AppBar(title: const Text('Help & support')),
       body: SignedIn(
         child: RemotePage<List<Data>>(
-          load: () async => rows(await s.api.call('/api/v2/support/cases')),
+          load: () async => rows(await s.api.call('/api/v2/support/cases',
+              query: {if (orderId != null) 'orderId': orderId!})),
           builder: (list, reload) => ListView(
             padding: const EdgeInsets.all(22),
             children: [
@@ -842,6 +846,9 @@ class ConversationPage extends StatefulWidget {
 
 class _ConversationPageState extends State<ConversationPage> {
   final text = TextEditingController();
+  final older = <Data>[];
+  String? earlierCursor;
+  bool loadedEarlier = false, loadingEarlier = false;
   @override
   void dispose() {
     text.dispose();
@@ -865,7 +872,52 @@ class _ConversationPageState extends State<ConversationPage> {
             child: StatusPill(field(p, 'status')),
           ),
           const SizedBox(height: 20),
-          ...rows(p['messages']).map(
+          if ((loadedEarlier ? earlierCursor : p['previousCursor']) != null)
+            ActionButton(
+              loadingEarlier
+                  ? 'Loading earlier messages…'
+                  : 'Load earlier messages',
+              loadingEarlier
+                  ? null
+                  : () async {
+                      final cursor = loadedEarlier
+                          ? earlierCursor
+                          : field(p, 'previousCursor');
+                      if (cursor == null || cursor.isEmpty) return;
+                      final epoch = s.epoch;
+                      setState(() => loadingEarlier = true);
+                      try {
+                        final page = object(await s.api.call(
+                          '/api/v2/support/cases/${widget.id}?before=${Uri.encodeQueryComponent(cursor)}',
+                        ));
+                        if (!mounted || s.epoch != epoch) return;
+                        if (field(page, 'id') != widget.id) {
+                          throw const CustomerProblem(
+                              'Could not verify the conversation.');
+                        }
+                        setState(() {
+                          final seen = older.map((m) => m['id']).toSet();
+                          older.insertAll(
+                              0,
+                              rows(page['messages']).where(
+                                (m) =>
+                                    m['internal'] != true && seen.add(m['id']),
+                              ));
+                          earlierCursor = page['previousCursor']?.toString();
+                          loadedEarlier = true;
+                        });
+                      } finally {
+                        if (mounted) setState(() => loadingEarlier = false);
+                      }
+                    },
+              tonal: true,
+            ),
+          ...[
+            ...older.where((m) => !rows(p['messages']).any(
+                  (current) => current['id'] == m['id'],
+                )),
+            ...rows(p['messages']),
+          ].map(
             (m) => Padding(
               padding: const EdgeInsets.only(bottom: 12),
               child: Panel(
@@ -896,7 +948,13 @@ class _ConversationPageState extends State<ConversationPage> {
                 method: 'POST',
                 body: {'message': text.text.trim()},
               );
+              if (!mounted) return;
               text.clear();
+              setState(() {
+                older.clear();
+                earlierCursor = null;
+                loadedEarlier = false;
+              });
               reload();
             }),
           ],
@@ -992,21 +1050,117 @@ class ProjectsPage extends StatelessWidget {
                   'Bring your sites together',
                   'Create a site linked to a delivery address and project.',
                 ),
-              ...rows(data['sites']).map(
-                (p) => Padding(
+              ...rows(data['sites']).map((p) {
+                final active = p['active'] == true;
+                final missingAddress = p['addressAvailable'] == false;
+                return Padding(
                   padding: const EdgeInsets.only(bottom: 10),
                   child: Panel(
-                    child: Row(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(Icons.apartment_outlined, color: accent),
-                        const SizedBox(width: 12),
-                        Expanded(child: Text(field(p, 'name'))),
-                        StatusPill(p['active'] == true ? 'ACTIVE' : 'ARCHIVED'),
+                        Row(
+                          children: [
+                            const Icon(Icons.apartment_outlined, color: accent),
+                            const SizedBox(width: 12),
+                            Expanded(child: Text(field(p, 'name'))),
+                            if (!active)
+                              const StatusPill('ARCHIVED')
+                            else if (!missingAddress)
+                              const StatusPill('ACTIVE'),
+                          ],
+                        ),
+                        if (active && missingAddress) ...[
+                          const SizedBox(height: 8),
+                          const Text(
+                            'Delivery address unavailable. Choose a new address '
+                            'before using this site at checkout.',
+                          ),
+                          const SizedBox(height: 8),
+                          ActionButton('Relink address', () async {
+                            final epoch = s.epoch;
+                            final addresses = await s.api.addresses();
+                            if (!c.mounted || epoch != s.epoch) return;
+                            if (addresses.isEmpty) {
+                              notice(c, 'Add a delivery address first.');
+                              await Navigator.push(
+                                c,
+                                MaterialPageRoute(
+                                  builder: (_) => const AddressesPage(),
+                                ),
+                              );
+                              if (c.mounted && epoch == s.epoch) reload();
+                              return;
+                            }
+                            final addressId = await showDialog<String>(
+                              context: c,
+                              builder: (dialogContext) => SimpleDialog(
+                                title: const Text('Choose delivery address'),
+                                children: addresses
+                                    .map(
+                                      (a) => SimpleDialogOption(
+                                        onPressed: () => Navigator.pop(
+                                          dialogContext,
+                                          field(a, 'id'),
+                                        ),
+                                        child: Text(field(a, 'label')),
+                                      ),
+                                    )
+                                    .toList(),
+                              ),
+                            );
+                            if (addressId == null ||
+                                !c.mounted ||
+                                epoch != s.epoch) {
+                              return;
+                            }
+                            await s.api.call(
+                              '/api/v2/me/sites/${p['id']}',
+                              method: 'PATCH',
+                              body: {'addressId': addressId},
+                            );
+                            if (c.mounted && epoch == s.epoch) reload();
+                          }, tonal: true),
+                          ActionButton('Deactivate site', () async {
+                            final epoch = s.epoch;
+                            final confirm = await showDialog<bool>(
+                              context: c,
+                              builder: (dialogContext) => AlertDialog(
+                                title: const Text('Deactivate this site?'),
+                                content: const Text(
+                                  'It will no longer be available at checkout.',
+                                ),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () =>
+                                        Navigator.pop(dialogContext, false),
+                                    child: const Text('Cancel'),
+                                  ),
+                                  FilledButton(
+                                    onPressed: () =>
+                                        Navigator.pop(dialogContext, true),
+                                    child: const Text('Deactivate'),
+                                  ),
+                                ],
+                              ),
+                            );
+                            if (confirm != true ||
+                                !c.mounted ||
+                                epoch != s.epoch) {
+                              return;
+                            }
+                            await s.api.call(
+                              '/api/v2/me/sites/${p['id']}',
+                              method: 'DELETE',
+                            );
+                            if (c.mounted && epoch == s.epoch) reload();
+                          }, tonal: true),
+                        ],
                       ],
                     ),
                   ),
-                ),
-              ),
+                );
+              }),
               const SizedBox(height: 15),
               ActionButton('Add a construction site', () async {
                 await Navigator.push(
