@@ -158,6 +158,23 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pump();
     pending!.complete(http.Response(
+      '{"error":{"code":"UNAVAILABLE"}}',
+      503,
+    ));
+    await tester.pumpAndSettle();
+    expect(controller.resumeBlocked, isTrue);
+    expect(find.text('Retry connection'), findsOneWidget);
+    pending = null;
+    await tester.tap(find.text('Retry connection'));
+    await tester.pumpAndSettle();
+    expect(controller.resumeBlocked, isFalse);
+    expect(find.text('Cement 50 kg'), findsOneWidget);
+
+    pending = Completer<http.Response?>();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    pending!.complete(http.Response(
       '{"data":{"id":"db-account","displayName":"Splyzo Verified","suppliers":[]}}',
       200,
     ));

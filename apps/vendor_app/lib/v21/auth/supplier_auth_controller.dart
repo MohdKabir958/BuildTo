@@ -29,9 +29,10 @@ enum SupplierAccessStage {
   misconfigured,
 }
 
-/// Server memberships are the sole source of business access. Every identity
-/// change, re-selection and refresh clears the previous business scope *before*
-/// waiting for the network. Stale requests from prior sessions are discarded.
+/// Server memberships are the sole source of business access. Identity changes,
+/// explicit re-selection and full refresh discard the old business scope.
+/// Routine resume checks block the mounted UI without discarding drafts.
+/// Stale requests from prior sessions are discarded.
 class SupplierAuthController extends ChangeNotifier {
   SupplierAuthController({
     required SupplierClerkPort clerk,

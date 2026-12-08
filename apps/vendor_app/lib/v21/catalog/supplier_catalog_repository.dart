@@ -39,6 +39,9 @@ class CatalogListingInput {
 
   bool get namesOwnProduct => (productName ?? '').trim().isNotEmpty;
 
+  String? get normalizedDescription =>
+      description?.trim().replaceAll(RegExp(r'[ \t]*[\r\n]+[ \t]*'), ' ');
+
   void validate() {
     if (namesOwnProduct) {
       final ownName = productName!.trim();
@@ -46,7 +49,7 @@ class CatalogListingInput {
         throw const FormatException('Enter a shorter product name.');
       }
       if (categoryId != null && categoryId!.isNotEmpty) catalogId(categoryId!);
-      if (description != null) catalogString(description!.trim(), max: 3000);
+      if (description != null) catalogString(normalizedDescription, max: 3000);
     } else {
       catalogId(productId);
       catalogSku(sku);
@@ -84,7 +87,7 @@ class CatalogListingInput {
       if (expectedVersion == null) ...{
         if (namesOwnProduct) ...{
           'productName': productName!.trim(),
-          if (description != null) 'description': description!.trim(),
+          if (description != null) 'description': normalizedDescription,
           if (specification != null) 'specification': specification,
           if (categoryId != null && categoryId!.isNotEmpty)
             'categoryId': categoryId,

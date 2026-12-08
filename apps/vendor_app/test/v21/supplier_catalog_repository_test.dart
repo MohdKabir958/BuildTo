@@ -88,7 +88,7 @@ void main() {
       sku: '',
       productName: 'New cement',
       categoryId: category,
-      description: 'Sample description',
+      description: 'Sample\n description',
       specification: {'grade': '53'},
       unitCode: 'BAG',
       packSize: '1',
