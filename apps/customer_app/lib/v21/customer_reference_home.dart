@@ -801,7 +801,7 @@ class _Categories extends StatelessWidget {
                     ),
                     child: Column(
                       children: [
-                        CategoryThumbnail(category, size: 65),
+                        CategoryThumbnail(category, size: width),
                         Padding(
                           padding: const EdgeInsets.all(6),
                           child: Text(
