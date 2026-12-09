@@ -1337,7 +1337,7 @@ class ProductGrid extends StatelessWidget {
                       for (var column = 0;
                           column < columns && index + column < products.length;
                           column++) ...[
-                        if (column > 0) const SizedBox(width: gap),
+                        if (column > 0) SizedBox(width: gap),
                         SizedBox(
                           width: width,
                           child: ProductCard(
