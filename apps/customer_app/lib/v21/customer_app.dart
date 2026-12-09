@@ -27,6 +27,7 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
   int epoch = 0;
   bool showLaunchArtwork = false;
   Timer? launchTimer;
+  bool launchArtworkPaintScheduled = false;
   GlobalKey<NavigatorState> nav = GlobalKey<NavigatorState>();
   @override
   void initState() {
@@ -34,12 +35,6 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
     WidgetsBinding.instance.addObserver(this);
     if (widget.session == null) {
       showLaunchArtwork = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        launchTimer = Timer(const Duration(milliseconds: 1600), () {
-          if (mounted) setState(() => showLaunchArtwork = false);
-        });
-      });
     }
     try {
       if (widget.session != null) {
@@ -88,6 +83,17 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
       setupError =
           'Secure customer services are not configured for this build.';
     }
+  }
+
+  void launchArtworkPainted() {
+    if (launchArtworkPaintScheduled) return;
+    launchArtworkPaintScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      launchTimer = Timer(const Duration(seconds: 2), () {
+        if (mounted) setState(() => showLaunchArtwork = false);
+      });
+    });
   }
 
   void changed() {
@@ -160,7 +166,18 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
               color: const Color(0xFFEAF3FC),
               child: Image.asset(
                 'assets/images/splyzo_launch.webp',
+                key: const Key('splyzo-launch-artwork'),
                 fit: BoxFit.contain,
+                frameBuilder: (context, child, frame, synchronouslyLoaded) {
+                  if (synchronouslyLoaded || frame != null) {
+                    launchArtworkPainted();
+                  }
+                  return child;
+                },
+                errorBuilder: (context, error, stackTrace) {
+                  launchArtworkPainted();
+                  return const Center(child: Text('Splyzo'));
+                },
                 semanticLabel: 'Splyzo — Your building needs, just nearby.',
               ),
             ),
