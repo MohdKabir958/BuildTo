@@ -179,7 +179,8 @@ class ProfilePage extends StatelessWidget {
 }
 
 class AddressesPage extends StatelessWidget {
-  const AddressesPage({super.key});
+  const AddressesPage({super.key, this.returnOnSelection = false});
+  final bool returnOnSelection;
   @override
   Widget build(BuildContext c) {
     final s = CustomerScope.of(c);
@@ -241,6 +242,9 @@ class AddressesPage extends StatelessWidget {
                               () async {
                                 s.chooseAddress(a);
                                 notice(c, 'Delivery site selected');
+                                if (returnOnSelection && c.mounted) {
+                                  Navigator.pop(c);
+                                }
                               },
                             ),
                             ActionButton('Edit', () async {
@@ -313,8 +317,8 @@ String indianMobileDigits(String input) {
 }
 
 class AddressEditor extends StatefulWidget {
-  const AddressEditor({super.key, this.address});
-  final Data? address;
+  const AddressEditor({super.key, this.address, this.initialLocation});
+  final Data? address, initialLocation;
   @override
   State<AddressEditor> createState() => _AddressEditorState();
 }
@@ -336,14 +340,14 @@ class _AddressEditorState extends State<AddressEditor> {
       'locality',
       'postalCode',
     ]) {
-      final value = field(widget.address ?? {}, k);
+      final value = field(widget.address ?? widget.initialLocation ?? {}, k);
       controls[k] = TextEditingController(
         text: k == 'phoneE164'
             ? value.replaceFirst(RegExp(r'^\+91(?=\d{10}$)'), '')
             : value,
       );
     }
-    city = widget.address?['cityId']?.toString();
+    city = (widget.address ?? widget.initialLocation)?['cityId']?.toString();
     defaultAddress = widget.address?['isDefault'] == true;
   }
 
@@ -484,6 +488,7 @@ class _AddressEditorState extends State<AddressEditor> {
                       '+91${indianMobileDigits(controls['phoneE164']!.text)}',
                 };
                 final id = widget.address?['id'];
+                final requestedEpoch = s.epoch;
                 final result = object(
                   await s.api.call(
                     '/api/v2/me/addresses${id == null ? '' : '/$id'}',
@@ -491,8 +496,12 @@ class _AddressEditorState extends State<AddressEditor> {
                     body: body,
                   ),
                 );
+                if (!c.mounted || !s.signedIn || s.epoch != requestedEpoch) return;
+                if (field(result, 'id').isEmpty) {
+                  throw const CustomerProblem('Could not confirm the saved address.');
+                }
                 s.chooseAddress(result);
-                if (c.mounted) Navigator.pop(c);
+                Navigator.pop(c);
               }),
               const SizedBox(height: 20),
             ],
