@@ -282,7 +282,8 @@ class SplyzoReferenceBanner extends StatelessWidget {
 }
 
 class SplyzoReferenceHome extends StatefulWidget {
-  const SplyzoReferenceHome({super.key});
+  const SplyzoReferenceHome({super.key, this.onChooseLocation});
+  final Future<void> Function()? onChooseLocation;
   @override
   State<SplyzoReferenceHome> createState() => _SplyzoReferenceHomeState();
 }
@@ -383,7 +384,14 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                   child: InkWell(
                     key: const Key('reference-location'),
                     customBorder: const StadiumBorder(),
-                    onTap: () => push(context, const AddressesPage()),
+                    onTap: () {
+                      final choose = widget.onChooseLocation;
+                      if (choose == null) {
+                        push(context, const AddressesPage());
+                      } else {
+                        choose();
+                      }
+                    },
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(minHeight: 48),
                       child: Padding(
@@ -399,7 +407,7 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                             Expanded(
                               child: Text(
                                 scope.address == null
-                                    ? 'Choose area'
+                                    ? 'Choose delivery location'
                                     : field(
                                         scope.address!,
                                         'locality',

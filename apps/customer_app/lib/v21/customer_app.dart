@@ -12,10 +12,12 @@ import 'customer_reference_home.dart';
 import 'customer_checkout.dart';
 import 'customer_orders.dart';
 import 'customer_workspace.dart';
+import 'customer_location.dart';
 
 class SplyzoCustomerApp extends StatefulWidget {
-  const SplyzoCustomerApp({super.key, this.session});
+  const SplyzoCustomerApp({super.key, this.session, this.promptForLocation});
   final CustomerSession? session;
+  final bool? promptForLocation;
   @override
   State<SplyzoCustomerApp> createState() => _SplyzoCustomerAppState();
 }
@@ -27,6 +29,9 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
   int epoch = 0;
   bool showLaunchArtwork = false;
   Timer? launchTimer;
+  bool startupReady = false;
+  bool initialLocationRequested = false;
+  bool locationFlowActive = false;
   GlobalKey<NavigatorState> nav = GlobalKey<NavigatorState>();
   @override
   void initState() {
@@ -83,7 +88,9 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
         );
       }
       session!.addListener(changed);
-      unawaited(session!.start());
+      unawaited(session!.start().whenComplete(() {
+        if (mounted) setState(() => startupReady = true);
+      }));
     } catch (_) {
       setupError =
           'Secure customer services are not configured for this build.';
@@ -135,8 +142,68 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
     super.dispose();
   }
 
+  Future<void> chooseDeliveryLocation() async {
+    final scope = session;
+    final navigator = nav.currentState;
+    if (scope == null || navigator == null || locationFlowActive) return;
+    locationFlowActive = true;
+    final originalEpoch = scope.epoch;
+    try {
+      final choice = await showDialog<DeliveryLocationChoice>(
+        context: navigator.overlay!.context,
+        barrierDismissible: false,
+        builder: (_) => DeliveryLocationDialog(
+          api: scope.api,
+          signedIn: scope.signedIn,
+        ),
+      );
+      if (!mounted || choice == null || scope.epoch != originalEpoch) return;
+      if (choice.savedAddresses) {
+        await nav.currentState?.push<void>(MaterialPageRoute(
+          builder: (_) => const AddressesPage(),
+        ));
+        return;
+      }
+      final draft = choice.draft;
+      if (draft == null) return;
+      if (!scope.signedIn) {
+        try {
+          await scope.signIn();
+        } catch (_) {
+          if (mounted) {
+            final c = nav.currentState?.overlay?.context;
+            if (c != null) notice(c, 'Sign in to save your delivery address.');
+          }
+          return;
+        }
+      }
+      if (!mounted || !scope.signedIn) return;
+      // Authentication deliberately replaces the old navigator. Only this
+      // explicitly confirmed, unsaved location draft crosses sign-in.
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || !scope.signedIn) return;
+      final currentNav = nav.currentState;
+      if (currentNav == null) return;
+      await currentNav.push<void>(MaterialPageRoute(
+        builder: (_) => AddressEditor(initialLocation: draft),
+      ));
+    } finally {
+      locationFlowActive = false;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final enabled = widget.promptForLocation ?? (widget.session == null);
+    if (enabled && startupReady && !showLaunchArtwork &&
+        !initialLocationRequested && session != null) {
+      initialLocationRequested = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && session?.address == null && session?.busy != true) {
+          unawaited(chooseDeliveryLocation());
+        }
+      });
+    }
     final app = MaterialApp(
       title: 'Splyzo',
       theme: customerTheme(),
@@ -175,14 +242,18 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
                 ),
               ),
             )
-          : CustomerShell(key: ValueKey(epoch)),
+          : CustomerShell(
+              key: ValueKey(epoch),
+              onChooseLocation: enabled ? chooseDeliveryLocation : null,
+            ),
     );
     return session == null ? app : CustomerScope(session: session!, child: app);
   }
 }
 
 class CustomerShell extends StatefulWidget {
-  const CustomerShell({super.key});
+  const CustomerShell({super.key, this.onChooseLocation});
+  final Future<void> Function()? onChooseLocation;
   @override
   State<CustomerShell> createState() => _CustomerShellState();
 }
@@ -196,7 +267,7 @@ class _CustomerShellState extends State<CustomerShell> {
           child: KeyedSubtree(
             key: ValueKey(tab),
             child: [
-              const SplyzoReferenceHome(),
+              SplyzoReferenceHome(onChooseLocation: widget.onChooseLocation),
               const CustomerHome(categoriesOnly: true),
               CartPage(embedded: true, onBrowse: () => setState(() => tab = 0)),
               const OrdersPage(),
