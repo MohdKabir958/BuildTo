@@ -429,10 +429,17 @@ class CategoryThumbnail extends StatelessWidget {
     final uri = CustomerScope.of(context).api.imageUri(
           category['imageUrl']?.toString(),
         );
+    final asset = assetFor(category);
     final fallback = Image.asset(
-      'assets/images/categories/${assetFor(category)}',
+      'assets/images/categories/$asset',
+      key: ValueKey('category-photo-$asset'),
       fit: BoxFit.contain,
       excludeFromSemantics: true,
+      errorBuilder: (_, __, ___) => Image.asset(
+        'assets/images/categories/all.webp',
+        fit: BoxFit.contain,
+        excludeFromSemantics: true,
+      ),
     );
     return SizedBox(
       width: size,
@@ -447,6 +454,8 @@ class CategoryThumbnail extends StatelessWidget {
                   uri.toString(),
                   fit: BoxFit.contain,
                   excludeFromSemantics: true,
+                  frameBuilder: (context, child, frame, synchronous) =>
+                      synchronous || frame != null ? child : fallback,
                   errorBuilder: (_, __, ___) => fallback,
                 ),
         ),
@@ -807,7 +816,7 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                         ),
                         child: Column(
                           children: [
-                            CategoryThumbnail(data, size: 54),
+                            CategoryThumbnail(data, size: 64),
                             const SizedBox(height: 5),
                             Text(
                               name,
