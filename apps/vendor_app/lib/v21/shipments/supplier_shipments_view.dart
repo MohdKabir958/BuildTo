@@ -201,7 +201,7 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                           child: Column(children: [
                         CheckboxListTile(
                           contentPadding: EdgeInsets.zero,
-                          title: Text(line.name),
+                          title: Text(line.name ?? 'Material'),
                           subtitle:
                               Text('Ordered ${line.quantity} ${line.unitCode}'),
                           value: selected.contains(line.id),
