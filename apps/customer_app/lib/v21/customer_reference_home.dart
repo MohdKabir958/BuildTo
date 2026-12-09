@@ -25,92 +25,22 @@ class SplyzoReferenceLogo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final height = large ? 55.0 : 39.0;
-    return SizedBox(
-      height: height,
-      child: const FittedBox(
-        fit: BoxFit.contain,
-        alignment: Alignment.centerLeft,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(
-              width: 87,
-              height: 62,
-              child: CustomPaint(painter: _SplyzoSkyline()),
-            ),
-            SizedBox(width: 4),
-            Text(
-              'Splyzo',
-              style: TextStyle(
-                fontFamily: 'packages/kraveo_ui/Bricolage',
-                fontSize: 34,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -1.7,
-                color: SplyzoReferenceColors.navy,
-              ),
-            ),
-            SizedBox(width: 2),
-            Icon(
-              Icons.location_on_rounded,
-              size: 35,
-              color: SplyzoReferenceColors.orange,
-            ),
-          ],
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: large ? 240 : 180),
+        child: Image.asset(
+          'assets/images/splyzo_appbar_logo.webp',
+          key: const Key('splyzo-customer-appbar-logo'),
+          height: large ? 55 : 42,
+          fit: BoxFit.contain,
+          alignment: Alignment.centerLeft,
+          filterQuality: FilterQuality.high,
+          semanticLabel: 'Splyzo',
         ),
       ),
     );
   }
-}
-
-class _SplyzoSkyline extends CustomPainter {
-  const _SplyzoSkyline();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    const blue = SplyzoReferenceColors.navy;
-    const blueLight = Color(0xFF237DDB);
-    const orange = SplyzoReferenceColors.orange;
-    final towers = [
-      (7.0, 25.0, 14.0),
-      (20.0, 19.0, 22.0),
-      (34.0, 11.0, 30.0),
-      (49.0, 4.0, 37.0),
-      (64.0, 16.0, 25.0),
-    ];
-    for (var i = 0; i < towers.length; i++) {
-      final (x, top, h) = towers[i];
-      final r = Rect.fromLTWH(x, top, i == 3 ? 13 : 11, h);
-      canvas.drawRect(r, Paint()..color = i.isEven ? blue : blueLight);
-      for (double wx = x + 2; wx < r.right - 2; wx += 4) {
-        for (double wy = top + 5; wy < r.bottom - 2; wy += 7) {
-          canvas.drawRect(
-            Rect.fromLTWH(wx, wy, 1.5, 3),
-            Paint()..color = const Color(0xFFE8F6FF),
-          );
-        }
-      }
-    }
-    final path = Path()
-      ..moveTo(0, 54)
-      ..quadraticBezierTo(41, 37, 86, 54)
-      ..quadraticBezierTo(43, 47, 0, 58)
-      ..close();
-    canvas.drawPath(path, Paint()..color = orange);
-    final highlight = Path()
-      ..moveTo(18, 49)
-      ..quadraticBezierTo(47, 42, 78, 50);
-    canvas.drawPath(
-      highlight,
-      Paint()
-        ..color = const Color(0xFFFFBB1C)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.2,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 class SplyzoReferenceBanner extends StatelessWidget {

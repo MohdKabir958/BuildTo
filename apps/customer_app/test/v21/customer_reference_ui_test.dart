@@ -46,7 +46,12 @@ void main() {
     fixture.session.chooseAddress(fixture.address);
     addTearDown(fixture.dispose);
     await pumpCustomer(tester, fixture, const SplyzoReferenceHome());
-    expect(find.text('Splyzo'), findsOneWidget);
+    final logo = find.byKey(const Key('splyzo-customer-appbar-logo'));
+    expect(logo, findsOneWidget);
+    expect(
+      (tester.widget<Image>(logo).image as AssetImage).assetName,
+      'assets/images/splyzo_appbar_logo.webp',
+    );
     expect(find.text('Nearby Suppliers'), findsOneWidget);
     expect(find.text('Shop by Category'), findsOneWidget);
     final categoryTile = find.byKey(Key('reference-category-${id(3)}'));
@@ -100,6 +105,9 @@ void main() {
       size: const Size(320, 680),
     );
     expect(find.text('Nearby Suppliers'), findsOneWidget);
+    final logo = find.byKey(const Key('splyzo-customer-appbar-logo'));
+    expect(logo, findsOneWidget);
+    expect(tester.getRect(logo).right, lessThanOrEqualTo(320));
     expect(tester.takeException(), isNull);
   });
 

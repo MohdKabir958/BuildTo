@@ -127,79 +127,95 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
                   narrow ? 4 : 8,
                   8,
                 ),
-                child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const BuildToBrandMark(compact: true),
-                    if (widget.verifiedSupplier != null) ...[
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              widget.displayName ?? 'Supplier workspace',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.titleMedium,
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: ConstrainedBox(
+                              constraints:
+                                  const BoxConstraints(maxWidth: 180),
+                              child: Image.asset(
+                                'assets/images/splyzo_appbar_logo.webp',
+                                key: const Key('splyzo-supplier-appbar-logo'),
+                                height: 42,
+                                fit: BoxFit.contain,
+                                alignment: Alignment.centerLeft,
+                                filterQuality: FilterQuality.high,
+                                semanticLabel: 'Splyzo',
+                              ),
                             ),
-                            Text(
-                              'Supplier account',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
-                          ],
+                          ),
                         ),
-                      ),
-                    ] else
-                      const Spacer(),
-                    const SizedBox(width: 8),
-                    BuildToStatusChip(
-                      label: widget.verifiedSupplier == null
-                          ? 'Staging'
-                          : 'Verified',
-                      status: widget.verifiedSupplier == null
-                          ? BuildToStatus.pending
-                          : BuildToStatus.success,
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: BuildToStatusChip(
+                            label: widget.verifiedSupplier == null
+                                ? 'Staging'
+                                : 'Verified',
+                            status: widget.verifiedSupplier == null
+                                ? BuildToStatus.pending
+                                : BuildToStatus.success,
+                          ),
+                        ),
+                        if (widget.verifiedSupplier != null)
+                          PopupMenuButton<String>(
+                            tooltip: 'Supplier account actions',
+                            onSelected: (value) {
+                              if (value == 'refresh') widget.onRefresh?.call();
+                              if (value == 'switch') {
+                                widget.onSwitchSupplier?.call();
+                              }
+                              if (value == 'signout') widget.onSignOut?.call();
+                              if (value == 'applications') {
+                                widget.onOpenApplications?.call();
+                              }
+                            },
+                            itemBuilder: (context) => [
+                              if (widget.onRefresh != null)
+                                const PopupMenuItem(
+                                  value: 'refresh',
+                                  child: Text('Refresh permissions'),
+                                ),
+                              if (widget.canSwitchSupplier &&
+                                  widget.onSwitchSupplier != null)
+                                const PopupMenuItem(
+                                  value: 'switch',
+                                  child: Text('Switch supplier'),
+                                ),
+                              if (widget.onOpenApplications != null)
+                                const PopupMenuItem(
+                                  value: 'applications',
+                                  child: Text('Supplier applications'),
+                                ),
+                              if (widget.onSignOut != null)
+                                const PopupMenuItem(
+                                  value: 'signout',
+                                  child: Text('Sign out'),
+                                ),
+                            ],
+                            icon: const Icon(Icons.more_vert_rounded),
+                          ),
+                      ],
                     ),
-                    if (widget.verifiedSupplier != null)
-                      PopupMenuButton<String>(
-                        tooltip: 'Supplier account actions',
-                        onSelected: (value) {
-                          if (value == 'refresh') widget.onRefresh?.call();
-                          if (value == 'switch') {
-                            widget.onSwitchSupplier?.call();
-                          }
-                          if (value == 'signout') widget.onSignOut?.call();
-                          if (value == 'applications') {
-                            widget.onOpenApplications?.call();
-                          }
-                        },
-                        itemBuilder: (context) => [
-                          if (widget.onRefresh != null)
-                            const PopupMenuItem(
-                              value: 'refresh',
-                              child: Text('Refresh permissions'),
-                            ),
-                          if (widget.canSwitchSupplier &&
-                              widget.onSwitchSupplier != null)
-                            const PopupMenuItem(
-                              value: 'switch',
-                              child: Text('Switch supplier'),
-                            ),
-                          if (widget.onOpenApplications != null)
-                            const PopupMenuItem(
-                              value: 'applications',
-                              child: Text('Supplier applications'),
-                            ),
-                          if (widget.onSignOut != null)
-                            const PopupMenuItem(
-                              value: 'signout',
-                              child: Text('Sign out'),
-                            ),
-                        ],
-                        icon: const Icon(Icons.more_vert_rounded),
+                    if (widget.verifiedSupplier != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        widget.displayName ?? 'Supplier workspace',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleMedium,
                       ),
+                      Text(
+                        'Supplier account',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
                   ],
                 ),
               ),
