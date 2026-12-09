@@ -657,7 +657,7 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
   String? category;
   String search = '';
   bool showNearby = false, openedNearby = false;
-  bool allMaterialsSelected = false;
+  bool allMaterialsSelected = true;
   final query = TextEditingController();
 
   @override
