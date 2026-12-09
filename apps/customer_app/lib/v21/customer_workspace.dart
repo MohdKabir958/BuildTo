@@ -179,7 +179,8 @@ class ProfilePage extends StatelessWidget {
 }
 
 class AddressesPage extends StatelessWidget {
-  const AddressesPage({super.key});
+  const AddressesPage({super.key, this.returnOnSelection = false});
+  final bool returnOnSelection;
   @override
   Widget build(BuildContext c) {
     final s = CustomerScope.of(c);
@@ -241,6 +242,9 @@ class AddressesPage extends StatelessWidget {
                               () async {
                                 s.chooseAddress(a);
                                 notice(c, 'Delivery site selected');
+                                if (returnOnSelection && c.mounted) {
+                                  Navigator.pop(c);
+                                }
                               },
                             ),
                             ActionButton('Edit', () async {

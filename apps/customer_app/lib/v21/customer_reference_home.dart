@@ -564,8 +564,14 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                                 icon: Icons.location_on_outlined,
                               ),
                               TextButton(
-                                onPressed: () =>
-                                    push(context, const AddressesPage()),
+                                onPressed: () {
+                                  final choose = widget.onChooseLocation;
+                                  if (choose == null) {
+                                    push(context, const AddressesPage());
+                                  } else {
+                                    choose();
+                                  }
+                                },
                                 child: const Text('Choose address'),
                               ),
                             ],

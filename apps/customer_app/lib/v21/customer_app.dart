@@ -145,12 +145,14 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
   Future<void> chooseDeliveryLocation() async {
     final scope = session;
     final navigator = nav.currentState;
-    if (scope == null || navigator == null || locationFlowActive) return;
+    if (scope == null || navigator?.overlay == null || locationFlowActive) {
+      return;
+    }
     locationFlowActive = true;
     final originalEpoch = scope.epoch;
     try {
       final choice = await showDialog<DeliveryLocationChoice>(
-        context: navigator.overlay!.context,
+        context: navigator!.overlay!.context,
         barrierDismissible: false,
         builder: (_) => DeliveryLocationDialog(
           api: scope.api,
@@ -160,7 +162,7 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
       if (!mounted || choice == null || scope.epoch != originalEpoch) return;
       if (choice.savedAddresses) {
         await nav.currentState?.push<void>(MaterialPageRoute(
-          builder: (_) => const AddressesPage(),
+          builder: (_) => const AddressesPage(returnOnSelection: true),
         ));
         return;
       }
@@ -180,8 +182,11 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
       if (!mounted || !scope.signedIn) return;
       // Authentication deliberately replaces the old navigator. Only this
       // explicitly confirmed, unsaved location draft crosses sign-in.
+      final confirmedEpoch = scope.epoch;
       await WidgetsBinding.instance.endOfFrame;
-      if (!mounted || !scope.signedIn) return;
+      if (!mounted || !scope.signedIn || scope.epoch != confirmedEpoch) {
+        return;
+      }
       final currentNav = nav.currentState;
       if (currentNav == null) return;
       await currentNav.push<void>(MaterialPageRoute(
