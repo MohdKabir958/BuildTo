@@ -55,6 +55,17 @@ void main() {
       find.descendant(of: categoryTile, matching: find.byType(CategoryThumbnail)),
       findsOneWidget,
     );
+    expect(
+      find.descendant(
+        of: categoryTile,
+        matching: find.byKey(const ValueKey('category-photo-cement.webp')),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: categoryTile, matching: find.byType(Icon)),
+      findsNothing,
+    );
     await tester.scrollUntilVisible(
       find.text('Shree Shyam Enterprises'),
       150,
@@ -287,6 +298,14 @@ void main() {
       find.descendant(of: rail, matching: find.byType(Image)),
       findsWidgets,
     );
+    expect(
+      find.descendant(
+        of: rail,
+        matching: find.byKey(const ValueKey('category-photo-cement.webp')),
+      ),
+      findsOneWidget,
+    );
+    expect(find.descendant(of: rail, matching: find.byType(Icon)), findsNothing);
     final cards = find.descendant(
       of: find.byKey(const Key('customer-category-products')),
       matching: find.byType(ProductCard),
@@ -322,6 +341,28 @@ void main() {
     await tester.tap(find.byKey(const Key('category-directory-back')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('customer-category-directory')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('category photos survive a failed server image', (tester) async {
+    final fixture = CustomerFixture();
+    addTearDown(fixture.dispose);
+    await pumpCustomer(
+      tester,
+      fixture,
+      const CategoryThumbnail(
+        {
+          'name': 'Steel & TMT',
+          'imageUrl': '/api/v2/catalog/images/missing',
+        },
+        size: 64,
+      ),
+    );
+    expect(
+      find.byKey(const ValueKey('category-photo-steel.webp')),
+      findsOneWidget,
+    );
+    expect(find.byType(Icon), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
