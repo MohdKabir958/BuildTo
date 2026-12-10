@@ -45,7 +45,7 @@ function publicReview(original:{caseId:string;caseNumber:string},decision?:Recor
 function reviewState(events:readonly {detail:unknown}[]){
  const original=rejectionReview(events)?.failureReview;
  if(!original)return null;
- return publicReview(original,eventDetail(events,'REJECTION_DISPOSITION'));
+ return publicReview(original,eventDetail(events,'REJECTION_DISPOSITION')??undefined);
 }
 function dto(s:any){
  const failure=reviewState(s.events);
