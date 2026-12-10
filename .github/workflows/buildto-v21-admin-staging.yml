@@ -1,7 +1,7 @@
 name: Splyzo V2.1 admin staging release gate
 on:
   pull_request:
-    types: [opened]
+    types: [opened, synchronize, reopened]
     paths:
       - 'web/super_admin/**'
       - '.github/workflows/buildto-v21-admin-staging.yml'
@@ -42,16 +42,6 @@ jobs:
         run: npm run check:v21:staging
       - name: V2.1 feature regressions with staging Clerk auth mode
         run: npx vitest run src/v21
-      - name: Old portal compatibility tests with legacy-only test config
-        # The deployed bundle above is built with clerk-test. Legacy test helpers
-        # call the old passcode token setter and must not run in staging mode.
-        env:
-          VITE_ADMIN_VERSION: legacy
-          VITE_AUTH_MODE: legacy
-          VITE_API_BASE_URL: ''
-          VITE_SOCKET_URL: ''
-          VITE_CLERK_PUBLISHABLE_KEY: ''
-        run: npm test -- --run
   public-staging-smoke:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest

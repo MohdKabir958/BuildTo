@@ -230,7 +230,9 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
             const SizedBox(height: 12),
           ],
           Text(
-            bounded ? '${listings.length}+ products' : '${listings.length} products',
+            bounded
+                ? '${listings.length}+ products'
+                : '${listings.length} products',
             style: Theme.of(context).textTheme.titleMedium,
           ),
           const SizedBox(height: 8),
@@ -238,9 +240,12 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
             spacing: 12,
             runSpacing: 4,
             children: [
-              Text('${count(CatalogListingStatus.approved)}${bounded ? '+' : ''} approved'),
-              Text('${count(CatalogListingStatus.pending)}${bounded ? '+' : ''} in review'),
-              Text('${count(CatalogListingStatus.draft)}${bounded ? '+' : ''} drafts'),
+              Text(
+                  '${count(CatalogListingStatus.approved)}${bounded ? '+' : ''} approved'),
+              Text(
+                  '${count(CatalogListingStatus.pending)}${bounded ? '+' : ''} in review'),
+              Text(
+                  '${count(CatalogListingStatus.draft)}${bounded ? '+' : ''} drafts'),
             ],
           ),
           const SizedBox(height: 10),

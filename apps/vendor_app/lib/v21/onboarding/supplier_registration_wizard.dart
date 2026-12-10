@@ -280,9 +280,12 @@ class _SupplierRegistrationWizardState
                           .map((value) => DropdownMenuItem(
                               value: value,
                               child: Text(switch (value) {
-                                SupplierGstRegistration.regular => 'Regular GST',
-                                SupplierGstRegistration.composition => 'Composition scheme',
-                                SupplierGstRegistration.unregistered => 'Not registered for GST',
+                                SupplierGstRegistration.regular =>
+                                  'Regular GST',
+                                SupplierGstRegistration.composition =>
+                                  'Composition scheme',
+                                SupplierGstRegistration.unregistered =>
+                                  'Not registered for GST',
                                 SupplierGstRegistration.exempt => 'GST exempt',
                               })))
                           .toList(),
@@ -345,7 +348,8 @@ class _SupplierRegistrationWizardState
                   if (step == 3) ...[
                     _ReviewValue('Registered name', legalName.text),
                     _ReviewValue('Display name', displayName.text),
-                    _ReviewValue('Verified email', widget.email ?? 'Unavailable'),
+                    _ReviewValue(
+                        'Verified email', widget.email ?? 'Unavailable'),
                     _ReviewValue('Mobile number',
                         SupplierRegistrationDraft.normalizePhone(phone.text)),
                     _ReviewValue('GST registration', gst.apiValue),

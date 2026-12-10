@@ -168,7 +168,9 @@ class _SupplierListingDetailsState extends State<SupplierListingDetails> {
           ClipRRect(
             borderRadius: BorderRadius.circular(16),
             child: Image.network(
-              widget.repository.client.origin.resolve(listing.imageUrl!).toString(),
+              widget.repository.client.origin
+                  .resolve(listing.imageUrl!)
+                  .toString(),
               height: 200,
               width: double.infinity,
               fit: BoxFit.contain,

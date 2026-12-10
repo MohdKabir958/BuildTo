@@ -18,7 +18,7 @@ for site in web/landing/public web/super_admin/public; do
   magick "$source_icon" -resize 64x64 "$site/favicon.png"
 done
 
-for role in customer vendor driver; do
+for role in customer vendor; do
   res="apps/${role}_app/android/app/src/main/res"
   mkdir -p "$res/drawable-nodpi" "$res/mipmap-anydpi-v26"
   cp "$source_icon" "$res/drawable-nodpi/splyzo_launcher.png"

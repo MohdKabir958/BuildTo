@@ -2,7 +2,7 @@ name: Buildto V2.1 COD GST and invoice regression
 on:
   workflow_dispatch:
   pull_request:
-    types: [opened]
+    types: [opened, synchronize, reopened]
     paths:
       - 'backend/v21/**'
       - 'backend/prisma/v21/**'
@@ -54,7 +54,5 @@ jobs:
         run: npm run build:v21
       - name: Full checkout, payment, COD and invoice regression suite
         run: npm run test:v21:api
-      - name: Independently compile legacy API
-        run: |
-          npx prisma generate
-          npm run build
+      - name: Verify current backend TypeScript without emitting files
+        run: npx tsc --noEmit -p v21/tsconfig.json

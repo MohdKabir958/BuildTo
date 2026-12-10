@@ -277,20 +277,32 @@ void main() {
           writes++;
           final body = jsonDecode(req.body);
           expect(body['warehouseId'], warehouseId);
-          expect(body['lines'], [{'orderItemId': lineId, 'quantity': '12'}]);
+          expect(body['lines'], [
+            {'orderItemId': lineId, 'quantity': '12'}
+          ]);
           return ok({
             ...shipmentDto(),
-            'items': [{
-              'id': shipmentLineId, 'orderItemId': lineId,
-              'quantity': '12', 'deliveredQty': '0', 'rejectedQty': '0',
-            }],
+            'items': [
+              {
+                'id': shipmentLineId,
+                'orderItemId': lineId,
+                'quantity': '12',
+                'deliveredQty': '0',
+                'rejectedQty': '0',
+              }
+            ],
           }, status: 201);
         }
         if (req.url.path.endsWith('/warehouses')) {
-          return ok([{
-            'id': warehouseId, 'supplierId': supplier,
-            'code': 'YARD-1', 'name': 'Hyderabad yard', 'active': true,
-          }]);
+          return ok([
+            {
+              'id': warehouseId,
+              'supplierId': supplier,
+              'code': 'YARD-1',
+              'name': 'Hyderabad yard',
+              'active': true,
+            }
+          ]);
         }
         expect(req.url.path.endsWith('/shipments'), isTrue);
         return ok(<Object>[]);
@@ -299,7 +311,8 @@ void main() {
     addTearDown(client.close);
     await tester.pumpWidget(MaterialApp(
       theme: BuildToTheme.light(),
-      home: Scaffold(body: SupplierShipmentsView(
+      home: Scaffold(
+          body: SupplierShipmentsView(
         supplierId: supplier,
         order: SupplierOrder.parse(orderDto()),
         repository: SupplierShipmentsRepository(client),
@@ -312,7 +325,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byType(CheckboxListTile).first);
     await tester.pumpAndSettle();
-    final quantity = find.byKey(const ValueKey('shipment-plan-quantity-$lineId'));
+    final quantity =
+        find.byKey(const ValueKey('shipment-plan-quantity-$lineId'));
     await tester.ensureVisible(quantity);
     expect(tester.widget<TextField>(quantity).controller!.text, isEmpty);
     await tester.tap(find.text('Create delivery'));

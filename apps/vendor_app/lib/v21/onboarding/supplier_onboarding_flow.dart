@@ -244,9 +244,11 @@ class _SupplierOnboardingFlowState extends State<SupplierOnboardingFlow> {
           title: const Text('Discard registration?'),
           content: const Text('Your unsaved business details will be lost.'),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(dialog, false),
+            TextButton(
+                onPressed: () => Navigator.pop(dialog, false),
                 child: const Text('Keep editing')),
-            FilledButton(onPressed: () => Navigator.pop(dialog, true),
+            FilledButton(
+                onPressed: () => Navigator.pop(dialog, true),
                 child: const Text('Discard')),
           ],
         ),
@@ -295,7 +297,8 @@ class _SupplierOnboardingFlowState extends State<SupplierOnboardingFlow> {
         actions: [
           IconButton(
               tooltip: 'Refresh applications',
-              onPressed: loading || showWizard || submitting ? null : () => load(),
+              onPressed:
+                  loading || showWizard || submitting ? null : () => load(),
               icon: const Icon(Icons.refresh_rounded))
         ],
       ),

@@ -439,7 +439,8 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(Icons.account_balance_wallet_outlined, color: BuildToPalette.navy),
+                const Icon(Icons.account_balance_wallet_outlined,
+                    color: BuildToPalette.navy),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
@@ -448,7 +449,10 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
                       Text('Payments and invoices',
                           style: Theme.of(context).textTheme.titleMedium),
                       const SizedBox(height: 4),
-                      Text(widget.canRead ? 'A transfer marked processed may not have reached your bank yet.' : 'Cash collected at delivery needs finance approval.',
+                      Text(
+                          widget.canRead
+                              ? 'A transfer marked processed may not have reached your bank yet.'
+                              : 'Cash collected at delivery needs finance approval.',
                           style: Theme.of(context).textTheme.bodySmall),
                     ],
                   ),

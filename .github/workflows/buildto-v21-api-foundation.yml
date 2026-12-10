@@ -2,7 +2,7 @@ name: Buildto V2.1 API foundation tests
 on:
   workflow_dispatch:
   pull_request:
-    types: [opened]
+    types: [opened, synchronize, reopened]
     paths:
       - 'backend/v21/**'
       - 'backend/prisma/v21/**'
@@ -49,11 +49,9 @@ jobs:
         run: npm run build:v21
       - name: Exercise API and transactional PostgreSQL foundation tests
         run: npm run test:v21:api
-      - name: Confirm legacy backend still builds separately
-        run: |
-          npx prisma generate
-          npm run build
-      - name: Confirm no legacy runtime promotion
+      - name: Verify current backend TypeScript without emitting files
+        run: npx tsc --noEmit -p v21/tsconfig.json
+      - name: Confirm current runtime and API contract
         run: |
           test -f v21/dist/server.js
           test -f v21/openapi.json

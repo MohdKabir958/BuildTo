@@ -299,7 +299,8 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(Icons.receipt_long_outlined, color: BuildToPalette.navy),
+                const Icon(Icons.receipt_long_outlined,
+                    color: BuildToPalette.navy),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
@@ -308,7 +309,8 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
                       Text('${pending == 100 ? '100+' : pending} new orders',
                           style: Theme.of(context).textTheme.titleMedium),
                       const SizedBox(height: 4),
-                      Text('Check payment and available stock before accepting an order.',
+                      Text(
+                          'Check payment and available stock before accepting an order.',
                           style: Theme.of(context).textTheme.bodySmall),
                     ],
                   ),
@@ -385,21 +387,24 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
                             style: TextStyle(
                                 color: Theme.of(context).colorScheme.error)),
                       if (widget.canFulfill && order.pending)
-                        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                          FilledButton.icon(
-                              onPressed: deciding || order.canAccept == false
-                                  ? null
-                                  : () => unawaited(accept(order)),
-                              icon: const Icon(Icons.check_circle_outline),
-                              label: const Text('Accept order')),
-                          const SizedBox(height: 8),
-                          OutlinedButton(
-                              onPressed:
-                                  deciding || order.canRejectUnpaid == false
-                                      ? null
-                                      : () => unawaited(reject(order)),
-                              child: const Text('Reject unpaid order')),
-                        ]),
+                        Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              FilledButton.icon(
+                                  onPressed:
+                                      deciding || order.canAccept == false
+                                          ? null
+                                          : () => unawaited(accept(order)),
+                                  icon: const Icon(Icons.check_circle_outline),
+                                  label: const Text('Accept order')),
+                              const SizedBox(height: 8),
+                              OutlinedButton(
+                                  onPressed:
+                                      deciding || order.canRejectUnpaid == false
+                                          ? null
+                                          : () => unawaited(reject(order)),
+                                  child: const Text('Reject unpaid order')),
+                            ]),
                       if (!widget.canFulfill)
                         const Text(
                             'You can view orders, but cannot make changes.',

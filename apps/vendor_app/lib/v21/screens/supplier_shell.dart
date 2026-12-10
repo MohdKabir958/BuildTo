@@ -127,79 +127,94 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
                   narrow ? 4 : 8,
                   8,
                 ),
-                child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const BuildToBrandMark(compact: true),
-                    if (widget.verifiedSupplier != null) ...[
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              widget.displayName ?? 'Supplier workspace',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.titleMedium,
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 180),
+                              child: Image.asset(
+                                'assets/images/splyzo_appbar_logo.webp',
+                                key: const Key('splyzo-supplier-appbar-logo'),
+                                height: 42,
+                                fit: BoxFit.contain,
+                                alignment: Alignment.centerLeft,
+                                filterQuality: FilterQuality.high,
+                                semanticLabel: 'Splyzo',
+                              ),
                             ),
-                            Text(
-                              'Supplier account',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
-                          ],
+                          ),
                         ),
-                      ),
-                    ] else
-                      const Spacer(),
-                    const SizedBox(width: 8),
-                    BuildToStatusChip(
-                      label: widget.verifiedSupplier == null
-                          ? 'Staging'
-                          : 'Verified',
-                      status: widget.verifiedSupplier == null
-                          ? BuildToStatus.pending
-                          : BuildToStatus.success,
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: BuildToStatusChip(
+                            label: widget.verifiedSupplier == null
+                                ? 'Staging'
+                                : 'Verified',
+                            status: widget.verifiedSupplier == null
+                                ? BuildToStatus.pending
+                                : BuildToStatus.success,
+                          ),
+                        ),
+                        if (widget.verifiedSupplier != null)
+                          PopupMenuButton<String>(
+                            tooltip: 'Supplier account actions',
+                            onSelected: (value) {
+                              if (value == 'refresh') widget.onRefresh?.call();
+                              if (value == 'switch') {
+                                widget.onSwitchSupplier?.call();
+                              }
+                              if (value == 'signout') widget.onSignOut?.call();
+                              if (value == 'applications') {
+                                widget.onOpenApplications?.call();
+                              }
+                            },
+                            itemBuilder: (context) => [
+                              if (widget.onRefresh != null)
+                                const PopupMenuItem(
+                                  value: 'refresh',
+                                  child: Text('Refresh permissions'),
+                                ),
+                              if (widget.canSwitchSupplier &&
+                                  widget.onSwitchSupplier != null)
+                                const PopupMenuItem(
+                                  value: 'switch',
+                                  child: Text('Switch supplier'),
+                                ),
+                              if (widget.onOpenApplications != null)
+                                const PopupMenuItem(
+                                  value: 'applications',
+                                  child: Text('Supplier applications'),
+                                ),
+                              if (widget.onSignOut != null)
+                                const PopupMenuItem(
+                                  value: 'signout',
+                                  child: Text('Sign out'),
+                                ),
+                            ],
+                            icon: const Icon(Icons.more_vert_rounded),
+                          ),
+                      ],
                     ),
-                    if (widget.verifiedSupplier != null)
-                      PopupMenuButton<String>(
-                        tooltip: 'Supplier account actions',
-                        onSelected: (value) {
-                          if (value == 'refresh') widget.onRefresh?.call();
-                          if (value == 'switch') {
-                            widget.onSwitchSupplier?.call();
-                          }
-                          if (value == 'signout') widget.onSignOut?.call();
-                          if (value == 'applications') {
-                            widget.onOpenApplications?.call();
-                          }
-                        },
-                        itemBuilder: (context) => [
-                          if (widget.onRefresh != null)
-                            const PopupMenuItem(
-                              value: 'refresh',
-                              child: Text('Refresh permissions'),
-                            ),
-                          if (widget.canSwitchSupplier &&
-                              widget.onSwitchSupplier != null)
-                            const PopupMenuItem(
-                              value: 'switch',
-                              child: Text('Switch supplier'),
-                            ),
-                          if (widget.onOpenApplications != null)
-                            const PopupMenuItem(
-                              value: 'applications',
-                              child: Text('Supplier applications'),
-                            ),
-                          if (widget.onSignOut != null)
-                            const PopupMenuItem(
-                              value: 'signout',
-                              child: Text('Sign out'),
-                            ),
-                        ],
-                        icon: const Icon(Icons.more_vert_rounded),
+                    if (widget.verifiedSupplier != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        widget.displayName ?? 'Supplier workspace',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleMedium,
                       ),
+                      Text(
+                        'Supplier • ${widget.verifiedSupplier!.role.name.toUpperCase()}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -232,7 +247,8 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
                     if (widget.verifiedSupplier != null &&
                         widget.ordersRepository != null)
                       SupplierOrdersView(
-                        key: ValueKey('orders-${widget.verifiedSupplier!.supplierId}'),
+                        key: ValueKey(
+                            'orders-${widget.verifiedSupplier!.supplierId}'),
                         supplierId: widget.verifiedSupplier!.supplierId,
                         repository: widget.ordersRepository!,
                         canFulfill: const {
@@ -255,7 +271,8 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
                     if (widget.verifiedSupplier != null &&
                         widget.catalogRepository != null)
                       SupplierCatalogView(
-                        key: ValueKey('catalog-${widget.verifiedSupplier!.supplierId}'),
+                        key: ValueKey(
+                            'catalog-${widget.verifiedSupplier!.supplierId}'),
                         supplierId: widget.verifiedSupplier!.supplierId,
                         repository: widget.catalogRepository!,
                         canWrite: const {
@@ -277,7 +294,8 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
                         widget.inventoryRepository != null &&
                         widget.catalogRepository != null)
                       SupplierInventoryView(
-                        key: ValueKey('stock-${widget.verifiedSupplier!.supplierId}'),
+                        key: ValueKey(
+                            'stock-${widget.verifiedSupplier!.supplierId}'),
                         supplierId: widget.verifiedSupplier!.supplierId,
                         repository: widget.inventoryRepository!,
                         catalog: widget.catalogRepository!,
@@ -304,7 +322,8 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
                         widget.financeRepository != null &&
                         widget.shipmentsRepository != null)
                       SupplierBusinessView(
-                        key: ValueKey('more-${widget.verifiedSupplier!.supplierId}'),
+                        key: ValueKey(
+                            'more-${widget.verifiedSupplier!.supplierId}'),
                         supplierId: widget.verifiedSupplier!.supplierId,
                         role: widget.verifiedSupplier!.role,
                         delivery: widget.deliveryRepository!,

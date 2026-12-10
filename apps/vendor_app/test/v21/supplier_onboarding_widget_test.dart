@@ -71,8 +71,9 @@ void main() {
       (tester) async {
     final clerk = ClerkFixture();
     var submitted = false, posted = 0;
+    final authorizationHeaders = <String?>[];
     final backend = MockClient((request) async {
-      expect(request.headers['Authorization'], 'Bearer staging-test-token');
+      authorizationHeaders.add(request.headers['Authorization']);
       final path = request.url.path;
       if (path == '/api/v2/me') {
         return http.Response(
@@ -138,8 +139,16 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpAndSettle();
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
     await tester.pumpAndSettle();
     expect(find.text('Materials Hub Pvt Ltd'), findsOneWidget);
     expect(find.text('Materials Hub'), findsOneWidget);
@@ -175,6 +184,8 @@ void main() {
     await tester.tap(find.text('Submit application'));
     await tester.pumpAndSettle();
     expect(posted, 1);
+    expect(authorizationHeaders, isNotEmpty);
+    expect(authorizationHeaders, everyElement('Bearer staging-test-token'));
     expect(find.text('Application progress'), findsOneWidget);
     expect(find.text('Pending review'), findsOneWidget);
     expect(find.text('Document checklist'), findsOneWidget);

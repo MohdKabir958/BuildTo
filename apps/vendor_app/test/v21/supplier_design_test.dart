@@ -27,6 +27,12 @@ void main() {
       (tester) async {
     await pumpPhone(tester, const Size(393, 852));
     expect(find.bySemanticsLabel('Splyzo'), findsOneWidget);
+    final logo = find.byKey(const Key('splyzo-supplier-appbar-logo'));
+    expect(logo, findsOneWidget);
+    expect(
+      (tester.widget<Image>(logo).image as AssetImage).assetName,
+      'assets/images/splyzo_appbar_logo.webp',
+    );
     expect(find.text('Construction materials, managed with confidence.'),
         findsOneWidget);
     expect(find.text('Your supplier workspace'), findsOneWidget);
@@ -60,6 +66,9 @@ void main() {
       const Size(412, 915)
     ]) {
       await pumpPhone(tester, size);
+      final logo = find.byKey(const Key('splyzo-supplier-appbar-logo'));
+      expect(logo, findsOneWidget);
+      expect(tester.getRect(logo).right, lessThanOrEqualTo(size.width));
       expect(tester.takeException(), isNull, reason: 'overflow at $size');
       await tester.tap(find.text('More').last);
       await tester.pumpAndSettle();

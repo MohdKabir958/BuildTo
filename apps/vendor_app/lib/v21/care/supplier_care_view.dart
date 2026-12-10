@@ -224,7 +224,8 @@ class _SupplierCareViewState extends State<SupplierCareView> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(Icons.assignment_return_outlined, color: BuildToPalette.navy),
+                const Icon(Icons.assignment_return_outlined,
+                    color: BuildToPalette.navy),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
@@ -233,7 +234,8 @@ class _SupplierCareViewState extends State<SupplierCareView> {
                       Text('Returns and refunds',
                           style: Theme.of(context).textTheme.titleMedium),
                       const SizedBox(height: 4),
-                      Text('Splyzo approves returns. Receiving goods does not automatically refund customers or add stock.',
+                      Text(
+                          'Splyzo approves returns. Receiving goods does not automatically refund customers or add stock.',
                           style: Theme.of(context).textTheme.bodySmall),
                     ],
                   ),

@@ -133,7 +133,7 @@ class _SupplierStockActionPageState extends State<SupplierStockActionPage> {
   }
 
   SupplierStockBalance? _balance(
-      CatalogListing? product, SupplierWarehouse? warehouse) =>
+          CatalogListing? product, SupplierWarehouse? warehouse) =>
       widget.balances
           .where((row) =>
               row.listingId == product?.id && row.warehouseId == warehouse?.id)
@@ -167,10 +167,11 @@ class _SupplierStockActionPageState extends State<SupplierStockActionPage> {
 
   String? _validateQuantity(String? value) {
     try {
-      final quantity = exactStockQuantity((value ?? '').trim(),
-          allowZero: false);
+      final quantity =
+          exactStockQuantity((value ?? '').trim(), allowZero: false);
       final available = _balance(_product, _from)?.availableQty;
-      if ((widget.transfer || _direction.decrease) && available != null &&
+      if ((widget.transfer || _direction.decrease) &&
+          available != null &&
           catalogScaled(quantity, whole: 15, scale: 3) >
               catalogScaled(available, whole: 15, scale: 3, positive: false)) {
         return 'Only $available is available here.';
@@ -215,9 +216,11 @@ class _SupplierStockActionPageState extends State<SupplierStockActionPage> {
   Future<void> _review() async {
     if (_locked || _dialogOpen) return;
     final valid = _form.currentState?.validate() ?? false;
-    if (_product == null || _from == null ||
+    if (_product == null ||
+        _from == null ||
         (widget.transfer && (_to == null || _from!.id == _to!.id))) {
-      setState(() => _notice = 'Choose a product and the correct warehouse(s).');
+      setState(
+          () => _notice = 'Choose a product and the correct warehouse(s).');
       return;
     }
     if (!valid) {
@@ -248,7 +251,8 @@ class _SupplierStockActionPageState extends State<SupplierStockActionPage> {
               Text(_productLabel(candidate.listing)),
               const SizedBox(height: 8),
               Text(widget.transfer ? 'Move stock' : candidate.direction.label),
-              Text('Quantity: ${candidate.quantity} ${candidate.listing.unitCode.toLowerCase()}'),
+              Text(
+                  'Quantity: ${candidate.quantity} ${candidate.listing.unitCode.toLowerCase()}'),
               Text('From: ${candidate.from.name}'),
               if (candidate.to != null) Text('To: ${candidate.to!.name}'),
               const SizedBox(height: 8),
@@ -355,15 +359,17 @@ class _SupplierStockActionPageState extends State<SupplierStockActionPage> {
                                           .resolve(_product!.imageUrl!)
                                           .toString(),
                                       fit: BoxFit.contain,
-                                      errorBuilder: (_, __, ___) =>
-                                          const Icon(Icons.inventory_2_outlined),
+                                      errorBuilder: (_, __, ___) => const Icon(
+                                          Icons.inventory_2_outlined),
                                     ),
                                   ),
                             title: Text(_product == null
                                 ? 'Choose product'
                                 : _productLabel(_product!)),
                             trailing: const Icon(Icons.chevron_right),
-                            onTap: _locked ? null : () => unawaited(_chooseProduct()),
+                            onTap: _locked
+                                ? null
+                                : () => unawaited(_chooseProduct()),
                           ),
                         ),
                         const SizedBox(height: 12),
@@ -383,12 +389,15 @@ class _SupplierStockActionPageState extends State<SupplierStockActionPage> {
                                     overflow: TextOverflow.ellipsis),
                               ),
                           ],
-                          onChanged: _locked ? null : (id) => setState(() {
-                            _from = widget.warehouses
-                                .where((w) => w.id == id).firstOrNull;
-                            if (_to?.id == id) _to = null;
-                            _notice = null;
-                          }),
+                          onChanged: _locked
+                              ? null
+                              : (id) => setState(() {
+                                    _from = widget.warehouses
+                                        .where((w) => w.id == id)
+                                        .firstOrNull;
+                                    if (_to?.id == id) _to = null;
+                                    _notice = null;
+                                  }),
                         ),
                         if (widget.transfer) ...[
                           const SizedBox(height: 12),
@@ -396,8 +405,8 @@ class _SupplierStockActionPageState extends State<SupplierStockActionPage> {
                             key: ValueKey('stock-destination-${_from?.id}'),
                             initialValue: _to?.id,
                             isExpanded: true,
-                            decoration:
-                                const InputDecoration(labelText: 'To warehouse'),
+                            decoration: const InputDecoration(
+                                labelText: 'To warehouse'),
                             items: [
                               for (final warehouse in widget.warehouses)
                                 if (warehouse.id != _from?.id)
@@ -407,11 +416,14 @@ class _SupplierStockActionPageState extends State<SupplierStockActionPage> {
                                         overflow: TextOverflow.ellipsis),
                                   ),
                             ],
-                            onChanged: _locked ? null : (id) => setState(() {
-                              _to = widget.warehouses
-                                  .where((w) => w.id == id).firstOrNull;
-                              _notice = null;
-                            }),
+                            onChanged: _locked
+                                ? null
+                                : (id) => setState(() {
+                                      _to = widget.warehouses
+                                          .where((w) => w.id == id)
+                                          .firstOrNull;
+                                      _notice = null;
+                                    }),
                           ),
                         ],
                         if (_product != null && _from != null) ...[
@@ -436,10 +448,12 @@ class _SupplierStockActionPageState extends State<SupplierStockActionPage> {
                                     child: Text(direction.label,
                                         overflow: TextOverflow.ellipsis)),
                             ],
-                            onChanged: _locked ? null : (value) => setState(() {
-                              _direction = value ?? _StockDirection.add;
-                              _notice = null;
-                            }),
+                            onChanged: _locked
+                                ? null
+                                : (value) => setState(() {
+                                      _direction = value ?? _StockDirection.add;
+                                      _notice = null;
+                                    }),
                           ),
                           const SizedBox(height: 12),
                         ],
@@ -469,10 +483,9 @@ class _SupplierStockActionPageState extends State<SupplierStockActionPage> {
                             hintText: 'e.g. New delivery from wholesaler',
                             alignLabelWithHint: true,
                           ),
-                          validator: (value) =>
-                              (value ?? '').trim().isEmpty
-                                  ? 'Enter a reason.'
-                                  : null,
+                          validator: (value) => (value ?? '').trim().isEmpty
+                              ? 'Enter a reason.'
+                              : null,
                           onChanged: (_) => setState(() => _notice = null),
                         ),
                         if (_notice != null)

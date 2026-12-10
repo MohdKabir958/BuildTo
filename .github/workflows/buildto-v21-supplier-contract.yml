@@ -1,7 +1,7 @@
 name: BuildTo V2.1 supplier S00 contract
 on:
   pull_request:
-    types: [opened]
+    types: [opened, synchronize, reopened]
     paths:
       - 'apps/vendor_app/tool/**'
       - 'apps/vendor_app/docs/v21/**'

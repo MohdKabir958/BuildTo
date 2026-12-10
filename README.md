@@ -1,12 +1,11 @@
 # Splyzo — Construction Materials Platform
 
-Splyzo connects customers, approved construction-material suppliers and delivery partners for sourcing and delivering building materials to project sites.
+Splyzo connects customers, approved construction-material suppliers for sourcing and delivering building materials to project sites.
 
 ## Apps and services
 
 - `apps/customer_app/` — customer ordering and site delivery tracking
 - `apps/vendor_app/` — supplier registration, catalogue, inventory and order fulfilment
-- `apps/driver_app/` — delivery partner app
 - `web/super_admin/` — Splyzo operations and administration portal
 - `web/landing/` — public product website
 - `backend/v21/` — active V2.1 API and schema
@@ -25,7 +24,9 @@ Existing Android application IDs, native Clerk bridge package names, database id
 - Staging API: `https://buildto-v21-staging.onrender.com` (existing infrastructure hostname; migrate separately before changing deployed endpoints)
 - Status: staging only; not production-ready.
 
-The older code under `backend/src/` and `backend/prisma/schema.prisma` remains in controlled retirement while clients are migrated. Do not run legacy Prisma migrations against the V2.1 database.
+The repository uses only the V2.1 application backend and database schema. Historical legacy sources remain in Git history. Do not run legacy Prisma migrations against the V2.1 database.
+
+Historical reports under Docs describe earlier development phases and are not active deployment instructions.
 
 ## Local checks
 

@@ -1,7 +1,7 @@
 name: BuildTo Supplier S01 design foundation
 on:
   pull_request:
-    types: [opened]
+    types: [opened, synchronize, reopened]
     paths:
       - 'apps/vendor_app/lib/v21/**'
       - 'apps/vendor_app/test/v21/**'
@@ -36,6 +36,6 @@ jobs:
       - name: Run responsive widget and API contract tests
         working-directory: apps/vendor_app
         run: flutter test --no-pub --concurrency=2 test/v21
-      - name: Build opt-in S01 preview bundle
+      - name: Build authenticated Supplier bundle
         working-directory: apps/vendor_app
-        run: flutter build bundle --debug --no-pub --dart-define=BUILDTO_SUPPLIER_V21_PREVIEW=true
+        run: flutter build bundle --debug --no-pub --dart-define=BUILDTO_SUPPLIER_V21=true
