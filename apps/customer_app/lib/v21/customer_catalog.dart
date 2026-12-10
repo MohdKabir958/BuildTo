@@ -409,7 +409,8 @@ class CategoryThumbnail extends StatelessWidget {
     }
     if (value.contains('cement')) return 'cement.webp';
     if (value.contains('steel') || value.contains('rebar')) return 'steel.webp';
-    if (value.contains('brick') || value.contains('block')) return 'bricks.webp';
+    if (value.contains('brick') || value.contains('block'))
+      return 'bricks.webp';
     if (value.contains('sand') || value.contains('aggregate')) {
       return 'sand.webp';
     }
@@ -419,8 +420,10 @@ class CategoryThumbnail extends StatelessWidget {
     if (value.contains('electrical') || value.contains('wiring')) {
       return 'electrical.webp';
     }
-    if (value.contains('paint') || value.contains('finish')) return 'paint.webp';
-    if (value.contains('tool') || value.contains('hardware')) return 'tools.webp';
+    if (value.contains('paint') || value.contains('finish'))
+      return 'paint.webp';
+    if (value.contains('tool') || value.contains('hardware'))
+      return 'tools.webp';
     return 'all.webp';
   }
 
@@ -429,10 +432,17 @@ class CategoryThumbnail extends StatelessWidget {
     final uri = CustomerScope.of(context).api.imageUri(
           category['imageUrl']?.toString(),
         );
+    final asset = assetFor(category);
     final fallback = Image.asset(
-      'assets/images/categories/${assetFor(category)}',
+      'assets/images/categories/$asset',
+      key: ValueKey('category-photo-$asset'),
       fit: BoxFit.contain,
       excludeFromSemantics: true,
+      errorBuilder: (_, __, ___) => Image.asset(
+        'assets/images/categories/all.webp',
+        fit: BoxFit.contain,
+        excludeFromSemantics: true,
+      ),
     );
     return SizedBox(
       width: size,
@@ -447,6 +457,8 @@ class CategoryThumbnail extends StatelessWidget {
                   uri.toString(),
                   fit: BoxFit.contain,
                   excludeFromSemantics: true,
+                  frameBuilder: (context, child, frame, synchronous) =>
+                      synchronous || frame != null ? child : fallback,
                   errorBuilder: (_, __, ___) => fallback,
                 ),
         ),
@@ -542,9 +554,8 @@ class CategoryDirectory extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ids = categories.map((c) => field(c, 'id')).toSet();
-    final roots = categories
-        .where((c) => !ids.contains(c['parentId']))
-        .toList();
+    final roots =
+        categories.where((c) => !ids.contains(c['parentId'])).toList();
     final groups = <(String, List<Data>)>[];
     final flat = <Data>[];
     List<Data> descendants(Data root, Set<String> seen) {
@@ -587,9 +598,8 @@ class CategoryDirectory extends StatelessWidget {
           LayoutBuilder(
             builder: (context, constraints) {
               final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
-              final columns = (constraints.maxWidth / (74 * scale))
-                  .floor()
-                  .clamp(1, 4);
+              final columns =
+                  (constraints.maxWidth / (74 * scale)).floor().clamp(1, 4);
               const gap = 8.0;
               final width =
                   (constraints.maxWidth - (columns - 1) * gap) / columns;
@@ -604,8 +614,7 @@ class CategoryDirectory extends StatelessWidget {
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(12),
                         child: InkWell(
-                          key: ValueKey(
-                              'category-directory-${category['id']}'),
+                          key: ValueKey('category-directory-${category['id']}'),
                           onTap: () => onSelect(field(category, 'id')),
                           borderRadius: BorderRadius.circular(12),
                           child: Column(
@@ -657,7 +666,7 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
   String? category;
   String search = '';
   bool showNearby = false, openedNearby = false;
-  bool allMaterialsSelected = false;
+  bool allMaterialsSelected = true;
   final query = TextEditingController();
 
   @override
@@ -779,8 +788,8 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
               }
 
               final root = active == null ? null : rootOf(active);
-              final grouped = root != null &&
-                  ordered.any((c) => c['parentId'] == root);
+              final grouped =
+                  root != null && ordered.any((c) => c['parentId'] == root);
               final rail = grouped
                   ? ordered.where((c) => rootOf(field(c, 'id')) == root)
                   : ordered;
@@ -807,7 +816,7 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                         ),
                         child: Column(
                           children: [
-                            CategoryThumbnail(data, size: 54),
+                            CategoryThumbnail(data, size: 64),
                             const SizedBox(height: 5),
                             Text(
                               name,
@@ -846,41 +855,40 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                           child: const Text('‹ Categories'),
                         ),
                         categoryTile(null, const <String, dynamic>{}),
-                        for (final c in rail)
-                          categoryTile(field(c, 'id'), c),
+                        for (final c in rail) categoryTile(field(c, 'id'), c),
                       ],
                     ),
                   ),
                   const VerticalDivider(width: 1),
-                    Expanded(
-                      child: RemotePage<Data>(
-                        key: ValueKey('${scope.epoch}|$active|$search'),
-                        load: () => api.products(
-                          category: active,
-                          search: search,
-                        ),
-                        builder: (page, reload) => ListView(
-                          key: const Key('customer-category-products'),
-                          padding: const EdgeInsets.all(8),
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          children: [
-                            ProductGrid(
-                              products: rows(page),
-                              empty: 'No materials match this search.',
-                              compact: true,
-                            ),
-                            if (page['nextCursor'] != null)
-                              OutlinedButton(
-                                onPressed: () => push(
-                                  context,
-                                  CatalogPage(category: active, search: search),
-                                ),
-                                child: const Text('See more materials'),
+                  Expanded(
+                    child: RemotePage<Data>(
+                      key: ValueKey('${scope.epoch}|$active|$search'),
+                      load: () => api.products(
+                        category: active,
+                        search: search,
+                      ),
+                      builder: (page, reload) => ListView(
+                        key: const Key('customer-category-products'),
+                        padding: const EdgeInsets.all(8),
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        children: [
+                          ProductGrid(
+                            products: rows(page),
+                            empty: 'No materials match this search.',
+                            compact: true,
+                          ),
+                          if (page['nextCursor'] != null)
+                            OutlinedButton(
+                              onPressed: () => push(
+                                context,
+                                CatalogPage(category: active, search: search),
                               ),
-                          ],
-                        ),
+                              child: const Text('See more materials'),
+                            ),
+                        ],
                       ),
                     ),
+                  ),
                 ],
               );
             },
@@ -1208,9 +1216,8 @@ class CategoryGrid extends StatelessWidget {
       final active = entry.value.isEmpty
           ? selected == null
           : entry.value.any((category) => category['id'] == selected);
-      final photo = entry.value.isEmpty
-          ? const <String, dynamic>{}
-          : entry.value.first;
+      final photo =
+          entry.value.isEmpty ? const <String, dynamic>{} : entry.value.first;
       return SizedBox(
         width: width,
         child: Semantics(
@@ -1328,7 +1335,7 @@ class ProductGrid extends StatelessWidget {
                       for (var column = 0;
                           column < columns && index + column < products.length;
                           column++) ...[
-                        if (column > 0) const SizedBox(width: gap),
+                        if (column > 0) SizedBox(width: gap),
                         SizedBox(
                           width: width,
                           child: ProductCard(
@@ -1762,7 +1769,8 @@ class _ProductGalleryState extends State<ProductGallery> {
           !TickerMode.of(context) ||
           MediaQuery.disableAnimationsOf(context) ||
           (WidgetsBinding.instance.lifecycleState != null &&
-              WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed)) {
+              WidgetsBinding.instance.lifecycleState !=
+                  AppLifecycleState.resumed)) {
         return;
       }
       final count = rows(widget.product['images'])
@@ -2106,46 +2114,47 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
           if (spec.isEmpty)
             const Text('No specifications have been published yet.')
           else
-          Panel(
-            child: Column(
-              children: [
-                for (final entry in spec.entries)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            field(
-                              definitions[entry.key] ?? {},
-                              'label',
-                              label(entry.key),
+            Panel(
+              child: Column(
+                children: [
+                  for (final entry in spec.entries)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              field(
+                                definitions[entry.key] ?? {},
+                                'label',
+                                label(entry.key),
+                              ),
+                              style: const TextStyle(color: muted),
                             ),
-                            style: const TextStyle(color: muted),
                           ),
-                        ),
-                        Expanded(
-                          child: Text(
-                            entry.value is bool
-                                ? (entry.value == true ? 'Yes' : 'No')
-                                : '${entry.value} ${field(definitions[entry.key] ?? {}, 'unitLabel')}'
-                                    .trim(),
-                            textAlign: TextAlign.right,
+                          Expanded(
+                            child: Text(
+                              entry.value is bool
+                                  ? (entry.value == true ? 'Yes' : 'No')
+                                  : '${entry.value} ${field(definitions[entry.key] ?? {}, 'unitLabel')}'
+                                      .trim(),
+                              textAlign: TextAlign.right,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
-          ),
         ],
         if (informationTab == 2) ...[
           const Section('Return & exchange policy'),
           Panel(
             child: chosen.isEmpty
-                ? const Text('Choose a supplier offer to view its return terms.')
+                ? const Text(
+                    'Choose a supplier offer to view its return terms.')
                 : OfferReturnTerms(
                     field(chosen.single, 'id'),
                     key: ValueKey(selectedOffer),
@@ -2723,7 +2732,7 @@ class _SimilarMaterialsState extends State<SimilarMaterials> {
                   'Prices and delivery are checked for your address when you choose an offer.'),
               if (products.isNotEmpty)
                 SizedBox(
-                  height: 145 + MediaQuery.textScalerOf(context).scale(106),
+                  height: 165 + MediaQuery.textScalerOf(context).scale(130),
                   child: ListView.separated(
                     scrollDirection: Axis.horizontal,
                     itemCount: products.length,
