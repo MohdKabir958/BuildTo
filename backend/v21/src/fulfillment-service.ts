@@ -704,8 +704,8 @@ export async function legacyDispositionMessage(db:PrismaClient,c:{
  if(matching.length!==1||!matching[0].actorId)return null;
  const {actorId,createdAt}=matching[0];
  const audit=await db.auditEvent.findMany({where:{entityType:'Shipment',entityId:ship.id,
-  action:'REJECTED_SHIPMENT_DISPOSITION',actorRole:'ADMIN_SUPPORT',actorUserId:actorId,createdAt},
-  select:{afterState:true}});
+  action:'REJECTED_SHIPMENT_DISPOSITION',actorRole:'ADMIN_SUPPORT',actorUserId:actorId},
+  select:{afterState:true,createdAt:true}});
  if(audit.length!==1)return null;
  const a=audit[0].afterState as Record<string,any>|null;
  if(!a||a.caseId!==c.id||a.disposition!==d.disposition||a.replacementShipmentId!==d.replacementShipmentId||
@@ -713,8 +713,10 @@ export async function legacyDispositionMessage(db:PrismaClient,c:{
  const body=(d.disposition==='REPLACE'?'Replacement planned with newly allocated stock: '+d.replacementShipmentId:
   'Reviewed outcome: rejected quantities remain undelivered. Any financial adjustment requires separate authorized review.')+
   ' Custody: '+d.custody+'. Decision: '+d.note;
- const messages=await db.supportMessage.findMany({where:{caseId:c.id,authorId:actorId,createdAt,
-  internal:false,body},select:{id:true},take:2});
+ // Shipment event and audit timestamps can differ; use both exact immutable
+ // timestamps only after the full decision and unique audit are corroborated.
+ const messages=await db.supportMessage.findMany({where:{caseId:c.id,authorId:actorId,
+  createdAt:{in:[createdAt,audit[0].createdAt]},internal:false,body},select:{id:true},take:2});
  if(messages.length!==1)return null;
  return {id:messages[0].id,body:publicDispositionMessage(d.disposition)};
 }

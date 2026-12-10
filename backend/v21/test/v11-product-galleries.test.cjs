@@ -20,7 +20,7 @@ async function rollback(work){
  await assert.rejects(db.$transaction(async tx=>{await work(tx);throw sentinel;},{timeout:20000}),e=>e===sentinel);
 }
 async function rejectsSQL(work,code='23514'){
- await assert.rejects(db.$transaction(work,{timeout:20000}),e=>e?.code==='P2010'&&e.meta?.code===code);
+ await assert.rejects(db.$transaction(work,{timeout:20000}),e=>e?.code==='P2010'&&(Array.isArray(code)?code.includes(e.meta?.code):e.meta?.code===code));
 }
 test('gallery stores three byte-backed photos in explicit order; first is cover',()=>rollback(async tx=>{
  const {p,images}=await fixture(tx);
@@ -75,7 +75,7 @@ test('referenced bytes cannot be deleted through gallery, category cover or lega
    if(mode==='category')await tx.category.update({where:{id:c.id},data:{imageId:i.id}});
    if(mode==='legacy')await tx.product.update({where:{id:p.id},data:{imageUrl:'/api/v2/catalog/images/'+i.id}});
    await tx.$executeRaw`DELETE FROM "CatalogImage" WHERE id=${i.id}::uuid`;
-  },mode==='legacy'?'23514':'23503');
+  },mode==='legacy'?'23514':['23503','23001']); // PG18 reports RESTRICT violations as 23001.
  }
 });
 test('detaching shared photo preserves other product and category references; unreferenced blob can be removed',()=>rollback(async tx=>{
