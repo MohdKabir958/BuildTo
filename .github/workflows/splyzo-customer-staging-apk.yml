@@ -1,7 +1,7 @@
 name: Splyzo Customer Staging Android APK
 on:
   pull_request:
-    types: [opened]
+    types: [opened, synchronize, reopened]
     branches: [main]
     paths:
       - '.github/workflows/splyzo-customer-staging-apk.yml'

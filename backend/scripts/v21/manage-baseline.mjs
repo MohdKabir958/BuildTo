@@ -7,7 +7,6 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 const require=createRequire(import.meta.url);
-const { PrismaClient }=require('@prisma/client');
 const {migrationName,verifyExistingSchema}=require('./schema-contract.cjs');
 
 const root=fileURLToPath(new URL('../../',import.meta.url));
@@ -40,14 +39,18 @@ function runPrisma(args,u) {
   });
   if(r.status!==0||r.error)throw new Error('V21_PRISMA_COMMAND_FAILED: see safe Prisma CLI status.');
 }
-const db=new PrismaClient({
-  datasources:{db:{url:(process.env.MIGRATION_DATABASE_URL||process.env.DATABASE_URL)}}
-});
-
+let db;
 try{
   if(!['verify','resolve-existing','deploy-empty','status'].includes(operation))
     throw new Error('USAGE: node scripts/v21/manage-baseline.mjs verify|resolve-existing|deploy-empty|status');
   const u=url();
+  if(operation==='deploy-empty'||operation==='resolve-existing')
+    approvedTarget(u,process.env.BUILDTO_V21_BASELINE_CONFIRM);
+  // A clean install has no default Prisma schema or generated default client.
+  // Generate and load only the canonical V2.1 client before database access.
+  runPrisma(['generate'],u);
+  const {PrismaClient}=require('../../generated/buildto-v21');
+  db=new PrismaClient({datasources:{db:{url:u.toString()}}});
   if(operation==='verify') {
     const result=await verifyExistingSchema(db);
     console.log('PASS: V2.1 PostgreSQL catalog verified.',JSON.stringify(result));
@@ -81,4 +84,4 @@ try{
   console.error(msg.startsWith('V21_')||msg.startsWith('UNAPPROVED_')||msg.startsWith('DATABASE_URL_')||msg.startsWith('USAGE:')
     ?msg:'V21_BASELINE_FAILED: stopped without reporting internal database credentials or SQL.');
   process.exitCode=1;
-}finally{await db.$disconnect().catch(()=>{});}
+}finally{if(db)await db.$disconnect().catch(()=>{});}

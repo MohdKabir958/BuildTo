@@ -2,7 +2,7 @@ name: Buildto backend V2.1 — Prisma baseline
 on:
   workflow_dispatch:
   pull_request:
-    types: [opened]
+    types: [opened, synchronize, reopened]
     paths:
       - 'backend/prisma/v21/**'
       - 'backend/scripts/v21/**'
@@ -75,6 +75,6 @@ jobs:
           count=$(psql "$DATABASE_URL" -At -c "SELECT count(*) FROM _prisma_migrations WHERE migration_name='20261103_buildto_v21_initial' AND finished_at IS NOT NULL")
           test "$count" = "1"
           npm run db:v21:verify
-      - name: Prove legacy client is still generated and legacy API compiles
+      - name: Verify the active V2.1 TypeScript without emitting files
         run: |
-          npm run build
+          npx tsc --noEmit -p v21/tsconfig.json

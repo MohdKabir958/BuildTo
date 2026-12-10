@@ -1,7 +1,7 @@
 name: Splyzo V2.1 admin staging release gate
 on:
   pull_request:
-    types: [opened]
+    types: [opened, synchronize, reopened]
     paths:
       - 'web/super_admin/**'
       - '.github/workflows/buildto-v21-admin-staging.yml'
