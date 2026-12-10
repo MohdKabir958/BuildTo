@@ -32,8 +32,6 @@ For a disposable local database, `docker compose up -d postgres` from repository
 - `POST /api/v2/webhooks/clerk` — signed Clerk identity synchronization
 - `v21/openapi.json` — API contract
 
-## Old backend is not the V2.1 runtime
+## Single active runtime
 
-`backend/src/`, default `backend/prisma/schema.prisma`, old `backend/prisma/migrations/`, legacy scripts and test harness are inherited Grozo/Kraveo code. Do not execute their old migration or startup commands on V2.1. Existing admin/mobile clients still rely on legacy API contracts. See [cleanup plan](docs/LEGACY-CLEANUP-PLAN.md) for dependencies and ordered retirement.
-
-The staging database baseline and two additive migrations have been applied and verified. Production launch still requires real client/provider UAT, financial policy signoff, dependency audit and approval. See `docs/PR16-RELEASE-SECURITY-READINESS.md` for remaining gates.
+Legacy Kraveo/Grozo source, default Prisma schema, and older deployment paths are retired from the active tree. Use the V2.1 schema, all immutable V2.1 migrations, and the release preflight. Historical code remains in Git history. Never delete or reset a hosted database as part of source cleanup. This source change does not deploy or migrate the test backend.

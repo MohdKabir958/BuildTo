@@ -135,49 +135,53 @@ void main() {
         if (requests.length == 1) {
           return http.Response('{"error":{"code":"UNAVAILABLE"}}', 503);
         }
-        return http.Response(jsonEncode({
-          'data': {
-            'id': '123e4567-e89b-12d3-a456-426614174010',
-            'productId': '123e4567-e89b-12d3-a456-426614174020',
-            'supplierId': supplierId,
-            'sku': 'CEMENT-50',
-            'productName': 'Cement 50 kg',
-            'unitCode': 'BAG',
-            'packSize': '1',
-            'minOrderQty': '1',
-            'stepQty': '1',
-            'maxOrderQty': null,
-            'unitPrice': '350',
-            'mrpPaise': null,
-            'taxRateBps': 1800,
-            'taxInclusive': true,
-            'status': 'PENDING',
-            'active': false,
-            'version': 1,
-            'priceTiers': [],
-          }
-        }), 201);
+        return http.Response(
+            jsonEncode({
+              'data': {
+                'id': '123e4567-e89b-12d3-a456-426614174010',
+                'productId': '123e4567-e89b-12d3-a456-426614174020',
+                'supplierId': supplierId,
+                'sku': 'CEMENT-50',
+                'productName': 'Cement 50 kg',
+                'unitCode': 'BAG',
+                'packSize': '1',
+                'minOrderQty': '1',
+                'stepQty': '1',
+                'maxOrderQty': null,
+                'unitPrice': '350',
+                'mrpPaise': null,
+                'taxRateBps': 1800,
+                'taxInclusive': true,
+                'status': 'PENDING',
+                'active': false,
+                'version': 1,
+                'priceTiers': [],
+              }
+            }),
+            201);
       }),
     );
     addTearDown(api.close);
     await tester.pumpWidget(MaterialApp(
-      home: Builder(builder: (context) => Scaffold(
-        body: TextButton(
-          onPressed: () => Navigator.of(context).push<CatalogListing>(
-            MaterialPageRoute(builder: (_) => Scaffold(
-              body: SupplierListingEditor(
-                supplierId: supplierId,
-                repository: SupplierCatalogRepository(api),
-                masters: const CatalogMasters(
-                  [CatalogCategory(cementCategoryId, 'Cement')],
-                  [CatalogUnit('BAG', 'Bag')],
+      home: Builder(
+          builder: (context) => Scaffold(
+                body: TextButton(
+                  onPressed: () => Navigator.of(context).push<CatalogListing>(
+                    MaterialPageRoute(
+                        builder: (_) => Scaffold(
+                              body: SupplierListingEditor(
+                                supplierId: supplierId,
+                                repository: SupplierCatalogRepository(api),
+                                masters: const CatalogMasters(
+                                  [CatalogCategory(cementCategoryId, 'Cement')],
+                                  [CatalogUnit('BAG', 'Bag')],
+                                ),
+                              ),
+                            )),
+                  ),
+                  child: const Text('Open product form'),
                 ),
-              ),
-            )),
-          ),
-          child: const Text('Open product form'),
-        ),
-      )),
+              )),
     ));
     await tester.tap(find.text('Open product form'));
     await tester.pumpAndSettle();

@@ -140,16 +140,17 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
     }
     final selected = <String>{};
     final quantity = {
-      for (final line in widget.order.items)
-        line.id: TextEditingController(),
+      for (final line in widget.order.items) line.id: TextEditingController(),
     };
     final carrier = TextEditingController();
     final tracking = TextEditingController();
-    String? chosenWarehouse = available.length == 1 ? available.single.id : null;
+    String? chosenWarehouse =
+        available.length == 1 ? available.single.id : null;
     String intent = supplierInventoryIntent();
     bool busy = false;
     bool uncertain = false;
     String? notice;
+    Future<dynamic>? routeCompleted;
     try {
       final saved = await showModalBottomSheet<bool>(
         context: context,
@@ -158,180 +159,205 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
         showDragHandle: true,
         isDismissible: false,
         enableDrag: false,
-        builder: (sheet) => StatefulBuilder(
-          builder: (sheet, change) => PopScope(
-            canPop: !busy,
-            child: FractionallySizedBox(
-            heightFactor: .92,
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(
-                  20, 8, 20, MediaQuery.viewInsetsOf(sheet).bottom + 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Plan a delivery',
-                      style: Theme.of(sheet).textTheme.headlineSmall),
-                  const SizedBox(height: 8),
-                  Expanded(
-                    child: ListView(
-                      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                      children: [
-                  const Text(
-                      'Choose a warehouse and enter how much of each product you will send.'),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    initialValue: chosenWarehouse,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                        labelText: 'Send from warehouse'),
-                    items: available
-                        .map((w) => DropdownMenuItem(
-                              value: w.id,
-                              child: Text(w.name),
-                            ))
-                        .toList(),
-                    onChanged: busy || uncertain
-                        ? null
-                        : (value) => change(
-                            () => chosenWarehouse = value ?? chosenWarehouse),
-                  ),
-                  const SizedBox(height: 10),
-                    for (final line in widget.order.items)
-                      BuildToCard(
-                          child: Column(children: [
-                        CheckboxListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: Text(line.name),
-                          subtitle:
-                              Text('Ordered ${line.quantity} ${line.unitCode}'),
-                          value: selected.contains(line.id),
-                          onChanged: busy || uncertain
-                              ? null
-                              : (value) => change(() {
-                                    if (value == true) {
-                                      selected.add(line.id);
-                                    } else {
-                                      selected.remove(line.id);
-                                    }
-                                  }),
-                        ),
-                        if (selected.contains(line.id))
-                          TextField(
-                            key: ValueKey('shipment-plan-quantity-${line.id}'),
-                            controller: quantity[line.id],
-                            enabled: !busy && !uncertain,
-                            keyboardType: const TextInputType.numberWithOptions(
-                                decimal: true),
-                            decoration: InputDecoration(
-                              labelText: 'Quantity to ship (${line.unitCode})',
-                              helperText:
-                                  'Enter only the amount you plan to send',
+        builder: (sheet) {
+          routeCompleted = ModalRoute.of(sheet)?.completed;
+          return StatefulBuilder(
+            builder: (sheet, change) => PopScope(
+              canPop: !busy,
+              child: FractionallySizedBox(
+                heightFactor: .92,
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                      20, 8, 20, MediaQuery.viewInsetsOf(sheet).bottom + 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Plan a delivery',
+                          style: Theme.of(sheet).textTheme.headlineSmall),
+                      const SizedBox(height: 8),
+                      Expanded(
+                        child: ListView(
+                          keyboardDismissBehavior:
+                              ScrollViewKeyboardDismissBehavior.onDrag,
+                          children: [
+                            const Text(
+                                'Choose a warehouse and enter how much of each product you will send.'),
+                            const SizedBox(height: 12),
+                            DropdownButtonFormField<String>(
+                              initialValue: chosenWarehouse,
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                  labelText: 'Send from warehouse'),
+                              items: available
+                                  .map((w) => DropdownMenuItem(
+                                        value: w.id,
+                                        child: Text(w.name),
+                                      ))
+                                  .toList(),
+                              onChanged: busy || uncertain
+                                  ? null
+                                  : (value) => change(() => chosenWarehouse =
+                                      value ?? chosenWarehouse),
                             ),
-                          ),
-                      ])),
-                    const SizedBox(height: 9),
-                    TextField(
-                        controller: carrier,
-                        enabled: !busy && !uncertain,
-                        maxLength: 160,
-                        decoration: const InputDecoration(
-                            labelText: 'Carrier name (optional)')),
-                    const SizedBox(height: 9),
-                    TextField(
-                        controller: tracking,
-                        enabled: !busy && !uncertain,
-                        maxLength: 100,
-                        decoration: const InputDecoration(
-                            labelText: 'Tracking reference (optional)')),
-                      ],
-                    ),
-                  ),
-                  if (notice != null)
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxHeight: 76),
-                      child: SingleChildScrollView(
-                        child: Text(notice!,
-                            style: const TextStyle(color: BuildToPalette.danger)),
+                            const SizedBox(height: 10),
+                            for (final line in widget.order.items)
+                              BuildToCard(
+                                  child: Column(children: [
+                                CheckboxListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  title: Text(line.name ?? 'Material'),
+                                  subtitle: Text(
+                                      'Ordered ${line.quantity} ${line.unitCode}'),
+                                  value: selected.contains(line.id),
+                                  onChanged: busy || uncertain
+                                      ? null
+                                      : (value) => change(() {
+                                            if (value == true) {
+                                              selected.add(line.id);
+                                            } else {
+                                              selected.remove(line.id);
+                                            }
+                                          }),
+                                ),
+                                if (selected.contains(line.id))
+                                  TextField(
+                                    key: ValueKey(
+                                        'shipment-plan-quantity-${line.id}'),
+                                    controller: quantity[line.id],
+                                    enabled: !busy && !uncertain,
+                                    keyboardType:
+                                        const TextInputType.numberWithOptions(
+                                            decimal: true),
+                                    decoration: InputDecoration(
+                                      labelText:
+                                          'Quantity to ship (${line.unitCode})',
+                                      helperText:
+                                          'Enter only the amount you plan to send',
+                                    ),
+                                  ),
+                              ])),
+                            const SizedBox(height: 9),
+                            TextField(
+                                controller: carrier,
+                                enabled: !busy && !uncertain,
+                                maxLength: 160,
+                                decoration: const InputDecoration(
+                                    labelText: 'Carrier name (optional)')),
+                            const SizedBox(height: 9),
+                            TextField(
+                                controller: tracking,
+                                enabled: !busy && !uncertain,
+                                maxLength: 100,
+                                decoration: const InputDecoration(
+                                    labelText:
+                                        'Tracking reference (optional)')),
+                          ],
+                        ),
                       ),
-                    ),
-                  const SizedBox(height: 10),
-                  if (!uncertain)
-                    TextButton(
-                      onPressed: busy ? null : () => Navigator.pop(sheet, false),
-                      child: const Text('Cancel'),
-                    ),
-                  BuildToPrimaryButton(
-                    label: uncertain ? 'Close and check deliveries' : 'Create delivery',
-                    busy: busy,
-                    onPressed: busy
-                        ? null
-                        : uncertain
-                            ? () => Navigator.pop(sheet, false)
-                            : selected.isEmpty || chosenWarehouse == null
-                                ? null
-                                : () async {
-                            // Validate before sending. Never silently use the full order quantity.
-                            try {
-                              for (final line in widget.order.items.where(
-                                  (line) => selected.contains(line.id))) {
-                                final amount = catalogScaled(
-                                    quantity[line.id]!.text.trim(),
-                                    whole: 15, scale: 3);
-                                if (amount > catalogScaled(line.quantity,
-                                    whole: 15, scale: 3)) {
-                                  throw const FormatException('Quantity exceeds the order.');
-                                }
-                              }
-                            } on FormatException {
-                              change(() => notice =
-                                  'Enter a valid quantity greater than zero for every selected product, no more than ordered.');
-                              return;
-                            }
-                            change(() {
-                              busy = true;
-                              notice = null;
-                            });
-                            try {
-                              await widget.repository.plan(
-                                supplierId: widget.supplierId,
-                                order: widget.order,
-                                warehouseId: chosenWarehouse!,
-                                lines: [
-                                  for (final id in selected)
-                                    SupplierShipmentPlanLine(
-                                        id, quantity[id]!.text.trim()),
-                                ],
-                                carrierName: carrier.text,
-                                trackingReference: tracking.text,
-                                intent: intent,
-                              );
-                              if (sheet.mounted) Navigator.pop(sheet, true);
-                            } catch (e) {
-                              if (sheet.mounted) {
-                                change(() {
-                                  busy = false;
-                                  // Only a definitive validation response permits editing
-                                  // this new intent. Any ambiguous result requires reconciliation.
-                                  // A FormatException may come from parsing a
-                                  // successful response, not just local validation.
-                                  uncertain = !(e is SupplierV21Exception &&
-                                      e.problem == SupplierV21Problem.validation);
-                                  if (!uncertain) intent = supplierInventoryIntent();
-                                  notice = uncertain
-                                      ? 'We could not confirm this delivery. Close and check the delivery list before trying again.'
-                                      : 'Check the quantity and available stock, then try again.';
-                                });
-                              }
-                            }
-                          },
+                      if (notice != null)
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxHeight: 76),
+                          child: SingleChildScrollView(
+                            child: Text(notice!,
+                                style: const TextStyle(
+                                    color: BuildToPalette.danger)),
+                          ),
+                        ),
+                      const SizedBox(height: 10),
+                      if (!uncertain)
+                        TextButton(
+                          onPressed:
+                              busy ? null : () => Navigator.pop(sheet, false),
+                          child: const Text('Cancel'),
+                        ),
+                      BuildToPrimaryButton(
+                        label: uncertain
+                            ? 'Close and check deliveries'
+                            : 'Create delivery',
+                        busy: busy,
+                        onPressed: busy
+                            ? null
+                            : uncertain
+                                ? () => Navigator.pop(sheet, false)
+                                : selected.isEmpty || chosenWarehouse == null
+                                    ? null
+                                    : () async {
+                                        // Validate before sending. Never silently use the full order quantity.
+                                        try {
+                                          for (final line in widget.order.items
+                                              .where((line) =>
+                                                  selected.contains(line.id))) {
+                                            final amount = catalogScaled(
+                                                quantity[line.id]!.text.trim(),
+                                                whole: 15,
+                                                scale: 3);
+                                            if (amount >
+                                                catalogScaled(line.quantity,
+                                                    whole: 15, scale: 3)) {
+                                              throw const FormatException(
+                                                  'Quantity exceeds the order.');
+                                            }
+                                          }
+                                        } on FormatException {
+                                          change(() => notice =
+                                              'Enter a valid quantity greater than zero for every selected product, no more than ordered.');
+                                          return;
+                                        }
+                                        change(() {
+                                          busy = true;
+                                          notice = null;
+                                        });
+                                        try {
+                                          await widget.repository.plan(
+                                            supplierId: widget.supplierId,
+                                            order: widget.order,
+                                            warehouseId: chosenWarehouse!,
+                                            lines: [
+                                              for (final id in selected)
+                                                SupplierShipmentPlanLine(id,
+                                                    quantity[id]!.text.trim()),
+                                            ],
+                                            carrierName: carrier.text,
+                                            trackingReference: tracking.text,
+                                            intent: intent,
+                                          );
+                                          if (sheet.mounted) {
+                                            Navigator.pop(sheet, true);
+                                          }
+                                        } catch (e) {
+                                          if (sheet.mounted) {
+                                            change(() {
+                                              busy = false;
+                                              // Only a definitive validation response permits editing
+                                              // this new intent. Any ambiguous result requires reconciliation.
+                                              // A FormatException may come from parsing a
+                                              // successful response, not just local validation.
+                                              uncertain =
+                                                  !(e is SupplierV21Exception &&
+                                                      e.problem ==
+                                                          SupplierV21Problem
+                                                              .validation);
+                                              if (!uncertain) {
+                                                intent =
+                                                    supplierInventoryIntent();
+                                              }
+                                              notice = uncertain
+                                                  ? 'We could not confirm this delivery. Close and check the delivery list before trying again.'
+                                                  : 'Check the quantity and available stock, then try again.';
+                                            });
+                                          }
+                                        }
+                                      },
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
-            ),
-          ),
-        ),
+          );
+        },
       );
+      await routeCompleted;
       if (mounted && (saved == true || uncertain)) await refresh();
     } finally {
       for (final controller in [...quantity.values, carrier, tracking]) {
@@ -389,133 +415,142 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
     bool busy = false;
     bool uncertain = false;
     String? notice;
+    Future<dynamic>? routeCompleted;
     try {
       final saved = await showDialog<bool>(
         context: context,
         barrierDismissible: false,
-        builder: (dialog) => StatefulBuilder(
-          builder: (dialog, change) => PopScope(
-            canPop: !busy,
-            child: AlertDialog(
-            title: const Text('Customer delivery OTP'),
-            content: SingleChildScrollView(
-                child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                    'Ask the customer to issue a fresh OTP from their own order. Never generate it here. OTP expires after five minutes.'),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: code,
-                  enabled: !busy && !uncertain,
-                  keyboardType: TextInputType.number,
-                  maxLength: 6,
-                  obscureText: true,
-                  decoration: const InputDecoration(
-                      labelText: 'Customer-issued 6-digit code'),
-                ),
-                TextField(
-                    controller: recipient,
-                    enabled: !busy && !uncertain,
-                    maxLength: 160,
-                    decoration: const InputDecoration(
-                        labelText: 'Received by (optional)')),
-                const SizedBox(height: 12),
-                const Text(
-                    'Enter the quantity actually accepted for each material. If all quantities are zero, this records a failed handover and opens a support review, not a delivery.'),
-                for (final item in shipment.items) ...[
-                  TextField(
-                      controller: accepted[item.orderItemId],
+        builder: (dialog) {
+          routeCompleted = ModalRoute.of(dialog)?.completed;
+          return StatefulBuilder(
+            builder: (dialog, change) => PopScope(
+              canPop: !busy,
+              child: AlertDialog(
+                title: const Text('Customer delivery OTP'),
+                content: SingleChildScrollView(
+                    child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                        'Ask the customer to issue a fresh OTP from their own order. Never generate it here. OTP expires after five minutes.'),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: code,
                       enabled: !busy && !uncertain,
-                      keyboardType:
-                          const TextInputType.numberWithOptions(decimal: true),
-                      decoration: InputDecoration(
-                          labelText:
-                              'Accepted: ${widget.order.items.firstWhere((line) => line.id == item.orderItemId).name} (shipped ${item.quantity})')),
-                  DropdownButtonFormField<String>(
-                    initialValue: rejectionReasons[item.orderItemId],
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                        labelText: 'Reason if any quantity rejected'),
-                    items: const [
-                      DropdownMenuItem(
-                          value: 'DAMAGED', child: Text('Damaged')),
-                      DropdownMenuItem(
-                          value: 'WRONG_MATERIAL',
-                          child: Text('Wrong material')),
-                      DropdownMenuItem(
-                          value: 'SHORT_DELIVERY',
-                          child: Text('Short delivery')),
-                      DropdownMenuItem(
-                          value: 'CUSTOMER_REFUSED',
-                          child: Text('Customer refused')),
-                      DropdownMenuItem(value: 'OTHER', child: Text('Other')),
+                      keyboardType: TextInputType.number,
+                      maxLength: 6,
+                      obscureText: true,
+                      decoration: const InputDecoration(
+                          labelText: 'Customer-issued 6-digit code'),
+                    ),
+                    TextField(
+                        controller: recipient,
+                        enabled: !busy && !uncertain,
+                        maxLength: 160,
+                        decoration: const InputDecoration(
+                            labelText: 'Received by (optional)')),
+                    const SizedBox(height: 12),
+                    const Text(
+                        'Enter the quantity actually accepted for each material. If all quantities are zero, this records a failed handover and opens a support review, not a delivery.'),
+                    for (final item in shipment.items) ...[
+                      TextField(
+                          controller: accepted[item.orderItemId],
+                          enabled: !busy && !uncertain,
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
+                          decoration: InputDecoration(
+                              labelText:
+                                  'Accepted: ${widget.order.items.firstWhere((line) => line.id == item.orderItemId).name} (shipped ${item.quantity})')),
+                      DropdownButtonFormField<String>(
+                        initialValue: rejectionReasons[item.orderItemId],
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                            labelText: 'Reason if any quantity rejected'),
+                        items: const [
+                          DropdownMenuItem(
+                              value: 'DAMAGED', child: Text('Damaged')),
+                          DropdownMenuItem(
+                              value: 'WRONG_MATERIAL',
+                              child: Text('Wrong material')),
+                          DropdownMenuItem(
+                              value: 'SHORT_DELIVERY',
+                              child: Text('Short delivery')),
+                          DropdownMenuItem(
+                              value: 'CUSTOMER_REFUSED',
+                              child: Text('Customer refused')),
+                          DropdownMenuItem(
+                              value: 'OTHER', child: Text('Other')),
+                        ],
+                        onChanged: busy || uncertain
+                            ? null
+                            : (value) {
+                                if (value != null) {
+                                  change(() =>
+                                      rejectionReasons[item.orderItemId] =
+                                          value);
+                                }
+                              },
+                      ),
                     ],
-                    onChanged: busy || uncertain
+                    if (notice != null)
+                      Text(notice!,
+                          style: const TextStyle(color: BuildToPalette.danger)),
+                  ],
+                )),
+                actions: [
+                  TextButton(
+                      onPressed:
+                          busy ? null : () => Navigator.pop(dialog, false),
+                      child: Text(uncertain ? 'Close and check' : 'Cancel')),
+                  FilledButton(
+                    onPressed: busy || uncertain
                         ? null
-                        : (value) {
-                            if (value != null) {
-                              change(() =>
-                                  rejectionReasons[item.orderItemId] = value);
+                        : () async {
+                            change(() {
+                              busy = true;
+                              notice = null;
+                            });
+                            try {
+                              await widget.repository.verifyCustomerOtp(
+                                supplierId: widget.supplierId,
+                                shipment: shipment,
+                                otp: code.text.trim(),
+                                receivedBy: recipient.text,
+                                acceptedQuantities: accepted.map(
+                                    (id, controller) =>
+                                        MapEntry(id, controller.text.trim())),
+                                rejectionReasons: rejectionReasons,
+                              );
+                              if (dialog.mounted) Navigator.pop(dialog, true);
+                            } catch (e) {
+                              if (dialog.mounted) {
+                                change(() {
+                                  busy = false;
+                                  uncertain = e is SupplierV21Exception &&
+                                      const {
+                                        SupplierV21Problem.network,
+                                        SupplierV21Problem.server,
+                                        SupplierV21Problem.invalidResponse,
+                                      }.contains(e.problem);
+                                  notice = uncertain
+                                      ? 'Outcome uncertain. Close and refresh before any retry.'
+                                      : e is FormatException
+                                          ? e.message.toString()
+                                          : 'Verification failed, expired or locked. Use a valid customer-issued code. Never guess.';
+                                });
+                              }
                             }
                           },
+                    child: const Text('Confirm delivery'),
                   ),
                 ],
-                if (notice != null)
-                  Text(notice!,
-                      style: const TextStyle(color: BuildToPalette.danger)),
-              ],
-            )),
-            actions: [
-              TextButton(
-                  onPressed: busy ? null : () => Navigator.pop(dialog, false),
-                  child: Text(uncertain ? 'Close and check' : 'Cancel')),
-              FilledButton(
-                onPressed: busy || uncertain
-                    ? null
-                    : () async {
-                        change(() {
-                          busy = true;
-                          notice = null;
-                        });
-                        try {
-                          await widget.repository.verifyCustomerOtp(
-                            supplierId: widget.supplierId,
-                            shipment: shipment,
-                            otp: code.text.trim(),
-                            receivedBy: recipient.text,
-                            acceptedQuantities: accepted.map((id, controller) =>
-                                MapEntry(id, controller.text.trim())),
-                            rejectionReasons: rejectionReasons,
-                          );
-                          if (dialog.mounted) Navigator.pop(dialog, true);
-                        } catch (e) {
-                          if (dialog.mounted) {
-                            change(() {
-                              busy = false;
-                              uncertain = e is SupplierV21Exception &&
-                                  const {
-                                    SupplierV21Problem.network,
-                                    SupplierV21Problem.server,
-                                    SupplierV21Problem.invalidResponse,
-                                  }.contains(e.problem);
-                              notice = uncertain
-                                  ? 'Outcome uncertain. Close and refresh before any retry.'
-                                  : e is FormatException
-                                      ? e.message.toString()
-                                      : 'Verification failed, expired or locked. Use a valid customer-issued code. Never guess.';
-                            });
-                          }
-                        }
-                      },
-                child: const Text('Confirm delivery'),
               ),
-            ],
             ),
-          ),
-        ),
+          );
+        },
       );
+      await routeCompleted;
       if (mounted && (saved == true || uncertain)) await refresh();
     } finally {
       code.dispose();
@@ -534,44 +569,49 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
     }
     final reasonController = TextEditingController();
     String? reason;
+    Future<dynamic>? routeCompleted;
     try {
       reason = await showDialog<String>(
         context: context,
-        builder: (dialog) => AlertDialog(
-          title: const Text('Cancel shipment?'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Cancelling releases the allocated warehouse stock back to inventory. '
-                'Only shipments before dispatch can be cancelled.',
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: reasonController,
-                minLines: 2,
-                maxLines: 4,
-                maxLength: 200,
-                decoration: const InputDecoration(
-                  labelText: 'Cancellation reason (min 8 characters)',
+        builder: (dialog) {
+          routeCompleted = ModalRoute.of(dialog)?.completed;
+          return AlertDialog(
+            title: const Text('Cancel shipment?'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Cancelling releases the allocated warehouse stock back to inventory. '
+                  'Only shipments before dispatch can be cancelled.',
                 ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: reasonController,
+                  minLines: 2,
+                  maxLines: 4,
+                  maxLength: 200,
+                  decoration: const InputDecoration(
+                    labelText: 'Cancellation reason (min 8 characters)',
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialog),
+                child: const Text('Back'),
+              ),
+              FilledButton(
+                onPressed: () =>
+                    Navigator.pop(dialog, reasonController.text.trim()),
+                child: const Text('Confirm cancel'),
               ),
             ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialog),
-              child: const Text('Back'),
-            ),
-            FilledButton(
-              onPressed: () =>
-                  Navigator.pop(dialog, reasonController.text.trim()),
-              child: const Text('Confirm cancel'),
-            ),
-          ],
-        ),
+          );
+        },
       );
+      await routeCompleted;
     } finally {
       reasonController.dispose();
     }
@@ -657,7 +697,8 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
           BuildToCard(
             padding: const EdgeInsets.all(12),
             child: Row(children: [
-              const Icon(Icons.local_shipping_outlined, color: BuildToPalette.navy),
+              const Icon(Icons.local_shipping_outlined,
+                  color: BuildToPalette.navy),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(

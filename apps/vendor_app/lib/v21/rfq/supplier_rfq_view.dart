@@ -175,16 +175,19 @@ class _SupplierRfqViewState extends State<SupplierRfqView> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(Icons.request_quote_outlined, color: BuildToPalette.navy),
+                const Icon(Icons.request_quote_outlined,
+                    color: BuildToPalette.navy),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('${invitations.length == 100 ? '100+' : invitations.length} price requests',
+                      Text(
+                          '${invitations.length == 100 ? '100+' : invitations.length} price requests',
                           style: Theme.of(context).textTheme.titleMedium),
                       const SizedBox(height: 4),
-                      Text('Send a price for every requested product. A quote is not a paid order.',
+                      Text(
+                          'Send a price for every requested product. A quote is not a paid order.',
                           style: Theme.of(context).textTheme.bodySmall),
                     ],
                   ),
@@ -201,8 +204,7 @@ class _SupplierRfqViewState extends State<SupplierRfqView> {
           if (invitations.isEmpty)
             const BuildToStatePanel(
               title: 'No open invitations',
-              message:
-                  'Customer requests for prices will appear here.',
+              message: 'Customer requests for prices will appear here.',
               icon: Icons.request_quote_outlined,
             ),
           ...invitations.map((request) => BuildToCard(

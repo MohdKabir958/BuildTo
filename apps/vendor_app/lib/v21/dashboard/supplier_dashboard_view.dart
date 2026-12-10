@@ -157,17 +157,29 @@ class _SupplierDashboardViewState extends State<SupplierDashboardView> {
 
     final data = snapshot!;
     final metrics = <_OverviewMetric>[
-      _OverviewMetric('New orders', data.awaitingAcceptance,
-          Icons.pending_actions_outlined, BuildToPalette.orange,
+      _OverviewMetric(
+          'New orders',
+          data.awaitingAcceptance,
+          Icons.pending_actions_outlined,
+          BuildToPalette.orange,
           DashboardDestination.orders),
-      _OverviewMetric('Active orders', data.inFulfillment,
-          Icons.local_shipping_outlined, BuildToPalette.blue,
+      _OverviewMetric(
+          'Active orders',
+          data.inFulfillment,
+          Icons.local_shipping_outlined,
+          BuildToPalette.blue,
           DashboardDestination.orders),
-      _OverviewMetric('Products', data.publishedListings,
-          Icons.inventory_2_outlined, BuildToPalette.success,
+      _OverviewMetric(
+          'Products',
+          data.publishedListings,
+          Icons.inventory_2_outlined,
+          BuildToPalette.success,
           DashboardDestination.catalog),
-      _OverviewMetric('Warehouses', data.activeWarehouses,
-          Icons.warehouse_outlined, BuildToPalette.navy,
+      _OverviewMetric(
+          'Warehouses',
+          data.activeWarehouses,
+          Icons.warehouse_outlined,
+          BuildToPalette.navy,
           DashboardDestination.stock),
     ];
     return RefreshIndicator(
@@ -238,8 +250,7 @@ class _SupplierDashboardViewState extends State<SupplierDashboardView> {
           if (data.recentOrders.isEmpty)
             const BuildToStatePanel(
               title: 'No orders yet',
-              message:
-                  'New customer orders will appear here.',
+              message: 'New customer orders will appear here.',
               icon: Icons.receipt_long_outlined,
             )
           else

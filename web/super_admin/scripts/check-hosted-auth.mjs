@@ -3,9 +3,9 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 export function assertHostedAuthConfig(env, config) {
-  const mode = env.VITE_AUTH_MODE || 'legacy';
-  if (mode === 'legacy') return;
-  if (!['clerk-test', 'clerk'].includes(mode)) throw new Error('Invalid VITE_AUTH_MODE.');
+  const mode = env.VITE_AUTH_MODE;
+  if (!mode && !env.VITE_CLERK_PUBLISHABLE_KEY && !env.VITE_API_BASE_URL) return; // unconfigured local build; runtime fails closed
+  if (mode !== 'clerk-test') throw new Error('Splyzo staging requires VITE_AUTH_MODE=clerk-test.');
   const key = env.VITE_CLERK_PUBLISHABLE_KEY || '';
   if (!key.startsWith(mode === 'clerk-test' ? 'pk_test_' : 'pk_live_')) throw new Error('Clerk publishable key does not match VITE_AUTH_MODE.');
   const host = Buffer.from(key.replace(/^pk_(test|live)_/, ''), 'base64').toString('ascii');

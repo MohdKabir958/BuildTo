@@ -116,7 +116,7 @@ void main() {
     var checks = 0;
     final controller = makeController(clerk, onMe: () async {
       checks++;
-      return pending == null ? null : await pending!.future;
+      return pending == null ? null : await pending.future;
     });
     addTearDown(() {
       controller.dispose();
@@ -129,7 +129,9 @@ void main() {
     await tester.tap(find.text('Stock'));
     await tester.pumpAndSettle();
     final shell = tester.state(find.byType(BuildToSupplierShell));
-    expect(tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex, 3);
+    expect(
+        tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+        3);
     final context = tester.element(find.byType(BuildToSupplierShell));
     unawaited(showModalBottomSheet<void>(
       context: context,
@@ -148,21 +150,37 @@ void main() {
     expect(tester.state(find.byType(BuildToSupplierShell)), same(shell));
 
     pending = Completer<http.Response?>();
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
     await tester.pump();
     expect(controller.resumeBlocked, isTrue);
     expect(find.text('Checking account access…'), findsOneWidget);
-    pending!.complete(null);
+    pending.complete(null);
     await tester.pumpAndSettle();
     expect(controller.resumeBlocked, isFalse);
     expect(find.text('Cement 50 kg'), findsOneWidget);
 
     pending = Completer<http.Response?>();
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
     await tester.pump();
-    pending!.complete(http.Response(
+    pending.complete(http.Response(
       '{"error":{"code":"UNAVAILABLE"}}',
       503,
     ));
@@ -175,19 +193,31 @@ void main() {
     expect(controller.resumeBlocked, isFalse);
     expect(find.text('Cement 50 kg'), findsOneWidget);
     expect(tester.state(find.byType(BuildToSupplierShell)), same(shell));
-    expect(tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex, 3);
+    expect(
+        tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+        3);
 
     pending = Completer<http.Response?>();
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
     await tester.pump();
-    pending!.complete(http.Response(
+    pending.complete(http.Response(
       '{"data":{"id":"db-account","displayName":"Splyzo Verified","suppliers":[]}}',
       200,
     ));
     await tester.pumpAndSettle();
     expect(input, findsNothing);
-    expect(find.text('Your account is in review'), findsOneWidget);
+    expect(find.text('Your account is ready'), findsOneWidget);
+    expect(find.byType(BuildToSupplierShell), findsNothing);
+    expect(controller.activeSupplier, isNull);
     expect(tester.takeException(), isNull);
   });
 
@@ -206,7 +236,8 @@ void main() {
     await tester.tap(find.text('Catalog'));
     await tester.pumpAndSettle();
     final shell = tester.state(find.byType(BuildToSupplierShell));
-    expect(tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+    expect(
+        tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
         2);
     clerk.state.value = const ClerkIdentity(ready: false, signedIn: false);
     await tester.pumpAndSettle();
@@ -217,7 +248,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(controller.resumeBlocked, isFalse);
     expect(tester.state(find.byType(BuildToSupplierShell)), same(shell));
-    expect(tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+    expect(
+        tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
         2);
     clerk.state.value = const ClerkIdentity(ready: true, signedIn: false);
     await tester.pumpAndSettle();

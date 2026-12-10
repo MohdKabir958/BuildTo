@@ -98,8 +98,7 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
             problem: SupplierV21Problem.notFound,
           ) =>
             'Supplier permissions changed. Recheck your membership.',
-          _ =>
-            'Could not load stock. Try again.',
+          _ => 'Could not load stock. Try again.',
         };
       });
     }
@@ -127,7 +126,8 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text('After adding a warehouse, turn it on before adding stock.'),
+                  const Text(
+                      'After adding a warehouse, turn it on before adding stock.'),
                   const SizedBox(height: 12),
                   TextField(
                     controller: code,
@@ -395,13 +395,15 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(Icons.warehouse_outlined, color: BuildToPalette.navy),
+                const Icon(Icons.warehouse_outlined,
+                    color: BuildToPalette.navy),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('${warehouses.length == 100 ? '100+' : warehouses.length} warehouses',
+                      Text(
+                          '${warehouses.length == 100 ? '100+' : warehouses.length} warehouses',
                           style: Theme.of(context).textTheme.titleMedium),
                       const SizedBox(height: 4),
                       Text('Stock held for customer orders cannot be moved.',
@@ -511,7 +513,8 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
           const SizedBox(height: 20),
           const BuildToSectionHeading(
             title: 'Available stock',
-            subtitle: 'See total stock, stock held for orders and available stock.',
+            subtitle:
+                'See total stock, stock held for orders and available stock.',
           ),
           const SizedBox(height: 10),
           if (balances.isEmpty)
@@ -553,7 +556,6 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
                       ),
                     ],
                   ),
-
                 ],
               ),
             ),

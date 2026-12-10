@@ -494,16 +494,19 @@ class _SupplierDeliveryViewState extends State<SupplierDeliveryView> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(Icons.local_shipping_outlined, color: BuildToPalette.navy),
+                const Icon(Icons.local_shipping_outlined,
+                    color: BuildToPalette.navy),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('${activeCount == 100 ? '100+' : activeCount} active areas',
+                      Text(
+                          '${activeCount == 100 ? '100+' : activeCount} active areas',
                           style: Theme.of(context).textTheme.titleMedium),
                       const SizedBox(height: 4),
-                      Text('Customers see the final delivery charge at checkout.',
+                      Text(
+                          'Customers see the final delivery charge at checkout.',
                           style: Theme.of(context).textTheme.bodySmall),
                     ],
                   ),
@@ -605,7 +608,8 @@ class _SupplierDeliveryViewState extends State<SupplierDeliveryView> {
                                 padding: const EdgeInsets.all(16),
                                 child: Column(
                                   mainAxisSize: MainAxisSize.min,
-                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
                                   children: [
                                     BuildToSectionHeading(title: item.areaName),
                                     const SizedBox(height: 12),
@@ -618,7 +622,8 @@ class _SupplierDeliveryViewState extends State<SupplierDeliveryView> {
                                       },
                                     ),
                                     ListTile(
-                                      leading: const Icon(Icons.delivery_dining),
+                                      leading:
+                                          const Icon(Icons.delivery_dining),
                                       title: const Text('Flat delivery fee'),
                                       enabled: item.active,
                                       onTap: item.active
@@ -629,8 +634,10 @@ class _SupplierDeliveryViewState extends State<SupplierDeliveryView> {
                                           : null,
                                     ),
                                     ListTile(
-                                      leading: const Icon(Icons.local_shipping_outlined),
-                                      title: const Text('Truck delivery charges'),
+                                      leading: const Icon(
+                                          Icons.local_shipping_outlined),
+                                      title:
+                                          const Text('Truck delivery charges'),
                                       enabled: item.active,
                                       onTap: item.active
                                           ? () {

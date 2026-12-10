@@ -175,42 +175,42 @@ class _SupplierBusinessViewState extends State<SupplierBusinessView> {
           ),
           Expanded(
             child: current == 0
-              ? SupplierDeliveryView(
-                  key: ValueKey('delivery-${widget.supplierId}'),
-                  supplierId: widget.supplierId,
-                  repository: widget.delivery,
-                  canWrite: canManageDelivery,
-                  onRecheckAccess: widget.onRecheckAccess,
-                )
-              : current == 1
-                  ? SupplierRfqView(
-                      key: ValueKey('rfq-${widget.supplierId}'),
-                      supplierId: widget.supplierId,
-                      repository: widget.rfqs,
-                      canQuote: canQuote,
-                      onRecheckAccess: widget.onRecheckAccess,
-                    )
-                  : current == 2
-                      ? SupplierCareView(
-                          key: ValueKey('care-${widget.supplierId}'),
-                          supplierId: widget.supplierId,
-                          repository: widget.care,
-                          ordersRepository: widget.orders,
-                          canReceive: canManageDelivery,
-                          onRecheckAccess: widget.onRecheckAccess,
-                        )
-                      : SupplierFinanceView(
-                          key: ValueKey('finance-${widget.supplierId}'),
-                          supplierId: widget.supplierId,
-                          finance: widget.finance,
-                          orders: widget.orders,
-                          shipments: widget.shipments,
-                          care: widget.care,
-                          canRead: canReadFinance,
-                          canIssue: canReadFinance,
-                          canRecordCod: canManageDelivery,
-                          onRecheckAccess: widget.onRecheckAccess,
-                        ),
+                ? SupplierDeliveryView(
+                    key: ValueKey('delivery-${widget.supplierId}'),
+                    supplierId: widget.supplierId,
+                    repository: widget.delivery,
+                    canWrite: canManageDelivery,
+                    onRecheckAccess: widget.onRecheckAccess,
+                  )
+                : current == 1
+                    ? SupplierRfqView(
+                        key: ValueKey('rfq-${widget.supplierId}'),
+                        supplierId: widget.supplierId,
+                        repository: widget.rfqs,
+                        canQuote: canQuote,
+                        onRecheckAccess: widget.onRecheckAccess,
+                      )
+                    : current == 2
+                        ? SupplierCareView(
+                            key: ValueKey('care-${widget.supplierId}'),
+                            supplierId: widget.supplierId,
+                            repository: widget.care,
+                            ordersRepository: widget.orders,
+                            canReceive: canManageDelivery,
+                            onRecheckAccess: widget.onRecheckAccess,
+                          )
+                        : SupplierFinanceView(
+                            key: ValueKey('finance-${widget.supplierId}'),
+                            supplierId: widget.supplierId,
+                            finance: widget.finance,
+                            orders: widget.orders,
+                            shipments: widget.shipments,
+                            care: widget.care,
+                            canRead: canReadFinance,
+                            canIssue: canReadFinance,
+                            canRecordCod: canManageDelivery,
+                            onRecheckAccess: widget.onRecheckAccess,
+                          ),
           ),
         ],
       ),

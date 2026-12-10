@@ -35,6 +35,7 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
   bool _wasBackgrounded = false;
   bool _showLaunchArtwork = false;
   Timer? _launchTimer;
+  bool _launchArtworkPaintScheduled = false;
 
   void _handleAccessChange() {
     final controller = _controller;
@@ -105,13 +106,18 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
     _initController();
     if (widget.controller == null) {
       _showLaunchArtwork = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        _launchTimer = Timer(const Duration(milliseconds: 1600), () {
-          if (mounted) setState(() => _showLaunchArtwork = false);
-        });
-      });
     }
+  }
+
+  void _launchArtworkPainted() {
+    if (_launchArtworkPaintScheduled) return;
+    _launchArtworkPaintScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _launchTimer = Timer(const Duration(seconds: 2), () {
+        if (mounted) setState(() => _showLaunchArtwork = false);
+      });
+    });
   }
 
   @override
@@ -198,8 +204,20 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
                       color: const Color(0xFFEAF3FC),
                       child: Image.asset(
                         'assets/images/splyzo_launch.webp',
+                        key: const Key('splyzo-launch-artwork'),
                         fit: BoxFit.contain,
-                        semanticLabel: 'Splyzo — Your building needs, just nearby.',
+                        frameBuilder: (context, child, frame, synchronous) {
+                          if (synchronous || frame != null) {
+                            _launchArtworkPainted();
+                          }
+                          return child;
+                        },
+                        errorBuilder: (context, error, stackTrace) {
+                          _launchArtworkPainted();
+                          return const Center(child: Text('Splyzo'));
+                        },
+                        semanticLabel:
+                            'Splyzo — Your building needs, just nearby.',
                       ),
                     ),
                 ],

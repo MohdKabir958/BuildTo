@@ -77,7 +77,8 @@ class SupplierAuthController extends ChangeNotifier {
 
   /// Reuses the token-injecting V2.1 client; applicants do not need active
   /// supplier membership to manage their own pending application.
-  late final SupplierApplicationsApi applications = SupplierApplicationsApi(_api);
+  late final SupplierApplicationsApi applications =
+      SupplierApplicationsApi(_api);
 
   /// One shared request boundary for the approved supplier's S04 overview.
   late final SupplierDashboardRepository dashboardRepository =
@@ -249,8 +250,7 @@ class SupplierAuthController extends ChangeNotifier {
             !_current(generation, fingerprint)) {
           rethrow;
         }
-        await Future<void>.delayed(
-            Duration(milliseconds: 400 * (attempt + 1)));
+        await Future<void>.delayed(Duration(milliseconds: 400 * (attempt + 1)));
       }
     }
     throw StateError('Profile verification did not complete');
@@ -317,8 +317,13 @@ class SupplierAuthController extends ChangeNotifier {
   /// The gate hides and blocks the existing subtree until the server confirms
   /// access. A changed identity, supplier, or role still destroys old routes.
   Future<void> revalidateOnResume() async {
-    if (_disposed || _locallyBlocked || _fingerprint == null ||
-        _busy || _resumeChecking) return;
+    if (_disposed ||
+        _locallyBlocked ||
+        _fingerprint == null ||
+        _busy ||
+        _resumeChecking) {
+      return;
+    }
     if (!_hasMountedAccount) return;
     if (_nativeIdentityPending || _nativeUncertain(_clerk.identity.value)) {
       _holdForNativeIdentity();

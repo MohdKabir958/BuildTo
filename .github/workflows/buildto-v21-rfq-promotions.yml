@@ -54,7 +54,5 @@ jobs:
         run: npm run build:v21
       - name: Run all HTTP and PostgreSQL integration suites
         run: npm run test:v21:api
-      - name: Preserve legacy backend independent compilation
-        run: |
-          npx prisma generate
-          npm run build
+      - name: Verify current backend TypeScript without emitting files
+        run: npx tsc --noEmit -p v21/tsconfig.json
