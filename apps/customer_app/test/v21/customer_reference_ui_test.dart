@@ -46,14 +46,31 @@ void main() {
     fixture.session.chooseAddress(fixture.address);
     addTearDown(fixture.dispose);
     await pumpCustomer(tester, fixture, const SplyzoReferenceHome());
-    expect(find.text('Splyzo'), findsOneWidget);
+    final logo = find.byKey(const Key('splyzo-customer-appbar-logo'));
+    expect(logo, findsOneWidget);
+    expect(
+      (tester.widget<Image>(logo).image as AssetImage).assetName,
+      'assets/images/splyzo_appbar_logo.webp',
+    );
     expect(find.text('Nearby Suppliers'), findsOneWidget);
     expect(find.text('Shop by Category'), findsOneWidget);
     final categoryTile = find.byKey(Key('reference-category-${id(3)}'));
     expect(categoryTile, findsOneWidget);
     expect(
-      find.descendant(of: categoryTile, matching: find.byType(CategoryThumbnail)),
+      find.descendant(
+          of: categoryTile, matching: find.byType(CategoryThumbnail)),
       findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: categoryTile,
+        matching: find.byKey(const ValueKey('category-photo-cement.webp')),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: categoryTile, matching: find.byType(Icon)),
+      findsNothing,
     );
     await tester.scrollUntilVisible(
       find.text('Shree Shyam Enterprises'),
@@ -89,6 +106,9 @@ void main() {
       size: const Size(320, 680),
     );
     expect(find.text('Nearby Suppliers'), findsOneWidget);
+    final logo = find.byKey(const Key('splyzo-customer-appbar-logo'));
+    expect(logo, findsOneWidget);
+    expect(tester.getRect(logo).right, lessThanOrEqualTo(320));
     expect(tester.takeException(), isNull);
   });
 
@@ -132,7 +152,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('C01 category-only browser does not depend on product feed', (
+  testWidgets(
+      'C01 category navigation remains usable when default product feed fails',
+      (
     tester,
   ) async {
     final fixture = CustomerFixture()..failProducts = true;
@@ -146,11 +168,11 @@ void main() {
     );
     expect(
       fixture.requests.any((r) => r.url.path == '/api/v2/catalog/products'),
-      isFalse,
+      isTrue,
     );
-    expect(find.byKey(const Key('customer-category-directory')), findsOneWidget);
+    expect(find.byKey(const Key('customer-category-rail')), findsOneWidget);
     final category = find.byKey(ValueKey('category-rail-${id(3)}'));
-    await tester.tap(find.byKey(ValueKey('category-directory-${id(3)}')));
+    await tester.tap(category);
     await tester.pumpAndSettle();
     expect(
       fixture.requests.any(
@@ -171,7 +193,8 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('category browser loads products on explicit all or search', (
+  testWidgets('category browser defaults to all materials and supports search',
+      (
     tester,
   ) async {
     final fixture = CustomerFixture();
@@ -179,8 +202,10 @@ void main() {
     await pumpCustomer(tester, fixture, const CustomerCategoryBrowser());
     expect(
       fixture.requests.any((r) => r.url.path == '/api/v2/catalog/products'),
-      isFalse,
+      isTrue,
     );
+    expect(find.text('UltraTech Cement 50 kg'), findsOneWidget);
+    expect(find.byKey(const ValueKey('category-rail-all')), findsOneWidget);
     await tester.enterText(find.byType(TextField), 'cement');
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pumpAndSettle();
@@ -195,9 +220,7 @@ void main() {
     );
     await tester.tap(find.byTooltip('Clear search'));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('customer-category-directory')), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('category-directory-all')));
-    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('customer-category-rail')), findsOneWidget);
     expect(
       fixture.requests.any(
         (r) =>
@@ -249,6 +272,8 @@ void main() {
       const CustomerCategoryBrowser(),
       size: const Size(320, 680),
     );
+    await tester.tap(find.byKey(const Key('category-directory-back')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(ValueKey('category-directory-${id(5)}')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'steel');
@@ -276,13 +301,24 @@ void main() {
       const CustomerCategoryBrowser(),
       size: const Size(320, 680),
     );
-    await tester.tap(find.byKey(const ValueKey('category-directory-all')));
-    await tester.pumpAndSettle();
     final rail = find.byKey(const Key('customer-category-rail'));
     expect(
       find.descendant(of: rail, matching: find.byType(CategoryThumbnail)),
       findsWidgets,
     );
+    expect(
+      find.descendant(of: rail, matching: find.byType(Image)),
+      findsWidgets,
+    );
+    expect(
+      find.descendant(
+        of: rail,
+        matching: find.byKey(const ValueKey('category-photo-cement.webp')),
+      ),
+      findsOneWidget,
+    );
+    expect(
+        find.descendant(of: rail, matching: find.byType(Icon)), findsNothing);
     final cards = find.descendant(
       of: find.byKey(const Key('customer-category-products')),
       matching: find.byType(ProductCard),
@@ -307,6 +343,8 @@ void main() {
     ];
     addTearDown(fixture.dispose);
     await pumpCustomer(tester, fixture, const CustomerCategoryBrowser());
+    await tester.tap(find.byKey(const Key('category-directory-back')));
+    await tester.pumpAndSettle();
     expect(find.text('Building materials'), findsOneWidget);
     expect(find.text('Finishes'), findsOneWidget);
     await tester.tap(find.byKey(ValueKey('category-directory-${id(3)}')));
@@ -315,13 +353,36 @@ void main() {
     expect(find.byKey(ValueKey('category-rail-${id(13)}')), findsNothing);
     await tester.tap(find.byKey(const Key('category-directory-back')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('customer-category-directory')), findsOneWidget);
+    expect(
+        find.byKey(const Key('customer-category-directory')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('category photos survive a failed server image', (tester) async {
+    final fixture = CustomerFixture();
+    addTearDown(fixture.dispose);
+    await pumpCustomer(
+      tester,
+      fixture,
+      const CategoryThumbnail(
+        {
+          'name': 'Steel & TMT',
+          'imageUrl': '/api/v2/catalog/images/missing',
+        },
+        size: 64,
+      ),
+    );
+    expect(
+      find.byKey(const ValueKey('category-photo-steel.webp')),
+      findsOneWidget,
+    );
+    expect(find.byType(Icon), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
   test('category fallback uses matching bundled material photographs', () {
-    expect(CategoryThumbnail.assetFor({'slug': 'cement-concrete'}),
-        'cement.webp');
+    expect(
+        CategoryThumbnail.assetFor({'slug': 'cement-concrete'}), 'cement.webp');
     expect(CategoryThumbnail.assetFor({'name': 'Steel & TMT'}), 'steel.webp');
     expect(CategoryThumbnail.assetFor({'slug': 'waterproofing'}),
         'waterproofing.png');
@@ -512,7 +573,7 @@ void main() {
     fixture.similar = [fixture.products.first, fixture.products.last];
     addTearDown(fixture.dispose);
     await pumpCustomer(tester, fixture, SimilarMaterials(productId: id(2)));
-    expect(find.text('Similar materials'), findsOneWidget);
+    expect(find.text('Similar products'), findsOneWidget);
     expect(find.text('TMT steel bars 12 mm'), findsOneWidget);
     expect(find.text('UltraTech Cement 50 kg'), findsNothing);
     expect(
