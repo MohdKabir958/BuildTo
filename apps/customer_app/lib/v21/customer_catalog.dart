@@ -409,8 +409,9 @@ class CategoryThumbnail extends StatelessWidget {
     }
     if (value.contains('cement')) return 'cement.webp';
     if (value.contains('steel') || value.contains('rebar')) return 'steel.webp';
-    if (value.contains('brick') || value.contains('block'))
+    if (value.contains('brick') || value.contains('block')) {
       return 'bricks.webp';
+    }
     if (value.contains('sand') || value.contains('aggregate')) {
       return 'sand.webp';
     }
@@ -420,10 +421,12 @@ class CategoryThumbnail extends StatelessWidget {
     if (value.contains('electrical') || value.contains('wiring')) {
       return 'electrical.webp';
     }
-    if (value.contains('paint') || value.contains('finish'))
+    if (value.contains('paint') || value.contains('finish')) {
       return 'paint.webp';
-    if (value.contains('tool') || value.contains('hardware'))
+    }
+    if (value.contains('tool') || value.contains('hardware')) {
       return 'tools.webp';
+    }
     return 'all.webp';
   }
 
@@ -1766,7 +1769,7 @@ class _ProductGalleryState extends State<ProductGallery> {
     rotation = Timer.periodic(const Duration(seconds: 4), (_) {
       if (!mounted || !controller.hasClients) return;
       if (ModalRoute.of(context)?.isCurrent == false ||
-          !TickerMode.of(context) ||
+          !TickerMode.valuesOf(context).enabled ||
           MediaQuery.disableAnimationsOf(context) ||
           (WidgetsBinding.instance.lifecycleState != null &&
               WidgetsBinding.instance.lifecycleState !=

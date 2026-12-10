@@ -496,8 +496,9 @@ class _AddressEditorState extends State<AddressEditor> {
                     body: body,
                   ),
                 );
-                if (!c.mounted || !s.signedIn || s.epoch != requestedEpoch)
+                if (!c.mounted || !s.signedIn || s.epoch != requestedEpoch) {
                   return;
+                }
                 if (field(result, 'id').isEmpty) {
                   throw const CustomerProblem(
                       'Could not confirm the saved address.');
