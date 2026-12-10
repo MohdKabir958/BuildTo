@@ -83,7 +83,7 @@ function card(row:ProductRow,counts:Map<string,number>){
   optionCount:row.familyId?counts.get(row.familyId)??0:row._count.listings>0?1:0,...summarize(row)};
 }
 function checkCursor(cursor?:string){if(cursor!==undefined)uuid(cursor,'cursor');}
-const categorySelect={id:true,parentId:true,slug:true,name:true,displayOrder:true,popularOrder:true,attributeDefinitions:{where:{active:true},orderBy:{displayOrder:'asc',key:'asc'},select:{key:true,label:true,valueType:true,unitLabel:true,choices:true,required:true}},allowedUnits:{where:{active:true,unit:{active:true}},select:{unitCode:true},orderBy:{unitCode:'asc' as const}},image:{select:{id:true,reviewStatus:true}}} as const;
+const categorySelect={id:true,parentId:true,slug:true,name:true,displayOrder:true,popularOrder:true,attributeDefinitions:{where:{active:true},orderBy:[{displayOrder:'asc'},{key:'asc'}],select:{key:true,label:true,valueType:true,unitLabel:true,choices:true,required:true}},allowedUnits:{where:{active:true,unit:{active:true}},select:{unitCode:true},orderBy:{unitCode:'asc' as const}},image:{select:{id:true,reviewStatus:true}}} satisfies Prisma.CategorySelect;
 function categoryDTO(row:Prisma.CategoryGetPayload<{select:typeof categorySelect}>){
  const {image,allowedUnits,...rest}=row;return {...rest,allowedUnitCodes:allowedUnits.map(x=>x.unitCode),imageUrl:image?.reviewStatus==='APPROVED'?'/api/v2/catalog/images/'+image.id:null};
 }
