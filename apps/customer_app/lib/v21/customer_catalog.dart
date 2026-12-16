@@ -1807,7 +1807,16 @@ class _ProductPageState extends State<ProductPage> {
     final requestedProduct = selected;
     final productId = field(requestedProduct, 'id');
     return Scaffold(
-      appBar: AppBar(title: const Text('Material details')),
+      appBar: AppBar(
+        title: const Text('Material details'),
+        actions: [
+          IconButton(
+            tooltip: 'View cart',
+            onPressed: () => push(context, const CartPage()),
+            icon: const Icon(Icons.shopping_cart_outlined),
+          ),
+        ],
+      ),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -1844,17 +1853,7 @@ class _ProductPageState extends State<ProductPage> {
           ),
         ),
       ),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
-          child: OutlinedButton.icon(
-            onPressed: () => push(context, const CartPage()),
-            icon: const Icon(Icons.shopping_cart_outlined),
-            label: const Text('View cart'),
-          ),
-        ),
-      ),
+
     );
   }
 }
@@ -1914,13 +1913,14 @@ class _ProductGalleryState extends State<ProductGallery> {
     final images = rows(widget.product['images'])
         .where((image) => field(image, 'id').isNotEmpty)
         .toList();
-    if (images.isEmpty) return ProductPhoto(widget.product, height: 220);
+    final height = (MediaQuery.sizeOf(context).width * .74).clamp(220.0, 320.0);
+    if (images.isEmpty) return ProductPhoto(widget.product, height: height);
     return Column(
       children: [
         Listener(
           onPointerDown: (_) => pauseRotation(),
           child: SizedBox(
-            height: 220,
+            height: height,
             child: PageView.builder(
               key: const Key('approved-product-gallery'),
               controller: controller,
@@ -1929,7 +1929,7 @@ class _ProductGalleryState extends State<ProductGallery> {
               itemBuilder: (_, i) => ProductPhoto({
                 ...widget.product,
                 'imageUrl': '/api/v2/catalog/images/${images[i]['id']}',
-              }, height: 220),
+              }, height: height),
             ),
           ),
         ),
@@ -1957,18 +1957,20 @@ class _ProductGalleryState extends State<ProductGallery> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       for (var i = 0; i < images.length; i++)
-                        Container(
-                          width: 7,
+                        AnimatedContainer(
+                          duration: MediaQuery.disableAnimationsOf(context)
+                              ? Duration.zero : const Duration(milliseconds: 180),
+                          width: i == index ? 18 : 7,
                           height: 7,
                           margin: const EdgeInsets.symmetric(horizontal: 3),
                           decoration: BoxDecoration(
                             color: i == index ? ink : line,
-                            shape: BoxShape.circle,
+                            borderRadius: BorderRadius.circular(8),
                           ),
                         ),
                     ],
                   ),
-                  Text('Photo ${index + 1} of ${images.length}'),
+                  Text('Photo ${index + 1} of ${images.length}', style: const TextStyle(color: muted, fontSize: 12)),
                 ],
               ),
               IconButton(
@@ -2019,6 +2021,8 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
   String? optionCursor, offerCursor, selectedOffer;
   int informationTab = 0;
   bool fullDescription = false;
+  final _quantities = <String, String>{};
+  final _offerSection = GlobalKey();
 
   @override
   void didChangeDependencies() {
@@ -2132,16 +2136,26 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
         field(definition, 'key'): definition,
     };
     final chosen = offers.where((o) => o['id'] == selectedOffer).toList();
-    return ListView(
-      padding: const EdgeInsets.all(20),
+    final offer = chosen.isEmpty ? null : chosen.single;
+    final offerId = offer == null ? '' : field(offer, 'id');
+    final quantity = offer == null ? '' : _quantities[offerId] ??
+        (offerId == widget.initialOfferId ? widget.initialQuantity : null) ??
+        field(offer, 'minOrderQty', '1');
+    return Column(
+      children: [
+        Expanded(
+          child: ListView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       physics: const AlwaysScrollableScrollPhysics(),
       children: [
-        ProductGallery(product),
+        ProductGallery(product, key: ValueKey(field(product, 'id'))),
         const SizedBox(height: 16),
-        Text(
-          field(object(product['category']), 'name'),
-          style: const TextStyle(color: accent, fontWeight: FontWeight.w700),
-        ),
+        if (field(object(product['category']), 'name').isNotEmpty)
+          Text(
+            field(object(product['category']), 'name').toUpperCase(),
+            style: const TextStyle(color: accent, fontWeight: FontWeight.w700, fontSize: 12, letterSpacing: .6),
+          ),
+        const SizedBox(height: 6),
         Text(
           field(product, 'name'),
           style: Theme.of(context).textTheme.headlineSmall?.copyWith(
@@ -2203,6 +2217,15 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
           initialIndex: informationTab,
           child: TabBar(
             isScrollable: true,
+            dividerColor: Colors.transparent,
+            indicatorSize: TabBarIndicatorSize.tab,
+            indicator: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              color: const Color(0xFFEAF0F8),
+            ),
+            labelColor: ink,
+            unselectedLabelColor: muted,
+            labelStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
             tabAlignment: TabAlignment.start,
             onTap: (value) => setState(() => informationTab = value),
             tabs: const [
@@ -2224,7 +2247,7 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
                   maxLines: fullDescription ? null : 5,
                   overflow: fullDescription ? null : TextOverflow.ellipsis,
                 ),
-                if (field(product, 'description').isNotEmpty)
+                if (field(product, 'description').length > 180)
                   TextButton(
                     onPressed: () => setState(
                       () => fullDescription = !fullDescription,
@@ -2243,7 +2266,8 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
             Panel(
               child: Column(
                 children: [
-                  for (final entry in spec.entries)
+                  for (final entry in spec.entries) ...[
+                    if (entry.key != spec.keys.first) const Divider(height: 1),
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 6),
                       child: Row(
@@ -2271,6 +2295,7 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
                         ],
                       ),
                     ),
+                  ],
                 ],
               ),
             ),
@@ -2287,7 +2312,7 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
                   ),
           ),
         ],
-        const Section('Choose a supplier offer'),
+        KeyedSubtree(key: _offerSection, child: const Section('Choose a supplier offer')),
         if (offersLoading) const LinearProgressIndicator(),
         if (offersFailed)
           ActionButton('Could not load offers. Try again', moreOffers,
@@ -2338,9 +2363,10 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
             chosen.single,
             key: ValueKey(selectedOffer),
             product: product,
-            initialQuantity: selectedOffer == widget.initialOfferId
-                ? widget.initialQuantity
-                : null,
+            initialQuantity: quantity,
+            hideAddButton: true,
+            restoredQuantity: selectedOffer == widget.initialOfferId && widget.initialQuantity != null,
+            onQuantityChanged: (value) => setState(() => _quantities[offerId] = value),
           ),
         ],
         if (widget.legacy)
@@ -2363,15 +2389,164 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
             productId: field(product, 'id'),
           ),
       ],
+    ),
+    ),
+    Material(
+      key: const Key('sticky-product-actions'),
+      color: Colors.white,
+      elevation: 10,
+      child: SafeArea(
+        top: false,
+        minimum: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final summary = Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(field(product, 'name'),
+                    maxLines: 2, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                const SizedBox(height: 4),
+                Text(offer == null
+                    ? (product['fromPrice'] == null ? 'Price unavailable' : 'From ${price(product['fromPrice'])}')
+                    : '${price(offer['unitPrice'])} / ${field(offer, 'unitCode').toLowerCase()}',
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                if (offer != null)
+                  Text('Quantity: $quantity', style: const TextStyle(color: muted, fontSize: 11)),
+              ],
+            );
+            final action = offer == null
+                ? OutlinedButton(
+                    onPressed: offersLoading || offers.isEmpty ? null : () {
+                      final section = _offerSection.currentContext;
+                      if (section != null) Scrollable.ensureVisible(section,
+                          duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 240));
+                    },
+                    child: Text(offersLoading ? 'Loading offers…' : 'Choose supplier'))
+                : ActionButton('Add to cart',
+                    () => _addOfferToCart(context, offer, product, quantity),
+                    key: ValueKey('sticky-cart-$offerId'),
+                    icon: Icons.shopping_bag_outlined);
+            if (constraints.maxWidth < 310 || MediaQuery.textScalerOf(context).scale(14) > 20) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [summary, const SizedBox(height: 8), action],
+              );
+            }
+            return Row(children: [
+              Expanded(child: summary),
+              const SizedBox(width: 12),
+              Flexible(child: action),
+            ]);
+          },
+        ),
+      ),
+    ),
+      ],
     );
   }
 }
 
+Future<void> _addOfferToCart(BuildContext context, Data o, Data? product,
+    String quantity) async {
+  final s = CustomerScope.of(context);
+                if (!s.signedIn) {
+                  await s.signInForOffer(
+                    productId: field(
+                      o,
+                      'productId',
+                      field(product ?? {}, 'id'),
+                    ),
+                    offerId: field(o, 'id'),
+                    quantity: quantity,
+                    name: field(
+                      product ?? {},
+                      'name',
+                      field(o, 'productName', 'Material'),
+                    ),
+                  );
+                  return;
+                }
+                if (!context.mounted) return;
+                var selectedQuantity = quantity;
+                final selectedAddress =
+                    s.address == null ? '' : field(s.address!, 'id');
+                final selectedEpoch = s.epoch;
+                final cart = await s.api.cart();
+                if (!context.mounted || selectedEpoch != s.epoch) return;
+                final listingId = field(o, 'id');
+                final existing = rows(cart).where(
+                  (item) => item['listingId'] == listingId,
+                );
+                final updating = existing.isNotEmpty;
+                if (updating) {
+                  final previousQuantity = field(existing.first, 'quantity');
+                  final unit = field(o, 'unitCode');
+                  final total = await showModalBottomSheet<String>(
+                    context: context,
+                    showDragHandle: true,
+                    isScrollControlled: true,
+                    builder: (_) => QuantitySheet({
+                      ...o,
+                      'quantity': previousQuantity,
+                      'displayName':
+                          'Currently in cart: $previousQuantity $unit. '
+                              'Enter the new total, not an additional amount.',
+                    }),
+                  );
+                  if (total == null ||
+                      !context.mounted ||
+                      selectedEpoch != s.epoch) {
+                    return;
+                  }
+                  selectedQuantity = total;
+                }
+                final current = await _availability(
+                  s.api,
+                  listingId,
+                  selectedAddress,
+                  selectedQuantity,
+                );
+                if (!context.mounted || selectedEpoch != s.epoch) return;
+                if ((s.address == null ? '' : field(s.address!, 'id')) !=
+                    selectedAddress) {
+                  throw const CustomerProblem(
+                      'Delivery address changed. Please check again.');
+                }
+                if (current['legacy'] != true && current['canAdd'] != true) {
+                  throw CustomerProblem(
+                    current['addressRequired'] == true
+                        ? 'Choose your delivery address first.'
+                        : current['deliveryMode'] == 'FREIGHT_QUOTE'
+                            ? 'Request a supplier quotation for this delivery.'
+                            : 'This quantity is not available for direct delivery. Check stock, store hours and address.',
+                  );
+                }
+                await s.api.setLine(
+                  listingId,
+                  selectedQuantity,
+                  cart['version'] as int,
+                );
+                if (context.mounted) {
+                  notice(
+                    context,
+                    updating ? 'Cart quantity updated' : 'Added to your cart',
+                  );
+                  push(context, const CartPage());
+                }
+}
+
 class OfferCard extends StatefulWidget {
-  const OfferCard(this.offer, {super.key, this.product, this.initialQuantity});
+  const OfferCard(this.offer, {super.key, this.product, this.initialQuantity,
+      this.hideAddButton = false, this.onQuantityChanged, this.restoredQuantity});
   final Data offer;
   final Data? product;
   final String? initialQuantity;
+  final bool hideAddButton;
+  final bool? restoredQuantity;
+  final ValueChanged<String>? onQuantityChanged;
   @override
   State<OfferCard> createState() => _OfferCardState();
 }
@@ -2398,6 +2573,11 @@ class _OfferCardState extends State<OfferCard> {
     super.initState();
     quantity =
         widget.initialQuantity ?? field(widget.offer, 'minOrderQty', '1');
+  }
+
+  void _changeQuantity(String value) {
+    setState(() => quantity = value);
+    widget.onQuantityChanged?.call(value);
   }
 
   @override
@@ -2479,7 +2659,7 @@ class _OfferCardState extends State<OfferCard> {
             ),
           ],
           const SizedBox(height: 12),
-          if (widget.initialQuantity != null)
+          if (widget.restoredQuantity ?? (widget.initialQuantity != null))
             const Text(
               'Your selected quantity was restored. Review the supplier, '
               'stock and delivery address before adding it to your cart.',
@@ -2557,8 +2737,8 @@ class _OfferCardState extends State<OfferCard> {
                   children: [
                     IconButton(
                       tooltip: 'Decrease quantity',
-                      onPressed: () => setState(
-                        () => quantity = quantityStep(
+                      onPressed: () => _changeQuantity(
+                        quantityStep(
                           quantity,
                           field(o, 'minOrderQty', '1'),
                           field(o, 'stepQty', '1'),
@@ -2581,15 +2761,15 @@ class _OfferCardState extends State<OfferCard> {
                           }),
                         );
                         if (mounted && value != null) {
-                          setState(() => quantity = value);
+                          _changeQuantity(value);
                         }
                       },
                       child: Text(quantity),
                     ),
                     IconButton(
                       tooltip: 'Increase quantity',
-                      onPressed: () => setState(
-                        () => quantity = quantityStep(
+                      onPressed: () => _changeQuantity(
+                        quantityStep(
                           quantity,
                           field(o, 'minOrderQty', '1'),
                           field(o, 'stepQty', '1'),
@@ -2602,92 +2782,10 @@ class _OfferCardState extends State<OfferCard> {
                   ],
                 ),
               ),
-              ActionButton('Add to cart', () async {
-                if (!s.signedIn) {
-                  await s.signInForOffer(
-                    productId: field(
-                      o,
-                      'productId',
-                      field(widget.product ?? {}, 'id'),
-                    ),
-                    offerId: field(o, 'id'),
-                    quantity: quantity,
-                    name: field(
-                      widget.product ?? {},
-                      'name',
-                      field(o, 'productName', 'Material'),
-                    ),
-                  );
-                  return;
-                }
-                if (!context.mounted) return;
-                var selectedQuantity = quantity;
-                final selectedAddress =
-                    s.address == null ? '' : field(s.address!, 'id');
-                final selectedEpoch = s.epoch;
-                final cart = await s.api.cart();
-                if (!context.mounted || selectedEpoch != s.epoch) return;
-                final listingId = field(o, 'id');
-                final existing = rows(cart).where(
-                  (item) => item['listingId'] == listingId,
-                );
-                final updating = existing.isNotEmpty;
-                if (updating) {
-                  final previousQuantity = field(existing.first, 'quantity');
-                  final unit = field(o, 'unitCode');
-                  final total = await showModalBottomSheet<String>(
-                    context: context,
-                    showDragHandle: true,
-                    isScrollControlled: true,
-                    builder: (_) => QuantitySheet({
-                      ...o,
-                      'quantity': previousQuantity,
-                      'displayName':
-                          'Currently in cart: $previousQuantity $unit. '
-                              'Enter the new total, not an additional amount.',
-                    }),
-                  );
-                  if (total == null ||
-                      !context.mounted ||
-                      selectedEpoch != s.epoch) {
-                    return;
-                  }
-                  selectedQuantity = total;
-                }
-                final current = await _availability(
-                  s.api,
-                  listingId,
-                  selectedAddress,
-                  selectedQuantity,
-                );
-                if (!context.mounted || selectedEpoch != s.epoch) return;
-                if ((s.address == null ? '' : field(s.address!, 'id')) !=
-                    selectedAddress) {
-                  throw const CustomerProblem(
-                      'Delivery address changed. Please check again.');
-                }
-                if (current['legacy'] != true && current['canAdd'] != true) {
-                  throw CustomerProblem(
-                    current['addressRequired'] == true
-                        ? 'Choose your delivery address first.'
-                        : current['deliveryMode'] == 'FREIGHT_QUOTE'
-                            ? 'Request a supplier quotation for this delivery.'
-                            : 'This quantity is not available for direct delivery. Check stock, store hours and address.',
-                  );
-                }
-                await s.api.setLine(
-                  listingId,
-                  selectedQuantity,
-                  cart['version'] as int,
-                );
-                if (context.mounted) {
-                  notice(
-                    context,
-                    updating ? 'Cart quantity updated' : 'Added to your cart',
-                  );
-                  push(context, const CartPage());
-                }
-              }, icon: Icons.shopping_bag_outlined),
+              if (!widget.hideAddButton)
+                ActionButton('Add to cart',
+                    () => _addOfferToCart(context, o, widget.product, quantity),
+                    icon: Icons.shopping_bag_outlined),
             ],
           ),
         ],
