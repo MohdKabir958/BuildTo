@@ -13007,6 +13007,48 @@
       }
     },
     "/api/v2/admin/content/{slug}": {
+      "get": {
+        "operationId": "getV21AdminContentSlug",
+        "summary": "Read an existing published or draft content page with support permission; null when absent",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Unavailable or not owned"
+          },
+          "409": {
+            "description": "State or version conflict"
+          },
+          "503": {
+            "description": "Dependency unavailable"
+          }
+        },
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
       "put": {
         "operationId": "putV21AdminContentSlug",
         "summary": "Publish or update content with version check and audit reason",

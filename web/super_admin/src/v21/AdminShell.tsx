@@ -16,6 +16,7 @@ import {DeliveryAdminPanel} from './features/delivery/DeliveryAdminPanel';
 import {DashboardPanel} from './features/overview/DashboardPanel';
 import {AdminOrdersPanel} from './features/orders/AdminOrdersPanel';
 import {SupportAdminPanel} from './features/support/SupportAdminPanel';
+import {PolicyContentPanel} from './features/support/PolicyContentPanel';
 import {FinanceWorkspace} from './features/finance/FinanceWorkspace';
 import {AuditPanel} from './features/audit/AuditPanel';
 import type {VerifiedAdminSession} from './auth/adminSession';
@@ -169,7 +170,7 @@ export function AdminShell({apiBaseUrl,administrator,onSignOut}:Props) {
             : active==='orders'&&administrator&&['OWNER','OPERATIONS','SUPPORT','FINANCE'].includes(administrator.role)
             ? <AdminOrdersPanel/>
             : active==='support'&&administrator&&['OWNER','OPERATIONS','SUPPORT'].includes(administrator.role)
-            ? <SupportAdminPanel/>
+            ? <div className="space-y-6"><PolicyContentPanel/><SupportAdminPanel/></div>
             : active==='finance'&&administrator&&['OWNER','FINANCE'].includes(administrator.role)
             ? <FinanceWorkspace/>
             : active==='audit'&&administrator&&['OWNER','AUDITOR'].includes(administrator.role)

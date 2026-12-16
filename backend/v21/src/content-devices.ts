@@ -16,6 +16,14 @@ export function registerPublicContent(app:Express,db:PrismaClient){
 export function registerContentDevices(app:Express,db:PrismaClient,auth:RequestHandler,encryptionKey?:string){
  let key:Buffer|undefined;
  if(encryptionKey){key=Buffer.from(encryptionKey,'base64');if(key.length!==32||key.toString('base64')!==encryptionKey)throw new Error('V21_DEVICE_ENCRYPTION_KEY_INVALID');}
+ // Draft reads use the same server-side permission as publication. Missing
+ // records are explicitly null, never an implied approved policy.
+ app.get('/api/v2/admin/content/:slug',auth,async(req,res,next)=>{try{
+  const id=slug(req.params.slug),actor=res.locals.principal.id;
+  await requireAdminPermission(db,actor,'SUPPORT_MANAGE');
+  const data=await db.contentPage.findUnique({where:{slug:id},select:{slug:true,title:true,body:true,published:true,version:true,updatedAt:true}});
+  res.json({data,requestId:res.locals.requestId});
+ }catch(e){next(e);}});
  app.put('/api/v2/admin/content/:slug',auth,async(req,res,next)=>{try{
   const id=slug(req.params.slug),actor=res.locals.principal.id,o=record(req.body,['title','body','published','expectedVersion','reason']);
   const title=requiredString(o.title,'title',200),body=(typeof o.body==='string'&&o.body.trim().length>0&&o.body.length<=30000&&!/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(o.body)?o.body:(()=>{throw new ApiError(400,'INVALID_CONTENT','Content body must be plain text up to 30000 characters.');})()),published=boolean(o.published,'published'),version=integer(o.expectedVersion,'expectedVersion',0,2147483646),reason=requiredString(o.reason,'reason',400);
