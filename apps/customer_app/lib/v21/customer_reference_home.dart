@@ -440,8 +440,9 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                 future: _future,
                 builder: (context, snapshot) {
                   final loading =
-                      snapshot.connectionState != ConnectionState.done;
-                  final data = loading ? null : snapshot.data;
+                      snapshot.connectionState != ConnectionState.done &&
+                          !snapshot.hasData;
+                  final data = snapshot.data;
                   return RefreshIndicator(
                     onRefresh: _reload,
                     child: ListView(
@@ -523,13 +524,13 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                           for (final supplier in data.suppliers!.take(3))
                             NearbySupplierCard(supplier),
                         HomeFeedSection(
-                            key: ValueKey('featured-$_feedRevision'),
-                            kind: 'featured',
-                            title: 'Featured Products'),
-                        HomeFeedSection(
                             key: ValueKey('deals-$_feedRevision'),
                             kind: 'deals',
                             title: 'Deal of the Day'),
+                        HomeFeedSection(
+                            key: ValueKey('featured-$_feedRevision'),
+                            kind: 'featured',
+                            title: 'Featured Products'),
                         HomeFeedSection(
                             key: ValueKey('best-selling-$_feedRevision'),
                             kind: 'best-selling',
@@ -712,6 +713,8 @@ class _Categories extends StatelessWidget {
         return (int.tryParse(field(a, 'displayOrder')) ?? 0)
             .compareTo(int.tryParse(field(b, 'displayOrder')) ?? 0);
       });
+    final photos =
+        CategoryThumbnail.uniquePhotos(CustomerScope.of(context).api, roots);
     if (roots.isEmpty) {
       return const _EmptyRow(
         'No categories available yet.',
@@ -728,7 +731,7 @@ class _Categories extends StatelessWidget {
           spacing: 8,
           runSpacing: 8,
           children: [
-            for (final category in roots)
+            for (final category in photos)
               SizedBox(
                 width: width,
                 child: Material(
@@ -743,7 +746,10 @@ class _Categories extends StatelessWidget {
                     ),
                     child: Column(
                       children: [
-                        CategoryThumbnail(category, size: width),
+                        Padding(
+                            padding: const EdgeInsets.all(4),
+                            child:
+                                CategoryThumbnail(category, size: width - 8)),
                         Padding(
                           padding: const EdgeInsets.all(6),
                           child: Text(

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
@@ -14,6 +15,51 @@ import 'customer_orders.dart';
 import 'customer_workspace.dart';
 import 'customer_location.dart';
 
+/// Preserve the original launch artwork without cropping the logo or tagline.
+/// A blurred full-bleed extension fills aspect-ratio differences.
+class SplyzoLaunchArtwork extends StatelessWidget {
+  const SplyzoLaunchArtwork({super.key, required this.onPainted});
+  final VoidCallback onPainted;
+  static const asset = 'assets/images/splyzo_launch.webp';
+  @override
+  Widget build(BuildContext context) => Material(
+        color: const Color(0xFFEAF3FC),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            ClipRect(
+              child: ImageFiltered(
+                imageFilter: ui.ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+                child: Image.asset(asset,
+                    fit: BoxFit.cover,
+                    excludeFromSemantics: true,
+                    errorBuilder: (_, __, ___) => const SizedBox.expand()),
+              ),
+            ),
+            Image.asset(
+              asset,
+              key: const Key('splyzo-launch-artwork'),
+              fit: BoxFit.contain,
+              frameBuilder: (context, child, frame, synchronous) {
+                if (synchronous || frame != null) {
+                  onPainted();
+                  return child;
+                }
+                return Center(
+                    child: Image.asset('assets/images/splyzo_appbar_logo.webp',
+                        width: 180, fit: BoxFit.contain));
+              },
+              errorBuilder: (context, error, stack) {
+                onPainted();
+                return const Center(child: Text('Splyzo'));
+              },
+              semanticLabel: 'Splyzo — Your building needs, just nearby.',
+            ),
+          ],
+        ),
+      );
+}
+
 class SplyzoCustomerApp extends StatefulWidget {
   const SplyzoCustomerApp({super.key, this.session, this.promptForLocation});
   final CustomerSession? session;
@@ -28,7 +74,6 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
   String? setupError;
   int epoch = 0;
   bool showLaunchArtwork = false;
-  Timer? launchTimer;
   bool launchArtworkPaintScheduled = false;
   bool startupReady = false;
   bool initialLocationRequested = false;
@@ -97,9 +142,7 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
     launchArtworkPaintScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      launchTimer = Timer(const Duration(seconds: 2), () {
-        if (mounted) setState(() => showLaunchArtwork = false);
-      });
+      setState(() => showLaunchArtwork = false);
     });
   }
 
@@ -141,7 +184,6 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
 
   @override
   void dispose() {
-    launchTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     session?.removeListener(changed);
     if (widget.session == null) session?.dispose();
@@ -238,26 +280,28 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
               ),
             ),
           ),
-          if (showLaunchArtwork)
-            Material(
-              color: const Color(0xFFEAF3FC),
-              child: Image.asset(
-                'assets/images/splyzo_launch.webp',
-                key: const Key('splyzo-launch-artwork'),
-                fit: BoxFit.contain,
-                frameBuilder: (context, child, frame, synchronouslyLoaded) {
-                  if (synchronouslyLoaded || frame != null) {
-                    launchArtworkPainted();
-                  }
-                  return child;
-                },
-                errorBuilder: (context, error, stackTrace) {
-                  launchArtworkPainted();
-                  return const Center(child: Text('Splyzo'));
-                },
-                semanticLabel: 'Splyzo — Your building needs, just nearby.',
+          // Remove the launch overlay as soon as its first frame is painted.
+          // Session restoration continues independently; no fixed dwell time.
+          IgnorePointer(
+            ignoring: !showLaunchArtwork,
+            child: ExcludeSemantics(
+              excluding: !showLaunchArtwork,
+              child: AnimatedSwitcher(
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 180),
+                layoutBuilder: (current, previous) => Stack(
+                  fit: StackFit.expand,
+                  children: [...previous, if (current != null) current],
+                ),
+                child: showLaunchArtwork
+                    ? SplyzoLaunchArtwork(
+                        key: const ValueKey('launch'),
+                        onPainted: launchArtworkPainted)
+                    : const SizedBox.expand(key: ValueKey('ready')),
               ),
             ),
+          ),
         ],
       ),
       home: session == null

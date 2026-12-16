@@ -57,8 +57,10 @@ class CustomerFixture {
   bool paginateWorkspace = false, failSuggestions = false;
   bool exactCatalog = true, multipleOffers = false, multipleOptions = false;
   bool availabilitySupported = false, offerCanAdd = true;
-  bool featuredSupported = false, bestSellingSupported = false;
-  List<Data> featured = [], bestSelling = [], similar = [];
+  bool featuredSupported = false,
+      bestSellingSupported = false,
+      dealsSupported = false;
+  List<Data> featured = [], bestSelling = [], similar = [], dailyDeals = [];
   List<Data> categories = [
     {'id': id(3), 'name': 'Cement & concrete', 'popularOrder': 2},
     {'id': id(5), 'name': 'Steel & TMT', 'popularOrder': 1},
@@ -161,6 +163,7 @@ class CustomerFixture {
         'capabilities': [
           if (exactCatalog) 'catalog.exact-product-detail',
           if (availabilitySupported) 'catalog.offer-availability',
+          if (dealsSupported) 'home.daily-deals',
           if (featuredSupported) 'home.featured',
           if (bestSellingSupported) 'home.best-selling',
         ],
@@ -238,6 +241,8 @@ class CustomerFixture {
       data = [
         {'id': id(80), 'name': 'Jubilee Hills'}
       ];
+    } else if (path == '/api/v2/me/home/deals') {
+      data = {'items': dailyDeals, 'nextCursor': null};
     } else if (path == '/api/v2/me/home/featured') {
       data = {'items': featured, 'nextCursor': null};
     } else if (path == '/api/v2/me/home/best-selling') {

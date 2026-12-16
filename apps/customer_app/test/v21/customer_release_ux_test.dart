@@ -1,0 +1,192 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:customer_app/v21/customer_app.dart';
+import 'package:customer_app/v21/customer_catalog.dart';
+import 'package:customer_app/v21/customer_merchandising.dart';
+import 'package:customer_app/v21/customer_reference_home.dart';
+import 'customer_fixture.dart';
+import 'customer_reference_ui_test.dart' show pumpCustomer;
+
+void main() {
+  testWidgets('launch artwork preserves whole image and fills tall viewport',
+      (tester) async {
+    final fixture = CustomerFixture();
+    addTearDown(fixture.dispose);
+    var painted = false;
+    await pumpCustomer(
+        tester, fixture, SplyzoLaunchArtwork(onPainted: () => painted = true),
+        size: const Size(320, 740));
+    final artwork = find.byKey(const Key('splyzo-launch-artwork'));
+    expect(tester.widget<Image>(artwork).fit, BoxFit.contain);
+    expect(tester.getSize(artwork), const Size(320, 740));
+    expect(find.byType(ImageFiltered), findsOneWidget);
+    final image = tester.widget<Image>(artwork);
+    image.frameBuilder!(tester.element(artwork), const SizedBox(), 0, false);
+    expect(painted, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('all 12 published category names have unique matching photo treatments',
+      () {
+    final fixture = CustomerFixture();
+    addTearDown(fixture.dispose);
+    const names = [
+      'Building Materials',
+      'Cement & Concrete',
+      'Steel & TMT Bars',
+      'Bricks & Blocks',
+      'Sand & Aggregates',
+      'Plumbing & Electrical',
+      'Plumbing & Pipes',
+      'Electrical & Wiring',
+      'Finishing & Hardware',
+      'Paints & Finishes',
+      'Tools & Hardware',
+      'Waterproofing',
+    ];
+    final photos = CategoryThumbnail.uniquePhotos(fixture.api, [
+      for (var i = 0; i < names.length; i++)
+        {'id': id(100 + i), 'name': names[i]},
+    ]);
+    final assigned = photos.map(CategoryThumbnail.assetFor).toList();
+    expect(assigned.every((v) => v.isNotEmpty), isTrue);
+    expect(assigned.toSet().length, names.length);
+    expect(
+        CategoryThumbnail.assetFor({'name': 'Plywood block board'}), isEmpty);
+    expect(CategoryThumbnail.assetFor({}), 'all.webp');
+  });
+
+  test(
+      'duplicate server URL or fallback does not silently repeat material photo',
+      () {
+    final f = CustomerFixture();
+    addTearDown(f.dispose);
+    final result = CategoryThumbnail.uniquePhotos(f.api, [
+      {
+        'id': id(91),
+        'name': 'Cement',
+        'imageUrl': '/api/v2/catalog/images/same'
+      },
+      {
+        'id': id(92),
+        'name': 'Cement & Concrete',
+        'imageUrl': '/api/v2/catalog/images/same'
+      },
+      {'id': id(93), 'name': 'Steel & TMT'},
+    ]);
+    expect(result[1]['imageUrl'], isNull);
+    expect(CategoryThumbnail.assetFor(result[1]), isEmpty);
+    expect(CategoryThumbnail.assetFor(result[2]), 'steel.webp');
+  });
+
+  testWidgets(
+      'unsupported merchandising shows explanatory section and refreshes capability',
+      (tester) async {
+    final f = CustomerFixture();
+    addTearDown(f.dispose);
+    f.session.chooseAddress(f.address);
+    await pumpCustomer(tester, f,
+        const HomeFeedSection(kind: 'featured', title: 'Featured Products'));
+    expect(find.text('Featured Products'), findsOneWidget);
+    expect(find.text('This section is not available on the current service.'),
+        findsOneWidget);
+    expect(f.requests.where((r) => r.url.path == '/api/v2/me/home/featured'),
+        isEmpty);
+    f.featuredSupported = true;
+    f.featured = [f.products.first];
+    await tester.tap(find.text('Refresh'));
+    await tester.pumpAndSettle();
+    expect(find.text('UltraTech Cement 50 kg'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('daily deals feed uses server offer price, address and area',
+      (tester) async {
+    final f = CustomerFixture()..dealsSupported = true;
+    addTearDown(f.dispose);
+    f.session.chooseAddress(f.address);
+    f.dailyDeals = [
+      {
+        'id': id(98),
+        'name': 'Published cement deal',
+        'supplierName': 'Supplier A',
+        'dealPrice': '350.00',
+        'referencePrice': '390.00',
+        'unitCode': 'BAG',
+        'minOrderQty': '10',
+        'maxOrderQty': '30',
+        'endsAt': DateTime.now().add(const Duration(days: 1)).toIso8601String(),
+      }
+    ];
+    await pumpCustomer(
+        tester,
+        f,
+        const SingleChildScrollView(
+            child: HomeFeedSection(kind: 'deals', title: 'Deal of the Day')),
+        size: const Size(320, 680),
+        textScale: 1.5);
+    expect(find.text('Published cement deal'), findsOneWidget);
+    expect(find.text('₹350 / bag'), findsOneWidget);
+    expect(find.text('Regular price: ₹390'), findsOneWidget);
+    final request =
+        f.requests.singleWhere((r) => r.url.path == '/api/v2/me/home/deals');
+    expect(request.url.queryParameters['addressId'], f.address['id']);
+    expect(request.url.queryParameters['areaId'], id(80));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'home always shows the three merchandising headings with no address',
+      (tester) async {
+    final f = CustomerFixture();
+    addTearDown(f.dispose);
+    await pumpCustomer(tester, f, const SplyzoReferenceHome(),
+        size: const Size(320, 680), textScale: 1.5);
+    final scroll = find
+        .descendant(
+            of: find.byKey(const Key('reference-home-scroll')),
+            matching: find.byType(Scrollable))
+        .first;
+    for (final heading in [
+      'Deal of the Day',
+      'Featured Products',
+      'Best Selling Products'
+    ]) {
+      await tester.scrollUntilVisible(find.text(heading), 160,
+          scrollable: scroll);
+      await tester.pumpAndSettle();
+      expect(find.text(heading), findsOneWidget);
+    }
+    expect(f.requests.where((r) => r.url.path.startsWith('/api/v2/me/home/')),
+        isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('category directory to subcategory to product details and back',
+      (tester) async {
+    final f = CustomerFixture();
+    addTearDown(f.dispose);
+    f.categories = [
+      {'id': id(90), 'name': 'Building Materials'},
+      {'id': id(3), 'name': 'Cement & Concrete', 'parentId': id(90)},
+      {'id': id(5), 'name': 'Steel & TMT Bars', 'parentId': id(90)},
+    ];
+    await pumpCustomer(tester, f, const CustomerCategoryBrowser());
+    await tester.tap(find.byKey(ValueKey('category-directory-${id(3)}')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('customer-category-rail')), findsOneWidget);
+    expect(find.byKey(ValueKey('category-rail-${id(3)}')), findsOneWidget);
+    await tester.tap(find.text('UltraTech Cement 50 kg').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Material details'), findsOneWidget);
+    expect(find.byKey(const Key('sticky-product-actions')), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('customer-category-rail')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('category-directory-back')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const PageStorageKey('customer-category-directory')),
+        findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+}

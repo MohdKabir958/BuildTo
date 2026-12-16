@@ -400,34 +400,115 @@ class CategoryThumbnail extends StatelessWidget {
   final Data category;
   final double size;
 
+  /// Match the reviewed catalog taxonomy, not broad words such as "block"
+  /// (which could mean a plywood board or an electrical terminal block).
   static String assetFor(Data category) {
-    final value =
-        '${field(category, 'slug')} ${field(category, 'name')}'.toLowerCase();
-    if (value.contains('waterproof')) return 'waterproofing.png';
-    if (value.contains('ready-mix') || value.contains('ready mix')) {
-      return 'concrete.webp';
-    }
-    if (value.contains('cement')) return 'cement.webp';
-    if (value.contains('steel') || value.contains('rebar')) return 'steel.webp';
-    if (value.contains('brick') || value.contains('block')) {
-      return 'bricks.webp';
-    }
-    if (value.contains('sand') || value.contains('aggregate')) {
-      return 'sand.webp';
-    }
-    if (value.contains('plumbing') || value.contains('pipe')) {
-      return 'pipes.webp';
-    }
-    if (value.contains('electrical') || value.contains('wiring')) {
-      return 'electrical.webp';
-    }
-    if (value.contains('paint') || value.contains('finish')) {
-      return 'paint.webp';
-    }
-    if (value.contains('tool') || value.contains('hardware')) {
-      return 'tools.webp';
-    }
-    return category.isEmpty ? 'all.webp' : '';
+    if (category['_hideCategoryFallback'] == true) return '';
+    if (category.isEmpty) return 'all.webp';
+    const bySlug = {
+      'cement-concrete': 'cement.webp',
+      'steel-tmt-bars': 'steel.webp',
+      'bricks-blocks': 'bricks.webp',
+      'sand-aggregates': 'sand.webp',
+      'plumbing-pipes': 'pipes.webp',
+      'electrical-wiring': 'electrical.webp',
+      'paints-finishes': 'paint.webp',
+      'tools-hardware': 'tools.webp',
+      'waterproofing': 'waterproofing.png',
+      'ready-mix-concrete': 'concrete.webp',
+      'qa-building-materials': 'group-building',
+      'building-materials': 'group-building',
+      'qa-plumbing-electrical': 'group-services',
+      'plumbing-electrical': 'group-services',
+      'qa-finishing-hardware': 'group-finishes',
+      'finishing-hardware': 'group-finishes',
+    };
+    final slug = field(category, 'slug').toLowerCase().trim();
+    final name = field(category, 'name').toLowerCase().trim();
+    const byName = {
+      'cement & concrete': 'cement-concrete',
+      'cement': 'cement-concrete',
+      'steel & tmt bars': 'steel-tmt-bars',
+      'steel & tmt': 'steel-tmt-bars',
+      'bricks & blocks': 'bricks-blocks',
+      'sand & aggregates': 'sand-aggregates',
+      'plumbing & pipes': 'plumbing-pipes',
+      'electrical & wiring': 'electrical-wiring',
+      'paints & finishes': 'paints-finishes',
+      'tools & hardware': 'tools-hardware',
+      'waterproofing': 'waterproofing',
+      'ready-mix concrete': 'ready-mix-concrete',
+      'ready mix concrete': 'ready-mix-concrete',
+      'building materials': 'building-materials',
+      'plumbing & electrical': 'plumbing-electrical',
+      'finishing & hardware': 'finishing-hardware',
+    };
+    return bySlug[slug] ?? bySlug[byName[name]] ?? '';
+  }
+
+  /// Suppress duplicated supplied URLs and bundled fallbacks in a collection.
+  /// An unknown or duplicate photo is a truthful missing-photo state, not
+  /// an unrelated material. Copies are presentation-only.
+  static List<Data> uniquePhotos(CustomerApi api, Iterable<Data> categories) {
+    final remote = <String>{};
+    final bundled = <String>{};
+    return [
+      for (final category in categories)
+        (() {
+          final copy = <String, dynamic>{...category};
+          final uri =
+              api.imageUri(category['imageUrl']?.toString())?.toString();
+          if (uri != null && !remote.add(uri)) copy.remove('imageUrl');
+          final asset = assetFor(category);
+          if (asset.isNotEmpty && !bundled.add(asset)) {
+            copy['_hideCategoryFallback'] = true;
+          }
+          return copy;
+        })(),
+    ];
+  }
+
+  Widget _photo(String asset) => Image.asset(
+        'assets/images/categories/$asset',
+        fit: BoxFit.contain,
+        filterQuality: FilterQuality.high,
+        excludeFromSemantics: true,
+      );
+
+  Widget? _groupPhoto(String asset) {
+    final photos = switch (asset) {
+      'all.webp' => ['cement.webp', 'steel.webp', 'pipes.webp', 'paint.webp'],
+      'group-building' => [
+          'concrete.webp',
+          'bricks.webp',
+          'steel.webp',
+          'sand.webp'
+        ],
+      'group-services' => ['pipes.webp', 'electrical.webp'],
+      'group-finishes' => ['paint.webp', 'tools.webp', 'waterproofing.png'],
+      _ => <String>[],
+    };
+    if (photos.isEmpty) return null;
+    // Distinct photographic compositions for groups; individual categories
+    // retain their single material photo.
+    return SizedBox.expand(
+        child: Column(children: [
+      Expanded(
+          child: Row(children: [
+        for (final photo in photos.take(2))
+          Expanded(
+              child: Padding(
+                  padding: const EdgeInsets.all(2), child: _photo(photo))),
+      ])),
+      if (photos.length > 2)
+        Expanded(
+            child: Row(children: [
+          for (final photo in photos.skip(2))
+            Expanded(
+                child: Padding(
+                    padding: const EdgeInsets.all(2), child: _photo(photo))),
+        ])),
+    ]));
   }
 
   @override
@@ -446,14 +527,15 @@ class CategoryThumbnail extends StatelessWidget {
     );
     final fallback = asset.isEmpty
         ? missingPhoto
-        : Image.asset(
-            'assets/images/categories/$asset',
-            key: ValueKey('category-photo-$asset'),
-            fit: BoxFit.contain,
-            filterQuality: FilterQuality.high,
-            excludeFromSemantics: true,
-            errorBuilder: (_, __, ___) => missingPhoto,
-          );
+        : _groupPhoto(asset) ??
+            Image.asset(
+              'assets/images/categories/$asset',
+              key: ValueKey('category-photo-$asset'),
+              fit: BoxFit.contain,
+              filterQuality: FilterQuality.high,
+              excludeFromSemantics: true,
+              errorBuilder: (_, __, ___) => missingPhoto,
+            );
     return SizedBox(
       width: size,
       height: size,
@@ -589,6 +671,12 @@ class CategoryDirectory extends StatelessWidget {
       }
     }
     if (flat.isNotEmpty) groups.add(('Shop by category', flat, null));
+    final photos = {
+      for (final photo in CategoryThumbnail.uniquePhotos(
+          CustomerScope.of(context).api, groups.expand((g) => g.$2)))
+        field(photo, 'id'): photo
+    };
+
     return ListView(
       key: const PageStorageKey('customer-category-directory'),
       physics: const AlwaysScrollableScrollPhysics(),
@@ -643,7 +731,7 @@ class CategoryDirectory extends StatelessWidget {
                                   borderRadius: BorderRadius.circular(12),
                                 ),
                                 child: CategoryThumbnail(
-                                  category,
+                                  photos[field(category, 'id')] ?? category,
                                   size: width - 8,
                                 ),
                               ),
@@ -916,9 +1004,11 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                   .map((c) => c['parentId']?.toString())
                   .whereType<String>()
                   .toSet();
-              final rail = ordered.where((c) =>
-                  !parentIds.contains(field(c, 'id')) &&
-                  (!grouped || rootOf(field(c, 'id')) == root));
+              final rail = CategoryThumbnail.uniquePhotos(
+                  api,
+                  ordered.where((c) =>
+                      !parentIds.contains(field(c, 'id')) &&
+                      (!grouped || rootOf(field(c, 'id')) == root)));
 
               Widget categoryTile(String? id, Data data) {
                 final name = field(data, 'name', 'All materials');
