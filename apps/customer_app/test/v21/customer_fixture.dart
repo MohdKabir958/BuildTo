@@ -52,6 +52,9 @@ class CustomerFixture {
       orderReturns = [],
       orderInvoices = [];
 
+  List<Data> projects = [], sites = [], suggestions = [];
+  final policies = <String, Data>{};
+  bool paginateWorkspace = false, failSuggestions = false;
   bool exactCatalog = true, multipleOffers = false, multipleOptions = false;
   bool availabilitySupported = false, offerCanAdd = true;
   bool featuredSupported = false, bestSellingSupported = false;
@@ -348,8 +351,75 @@ class CustomerFixture {
       data = [
         {'id': id(8), 'name': 'Hyderabad'},
       ];
+    } else if (path.startsWith('/api/v2/content/')) {
+      final policy = policies[path.split('/').last];
+      if (policy == null) {
+        return http.Response('{"error":{"code":"NOT_FOUND"}}', 404);
+      }
+      data = policy;
+    } else if (path == '/api/v2/me/product-suggestions') {
+      if (failSuggestions) {
+        return http.Response('{"error":{"code":"UNAVAILABLE"}}', 503);
+      }
+      data = {'items': suggestions, 'nextCursor': null};
     } else if (path == '/api/v2/me/sites' || path == '/api/v2/me/projects') {
-      data = {'items': [], 'nextCursor': null};
+      final isSite = path.endsWith('/sites');
+      final records = isSite ? sites : projects;
+      if (r.method == 'POST') {
+        final item = <String, dynamic>{
+          'id': id(isSite ? 94 : 93),
+          if (isSite) ...{'active': true, 'addressAvailable': true} else
+            'status': 'ACTIVE',
+          ...body,
+        };
+        records.add(item);
+        data = item;
+      } else {
+        final addressId = r.url.queryParameters['addressId'];
+        final filtered = records
+            .where((record) =>
+                addressId == null ||
+                (record['addressId'] == addressId &&
+                    record['active'] == true &&
+                    record['addressAvailable'] != false &&
+                    (record['projectId'] == null ||
+                        projects.any((p) =>
+                            p['id'] == record['projectId'] &&
+                            p['status'] == 'ACTIVE'))))
+            .toList();
+        final cursor = r.url.queryParameters['cursor'];
+        final start = cursor == null
+            ? 0
+            : filtered.indexWhere((p) => p['id'] == cursor) + 1;
+        final items = paginateWorkspace
+            ? filtered.skip(start).take(1).toList()
+            : filtered;
+        data = {
+          'items': items,
+          'nextCursor':
+              paginateWorkspace && start + items.length < filtered.length
+                  ? items.last['id']
+                  : null
+        };
+      }
+    } else if (path.startsWith('/api/v2/me/sites/') ||
+        path.startsWith('/api/v2/me/projects/')) {
+      final isSite = path.startsWith('/api/v2/me/sites/');
+      final records = isSite ? sites : projects;
+      final record = records.firstWhere((p) => p['id'] == path.split('/').last);
+      if (r.method == 'PATCH') {
+        record.addAll(body);
+        if (isSite && body.containsKey('addressId')) {
+          record['addressAvailable'] = true;
+        }
+      } else if (r.method == 'DELETE') {
+        if (isSite) {
+          record['active'] = false;
+        } else {
+          record['status'] = 'ARCHIVED';
+        }
+      }
+      data = record;
     } else if (path == '/api/v2/orders') {
       data = [order];
     } else if (path == '/api/v2/orders/${id(9)}') {

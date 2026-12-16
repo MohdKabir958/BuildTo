@@ -170,32 +170,59 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
       body: SignedIn(
         child: RemotePage<Data>(
           key: ValueKey('${s.epoch}|$cursor'),
-          load: () async => object(await s.api.call(
-            '/api/v2/me/product-suggestions',
-            query: {if (cursor != null) 'cursor': cursor!},
-          )),
+          retainDuringRefresh: true,
+          load: () async {
+            final page = object(await s.api.call(
+              '/api/v2/me/product-suggestions',
+              query: {if (cursor != null) 'cursor': cursor!},
+            ));
+            if (page['items'] is! List) {
+              throw const CustomerProblem(
+                  'Could not read your product suggestions. Please retry.');
+            }
+            return page;
+          },
           builder: (data, reload) => ListView(
             padding: const EdgeInsets.all(20),
+            physics: const AlwaysScrollableScrollPhysics(),
             children: [
               ActionButton('Suggest a product', () async {
                 await Navigator.of(context).push(MaterialPageRoute(
                   builder: (_) => const SuggestProductPage(),
                 ));
                 if (mounted) {
-                  setState(() => cursor = null);
-                  reload();
+                  if (cursor != null) {
+                    setState(() => cursor = null);
+                  } else {
+                    await reload();
+                  }
                 }
               }),
+              const SizedBox(height: 16),
               if (rows(data).isEmpty)
                 const EmptyState('No suggestions yet',
-                    'Your submitted material requests appear here.'),
+                    'Can’t find a material in the catalog? Send us a request using Suggest a product above.')
+              else
+                const Section('Your requests'),
               for (final item in rows(data))
-                ListTile(
-                  title: Text(field(item, 'materialName')),
-                  subtitle: Text(suggestionStatus(item['status'])),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () =>
-                      push(context, SuggestionDetailPage(field(item, 'id'))),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Panel(
+                      padding: 8,
+                      child: ListTile(
+                        leading: const Icon(Icons.inventory_2_outlined,
+                            color: accent),
+                        title: Text(field(item, 'materialName')),
+                        subtitle: Text(suggestionStatus(item['status'])),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () async {
+                          await Navigator.of(context).push(MaterialPageRoute(
+                            builder: (_) =>
+                                SuggestionDetailPage(field(item, 'id')),
+                          ));
+                          if (mounted) await reload();
+                        },
+                      )),
                 ),
               if (data['nextCursor'] != null)
                 OutlinedButton(

@@ -651,7 +651,7 @@ class CheckoutPage extends StatefulWidget {
 
 class _CheckoutPageState extends State<CheckoutPage> {
   Data? quote;
-  String? addressId, siteId;
+  String? addressId, siteId, siteName;
   String previewKey = requestKey(), placeKey = requestKey();
   final promo = TextEditingController();
   bool applyDeals = true, deliveryAccepted = false, placing = false;
@@ -746,6 +746,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
               setState(() {
                 addressId = value;
                 siteId = null;
+                siteName = null;
                 invalidateQuote();
               });
             },
@@ -788,12 +789,36 @@ class _CheckoutPageState extends State<CheckoutPage> {
           ),
           if (addressId != null && widget.rfqId == null) ...[
             const SizedBox(height: 12),
+            if (siteId != null)
+              Panel(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Linked construction site',
+                        style: TextStyle(color: muted, fontSize: 12)),
+                    const SizedBox(height: 4),
+                    Text(siteName ?? 'Selected site',
+                        style: const TextStyle(fontWeight: FontWeight.w700)),
+                    TextButton(
+                        onPressed: placing
+                            ? null
+                            : () => setState(() {
+                                  siteId = null;
+                                  siteName = null;
+                                  invalidateQuote();
+                                }),
+                        child: const Text('Remove site link')),
+                  ],
+                ),
+              ),
             ActionButton(
               siteId == null
                   ? 'Link a construction site (optional)'
-                  : 'Construction site linked',
+                  : 'Change linked site',
               () async {
+                if (placing) return;
                 final chosenAddress = addressId!;
+                final epoch = s.epoch;
                 final sites = <Data>[];
                 final seen = <String>{};
                 String? cursor;
@@ -803,7 +828,11 @@ class _CheckoutPageState extends State<CheckoutPage> {
                     'addressId': chosenAddress,
                     if (cursor != null) 'cursor': cursor,
                   }));
-                  if (!context.mounted || addressId != chosenAddress) return;
+                  if (!context.mounted ||
+                      addressId != chosenAddress ||
+                      epoch != s.epoch) {
+                    return;
+                  }
                   sites.addAll(rows(page));
                   cursor = page['nextCursor']?.toString();
                   if (cursor != null && !seen.add(cursor)) {
@@ -811,6 +840,12 @@ class _CheckoutPageState extends State<CheckoutPage> {
                         'Could not load all sites. Try again.');
                   }
                 } while (cursor != null);
+                final eligibleSites = sites
+                    .where((a) =>
+                        a['active'] == true &&
+                        a['addressId'] == chosenAddress &&
+                        a['addressAvailable'] != false)
+                    .toList();
                 final selected = await showDialog<Data>(
                   context: context,
                   builder: (c) => SimpleDialog(
@@ -820,19 +855,13 @@ class _CheckoutPageState extends State<CheckoutPage> {
                         onPressed: () => Navigator.pop(c, <String, dynamic>{}),
                         child: const Text('No linked site'),
                       ),
-                      ...sites
-                          .where(
-                            (a) =>
-                                a['active'] == true &&
-                                a['addressId'] == addressId,
-                          )
-                          .map(
-                            (a) => SimpleDialogOption(
-                              onPressed: () => Navigator.pop(c, a),
-                              child: Text(field(a, 'name')),
-                            ),
-                          ),
-                      if (sites.isEmpty)
+                      ...eligibleSites.map(
+                        (a) => SimpleDialogOption(
+                          onPressed: () => Navigator.pop(c, a),
+                          child: Text(field(a, 'name')),
+                        ),
+                      ),
+                      if (eligibleSites.isEmpty)
                         const Padding(
                           padding: EdgeInsets.all(20),
                           child: Text('Create sites from your profile.'),
@@ -841,9 +870,15 @@ class _CheckoutPageState extends State<CheckoutPage> {
                   ),
                 );
                 if (selected != null) {
-                  if (placing || !mounted) return;
+                  if (placing ||
+                      !mounted ||
+                      addressId != chosenAddress ||
+                      epoch != s.epoch) {
+                    return;
+                  }
                   setState(() {
                     siteId = selected['id']?.toString();
+                    siteName = siteId == null ? null : field(selected, 'name');
                     invalidateQuote();
                   });
                 }
