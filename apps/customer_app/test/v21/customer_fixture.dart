@@ -46,6 +46,12 @@ class CustomerFixture {
   final bool commissionBlocked;
   int version = 3;
   bool failCategories = false, failProducts = false;
+  bool freightUnavailable = false, paymentHistoryUnavailable = false;
+  List<Data> paymentAttempts = [],
+      orderRefunds = [],
+      orderReturns = [],
+      orderInvoices = [];
+
   bool exactCatalog = true, multipleOffers = false, multipleOptions = false;
   bool availabilitySupported = false, offerCanAdd = true;
   bool featuredSupported = false, bestSellingSupported = false;
@@ -349,6 +355,12 @@ class CustomerFixture {
     } else if (path == '/api/v2/orders/${id(9)}') {
       data = order;
     } else if (path == '/api/v2/checkouts') {
+      if (freightUnavailable) {
+        return http.Response(
+          '{"error":{"code":"DELIVERY_UNAVAILABLE"}}',
+          422,
+        );
+      }
       if (commissionBlocked) {
         return http.Response(
           '{"error":{"code":"COMMISSION_POLICY_NOT_CONFIGURED"}}',
@@ -411,6 +423,17 @@ class CustomerFixture {
     } else if (shipmentSupportCase != null &&
         path == '/api/v2/support/cases/${shipmentSupportCase!['id']}') {
       data = shipmentSupportCase;
+    } else if (path == '/api/v2/orders/${id(9)}/refunds') {
+      data = orderRefunds;
+    } else if (path == '/api/v2/orders/${id(9)}/returns') {
+      data = orderReturns;
+    } else if (path == '/api/v2/orders/${id(9)}/invoices') {
+      data = orderInvoices;
+    } else if (path == '/api/v2/orders/${id(9)}/payments') {
+      if (paymentHistoryUnavailable) {
+        return http.Response('{"error":{"code":"NOT_FOUND"}}', 404);
+      }
+      data = paymentAttempts;
     } else if (path.endsWith('/quotes') ||
         path.endsWith('/invoices') ||
         path.endsWith('/returns') ||

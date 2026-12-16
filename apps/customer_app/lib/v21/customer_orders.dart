@@ -18,8 +18,10 @@ String shortOrderNumber(Data order) {
       : '${number.substring(0, 9)}…${number.substring(number.length - 7)}';
 }
 
-String customerPaymentLabel(String status, String orderStatus) => switch (status) {
-      'NOT_STARTED' => orderStatus == 'CANCELLED' ? 'No payment made' : 'Payment required',
+String customerPaymentLabel(String status, String orderStatus) =>
+    switch (status) {
+      'NOT_STARTED' =>
+        orderStatus == 'CANCELLED' ? 'No payment made' : 'Payment required',
       'NOT_CAPTURED' => 'Payment not completed',
       'PENDING' || 'AUTHORIZED' => 'Payment being verified',
       'CAPTURED_NEEDS_REVIEW' => 'Payment under review',
@@ -91,7 +93,8 @@ class OrdersPage extends StatelessWidget {
                           runSpacing: 8,
                           children: [
                             StatusPill(field(o, 'status')),
-                            Text(customerPaymentLabel(field(o, 'paymentStatus'), field(o, 'status'))),
+                            Text(customerPaymentLabel(
+                                field(o, 'paymentStatus'), field(o, 'status'))),
                           ],
                         ),
                         const SizedBox(height: 18),
@@ -225,12 +228,16 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.inventory_2_outlined, color: accent, size: 22),
+                      const Icon(Icons.inventory_2_outlined,
+                          color: accent, size: 22),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(shortOrderNumber(o),
                             key: const Key('order-display-reference'),
-                            style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleMedium
+                                ?.copyWith(fontWeight: FontWeight.w800)),
                       ),
                       IconButton(
                         tooltip: 'Full order reference',
@@ -239,7 +246,11 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                           builder: (c) => AlertDialog(
                             title: const Text('Order reference'),
                             content: SelectableText(field(o, 'publicNumber')),
-                            actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Close'))],
+                            actions: [
+                              TextButton(
+                                  onPressed: () => Navigator.pop(c),
+                                  child: const Text('Close'))
+                            ],
                           ),
                         ),
                         icon: const Icon(Icons.info_outline, size: 20),
@@ -249,16 +260,18 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
-                    children: [StatusPill(orderStatus), if (payStatus == 'PENDING') const StatusPill('PENDING')],
+                    children: [StatusPill(orderStatus)],
                   ),
                   const SizedBox(height: 14),
                   const Divider(height: 1),
                   const SizedBox(height: 12),
                   Text(customerPaymentLabel(payStatus, orderStatus),
-                      style: const TextStyle(color: muted, fontWeight: FontWeight.w600)),
+                      style: const TextStyle(
+                          color: muted, fontWeight: FontWeight.w600)),
                   const SizedBox(height: 4),
                   Text(money(o['totalPaise']),
-                      style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w800)),
+                      style: const TextStyle(
+                          fontSize: 25, fontWeight: FontWeight.w800)),
                 ],
               ),
             ),
@@ -459,7 +472,8 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                 ),
               );
             }),
-            if (suppliers.any((s) => s['status'] == 'DELIVERED' && s['reviewStatus'] == null)) ...[
+            if (suppliers.any((s) =>
+                s['status'] == 'DELIVERED' && s['reviewStatus'] == null)) ...[
               ActionButton(
                 'Review a supplier',
                 () async => push(
@@ -495,60 +509,62 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => push(context, SupportPage(orderId: widget.id)),
                   ),
-                  _OrderRecordLinks(order: o, orderId: widget.id),
+                  _OrderRecordLinks(
+                    order: o,
+                    orderId: widget.id,
+                    onCancel: orderStatus == 'PLACED'
+                        ? () async {
+                            final ok = await confirm(
+                              context,
+                              'Cancel this order?',
+                              'Only eligible unpaid orders can be cancelled here. Active payment sessions must be reconciled first.',
+                            );
+                            if (!ok) return;
+                            await api.call(
+                              '/api/v2/orders/${widget.id}/cancel',
+                              method: 'POST',
+                              body: {},
+                            );
+                            refresh();
+                          }
+                        : null,
+                  ),
                 ],
               ),
             ),
-            if (canPay) ...[
-              const SizedBox(height: 12),
-              ActionButton('Cancel unpaid order', () async {
-                final ok = await confirm(
-                  context,
-                  'Cancel this order?',
-                  'Only eligible unpaid orders can be cancelled here. Active payment sessions must be reconciled first.',
-                );
-                if (!ok) return;
-                await api.call(
-                  '/api/v2/orders/${widget.id}/cancel',
-                  method: 'POST',
-                  body: {},
-                );
-                refresh();
-              }, tonal: true),
-            ],
             const SizedBox(height: 10),
             if (['FULFILLED', 'CLOSED', 'CANCELLED'].contains(orderStatus))
-            ActionButton('Review items for reorder', () async {
-              final ok = await confirm(
-                context,
-                'Add these materials to your cart?',
-                'Current prices, quantity rules and availability will be checked. Matching cart quantities will be replaced.',
-              );
-              if (!ok) return;
-              var cart = await api.cart();
-              var added = 0;
-              for (final child in suppliers) {
-                for (final item in rows(child['items'])) {
-                  try {
-                    cart = await api.setLine(
-                      field(item, 'listingId'),
-                      field(item, 'quantity'),
-                      cart['version'] as int,
-                    );
-                    added++;
-                  } on CustomerProblem {
-                    if (context.mounted) {
-                      notice(
-                        context,
-                        '$added items added. Some materials need a new supplier offer or quantity.',
+              ActionButton('Review items for reorder', () async {
+                final ok = await confirm(
+                  context,
+                  'Add these materials to your cart?',
+                  'Current prices, quantity rules and availability will be checked. Matching cart quantities will be replaced.',
+                );
+                if (!ok) return;
+                var cart = await api.cart();
+                var added = 0;
+                for (final child in suppliers) {
+                  for (final item in rows(child['items'])) {
+                    try {
+                      cart = await api.setLine(
+                        field(item, 'listingId'),
+                        field(item, 'quantity'),
+                        cart['version'] as int,
                       );
+                      added++;
+                    } on CustomerProblem {
+                      if (context.mounted) {
+                        notice(
+                          context,
+                          '$added items added. Some materials need a new supplier offer or quantity.',
+                        );
+                      }
+                      return;
                     }
-                    return;
                   }
                 }
-              }
-              if (context.mounted) push(context, const CartPage());
-            }, tonal: true),
+                if (context.mounted) push(context, const CartPage());
+              }, tonal: true),
             const SizedBox(height: 28),
           ],
         );
@@ -560,9 +576,11 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
 /// Independently load records so an unavailable history endpoint never hides
 /// the order itself. A failed read is unknown, not an empty history.
 class _OrderRecordLinks extends StatefulWidget {
-  const _OrderRecordLinks({required this.order, required this.orderId});
+  const _OrderRecordLinks(
+      {required this.order, required this.orderId, this.onCancel});
   final Data order;
   final String orderId;
+  final Future<void> Function()? onCancel;
 
   @override
   State<_OrderRecordLinks> createState() => _OrderRecordLinksState();
@@ -594,8 +612,10 @@ class _OrderRecordLinksState extends State<_OrderRecordLinks> {
   Future<List<List<Data>?>> _load(CustomerApi api) async {
     Future<List<Data>?> read(String kind) async {
       try {
-        final response = await api.call('/api/v2/orders/${widget.orderId}/$kind');
-        if (response is List || (response is Map && response['items'] is List)) {
+        final response =
+            await api.call('/api/v2/orders/${widget.orderId}/$kind');
+        if (response is List ||
+            (response is Map && response['items'] is List)) {
           return rows(response);
         }
       } catch (_) {
@@ -603,7 +623,9 @@ class _OrderRecordLinksState extends State<_OrderRecordLinks> {
       }
       return null;
     }
-    return Future.wait([read('refunds'), read('returns'), read('invoices')]);
+
+    return Future.wait(
+        [read('refunds'), read('returns'), read('invoices'), read('payments')]);
   }
 
   @override
@@ -621,28 +643,54 @@ class _OrderRecordLinksState extends State<_OrderRecordLinks> {
 
     return Column(
       children: [
-        if (pay != 'NOT_STARTED')
-          link('Review payment attempts', PaymentAttemptsPage(widget.orderId)),
         FutureBuilder<List<List<Data>?>>(
           future: _records,
           builder: (context, snapshot) {
             if (snapshot.connectionState != ConnectionState.done) {
               return const Padding(
                 padding: EdgeInsets.all(8),
-                child: Text('Checking order records…', style: TextStyle(color: muted, fontSize: 12)),
+                child: Text('Checking order records…',
+                    style: TextStyle(color: muted, fontSize: 12)),
               );
             }
-            final records = snapshot.data ?? [null, null, null];
+            final records = snapshot.data ?? [null, null, null, null];
+            final attempts = records[3];
+            final canCancel = widget.onCancel != null &&
+                (pay == 'NOT_STARTED' &&
+                        (attempts == null || attempts.isEmpty) ||
+                    pay == 'NOT_CAPTURED' &&
+                        attempts != null &&
+                        attempts.isNotEmpty &&
+                        attempts.every((attempt) => ['FAILED', 'CANCELLED']
+                            .contains(attempt['status'])));
+
             return Column(children: [
+              if (attempts?.isNotEmpty == true ||
+                  (attempts == null && pay != 'NOT_STARTED') ||
+                  ['PENDING', 'AUTHORIZED', 'CAPTURED_NEEDS_REVIEW']
+                      .contains(pay))
+                link('Review payment attempts',
+                    PaymentAttemptsPage(widget.orderId),
+                    subtitle:
+                        attempts == null ? 'Could not check records' : null),
+              if (canCancel)
+                Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: ActionButton('Cancel unpaid order', widget.onCancel,
+                      tonal: true),
+                ),
               if (records[0]?.isNotEmpty != false)
                 link('Refund status', RefundsPage(widget.orderId),
-                    subtitle: records[0] == null ? 'Could not check records' : null),
+                    subtitle:
+                        records[0] == null ? 'Could not check records' : null),
               if (delivered || records[1]?.isNotEmpty != false)
                 link('Return requests', ReturnsPage(widget.orderId),
-                    subtitle: records[1] == null ? 'Could not check records' : null),
+                    subtitle:
+                        records[1] == null ? 'Could not check records' : null),
               if (records[2]?.isNotEmpty != false)
                 link('Invoices & credit notes', InvoicesPage(widget.orderId),
-                    subtitle: records[2] == null ? 'Could not check records' : null),
+                    subtitle:
+                        records[2] == null ? 'Could not check records' : null),
             ]);
           },
         ),
@@ -694,7 +742,8 @@ class PaymentAttemptsPage extends StatelessWidget {
         if (result is List || (result is Map && result['items'] is List)) {
           return rows(result);
         }
-        throw const CustomerProblem('Payment history could not be read. Try again.');
+        throw const CustomerProblem(
+            'Payment history could not be read. Try again.');
       },
       retainDuringRefresh: true,
       builder: (list, reload) => ListView(

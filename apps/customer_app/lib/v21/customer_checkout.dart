@@ -886,71 +886,73 @@ class _CheckoutPageState extends State<CheckoutPage> {
             const SizedBox(height: 20),
             if (quote == null)
               ActionButton(
-              'Check delivery & final price',
-              addressId == null || placing
-                  ? null
-                  : () async {
-                      final requestedKey = previewKey;
-                      final Data result;
-                      try {
-                        result = await s.api.preview(
-                          addressId!,
-                          widget.cartVersion,
-                          requestedKey,
-                          site: siteId,
-                          promotion: applyDeals && eligibleDeals.isNotEmpty
-                              ? null
-                              : promo.text.trim(),
-                          dailyDealIds: applyDeals
-                              ? eligibleDeals
-                                  .map((d) => field(d, 'dailyDealId'))
-                                  .toList()
-                              : const [],
-                        );
-                      } on CustomerProblem catch (problem) {
-                        if (!context.mounted || requestedKey != previewKey) {
-                          return;
-                        }
-                        if (problem.code == 'DELIVERY_UNAVAILABLE') {
-                          setState(() {
-                            freightRequired = true;
-                            quote = null;
-                          });
-                          return;
-                        }
-                        if (problem.code ==
-                            'COMMISSION_POLICY_NOT_CONFIGURED') {
-                          setState(() => quote = null);
-                          throw const CustomerProblem(
-                            'Checkout is temporarily unavailable. Your cart is saved.',
+                'Check delivery & final price',
+                addressId == null || placing
+                    ? null
+                    : () async {
+                        final requestedKey = previewKey;
+                        final Data result;
+                        try {
+                          result = await s.api.preview(
+                            addressId!,
+                            widget.cartVersion,
+                            requestedKey,
+                            site: siteId,
+                            promotion: applyDeals && eligibleDeals.isNotEmpty
+                                ? null
+                                : promo.text.trim(),
+                            dailyDealIds: applyDeals
+                                ? eligibleDeals
+                                    .map((d) => field(d, 'dailyDealId'))
+                                    .toList()
+                                : const [],
                           );
-                        }
-                        rethrow;
-                      }
-                      if (mounted && requestedKey == previewKey) {
-                        setState(() {
-                          if (quote?['id'] != result['id']) {
-                            placeKey = requestKey();
+                        } on CustomerProblem catch (problem) {
+                          if (!context.mounted || requestedKey != previewKey) {
+                            return;
                           }
-                          quote = result;
-                          freightRequired = false;
-                          deliveryAccepted = false;
-                        });
-                      }
-                    },
-            ),
+                          if (problem.code == 'DELIVERY_UNAVAILABLE') {
+                            setState(() {
+                              freightRequired = true;
+                              quote = null;
+                            });
+                            return;
+                          }
+                          if (problem.code ==
+                              'COMMISSION_POLICY_NOT_CONFIGURED') {
+                            setState(() => quote = null);
+                            throw const CustomerProblem(
+                              'Checkout is temporarily unavailable. Your cart is saved.',
+                            );
+                          }
+                          rethrow;
+                        }
+                        if (mounted && requestedKey == previewKey) {
+                          setState(() {
+                            if (quote?['id'] != result['id']) {
+                              placeKey = requestKey();
+                            }
+                            quote = result;
+                            freightRequired = false;
+                            deliveryAccepted = false;
+                          });
+                        }
+                      },
+              ),
             if (freightRequired && quote == null) ...[
               const SizedBox(height: 16),
               Panel(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(Icons.local_shipping_outlined, color: accent, size: 26),
+                    const Icon(Icons.local_shipping_outlined,
+                        color: accent, size: 26),
                     const SizedBox(height: 10),
                     Text('Delivery price needs confirmation',
                         style: Theme.of(context).textTheme.titleMedium),
                     const SizedBox(height: 8),
-                    const Text('A supplier cannot provide an automatic delivery price for this address. Your cart is saved. Choose another address or request a freight-inclusive quotation.'),
+                    const Text(
+                        'A supplier cannot provide an automatic delivery price for this address. Your cart is saved. Choose another address or request a freight-inclusive quotation.'),
                     const SizedBox(height: 16),
                     ActionButton('Request a freight quote', () async {
                       await Navigator.of(context).push(MaterialPageRoute(
@@ -958,7 +960,9 @@ class _CheckoutPageState extends State<CheckoutPage> {
                       ));
                     }, tonal: true),
                     const SizedBox(height: 8),
-                    const Text('Add the required materials and select your delivery site in the quotation request.', style: TextStyle(color: muted, fontSize: 12)),
+                    const Text(
+                        'Add the required materials and select your delivery site in the quotation request.',
+                        style: TextStyle(color: muted, fontSize: 12)),
                   ],
                 ),
               ),
@@ -1086,9 +1090,13 @@ class _CheckoutPageState extends State<CheckoutPage> {
               ],
               const SizedBox(height: 16),
               if (deliveryRestartRequired)
-                ActionButton('Check a new price', placing ? null : () async {
-                  setState(invalidateQuote);
-                })
+                ActionButton(
+                    'Check a new price',
+                    placing
+                        ? null
+                        : () async {
+                            setState(invalidateQuote);
+                          })
               else
                 TextButton(
                   onPressed: placing ? null : () => setState(invalidateQuote),
@@ -1097,7 +1105,8 @@ class _CheckoutPageState extends State<CheckoutPage> {
               const SizedBox(height: 16),
               ActionButton(
                 'Place order · ${money(quote!['totalPaise'])}',
-                placing || deliveryRestartRequired ||
+                placing ||
+                        deliveryRestartRequired ||
                         (requiresDelivery &&
                             (!deliveryReady || !deliveryAccepted))
                     ? null

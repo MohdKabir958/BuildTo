@@ -184,7 +184,7 @@ void main() {
       isTrue,
     );
     expect(category, findsOneWidget);
-    expect(find.text('Let’s try that again'), findsOneWidget);
+    expect(find.text('Service temporarily unavailable'), findsOneWidget);
     expect(find.text('UltraTech Cement 50 kg'), findsNothing);
     fixture.failProducts = false;
     await tester.tap(find.text('Retry'));

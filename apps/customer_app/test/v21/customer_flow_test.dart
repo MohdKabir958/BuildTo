@@ -476,7 +476,7 @@ void main() {
       expect(placement.length, 1);
       expect(placement.single.headers['idempotency-key'], isNotEmpty);
       expect(find.text('SP-2026-1042'), findsOneWidget);
-      expect(find.text('Pending'), findsWidgets);
+      expect(find.text('Payment being verified'), findsOneWidget);
       expect(t.takeException(), isNull);
     },
   );

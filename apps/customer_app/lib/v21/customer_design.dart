@@ -387,14 +387,15 @@ class _RemotePageState<T> extends State<RemotePage<T>> {
           return const Center(child: CircularProgressIndicator());
         }
         if (s.hasError) {
-          final problem = s.error is CustomerProblem
-              ? s.error as CustomerProblem : null;
+          final problem =
+              s.error is CustomerProblem ? s.error as CustomerProblem : null;
           final status = problem?.status;
           final heading = switch (status ?? 0) {
             401 => 'Sign in again',
             403 => 'Access unavailable',
             404 => widget.title == null
-                ? 'This item is unavailable' : '${widget.title} unavailable',
+                ? 'This item is unavailable'
+                : '${widget.title} unavailable',
             429 => 'Too many requests',
             >= 500 => 'Service temporarily unavailable',
             _ => 'Could not load ${widget.title?.toLowerCase() ?? 'this page'}',
@@ -405,11 +406,13 @@ class _RemotePageState<T> extends State<RemotePage<T>> {
               EmptyState(
                 heading,
                 status == 404
-                    ? 'This information could not be found. It may not be published yet or the service may need an update. Try refreshing.'
+                    ? 'The requested information is unavailable. Refresh to check again. If it still cannot be loaded, contact support.'
                     : problem?.message ?? 'Please try again.',
                 icon: status == 401 || status == 403
                     ? Icons.lock_outline
-                    : status == 404 ? Icons.info_outline : Icons.cloud_off_outlined,
+                    : status == 404
+                        ? Icons.info_outline
+                        : Icons.cloud_off_outlined,
                 action: ActionButton('Retry', reload),
               ),
             ],
