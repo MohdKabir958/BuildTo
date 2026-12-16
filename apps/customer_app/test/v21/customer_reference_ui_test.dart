@@ -168,12 +168,13 @@ void main() {
     );
     expect(
       fixture.requests.any((r) => r.url.path == '/api/v2/catalog/products'),
-      isTrue,
+      isFalse,
     );
-    expect(find.byKey(const Key('customer-category-rail')), findsOneWidget);
-    final category = find.byKey(ValueKey('category-rail-${id(3)}'));
-    await tester.tap(category);
+    expect(find.byKey(const PageStorageKey('customer-category-directory')),
+        findsOneWidget);
+    await tester.tap(find.byKey(ValueKey('category-directory-${id(3)}')));
     await tester.pumpAndSettle();
+    final category = find.byKey(ValueKey('category-rail-${id(3)}'));
     expect(
       fixture.requests.any(
         (r) =>
@@ -193,13 +194,19 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('category browser defaults to all materials and supports search',
-      (
+  testWidgets('directory opens first and all materials supports search', (
     tester,
   ) async {
     final fixture = CustomerFixture();
     addTearDown(fixture.dispose);
     await pumpCustomer(tester, fixture, const CustomerCategoryBrowser());
+    expect(find.byKey(const PageStorageKey('customer-category-directory')),
+        findsOneWidget);
+    expect(
+        fixture.requests.any((r) => r.url.path == '/api/v2/catalog/products'),
+        isFalse);
+    await tester.tap(find.byKey(const Key('category-directory-all')));
+    await tester.pumpAndSettle();
     expect(
       fixture.requests.any((r) => r.url.path == '/api/v2/catalog/products'),
       isTrue,
@@ -272,8 +279,6 @@ void main() {
       const CustomerCategoryBrowser(),
       size: const Size(320, 680),
     );
-    await tester.tap(find.byKey(const Key('category-directory-back')));
-    await tester.pumpAndSettle();
     await tester.tap(find.byKey(ValueKey('category-directory-${id(5)}')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'steel');
@@ -301,6 +306,8 @@ void main() {
       const CustomerCategoryBrowser(),
       size: const Size(320, 680),
     );
+    await tester.tap(find.byKey(const Key('category-directory-all')));
+    await tester.pumpAndSettle();
     final rail = find.byKey(const Key('customer-category-rail'));
     expect(
       find.descendant(of: rail, matching: find.byType(CategoryThumbnail)),
@@ -343,18 +350,41 @@ void main() {
     ];
     addTearDown(fixture.dispose);
     await pumpCustomer(tester, fixture, const CustomerCategoryBrowser());
-    await tester.tap(find.byKey(const Key('category-directory-back')));
-    await tester.pumpAndSettle();
     expect(find.text('Building materials'), findsOneWidget);
     expect(find.text('Finishes'), findsOneWidget);
     await tester.tap(find.byKey(ValueKey('category-directory-${id(3)}')));
     await tester.pumpAndSettle();
     expect(find.byKey(ValueKey('category-rail-${id(5)}')), findsOneWidget);
     expect(find.byKey(ValueKey('category-rail-${id(13)}')), findsNothing);
+    expect(find.byKey(ValueKey('category-rail-${id(30)}')), findsNothing);
+    expect(find.byKey(const ValueKey('category-rail-all')), findsNothing);
     await tester.tap(find.byKey(const Key('category-directory-back')));
     await tester.pumpAndSettle();
-    expect(
-        find.byKey(const Key('customer-category-directory')), findsOneWidget);
+    expect(find.byKey(const PageStorageKey('customer-category-directory')),
+        findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('catalog pull refresh has one indicator and reloads both feeds',
+      (tester) async {
+    final fixture = CustomerFixture();
+    addTearDown(fixture.dispose);
+    await pumpCustomer(tester, fixture, const CustomerCategoryBrowser());
+    await tester.tap(find.byKey(const Key('category-directory-all')));
+    await tester.pumpAndSettle();
+    int requests(String path) =>
+        fixture.requests.where((r) => r.url.path == path).length;
+    final categories = requests('/api/v2/catalog/categories');
+    final products = requests('/api/v2/catalog/products');
+    expect(find.byType(RefreshIndicator), findsOneWidget);
+    final indicator = tester.state<RefreshIndicatorState>(
+      find.byType(RefreshIndicator),
+    );
+    indicator.show();
+    await tester.pumpAndSettle();
+    expect(requests('/api/v2/catalog/categories'), categories + 1);
+    expect(requests('/api/v2/catalog/products'), products + 1);
+    expect(find.text('UltraTech Cement 50 kg'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -408,6 +438,23 @@ void main() {
     await tester.tap(returnTab);
     await tester.pumpAndSettle();
     expect(find.text('Return & exchange policy'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('gallery touch permanently pauses automatic movement',
+      (tester) async {
+    final fixture = CustomerFixture();
+    addTearDown(fixture.dispose);
+    await pumpCustomer(tester, fixture, ProductPage(fixture.products.first));
+    expect(find.text('Photo 1 of 2'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('approved-product-gallery')));
+    await tester.pump(const Duration(seconds: 9));
+    expect(find.text('Photo 1 of 2'), findsOneWidget);
+    await tester.tap(find.byTooltip('Next photo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Photo 2 of 2'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 9));
+    expect(find.text('Photo 2 of 2'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

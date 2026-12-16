@@ -338,10 +338,16 @@ class RemotePage<T> extends StatefulWidget {
     required this.builder,
     this.title,
     this.beforeRefresh,
+    this.pullToRefresh = true,
+    this.retainDuringRefresh = false,
+    this.refreshAlongside,
   });
   final VoidCallback? beforeRefresh;
+  final bool pullToRefresh;
+  final bool retainDuringRefresh;
+  final Future<void> Function()? refreshAlongside;
   final Future<T> Function() load;
-  final Widget Function(T, VoidCallback) builder;
+  final Widget Function(T, Future<void> Function()) builder;
   final String? title;
   @override
   State<RemotePage<T>> createState() => _RemotePageState<T>();
@@ -349,17 +355,26 @@ class RemotePage<T> extends StatefulWidget {
 
 class _RemotePageState<T> extends State<RemotePage<T>> {
   late Future<T> future;
+  Future<void>? _refresh;
   @override
   void initState() {
     super.initState();
     future = widget.load();
   }
 
-  void reload() {
-    final next = widget.load();
+  Future<void> reload() {
+    if (_refresh != null) return _refresh!;
+    final next = Future<T>.sync(widget.load);
     setState(() {
       future = next;
     });
+    final completion =
+        next.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    _refresh = completion;
+    completion.whenComplete(() {
+      if (identical(_refresh, completion)) _refresh = null;
+    });
+    return completion;
   }
 
   @override
@@ -367,7 +382,8 @@ class _RemotePageState<T> extends State<RemotePage<T>> {
     final content = FutureBuilder<T>(
       future: future,
       builder: (c, s) {
-        if (s.connectionState != ConnectionState.done) {
+        if (s.connectionState != ConnectionState.done &&
+            !(widget.retainDuringRefresh && s.hasData)) {
           return const Center(child: CircularProgressIndicator());
         }
         if (s.hasError) {
@@ -385,15 +401,17 @@ class _RemotePageState<T> extends State<RemotePage<T>> {
           );
         }
         if (!s.hasData) return const Center(child: CircularProgressIndicator());
+        final body = widget.builder(s.data as T, reload);
+        if (!widget.pullToRefresh) return body;
         return RefreshIndicator(
           onRefresh: () async {
             widget.beforeRefresh?.call();
-            reload();
-            try {
-              await future;
-            } catch (_) {}
+            await Future.wait<void>([
+              reload(),
+              if (widget.refreshAlongside != null) widget.refreshAlongside!(),
+            ]);
           },
-          child: widget.builder(s.data as T, reload),
+          child: body,
         );
       },
     );

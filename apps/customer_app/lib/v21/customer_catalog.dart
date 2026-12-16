@@ -559,7 +559,7 @@ class CategoryDirectory extends StatelessWidget {
     final ids = categories.map((c) => field(c, 'id')).toSet();
     final roots =
         categories.where((c) => !ids.contains(c['parentId'])).toList();
-    final groups = <(String, List<Data>)>[];
+    final groups = <(String, List<Data>, String?)>[];
     final flat = <Data>[];
     List<Data> descendants(Data root, Set<String> seen) {
       final result = <Data>[];
@@ -578,13 +578,14 @@ class CategoryDirectory extends StatelessWidget {
       if (children.isEmpty) {
         flat.add(root);
       } else {
-        groups.add((field(root, 'name'), children));
+        groups.add((field(root, 'name'), children, field(root, 'id')));
       }
     }
-    if (flat.isNotEmpty) groups.add(('Shop by category', flat));
+    if (flat.isNotEmpty) groups.add(('Shop by category', flat, null));
     return ListView(
-      key: const Key('customer-category-directory'),
-      padding: const EdgeInsets.fromLTRB(12, 4, 12, 20),
+      key: const PageStorageKey('customer-category-directory'),
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
         OutlinedButton(
           key: const Key('category-directory-all'),
@@ -597,7 +598,13 @@ class CategoryDirectory extends StatelessWidget {
             'Published categories will appear here.',
           ),
         for (final group in groups) ...[
-          Section(group.$1),
+          Section(
+            group.$1,
+            action: group.$3 == null ? null : 'View all',
+            onTap: () {
+              if (group.$3 != null) onSelect(group.$3!);
+            },
+          ),
           LayoutBuilder(
             builder: (context, constraints) {
               final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
@@ -657,6 +664,93 @@ class CategoryDirectory extends StatelessWidget {
   }
 }
 
+Widget _categoryTransition(BuildContext context, Widget child,
+    {required bool directory}) {
+  return AnimatedSwitcher(
+    duration: MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 220),
+    transitionBuilder: (child, animation) =>
+        FadeTransition(opacity: animation, child: child),
+    child: KeyedSubtree(key: ValueKey(directory), child: child),
+  );
+}
+
+class _CategoryModeSelector extends StatelessWidget {
+  const _CategoryModeSelector({
+    required this.nearby,
+    required this.onChanged,
+  });
+  final bool nearby;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 240);
+    Widget option(bool value, String label) {
+      final selected = nearby == value;
+      return Expanded(
+        child: Semantics(
+          selected: selected,
+          button: true,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(28),
+            onTap: () => onChanged(value),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 12),
+              child: AnimatedDefaultTextStyle(
+                duration: duration,
+                style: TextStyle(
+                  color: selected ? Colors.white : ink,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+                child: Text(label, textAlign: TextAlign.center),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Material(
+      color: const Color(0xFFEAF0F8),
+      borderRadius: BorderRadius.circular(32),
+      child: Padding(
+        padding: const EdgeInsets.all(4),
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: AnimatedAlign(
+                alignment:
+                    nearby ? Alignment.centerRight : Alignment.centerLeft,
+                duration: duration,
+                curve: Curves.easeInOutCubic,
+                child: FractionallySizedBox(
+                  widthFactor: 0.5,
+                  heightFactor: 1,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: ink,
+                      borderRadius: BorderRadius.circular(28),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Row(children: [
+              option(false, 'All Categories'),
+              option(true, 'Nearby Suppliers'),
+            ]),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class CustomerCategoryBrowser extends StatefulWidget {
   const CustomerCategoryBrowser({super.key});
 
@@ -669,7 +763,7 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
   String? category;
   String search = '';
   bool showNearby = false, openedNearby = false;
-  bool allMaterialsSelected = true;
+  bool allMaterialsSelected = false;
   final query = TextEditingController();
 
   @override
@@ -684,23 +778,12 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-          child: Wrap(
-            spacing: 8,
-            children: [
-              ChoiceChip(
-                label: const Text('All Categories'),
-                selected: !showNearby,
-                onSelected: (_) => setState(() => showNearby = false),
-              ),
-              ChoiceChip(
-                label: const Text('Nearby Suppliers'),
-                selected: showNearby,
-                onSelected: (_) => setState(() {
-                  showNearby = true;
-                  openedNearby = true;
-                }),
-              ),
-            ],
+          child: _CategoryModeSelector(
+            nearby: showNearby,
+            onChanged: (value) => setState(() {
+              showNearby = value;
+              if (value) openedNearby = true;
+            }),
           ),
         ),
         Expanded(
@@ -724,6 +807,21 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
     final api = scope.api;
     return Column(
       children: [
+        if (category != null || allMaterialsSelected || search.isNotEmpty)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              key: const Key('category-directory-back'),
+              onPressed: () => setState(() {
+                category = null;
+                allMaterialsSelected = false;
+                search = '';
+                query.clear();
+              }),
+              icon: const Icon(Icons.arrow_back_rounded, size: 18),
+              label: const Text('All categories'),
+            ),
+          ),
         Padding(
           padding: const EdgeInsets.all(12),
           child: TextField(
@@ -748,6 +846,8 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
           child: RemotePage<List<Data>>(
             key: ValueKey(scope.epoch),
             load: api.categories,
+            pullToRefresh: false,
+            retainDuringRefresh: true,
             builder: (categories, reload) {
               final active =
                   categories.any((c) => c['id'] == category) ? category : null;
@@ -769,13 +869,20 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
               }
 
               if (active == null && !allMaterialsSelected && search.isEmpty) {
-                return CategoryDirectory(
-                  categories: ordered,
-                  onSelect: (id) => setState(() {
-                    category = id;
-                    allMaterialsSelected = false;
-                  }),
-                  onAll: () => setState(() => allMaterialsSelected = true),
+                return _categoryTransition(
+                  context,
+                  RefreshIndicator(
+                    onRefresh: reload,
+                    child: CategoryDirectory(
+                      categories: ordered,
+                      onSelect: (id) => setState(() {
+                        category = id;
+                        allMaterialsSelected = false;
+                      }),
+                      onAll: () => setState(() => allMaterialsSelected = true),
+                    ),
+                  ),
+                  directory: true,
                 );
               }
               final byId = {for (final c in ordered) field(c, 'id'): c};
@@ -793,9 +900,13 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
               final root = active == null ? null : rootOf(active);
               final grouped =
                   root != null && ordered.any((c) => c['parentId'] == root);
-              final rail = grouped
-                  ? ordered.where((c) => rootOf(field(c, 'id')) == root)
-                  : ordered;
+              final parentIds = ordered
+                  .map((c) => c['parentId']?.toString())
+                  .whereType<String>()
+                  .toSet();
+              final rail = ordered.where((c) =>
+                  !parentIds.contains(field(c, 'id')) &&
+                  (!grouped || rootOf(field(c, 'id')) == root));
 
               Widget categoryTile(String? id, Data data) {
                 final name = field(data, 'name', 'All materials');
@@ -839,61 +950,59 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                 );
               }
 
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SizedBox(
-                    width: 86,
-                    child: ListView(
-                      key: const Key('customer-category-rail'),
-                      children: [
-                        TextButton(
-                          key: const Key('category-directory-back'),
-                          onPressed: () => setState(() {
-                            category = null;
-                            allMaterialsSelected = false;
-                            search = '';
-                            query.clear();
-                          }),
-                          child: const Text('‹ Categories'),
+              return _categoryTransition(
+                  context,
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(
+                        width: 86,
+                        child: ListView(
+                          key: const Key('customer-category-rail'),
+                          children: [
+                            if (!grouped)
+                              categoryTile(null, const <String, dynamic>{}),
+                            for (final c in rail)
+                              categoryTile(field(c, 'id'), c),
+                          ],
                         ),
-                        categoryTile(null, const <String, dynamic>{}),
-                        for (final c in rail) categoryTile(field(c, 'id'), c),
-                      ],
-                    ),
-                  ),
-                  const VerticalDivider(width: 1),
-                  Expanded(
-                    child: RemotePage<Data>(
-                      key: ValueKey('${scope.epoch}|$active|$search'),
-                      load: () => api.products(
-                        category: active,
-                        search: search,
                       ),
-                      builder: (page, reload) => ListView(
-                        key: const Key('customer-category-products'),
-                        padding: const EdgeInsets.all(8),
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        children: [
-                          ProductGrid(
-                            products: rows(page),
-                            empty: 'No materials match this search.',
-                            compact: true,
+                      const VerticalDivider(width: 1),
+                      Expanded(
+                        child: RemotePage<Data>(
+                          key: ValueKey('${scope.epoch}|$active|$search'),
+                          load: () => api.products(
+                            category: active,
+                            search: search,
                           ),
-                          if (page['nextCursor'] != null)
-                            OutlinedButton(
-                              onPressed: () => push(
-                                context,
-                                CatalogPage(category: active, search: search),
+                          retainDuringRefresh: true,
+                          refreshAlongside: reload,
+                          builder: (page, reload) => ListView(
+                            key: const Key('customer-category-products'),
+                            padding: const EdgeInsets.all(8),
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            children: [
+                              ProductGrid(
+                                products: rows(page),
+                                empty: 'No materials match this search.',
+                                compact: true,
                               ),
-                              child: const Text('See more materials'),
-                            ),
-                        ],
+                              if (page['nextCursor'] != null)
+                                OutlinedButton(
+                                  onPressed: () => push(
+                                    context,
+                                    CatalogPage(
+                                        category: active, search: search),
+                                  ),
+                                  child: const Text('See more materials'),
+                                ),
+                            ],
+                          ),
+                        ),
                       ),
-                    ),
+                    ],
                   ),
-                ],
-              );
+                  directory: false);
             },
           ),
         ),
@@ -1788,9 +1897,14 @@ class _ProductGalleryState extends State<ProductGallery> {
     });
   }
 
+  void pauseRotation() {
+    rotation?.cancel();
+    rotation = null;
+  }
+
   @override
   void dispose() {
-    rotation?.cancel();
+    pauseRotation();
     controller.dispose();
     super.dispose();
   }
@@ -1803,17 +1917,20 @@ class _ProductGalleryState extends State<ProductGallery> {
     if (images.isEmpty) return ProductPhoto(widget.product, height: 220);
     return Column(
       children: [
-        SizedBox(
-          height: 220,
-          child: PageView.builder(
-            key: const Key('approved-product-gallery'),
-            controller: controller,
-            itemCount: images.length,
-            onPageChanged: (value) => setState(() => index = value),
-            itemBuilder: (_, i) => ProductPhoto({
-              ...widget.product,
-              'imageUrl': '/api/v2/catalog/images/${images[i]['id']}',
-            }, height: 220),
+        Listener(
+          onPointerDown: (_) => pauseRotation(),
+          child: SizedBox(
+            height: 220,
+            child: PageView.builder(
+              key: const Key('approved-product-gallery'),
+              controller: controller,
+              itemCount: images.length,
+              onPageChanged: (value) => setState(() => index = value),
+              itemBuilder: (_, i) => ProductPhoto({
+                ...widget.product,
+                'imageUrl': '/api/v2/catalog/images/${images[i]['id']}',
+              }, height: 220),
+            ),
           ),
         ),
         if (images.length > 1)
@@ -1824,10 +1941,13 @@ class _ProductGalleryState extends State<ProductGallery> {
                 tooltip: 'Previous photo',
                 onPressed: index == 0
                     ? null
-                    : () => controller.previousPage(
+                    : () {
+                        pauseRotation();
+                        controller.previousPage(
                           duration: const Duration(milliseconds: 200),
                           curve: Curves.easeOut,
-                        ),
+                        );
+                      },
                 icon: const Icon(Icons.chevron_left_rounded),
               ),
               Column(
@@ -1855,10 +1975,13 @@ class _ProductGalleryState extends State<ProductGallery> {
                 tooltip: 'Next photo',
                 onPressed: index + 1 == images.length
                     ? null
-                    : () => controller.nextPage(
+                    : () {
+                        pauseRotation();
+                        controller.nextPage(
                           duration: const Duration(milliseconds: 200),
                           curve: Curves.easeOut,
-                        ),
+                        );
+                      },
                 icon: const Icon(Icons.chevron_right_rounded),
               ),
             ],
