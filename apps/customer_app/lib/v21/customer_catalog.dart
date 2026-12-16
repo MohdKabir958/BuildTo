@@ -427,7 +427,7 @@ class CategoryThumbnail extends StatelessWidget {
     if (value.contains('tool') || value.contains('hardware')) {
       return 'tools.webp';
     }
-    return 'all.webp';
+    return category.isEmpty ? 'all.webp' : '';
   }
 
   @override
@@ -436,17 +436,24 @@ class CategoryThumbnail extends StatelessWidget {
           category['imageUrl']?.toString(),
         );
     final asset = assetFor(category);
-    final fallback = Image.asset(
-      'assets/images/categories/$asset',
-      key: ValueKey('category-photo-$asset'),
-      fit: BoxFit.contain,
-      excludeFromSemantics: true,
-      errorBuilder: (_, __, ___) => Image.asset(
-        'assets/images/categories/all.webp',
-        fit: BoxFit.contain,
-        excludeFromSemantics: true,
+    const missingPhoto = Center(
+      child: Padding(
+        padding: EdgeInsets.all(4),
+        child: Text('Photo pending',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: muted, fontSize: 10)),
       ),
     );
+    final fallback = asset.isEmpty
+        ? missingPhoto
+        : Image.asset(
+            'assets/images/categories/$asset',
+            key: ValueKey('category-photo-$asset'),
+            fit: BoxFit.contain,
+            filterQuality: FilterQuality.high,
+            excludeFromSemantics: true,
+            errorBuilder: (_, __, ___) => missingPhoto,
+          );
     return SizedBox(
       width: size,
       height: size,
@@ -765,6 +772,7 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
   bool showNearby = false, openedNearby = false;
   bool allMaterialsSelected = false;
   final query = TextEditingController();
+  final _directoryStorage = PageStorageBucket();
 
   @override
   void dispose() {
@@ -873,13 +881,17 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                   context,
                   RefreshIndicator(
                     onRefresh: reload,
-                    child: CategoryDirectory(
-                      categories: ordered,
-                      onSelect: (id) => setState(() {
-                        category = id;
-                        allMaterialsSelected = false;
-                      }),
-                      onAll: () => setState(() => allMaterialsSelected = true),
+                    child: PageStorage(
+                      bucket: _directoryStorage,
+                      child: CategoryDirectory(
+                        categories: ordered,
+                        onSelect: (id) => setState(() {
+                          category = id;
+                          allMaterialsSelected = false;
+                        }),
+                        onAll: () =>
+                            setState(() => allMaterialsSelected = true),
+                      ),
                     ),
                   ),
                   directory: true,
@@ -917,6 +929,10 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                   button: true,
                   child: Material(
                     color: selected ? const Color(0xFFFFF3EA) : paper,
+                    shape: Border(
+                        left: BorderSide(
+                            color: selected ? accent : Colors.transparent,
+                            width: 3)),
                     child: InkWell(
                       key: ValueKey('category-rail-${id ?? 'all'}'),
                       onTap: () => setState(() {
@@ -925,12 +941,12 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                       }),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 4,
-                          vertical: 8,
+                          horizontal: 5,
+                          vertical: 10,
                         ),
                         child: Column(
                           children: [
-                            CategoryThumbnail(data, size: 64),
+                            CategoryThumbnail(data, size: 62),
                             const SizedBox(height: 5),
                             Text(
                               name,
@@ -961,7 +977,29 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                           key: const Key('customer-category-rail'),
                           children: [
                             if (!grouped)
-                              categoryTile(null, const <String, dynamic>{}),
+                              categoryTile(null, const <String, dynamic>{})
+                            else
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 4, vertical: 6),
+                                child: TextButton(
+                                  key: const Key('category-group-all'),
+                                  style: TextButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                        vertical: 10, horizontal: 2),
+                                    backgroundColor: active == root
+                                        ? const Color(0xFFFFF3EA)
+                                        : null,
+                                  ),
+                                  onPressed: () => setState(() {
+                                    category = root;
+                                    allMaterialsSelected = false;
+                                  }),
+                                  child: const Text('All in group',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(fontSize: 11)),
+                                ),
+                              ),
                             for (final c in rail)
                               categoryTile(field(c, 'id'), c),
                           ],
@@ -995,6 +1033,33 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                                         category: active, search: search),
                                   ),
                                   child: const Text('See more materials'),
+                                ),
+                              if (page['nextCursor'] == null)
+                                Padding(
+                                  padding: const EdgeInsets.only(
+                                      top: 16, bottom: 12),
+                                  child: Panel(
+                                    padding: 12,
+                                    child: Column(
+                                      children: [
+                                        Text('Can’t find your material?',
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .titleMedium,
+                                            textAlign: TextAlign.center),
+                                        const SizedBox(height: 8),
+                                        const Text('Tell us what you need.',
+                                            textAlign: TextAlign.center,
+                                            style: TextStyle(color: muted)),
+                                        const SizedBox(height: 12),
+                                        ActionButton(
+                                            'Suggest a product',
+                                            () async => push(context,
+                                                const SuggestProductPage()),
+                                            tonal: true),
+                                      ],
+                                    ),
+                                  ),
                                 ),
                             ],
                           ),
@@ -1853,7 +1918,6 @@ class _ProductPageState extends State<ProductPage> {
           ),
         ),
       ),
-
     );
   }
 }
@@ -1950,28 +2014,35 @@ class _ProductGalleryState extends State<ProductGallery> {
                       },
                 icon: const Icon(Icons.chevron_left_rounded),
               ),
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (var i = 0; i < images.length; i++)
-                        AnimatedContainer(
-                          duration: MediaQuery.disableAnimationsOf(context)
-                              ? Duration.zero : const Duration(milliseconds: 180),
-                          width: i == index ? 18 : 7,
-                          height: 7,
-                          margin: const EdgeInsets.symmetric(horizontal: 3),
-                          decoration: BoxDecoration(
-                            color: i == index ? ink : line,
-                            borderRadius: BorderRadius.circular(8),
+              Flexible(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        for (var i = 0; i < images.length; i++)
+                          AnimatedContainer(
+                            duration: MediaQuery.disableAnimationsOf(context)
+                                ? Duration.zero
+                                : const Duration(milliseconds: 180),
+                            width: i == index ? 18 : 7,
+                            height: 7,
+                            decoration: BoxDecoration(
+                              color: i == index ? ink : line,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
                           ),
-                        ),
-                    ],
-                  ),
-                  Text('Photo ${index + 1} of ${images.length}', style: const TextStyle(color: muted, fontSize: 12)),
-                ],
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text('Photo ${index + 1} of ${images.length}',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: muted, fontSize: 12)),
+                  ],
+                ),
               ),
               IconButton(
                 tooltip: 'Next photo',
@@ -2022,7 +2093,7 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
   int informationTab = 0;
   bool fullDescription = false;
   final _quantities = <String, String>{};
-  final _offerSection = GlobalKey();
+  String? _cartError;
 
   @override
   void didChangeDependencies() {
@@ -2138,409 +2209,518 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
     final chosen = offers.where((o) => o['id'] == selectedOffer).toList();
     final offer = chosen.isEmpty ? null : chosen.single;
     final offerId = offer == null ? '' : field(offer, 'id');
-    final quantity = offer == null ? '' : _quantities[offerId] ??
-        (offerId == widget.initialOfferId ? widget.initialQuantity : null) ??
-        field(offer, 'minOrderQty', '1');
+    final quantity = offer == null
+        ? ''
+        : _quantities[offerId] ??
+            (offerId == widget.initialOfferId
+                ? widget.initialQuantity
+                : null) ??
+            field(offer, 'minOrderQty', '1');
     return Column(
       children: [
         Expanded(
           child: ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-      physics: const AlwaysScrollableScrollPhysics(),
-      children: [
-        ProductGallery(product, key: ValueKey(field(product, 'id'))),
-        const SizedBox(height: 16),
-        if (field(object(product['category']), 'name').isNotEmpty)
-          Text(
-            field(object(product['category']), 'name').toUpperCase(),
-            style: const TextStyle(color: accent, fontWeight: FontWeight.w700, fontSize: 12, letterSpacing: .6),
-          ),
-        const SizedBox(height: 6),
-        Text(
-          field(product, 'name'),
-          style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                fontWeight: FontWeight.w800,
-                color: ink,
-              ),
-        ),
-        const SizedBox(height: 10),
-        if (chosen.isNotEmpty)
-          Text(
-            '${price(chosen.single['unitPrice'])} / ${field(chosen.single, 'unitCode').toLowerCase()}',
-            style: const TextStyle(
-              fontSize: 26,
-              fontWeight: FontWeight.w800,
-              color: ink,
-            ),
-          )
-        else if (product['fromPrice'] != null)
-          Text(
-            'From ${price(product['fromPrice'])} / ${field(product, 'fromUnit').toLowerCase()}',
-            style: const TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.w800,
-              color: ink,
-            ),
-          ),
-        if (product['netWeightKg'] != null)
-          Text('Weight: ${product['netWeightKg']} kg'),
-        if (optionsLoading) const LinearProgressIndicator(),
-        if (optionsFailed)
-          ActionButton('Could not load sizes. Try again', moreOptions,
-              tonal: true),
-        if (options.length > 1 || optionCursor != null) ...[
-          const Section('Choose size or type'),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+            physics: const AlwaysScrollableScrollPhysics(),
             children: [
-              for (final option in options)
-                ChoiceChip(
-                  key: ValueKey('physical-option-${option['id']}'),
-                  label: Text(
-                    field(option, 'optionLabel', field(option, 'name')),
-                  ),
-                  selected: option['id'] == product['id'],
-                  onSelected: (_) {
-                    if (option['id'] != product['id']) widget.onSelect(option);
-                  },
-                ),
-            ],
-          ),
-          if (optionCursor != null)
-            ActionButton('More sizes or types', moreOptions, tonal: true),
-        ],
-        const SizedBox(height: 16),
-        DefaultTabController(
-          key: const Key('product-information-tabs'),
-          length: 3,
-          initialIndex: informationTab,
-          child: TabBar(
-            isScrollable: true,
-            dividerColor: Colors.transparent,
-            indicatorSize: TabBarIndicatorSize.tab,
-            indicator: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
-              color: const Color(0xFFEAF0F8),
-            ),
-            labelColor: ink,
-            unselectedLabelColor: muted,
-            labelStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-            tabAlignment: TabAlignment.start,
-            onTap: (value) => setState(() => informationTab = value),
-            tabs: const [
-              Tab(text: 'Description'),
-              Tab(text: 'Specifications'),
-              Tab(text: 'Return & exchange policy'),
-            ],
-          ),
-        ),
-        if (informationTab == 0) ...[
-          const Section('About this product'),
-          Panel(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
+              ProductGallery(product, key: ValueKey(field(product, 'id'))),
+              const SizedBox(height: 16),
+              if (field(object(product['category']), 'name').isNotEmpty)
                 Text(
-                  field(product, 'description',
-                      'No description has been published yet.'),
-                  maxLines: fullDescription ? null : 5,
-                  overflow: fullDescription ? null : TextOverflow.ellipsis,
+                  field(object(product['category']), 'name').toUpperCase(),
+                  style: const TextStyle(
+                      color: accent,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12,
+                      letterSpacing: .6),
                 ),
-                if (field(product, 'description').length > 180)
-                  TextButton(
-                    onPressed: () => setState(
-                      () => fullDescription = !fullDescription,
+              const SizedBox(height: 6),
+              Text(
+                field(product, 'name'),
+                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      color: ink,
                     ),
-                    child: Text(fullDescription ? 'Show less' : 'Read more'),
+              ),
+              const SizedBox(height: 10),
+              if (chosen.isNotEmpty)
+                Text(
+                  '${price(chosen.single['unitPrice'])} / ${field(chosen.single, 'unitCode').toLowerCase()}',
+                  style: const TextStyle(
+                    fontSize: 26,
+                    fontWeight: FontWeight.w800,
+                    color: ink,
                   ),
+                )
+              else if (product['fromPrice'] != null)
+                Text(
+                  'From ${price(product['fromPrice'])} / ${field(product, 'fromUnit').toLowerCase()}',
+                  style: const TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.w800,
+                    color: ink,
+                  ),
+                ),
+              if (product['netWeightKg'] != null)
+                Text('Weight: ${product['netWeightKg']} kg'),
+              if (optionsLoading) const LinearProgressIndicator(),
+              if (optionsFailed)
+                ActionButton('Could not load sizes. Try again', moreOptions,
+                    tonal: true),
+              if (options.length > 1 || optionCursor != null) ...[
+                const Section('Choose size or type'),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final option in options)
+                      ChoiceChip(
+                        key: ValueKey('physical-option-${option['id']}'),
+                        label: Text(
+                          field(option, 'optionLabel', field(option, 'name')),
+                        ),
+                        selected: option['id'] == product['id'],
+                        onSelected: (_) {
+                          if (option['id'] != product['id']) {
+                            widget.onSelect(option);
+                          }
+                        },
+                      ),
+                  ],
+                ),
+                if (optionCursor != null)
+                  ActionButton('More sizes or types', moreOptions, tonal: true),
               ],
-            ),
-          ),
-        ],
-        if (informationTab == 1) ...[
-          const Section('Specifications'),
-          if (spec.isEmpty)
-            const Text('No specifications have been published yet.')
-          else
-            Panel(
-              child: Column(
-                children: [
-                  for (final entry in spec.entries) ...[
-                    if (entry.key != spec.keys.first) const Divider(height: 1),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              field(
-                                definitions[entry.key] ?? {},
-                                'label',
-                                label(entry.key),
-                              ),
-                              style: const TextStyle(color: muted),
-                            ),
+              const SizedBox(height: 16),
+              DefaultTabController(
+                key: const Key('product-information-tabs'),
+                length: 3,
+                initialIndex: informationTab,
+                child: TabBar(
+                  isScrollable: true,
+                  dividerColor: Colors.transparent,
+                  indicatorSize: TabBarIndicatorSize.tab,
+                  indicator: BoxDecoration(
+                    borderRadius: BorderRadius.circular(12),
+                    color: const Color(0xFFEAF0F8),
+                  ),
+                  labelColor: ink,
+                  unselectedLabelColor: muted,
+                  labelStyle: const TextStyle(
+                      fontWeight: FontWeight.w700, fontSize: 13),
+                  tabAlignment: TabAlignment.start,
+                  onTap: (value) => setState(() => informationTab = value),
+                  tabs: const [
+                    Tab(text: 'Description'),
+                    Tab(text: 'Specifications'),
+                    Tab(text: 'Return & exchange policy'),
+                  ],
+                ),
+              ),
+              if (informationTab == 0) ...[
+                const Section('About this product'),
+                Panel(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        field(product, 'description',
+                            'No description has been published yet.'),
+                        maxLines: fullDescription ? null : 5,
+                        overflow:
+                            fullDescription ? null : TextOverflow.ellipsis,
+                      ),
+                      if (field(product, 'description').length > 180)
+                        TextButton(
+                          onPressed: () => setState(
+                            () => fullDescription = !fullDescription,
                           ),
-                          Expanded(
-                            child: Text(
-                              entry.value is bool
-                                  ? (entry.value == true ? 'Yes' : 'No')
-                                  : '${entry.value} ${field(definitions[entry.key] ?? {}, 'unitLabel')}'
-                                      .trim(),
-                              textAlign: TextAlign.right,
+                          child:
+                              Text(fullDescription ? 'Show less' : 'Read more'),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+              if (informationTab == 1) ...[
+                const Section('Specifications'),
+                if (spec.isEmpty)
+                  const Text('No specifications have been published yet.')
+                else
+                  Panel(
+                    child: Column(
+                      children: [
+                        for (final entry in spec.entries) ...[
+                          if (entry.key != spec.keys.first)
+                            const Divider(height: 1),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 6),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    field(
+                                      definitions[entry.key] ?? {},
+                                      'label',
+                                      label(entry.key),
+                                    ),
+                                    style: const TextStyle(color: muted),
+                                  ),
+                                ),
+                                Expanded(
+                                  child: Text(
+                                    entry.value is bool
+                                        ? (entry.value == true ? 'Yes' : 'No')
+                                        : '${entry.value} ${field(definitions[entry.key] ?? {}, 'unitLabel')}'
+                                            .trim(),
+                                    textAlign: TextAlign.right,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ],
-                      ),
+                      ],
                     ),
-                  ],
-                ],
-              ),
-            ),
-        ],
-        if (informationTab == 2) ...[
-          const Section('Return & exchange policy'),
-          Panel(
-            child: chosen.isEmpty
-                ? const Text(
-                    'Choose a supplier offer to view its return terms.')
-                : OfferReturnTerms(
-                    field(chosen.single, 'id'),
-                    key: ValueKey(selectedOffer),
                   ),
-          ),
-        ],
-        KeyedSubtree(key: _offerSection, child: const Section('Choose a supplier offer')),
-        if (offersLoading) const LinearProgressIndicator(),
-        if (offersFailed)
-          ActionButton('Could not load offers. Try again', moreOffers,
-              tonal: true),
-        const Text(
-          'Each supplier has its own price, pack size and order quantity. Delivery is checked separately.',
-          style: TextStyle(color: muted, fontSize: 12),
-        ),
-        const SizedBox(height: 12),
-        if (widget.initialOfferId != null &&
-            !offersFailed &&
-            !offersLoading &&
-            started &&
-            !offers.any((o) => o['id'] == widget.initialOfferId))
-          const Text(
-              'Your saved supplier offer is unavailable. Choose another offer explicitly.'),
-        if (offers.isEmpty && !offersFailed && !offersLoading && started)
-          const EmptyState(
-            'No offers available',
-            'Try another size or request a bulk quotation.',
-          ),
-        if (offers.length > 1 || offerCursor != null || selectedOffer == null)
-          for (final offer in offers)
-            Card(
-              child: ListTile(
-                key: ValueKey('select-offer-${offer['id']}'),
-                selected: offer['id'] == selectedOffer,
-                leading: Icon(
-                  offer['id'] == selectedOffer
-                      ? Icons.radio_button_checked
-                      : Icons.radio_button_off,
-                  color: accent,
-                ),
-                title: Text(field(offer, 'supplierName', 'Supplier')),
-                subtitle: Text(
-                  '${price(offer['unitPrice'])} / ${field(offer, 'unitCode')} · Pack ${field(offer, 'packSize', '1')}',
-                ),
-                onTap: () => setState(() {
-                  selectedOffer = field(offer, 'id');
-                }),
-              ),
-            ),
-        if (offerCursor != null)
-          ActionButton('More suppliers', moreOffers, tonal: true),
-        if (chosen.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          OfferCard(
-            chosen.single,
-            key: ValueKey(selectedOffer),
-            product: product,
-            initialQuantity: quantity,
-            hideAddButton: true,
-            restoredQuantity: selectedOffer == widget.initialOfferId && widget.initialQuantity != null,
-            onQuantityChanged: (value) => setState(() => _quantities[offerId] = value),
-          ),
-        ],
-        if (widget.legacy)
-          const Padding(
-            padding: EdgeInsets.only(top: 12),
-            child: Text(
-              'More material details may be available after the next update.',
-              style: TextStyle(color: muted, fontSize: 12),
-            ),
-          ),
-        const SizedBox(height: 12),
-        ActionButton(
-          'Request a bulk quote',
-          () async => push(context, NewRfqPage(product: product)),
-          tonal: true,
-        ),
-        if (!widget.legacy)
-          SimilarMaterials(
-            key: ValueKey(field(product, 'id')),
-            productId: field(product, 'id'),
-          ),
-      ],
-    ),
-    ),
-    Material(
-      key: const Key('sticky-product-actions'),
-      color: Colors.white,
-      elevation: 10,
-      child: SafeArea(
-        top: false,
-        minimum: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final summary = Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(field(product, 'name'),
-                    maxLines: 2, overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                const SizedBox(height: 4),
-                Text(offer == null
-                    ? (product['fromPrice'] == null ? 'Price unavailable' : 'From ${price(product['fromPrice'])}')
-                    : '${price(offer['unitPrice'])} / ${field(offer, 'unitCode').toLowerCase()}',
-                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-                if (offer != null)
-                  Text('Quantity: $quantity', style: const TextStyle(color: muted, fontSize: 11)),
               ],
-            );
-            final action = offer == null
-                ? OutlinedButton(
-                    onPressed: offersLoading || offers.isEmpty ? null : () {
-                      final section = _offerSection.currentContext;
-                      if (section != null) Scrollable.ensureVisible(section,
-                          duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 240));
-                    },
-                    child: Text(offersLoading ? 'Loading offers…' : 'Choose supplier'))
-                : ActionButton('Add to cart',
-                    () => _addOfferToCart(context, offer, product, quantity),
-                    key: ValueKey('sticky-cart-$offerId'),
-                    icon: Icons.shopping_bag_outlined);
-            if (constraints.maxWidth < 310 || MediaQuery.textScalerOf(context).scale(14) > 20) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisSize: MainAxisSize.min,
-                children: [summary, const SizedBox(height: 8), action],
-              );
-            }
-            return Row(children: [
-              Expanded(child: summary),
-              const SizedBox(width: 12),
-              Flexible(child: action),
-            ]);
-          },
+              if (informationTab == 2) ...[
+                const Section('Return & exchange policy'),
+                Panel(
+                  child: chosen.isEmpty
+                      ? const Text(
+                          'Choose a supplier offer to view its return terms.')
+                      : OfferReturnTerms(
+                          field(chosen.single, 'id'),
+                          key: ValueKey(selectedOffer),
+                        ),
+                ),
+              ],
+              const Section('Choose a supplier offer'),
+              if (offersLoading) const LinearProgressIndicator(),
+              if (offersFailed)
+                ActionButton('Could not load offers. Try again', moreOffers,
+                    tonal: true),
+              const Text(
+                'Each supplier has its own price, pack size and order quantity. Delivery is checked separately.',
+                style: TextStyle(color: muted, fontSize: 12),
+              ),
+              const SizedBox(height: 12),
+              if (widget.initialOfferId != null &&
+                  !offersFailed &&
+                  !offersLoading &&
+                  started &&
+                  !offers.any((o) => o['id'] == widget.initialOfferId))
+                const Text(
+                    'Your saved supplier offer is unavailable. Choose another offer explicitly.'),
+              if (offers.isEmpty && !offersFailed && !offersLoading && started)
+                const EmptyState(
+                  'No offers available',
+                  'Try another size or request a bulk quotation.',
+                ),
+              if (offers.length > 1 ||
+                  offerCursor != null ||
+                  selectedOffer == null)
+                for (final offer in offers)
+                  Card(
+                    child: ListTile(
+                      key: ValueKey('select-offer-${offer['id']}'),
+                      selected: offer['id'] == selectedOffer,
+                      leading: Icon(
+                        offer['id'] == selectedOffer
+                            ? Icons.radio_button_checked
+                            : Icons.radio_button_off,
+                        color: accent,
+                      ),
+                      title: Text(field(offer, 'supplierName', 'Supplier')),
+                      subtitle: Text(
+                        '${price(offer['unitPrice'])} / ${field(offer, 'unitCode')} · Pack ${field(offer, 'packSize', '1')}',
+                      ),
+                      onTap: () => setState(() {
+                        selectedOffer = field(offer, 'id');
+                        _cartError = null;
+                      }),
+                    ),
+                  ),
+              if (offerCursor != null)
+                ActionButton('More suppliers', moreOffers, tonal: true),
+              if (chosen.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                OfferCard(
+                  chosen.single,
+                  key: ValueKey(selectedOffer),
+                  product: product,
+                  initialQuantity: quantity,
+                  hideAddButton: true,
+                  restoredQuantity: selectedOffer == widget.initialOfferId &&
+                      widget.initialQuantity != null,
+                  onQuantityChanged: (value) => setState(() {
+                    _quantities[offerId] = value;
+                    _cartError = null;
+                  }),
+                ),
+              ],
+              if (widget.legacy)
+                const Padding(
+                  padding: EdgeInsets.only(top: 12),
+                  child: Text(
+                    'More material details may be available after the next update.',
+                    style: TextStyle(color: muted, fontSize: 12),
+                  ),
+                ),
+              const SizedBox(height: 12),
+              ActionButton(
+                'Request a bulk quote',
+                () async => push(context, NewRfqPage(product: product)),
+                tonal: true,
+              ),
+              if (!widget.legacy)
+                SimilarMaterials(
+                  key: ValueKey(field(product, 'id')),
+                  productId: field(product, 'id'),
+                ),
+            ],
+          ),
         ),
-      ),
-    ),
+        Material(
+          key: const Key('sticky-product-actions'),
+          color: Colors.white,
+          elevation: 10,
+          child: SafeArea(
+            top: false,
+            minimum: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final summary = Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(field(product, 'name'),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w600, fontSize: 13)),
+                    const SizedBox(height: 4),
+                    Text(
+                        offer == null
+                            ? (product['fromPrice'] == null
+                                ? 'Price unavailable'
+                                : 'From ${price(product['fromPrice'])}')
+                            : '${price(offer['unitPrice'])} / ${field(offer, 'unitCode').toLowerCase()}',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w800, fontSize: 16)),
+                    if (offer != null)
+                      Text('Quantity: $quantity',
+                          style: const TextStyle(color: muted, fontSize: 11)),
+                  ],
+                );
+                final action = offer == null
+                    ? OutlinedButton(
+                        onPressed: offersLoading || offers.isEmpty
+                            ? null
+                            : () async {
+                                final id = await showModalBottomSheet<String>(
+                                  context: context,
+                                  showDragHandle: true,
+                                  isScrollControlled: true,
+                                  builder: (sheet) => SafeArea(
+                                    child: ConstrainedBox(
+                                      constraints: BoxConstraints(
+                                          maxHeight:
+                                              MediaQuery.sizeOf(sheet).height *
+                                                  .7),
+                                      child: ListView(
+                                        shrinkWrap: true,
+                                        padding: const EdgeInsets.fromLTRB(
+                                            16, 0, 16, 16),
+                                        children: [
+                                          Text('Choose a supplier',
+                                              style: Theme.of(sheet)
+                                                  .textTheme
+                                                  .titleLarge),
+                                          const SizedBox(height: 12),
+                                          for (final item in offers)
+                                            ListTile(
+                                              title: Text(field(item,
+                                                  'supplierName', 'Supplier')),
+                                              subtitle: Text(
+                                                  '${price(item['unitPrice'])} / ${field(item, 'unitCode')}'),
+                                              trailing: const Icon(
+                                                  Icons.chevron_right),
+                                              onTap: () => Navigator.pop(
+                                                  sheet, field(item, 'id')),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                );
+                                if (mounted &&
+                                    id != null &&
+                                    offers.any((o) => o['id'] == id)) {
+                                  setState(() {
+                                    selectedOffer = id;
+                                    _cartError = null;
+                                  });
+                                }
+                              },
+                        child: Text(offersLoading
+                            ? 'Loading offers…'
+                            : 'Choose supplier'))
+                    : ActionButton('Add to cart', () async {
+                        setState(() => _cartError = null);
+                        try {
+                          await _addOfferToCart(
+                              context, offer, product, quantity);
+                        } catch (error) {
+                          if (mounted) {
+                            setState(() => _cartError = error is CustomerProblem
+                                ? error.message
+                                : 'Could not add this material. Please try again.');
+                          }
+                        }
+                      },
+                        key: ValueKey('sticky-cart-$offerId'),
+                        icon: Icons.shopping_bag_outlined);
+                final stacked = constraints.maxWidth < 310 ||
+                    MediaQuery.textScalerOf(context).scale(14) > 20;
+                final actions = stacked
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [summary, const SizedBox(height: 8), action],
+                      )
+                    : Row(children: [
+                        Expanded(child: summary),
+                        const SizedBox(width: 12),
+                        Flexible(child: action),
+                      ]);
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (_cartError != null)
+                      Row(
+                        key: const Key('sticky-cart-error'),
+                        children: [
+                          Expanded(
+                              child: Text(_cartError!,
+                                  style: TextStyle(
+                                      color:
+                                          Theme.of(context).colorScheme.error,
+                                      fontSize: 12))),
+                          IconButton(
+                            tooltip: 'Dismiss cart message',
+                            onPressed: () => setState(() => _cartError = null),
+                            icon: const Icon(Icons.close, size: 18),
+                          ),
+                        ],
+                      ),
+                    actions,
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
       ],
     );
   }
 }
 
-Future<void> _addOfferToCart(BuildContext context, Data o, Data? product,
-    String quantity) async {
+Future<void> _addOfferToCart(
+    BuildContext context, Data o, Data? product, String quantity) async {
   final s = CustomerScope.of(context);
-                if (!s.signedIn) {
-                  await s.signInForOffer(
-                    productId: field(
-                      o,
-                      'productId',
-                      field(product ?? {}, 'id'),
-                    ),
-                    offerId: field(o, 'id'),
-                    quantity: quantity,
-                    name: field(
-                      product ?? {},
-                      'name',
-                      field(o, 'productName', 'Material'),
-                    ),
-                  );
-                  return;
-                }
-                if (!context.mounted) return;
-                var selectedQuantity = quantity;
-                final selectedAddress =
-                    s.address == null ? '' : field(s.address!, 'id');
-                final selectedEpoch = s.epoch;
-                final cart = await s.api.cart();
-                if (!context.mounted || selectedEpoch != s.epoch) return;
-                final listingId = field(o, 'id');
-                final existing = rows(cart).where(
-                  (item) => item['listingId'] == listingId,
-                );
-                final updating = existing.isNotEmpty;
-                if (updating) {
-                  final previousQuantity = field(existing.first, 'quantity');
-                  final unit = field(o, 'unitCode');
-                  final total = await showModalBottomSheet<String>(
-                    context: context,
-                    showDragHandle: true,
-                    isScrollControlled: true,
-                    builder: (_) => QuantitySheet({
-                      ...o,
-                      'quantity': previousQuantity,
-                      'displayName':
-                          'Currently in cart: $previousQuantity $unit. '
-                              'Enter the new total, not an additional amount.',
-                    }),
-                  );
-                  if (total == null ||
-                      !context.mounted ||
-                      selectedEpoch != s.epoch) {
-                    return;
-                  }
-                  selectedQuantity = total;
-                }
-                final current = await _availability(
-                  s.api,
-                  listingId,
-                  selectedAddress,
-                  selectedQuantity,
-                );
-                if (!context.mounted || selectedEpoch != s.epoch) return;
-                if ((s.address == null ? '' : field(s.address!, 'id')) !=
-                    selectedAddress) {
-                  throw const CustomerProblem(
-                      'Delivery address changed. Please check again.');
-                }
-                if (current['legacy'] != true && current['canAdd'] != true) {
-                  throw CustomerProblem(
-                    current['addressRequired'] == true
-                        ? 'Choose your delivery address first.'
-                        : current['deliveryMode'] == 'FREIGHT_QUOTE'
-                            ? 'Request a supplier quotation for this delivery.'
-                            : 'This quantity is not available for direct delivery. Check stock, store hours and address.',
-                  );
-                }
-                await s.api.setLine(
-                  listingId,
-                  selectedQuantity,
-                  cart['version'] as int,
-                );
-                if (context.mounted) {
-                  notice(
-                    context,
-                    updating ? 'Cart quantity updated' : 'Added to your cart',
-                  );
-                  push(context, const CartPage());
-                }
+  if (!s.signedIn) {
+    await s.signInForOffer(
+      productId: field(
+        o,
+        'productId',
+        field(product ?? {}, 'id'),
+      ),
+      offerId: field(o, 'id'),
+      quantity: quantity,
+      name: field(
+        product ?? {},
+        'name',
+        field(o, 'productName', 'Material'),
+      ),
+    );
+    return;
+  }
+  if (!context.mounted) return;
+  var selectedQuantity = quantity;
+  final selectedAddress = s.address == null ? '' : field(s.address!, 'id');
+  final selectedEpoch = s.epoch;
+  final cart = await s.api.cart();
+  if (!context.mounted || selectedEpoch != s.epoch) return;
+  final listingId = field(o, 'id');
+  final existing = rows(cart).where(
+    (item) => item['listingId'] == listingId,
+  );
+  final updating = existing.isNotEmpty;
+  if (updating) {
+    final previousQuantity = field(existing.first, 'quantity');
+    final unit = field(o, 'unitCode');
+    final total = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => QuantitySheet({
+        ...o,
+        'quantity': previousQuantity,
+        'displayName': 'Currently in cart: $previousQuantity $unit. '
+            'Enter the new total, not an additional amount.',
+      }),
+    );
+    if (total == null || !context.mounted || selectedEpoch != s.epoch) {
+      return;
+    }
+    selectedQuantity = total;
+  }
+  final current = await _availability(
+    s.api,
+    listingId,
+    selectedAddress,
+    selectedQuantity,
+  );
+  if (!context.mounted || selectedEpoch != s.epoch) return;
+  if ((s.address == null ? '' : field(s.address!, 'id')) != selectedAddress) {
+    throw const CustomerProblem(
+        'Delivery address changed. Please check again.');
+  }
+  if (current['legacy'] != true && current['canAdd'] != true) {
+    throw CustomerProblem(
+      current['addressRequired'] == true
+          ? 'Choose your delivery address first.'
+          : current['deliveryMode'] == 'FREIGHT_QUOTE'
+              ? 'Request a supplier quotation for this delivery.'
+              : 'This quantity is not available for direct delivery. Check stock, store hours and address.',
+    );
+  }
+  await s.api.setLine(
+    listingId,
+    selectedQuantity,
+    cart['version'] as int,
+  );
+  if (context.mounted) {
+    notice(
+      context,
+      updating ? 'Cart quantity updated' : 'Added to your cart',
+    );
+    push(context, const CartPage());
+  }
 }
 
 class OfferCard extends StatefulWidget {
-  const OfferCard(this.offer, {super.key, this.product, this.initialQuantity,
-      this.hideAddButton = false, this.onQuantityChanged, this.restoredQuantity});
+  const OfferCard(this.offer,
+      {super.key,
+      this.product,
+      this.initialQuantity,
+      this.hideAddButton = false,
+      this.onQuantityChanged,
+      this.restoredQuantity});
   final Data offer;
   final Data? product;
   final String? initialQuantity;

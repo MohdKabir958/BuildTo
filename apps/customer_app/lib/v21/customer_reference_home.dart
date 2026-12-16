@@ -728,7 +728,7 @@ class _Categories extends StatelessWidget {
           spacing: 8,
           runSpacing: 8,
           children: [
-            for (final category in roots.take(8))
+            for (final category in roots)
               SizedBox(
                 width: width,
                 child: Material(
