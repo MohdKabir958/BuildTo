@@ -211,7 +211,6 @@ class SplyzoReferenceBanner extends StatelessWidget {
   }
 }
 
-
 /// A homepage announcement is optional, public, and explicitly published by
 /// an authorized content editor. It never applies a discount to a cart.
 class PublishedHomeAnnouncement extends StatefulWidget {
@@ -222,8 +221,7 @@ class PublishedHomeAnnouncement extends StatefulWidget {
       _PublishedHomeAnnouncementState();
 }
 
-class _PublishedHomeAnnouncementState
-    extends State<PublishedHomeAnnouncement> {
+class _PublishedHomeAnnouncementState extends State<PublishedHomeAnnouncement> {
   static const slug = 'home-promotion-banner';
   Future<Data?>? _content;
 
@@ -235,8 +233,8 @@ class _PublishedHomeAnnouncementState
 
   Future<Data?> _load(CustomerApi api) async {
     try {
-      final page = object(await api.call('/api/v2/content/$slug',
-          authenticated: false));
+      final page =
+          object(await api.call('/api/v2/content/$slug', authenticated: false));
       if (field(page, 'slug') != slug ||
           field(page, 'title').trim().isEmpty ||
           field(page, 'body').trim().isEmpty) {
@@ -270,8 +268,8 @@ class _PublishedHomeAnnouncementState
                 Text(field(page, 'body'),
                     maxLines: 3, overflow: TextOverflow.ellipsis),
                 TextButton(
-                  onPressed: () => push(context,
-                      const ContentPage(slug, 'Announcement')),
+                  onPressed: () =>
+                      push(context, const ContentPage(slug, 'Announcement')),
                   child: const Text('Read full announcement'),
                 ),
               ],

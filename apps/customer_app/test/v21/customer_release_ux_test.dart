@@ -198,7 +198,8 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('published announcement renders actual content and opens full text',
+  testWidgets(
+      'published announcement renders actual content and opens full text',
       (tester) async {
     final f = CustomerFixture();
     addTearDown(f.dispose);
@@ -217,5 +218,4 @@ void main() {
         findsOneWidget);
     expect(tester.takeException(), isNull);
   });
-
 }
