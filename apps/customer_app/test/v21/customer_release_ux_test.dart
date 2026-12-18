@@ -189,4 +189,33 @@ void main() {
         findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+  testWidgets('optional home announcement is absent when not published',
+      (tester) async {
+    final f = CustomerFixture();
+    addTearDown(f.dispose);
+    await pumpCustomer(tester, f, const PublishedHomeAnnouncement());
+    expect(find.text('Read full announcement'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('published announcement renders actual content and opens full text',
+      (tester) async {
+    final f = CustomerFixture();
+    addTearDown(f.dispose);
+    f.policies['home-promotion-banner'] = {
+      'slug': 'home-promotion-banner',
+      'title': 'Reviewed announcement',
+      'body': 'Fixture content for the published announcement.',
+      'version': 1,
+    };
+    await pumpCustomer(tester, f, const PublishedHomeAnnouncement(),
+        size: const Size(320, 680), textScale: 1.5);
+    expect(find.text('Reviewed announcement'), findsOneWidget);
+    await tester.tap(find.text('Read full announcement'));
+    await tester.pumpAndSettle();
+    expect(find.text('Fixture content for the published announcement.'),
+        findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
 }

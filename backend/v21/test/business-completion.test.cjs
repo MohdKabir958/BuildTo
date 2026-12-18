@@ -114,12 +114,21 @@ test('freight rounding uses exact decimals and rejects missing capacities and ex
 test('content publication is explicit/versioned and device tokens stay encrypted and scoped',async()=>{
  const slug='policy-'+randomUUID().slice(0,8),path='/api/v2/admin/content/'+slug;
  const body={title:'Terms',body:'Supplier terms text',published:false,expectedVersion:0,reason:'Independent policy review'};
+ assert.equal((await call('get',path,'owner')).status,403);
+ const missing=await call('get',path,'admin');
+ assert.equal(missing.status,200);assert.equal(missing.body.data,null);
  assert.equal((await call('put',path,'owner',body)).status,403);
  assert.equal((await call('put',path,'admin',body)).status,200);
+ const draft=await call('get',path,'admin');
+ assert.equal(draft.status,200);assert.equal(draft.body.data.version,1);
+ assert.equal(draft.body.data.published,false);assert.equal(draft.body.data.body,body.body);
  assert.equal((await api.get('/api/v2/content/'+slug)).status,404);
  assert.equal((await call('put',path,'admin',{...body,published:true})).status,409);
  assert.equal((await call('put',path,'admin',{...body,published:true,expectedVersion:1})).status,200);
+ const published=await call('get',path,'admin');assert.equal(published.body.data.version,2);
+ assert.equal(published.body.data.published,true);
  assert.equal((await api.get('/api/v2/content/'+slug)).body.data.format,'plain-text');
+ assert.equal((await call('get',path,'owner')).status,403);
  const device={token:'fcm_token_'+randomUUID().replaceAll('-','')+'0123456789abcdefgh',app:'supplier',platform:'android'};
  const registered=await call('post','/api/v2/me/devices','owner',device);assert.equal(registered.status,201,JSON.stringify(registered.body));
  assert(!JSON.stringify(registered.body).includes(device.token));

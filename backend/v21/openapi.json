@@ -13007,6 +13007,42 @@
       }
     },
     "/api/v2/admin/content/{slug}": {
+      "get": {
+        "operationId": "getV21AdminContentSlug",
+        "summary": "Read current content or null, including unpublished drafts, for authorized support editors",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current content or null when not created"
+          },
+          "400": {
+            "description": "Invalid slug"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "503": {
+            "description": "Dependency unavailable"
+          }
+        },
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
       "put": {
         "operationId": "putV21AdminContentSlug",
         "summary": "Publish or update content with version check and audit reason",
