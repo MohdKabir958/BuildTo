@@ -239,13 +239,20 @@ class RequiredLabel extends StatelessWidget {
 }
 
 class Section extends StatelessWidget {
-  const Section(this.title, {super.key, this.action, this.onTap});
+  const Section(
+    this.title, {
+    super.key,
+    this.action,
+    this.onTap,
+    this.padding = const EdgeInsets.only(top: 26, bottom: 14),
+  });
   final String title;
   final String? action;
   final VoidCallback? onTap;
+  final EdgeInsetsGeometry padding;
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(top: 26, bottom: 14),
+        padding: padding,
         child: Row(
           children: [
             Expanded(

@@ -26,6 +26,154 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('launch artwork remains visible for two seconds after paint',
+      (tester) async {
+    final fixture = CustomerFixture();
+    addTearDown(fixture.dispose);
+    await tester.pumpWidget(SplyzoCustomerApp(
+      session: fixture.session,
+      showLaunchArtwork: true,
+      promptForLocation: false,
+    ));
+    final artwork = find.byKey(const Key('splyzo-launch-artwork'));
+    expect(artwork, findsOneWidget);
+    // Explicitly deliver a decoded frame in the fake-time test environment.
+    final image = tester.widget<Image>(artwork);
+    image.frameBuilder!(tester.element(artwork), const SizedBox(), 0, false);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1900));
+    expect(artwork, findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pumpAndSettle();
+    expect(artwork, findsNothing);
+    expect(find.byType(CustomerShell), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Android back: details, category results, directory, home',
+      (tester) async {
+    final fixture = CustomerFixture();
+    addTearDown(fixture.dispose);
+    await pumpCustomer(tester, fixture, const CustomerShell());
+    await tester.tap(find.text('Categories'));
+    await tester.pumpAndSettle();
+    final directory = find.byKey(
+      const PageStorageKey('customer-category-directory'),
+    );
+    expect(directory, findsOneWidget);
+    await tester.tap(find.byKey(ValueKey('category-directory-${id(3)}')));
+    await tester.pumpAndSettle();
+    final rail = find.byKey(const Key('customer-category-rail'));
+    expect(rail, findsOneWidget);
+    await tester.tap(find.text('UltraTech Cement 50 kg').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Material details'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(rail, findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(directory, findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(SplyzoReferenceHome), findsOneWidget);
+    expect(directory, findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Android back from search and nearby mode returns to directory',
+      (tester) async {
+    final fixture = CustomerFixture();
+    addTearDown(fixture.dispose);
+    await pumpCustomer(tester, fixture, const CustomerShell());
+    await tester.tap(find.text('Categories'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'cement');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('customer-category-rail')), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    final directory = find.byKey(
+      const PageStorageKey('customer-category-directory'),
+    );
+    expect(directory, findsOneWidget);
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        isEmpty);
+    await tester.tap(find.text('Nearby Suppliers'));
+    await tester.pumpAndSettle();
+    expect(find.byType(NearbySupplierBrowser), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(directory, findsOneWidget);
+    expect(find.byType(SplyzoReferenceHome), findsNothing);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(SplyzoReferenceHome), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Android back from each other bottom tab returns to home',
+      (tester) async {
+    final fixture = CustomerFixture();
+    addTearDown(fixture.dispose);
+    await pumpCustomer(tester, fixture, const CustomerShell());
+    for (final tab in ['Cart', 'Orders', 'Profile']) {
+      await tester.tap(find.text(tab).last);
+      await tester.pumpAndSettle();
+      expect(find.byType(SplyzoReferenceHome), findsNothing);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(SplyzoReferenceHome), findsOneWidget);
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('pushed category browser returns to its calling route',
+      (tester) async {
+    final fixture = CustomerFixture();
+    addTearDown(fixture.dispose);
+    await pumpCustomer(tester, fixture, Builder(builder: (context) {
+      return TextButton(
+        onPressed: () => Navigator.of(context).push<void>(MaterialPageRoute(
+          builder: (_) => const Scaffold(body: CustomerCategoryBrowser()),
+        )),
+        child: const Text('Open category directory'),
+      );
+    }));
+    await tester.tap(find.text('Open category directory'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(ValueKey('category-directory-${id(3)}')));
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const PageStorageKey('customer-category-directory')),
+        findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Open category directory'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('product photos use the exact published catalog image URL',
+      (tester) async {
+    final fixture = CustomerFixture();
+    addTearDown(fixture.dispose);
+    final path = '/api/v2/catalog/images/${id(67)}';
+    await pumpCustomer(
+        tester,
+        fixture,
+        ProductPhoto({
+          ...fixture.products.first,
+          'imageUrl': path,
+        }));
+    final photo = tester.widget<Image>(find.byType(Image));
+    expect((photo.image as NetworkImage).url,
+        fixture.api.imageUri(path).toString());
+    expect(photo.fit, BoxFit.contain);
+    expect(tester.takeException(), isNull);
+  });
+
   test('all 12 published category names have unique matching photo treatments',
       () {
     final fixture = CustomerFixture();

@@ -637,11 +637,9 @@ class CategoryDirectory extends StatelessWidget {
     super.key,
     required this.categories,
     required this.onSelect,
-    required this.onAll,
   });
   final List<Data> categories;
   final ValueChanged<String> onSelect;
-  final VoidCallback onAll;
 
   @override
   Widget build(BuildContext context) {
@@ -680,13 +678,8 @@ class CategoryDirectory extends StatelessWidget {
     return ListView(
       key: const PageStorageKey('customer-category-directory'),
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
       children: [
-        OutlinedButton(
-          key: const Key('category-directory-all'),
-          onPressed: onAll,
-          child: const Text('Browse all materials'),
-        ),
         if (groups.isEmpty)
           const EmptyState(
             'No categories available yet.',
@@ -695,6 +688,10 @@ class CategoryDirectory extends StatelessWidget {
         for (final group in groups) ...[
           Section(
             group.$1,
+            padding: EdgeInsets.only(
+              top: group == groups.first ? 4 : 16,
+              bottom: 8,
+            ),
             action: group.$3 == null ? null : 'View all',
             onTap: () {
               if (group.$3 != null) onSelect(group.$3!);
@@ -847,7 +844,11 @@ class _CategoryModeSelector extends StatelessWidget {
 }
 
 class CustomerCategoryBrowser extends StatefulWidget {
-  const CustomerCategoryBrowser({super.key});
+  const CustomerCategoryBrowser({super.key, this.onExit});
+
+  /// Provided only when the browser is embedded in the bottom navigation.
+  /// A pushed browser instead lets the Navigator pop its route.
+  final VoidCallback? onExit;
 
   @override
   State<CustomerCategoryBrowser> createState() =>
@@ -868,33 +869,62 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
     super.dispose();
   }
 
+  bool get _showingResults =>
+      category != null || allMaterialsSelected || search.isNotEmpty;
+
+  void _backToDirectory() {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      category = null;
+      allMaterialsSelected = false;
+      search = '';
+      query.clear();
+    });
+  }
+
+  void _handleBack() {
+    if (showNearby) {
+      setState(() => showNearby = false);
+    } else if (_showingResults) {
+      _backToDirectory();
+    } else {
+      widget.onExit?.call();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-          child: _CategoryModeSelector(
-            nearby: showNearby,
-            onChanged: (value) => setState(() {
-              showNearby = value;
-              if (value) openedNearby = true;
-            }),
+    return PopScope<Object?>(
+      canPop: widget.onExit == null && !showNearby && !_showingResults,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _handleBack();
+      },
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            child: _CategoryModeSelector(
+              nearby: showNearby,
+              onChanged: (value) => setState(() {
+                showNearby = value;
+                if (value) openedNearby = true;
+              }),
+            ),
           ),
-        ),
-        Expanded(
-          child: IndexedStack(
-            index: showNearby ? 1 : 0,
-            children: [
-              _categories(context),
-              if (openedNearby)
-                const NearbySupplierBrowser()
-              else
-                const SizedBox.shrink(),
-            ],
+          Expanded(
+            child: IndexedStack(
+              index: showNearby ? 1 : 0,
+              children: [
+                _categories(context),
+                if (openedNearby)
+                  const NearbySupplierBrowser()
+                else
+                  const SizedBox.shrink(),
+              ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -903,23 +933,18 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
     final api = scope.api;
     return Column(
       children: [
-        if (category != null || allMaterialsSelected || search.isNotEmpty)
+        if (_showingResults)
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton.icon(
               key: const Key('category-directory-back'),
-              onPressed: () => setState(() {
-                category = null;
-                allMaterialsSelected = false;
-                search = '';
-                query.clear();
-              }),
+              onPressed: _backToDirectory,
               icon: const Icon(Icons.arrow_back_rounded, size: 18),
               label: const Text('All categories'),
             ),
           ),
         Padding(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
           child: TextField(
             controller: query,
             textInputAction: TextInputAction.search,
@@ -977,8 +1002,6 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                           category = id;
                           allMaterialsSelected = false;
                         }),
-                        onAll: () =>
-                            setState(() => allMaterialsSelected = true),
                       ),
                     ),
                   ),

@@ -194,7 +194,8 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('directory opens first and all materials supports search', (
+  testWidgets(
+      'directory starts below search without the redundant browse button', (
     tester,
   ) async {
     final fixture = CustomerFixture();
@@ -205,14 +206,10 @@ void main() {
     expect(
         fixture.requests.any((r) => r.url.path == '/api/v2/catalog/products'),
         isFalse);
-    await tester.tap(find.byKey(const Key('category-directory-all')));
-    await tester.pumpAndSettle();
-    expect(
-      fixture.requests.any((r) => r.url.path == '/api/v2/catalog/products'),
-      isTrue,
-    );
-    expect(find.text('UltraTech Cement 50 kg'), findsOneWidget);
-    expect(find.byKey(const ValueKey('category-rail-all')), findsOneWidget);
+    expect(find.text('Browse all materials'), findsNothing);
+    final searchBottom = tester.getBottomLeft(find.byType(TextField)).dy;
+    final firstGroupTop = tester.getTopLeft(find.text('Shop by category')).dy;
+    expect(firstGroupTop - searchBottom, inInclusiveRange(0, 20));
     await tester.enterText(find.byType(TextField), 'cement');
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pumpAndSettle();
@@ -225,6 +222,11 @@ void main() {
       ),
       isTrue,
     );
+    expect(find.text('UltraTech Cement 50 kg'), findsOneWidget);
+    // All materials remains available in the results rail, not as a directory
+    // button; clearing search there still shows the unfiltered catalog.
+    await tester.tap(find.byKey(const ValueKey('category-rail-all')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Clear search'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('customer-category-rail')), findsOneWidget);
@@ -306,7 +308,9 @@ void main() {
       const CustomerCategoryBrowser(),
       size: const Size(320, 680),
     );
-    await tester.tap(find.byKey(const Key('category-directory-all')));
+    await tester.tap(find.byKey(ValueKey('category-directory-${id(3)}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('category-rail-all')));
     await tester.pumpAndSettle();
     final rail = find.byKey(const Key('customer-category-rail'));
     expect(
@@ -370,7 +374,9 @@ void main() {
     final fixture = CustomerFixture();
     addTearDown(fixture.dispose);
     await pumpCustomer(tester, fixture, const CustomerCategoryBrowser());
-    await tester.tap(find.byKey(const Key('category-directory-all')));
+    await tester.tap(find.byKey(ValueKey('category-directory-${id(3)}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('category-rail-all')));
     await tester.pumpAndSettle();
     int requests(String path) =>
         fixture.requests.where((r) => r.url.path == path).length;
@@ -599,7 +605,9 @@ void main() {
     final fixture = CustomerFixture();
     addTearDown(fixture.dispose);
     await pumpCustomer(tester, fixture, const CustomerCategoryBrowser());
-    await tester.tap(find.byKey(const Key('category-directory-all')));
+    await tester.tap(find.byKey(ValueKey('category-directory-${id(3)}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('category-rail-all')));
     await tester.pumpAndSettle();
     final button = find.text('Suggest a product');
     final scroll = find.descendant(
