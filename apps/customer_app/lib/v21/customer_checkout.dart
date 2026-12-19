@@ -651,11 +651,12 @@ class CheckoutPage extends StatefulWidget {
 
 class _CheckoutPageState extends State<CheckoutPage> {
   Data? quote;
-  String? addressId, siteId;
+  String? addressId, siteId, siteName;
   String previewKey = requestKey(), placeKey = requestKey();
   final promo = TextEditingController();
   bool applyDeals = true, deliveryAccepted = false, placing = false;
   String? deliveryNotice;
+  bool freightRequired = false;
   List<Data> get eligibleDeals =>
       widget.deals.where((d) => d['addressId'] == addressId).toList();
   List<Data> get deliverySuppliers =>
@@ -693,6 +694,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
 
   void invalidateQuote() {
     quote = null;
+    freightRequired = false;
     deliveryNotice = null;
     deliveryAccepted = false;
     previewKey = requestKey();
@@ -744,6 +746,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
               setState(() {
                 addressId = value;
                 siteId = null;
+                siteName = null;
                 invalidateQuote();
               });
             },
@@ -786,12 +789,36 @@ class _CheckoutPageState extends State<CheckoutPage> {
           ),
           if (addressId != null && widget.rfqId == null) ...[
             const SizedBox(height: 12),
+            if (siteId != null)
+              Panel(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Linked construction site',
+                        style: TextStyle(color: muted, fontSize: 12)),
+                    const SizedBox(height: 4),
+                    Text(siteName ?? 'Selected site',
+                        style: const TextStyle(fontWeight: FontWeight.w700)),
+                    TextButton(
+                        onPressed: placing
+                            ? null
+                            : () => setState(() {
+                                  siteId = null;
+                                  siteName = null;
+                                  invalidateQuote();
+                                }),
+                        child: const Text('Remove site link')),
+                  ],
+                ),
+              ),
             ActionButton(
               siteId == null
                   ? 'Link a construction site (optional)'
-                  : 'Construction site linked',
+                  : 'Change linked site',
               () async {
+                if (placing) return;
                 final chosenAddress = addressId!;
+                final epoch = s.epoch;
                 final sites = <Data>[];
                 final seen = <String>{};
                 String? cursor;
@@ -801,7 +828,11 @@ class _CheckoutPageState extends State<CheckoutPage> {
                     'addressId': chosenAddress,
                     if (cursor != null) 'cursor': cursor,
                   }));
-                  if (!context.mounted || addressId != chosenAddress) return;
+                  if (!context.mounted ||
+                      addressId != chosenAddress ||
+                      epoch != s.epoch) {
+                    return;
+                  }
                   sites.addAll(rows(page));
                   cursor = page['nextCursor']?.toString();
                   if (cursor != null && !seen.add(cursor)) {
@@ -809,6 +840,12 @@ class _CheckoutPageState extends State<CheckoutPage> {
                         'Could not load all sites. Try again.');
                   }
                 } while (cursor != null);
+                final eligibleSites = sites
+                    .where((a) =>
+                        a['active'] == true &&
+                        a['addressId'] == chosenAddress &&
+                        a['addressAvailable'] != false)
+                    .toList();
                 final selected = await showDialog<Data>(
                   context: context,
                   builder: (c) => SimpleDialog(
@@ -818,19 +855,13 @@ class _CheckoutPageState extends State<CheckoutPage> {
                         onPressed: () => Navigator.pop(c, <String, dynamic>{}),
                         child: const Text('No linked site'),
                       ),
-                      ...sites
-                          .where(
-                            (a) =>
-                                a['active'] == true &&
-                                a['addressId'] == addressId,
-                          )
-                          .map(
-                            (a) => SimpleDialogOption(
-                              onPressed: () => Navigator.pop(c, a),
-                              child: Text(field(a, 'name')),
-                            ),
-                          ),
-                      if (sites.isEmpty)
+                      ...eligibleSites.map(
+                        (a) => SimpleDialogOption(
+                          onPressed: () => Navigator.pop(c, a),
+                          child: Text(field(a, 'name')),
+                        ),
+                      ),
+                      if (eligibleSites.isEmpty)
                         const Padding(
                           padding: EdgeInsets.all(20),
                           child: Text('Create sites from your profile.'),
@@ -839,9 +870,15 @@ class _CheckoutPageState extends State<CheckoutPage> {
                   ),
                 );
                 if (selected != null) {
-                  if (placing || !mounted) return;
+                  if (placing ||
+                      !mounted ||
+                      addressId != chosenAddress ||
+                      epoch != s.epoch) {
+                    return;
+                  }
                   setState(() {
                     siteId = selected['id']?.toString();
+                    siteName = siteId == null ? null : field(selected, 'name');
                     invalidateQuote();
                   });
                 }
@@ -882,52 +919,89 @@ class _CheckoutPageState extends State<CheckoutPage> {
               ),
             ),
             const SizedBox(height: 20),
-            ActionButton(
-              'Check delivery & final price',
-              addressId == null || placing
-                  ? null
-                  : () async {
-                      final requestedKey = previewKey;
-                      final Data result;
-                      try {
-                        result = await s.api.preview(
-                          addressId!,
-                          widget.cartVersion,
-                          requestedKey,
-                          site: siteId,
-                          promotion: applyDeals && eligibleDeals.isNotEmpty
-                              ? null
-                              : promo.text.trim(),
-                          dailyDealIds: applyDeals
-                              ? eligibleDeals
-                                  .map((d) => field(d, 'dailyDealId'))
-                                  .toList()
-                              : const [],
-                        );
-                      } on CustomerProblem catch (problem) {
-                        if (!context.mounted || requestedKey != previewKey) {
-                          return;
-                        }
-                        if (problem.code ==
-                            'COMMISSION_POLICY_NOT_CONFIGURED') {
-                          setState(() => quote = null);
-                          throw const CustomerProblem(
-                            'Checkout is temporarily unavailable. Your cart is saved.',
+            if (quote == null)
+              ActionButton(
+                'Check delivery & final price',
+                addressId == null || placing
+                    ? null
+                    : () async {
+                        final requestedKey = previewKey;
+                        final Data result;
+                        try {
+                          result = await s.api.preview(
+                            addressId!,
+                            widget.cartVersion,
+                            requestedKey,
+                            site: siteId,
+                            promotion: applyDeals && eligibleDeals.isNotEmpty
+                                ? null
+                                : promo.text.trim(),
+                            dailyDealIds: applyDeals
+                                ? eligibleDeals
+                                    .map((d) => field(d, 'dailyDealId'))
+                                    .toList()
+                                : const [],
                           );
-                        }
-                        rethrow;
-                      }
-                      if (mounted && requestedKey == previewKey) {
-                        setState(() {
-                          if (quote?['id'] != result['id']) {
-                            placeKey = requestKey();
+                        } on CustomerProblem catch (problem) {
+                          if (!context.mounted || requestedKey != previewKey) {
+                            return;
                           }
-                          quote = result;
-                          deliveryAccepted = false;
-                        });
-                      }
-                    },
-            ),
+                          if (problem.code == 'DELIVERY_UNAVAILABLE') {
+                            setState(() {
+                              freightRequired = true;
+                              quote = null;
+                            });
+                            return;
+                          }
+                          if (problem.code ==
+                              'COMMISSION_POLICY_NOT_CONFIGURED') {
+                            setState(() => quote = null);
+                            throw const CustomerProblem(
+                              'Checkout is temporarily unavailable. Your cart is saved.',
+                            );
+                          }
+                          rethrow;
+                        }
+                        if (mounted && requestedKey == previewKey) {
+                          setState(() {
+                            if (quote?['id'] != result['id']) {
+                              placeKey = requestKey();
+                            }
+                            quote = result;
+                            freightRequired = false;
+                            deliveryAccepted = false;
+                          });
+                        }
+                      },
+              ),
+            if (freightRequired && quote == null) ...[
+              const SizedBox(height: 16),
+              Panel(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(Icons.local_shipping_outlined,
+                        color: accent, size: 26),
+                    const SizedBox(height: 10),
+                    Text('Delivery price needs confirmation',
+                        style: Theme.of(context).textTheme.titleMedium),
+                    const SizedBox(height: 8),
+                    const Text(
+                        'A supplier cannot provide an automatic delivery price for this address. Your cart is saved. Choose another address or request a freight-inclusive quotation.'),
+                    const SizedBox(height: 16),
+                    ActionButton('Request a freight quote', () async {
+                      await Navigator.of(context).push(MaterialPageRoute(
+                        builder: (_) => const NewRfqPage(),
+                      ));
+                    }, tonal: true),
+                    const SizedBox(height: 8),
+                    const Text(
+                        'Add the required materials and select your delivery site in the quotation request.',
+                        style: TextStyle(color: muted, fontSize: 12)),
+                  ],
+                ),
+              ),
+            ],
             if (quote != null) ...[
               const Section('Order summary'),
               Panel(child: totals(quote!)),
@@ -954,8 +1028,8 @@ class _CheckoutPageState extends State<CheckoutPage> {
                   const Panel(
                     child: Text(
                       'A delivery window was withdrawn or has expired. '
-                      'Start a new price check. All suppliers must confirm '
-                      'again because confirmations belong to the original quote.',
+                      'Check the price again. Each supplier will need to confirm '
+                      'a new delivery window.',
                     ),
                   ),
                 if (deliveryNotice != null) Panel(child: Text(deliveryNotice!)),
@@ -1003,7 +1077,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
                         ]));
                   }),
                 ActionButton(
-                    'Check delivery confirmations',
+                    'Check delivery windows',
                     placing
                         ? null
                         : () async {
@@ -1039,7 +1113,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
                               deliveryNotice = null;
                             });
                           },
-                    tonal: true),
+                    tonal: deliveryReady || deliveryRestartRequired),
                 CheckboxListTile(
                   title: const Text('I accept the confirmed delivery windows'),
                   value: deliveryAccepted && deliveryReady,
@@ -1049,13 +1123,25 @@ class _CheckoutPageState extends State<CheckoutPage> {
                       : null,
                 ),
               ],
-              OutlinedButton(
-                onPressed: placing ? null : () => setState(invalidateQuote),
-                child: const Text('Start a new price check'),
-              ),
+              const SizedBox(height: 16),
+              if (deliveryRestartRequired)
+                ActionButton(
+                    'Check a new price',
+                    placing
+                        ? null
+                        : () async {
+                            setState(invalidateQuote);
+                          })
+              else
+                TextButton(
+                  onPressed: placing ? null : () => setState(invalidateQuote),
+                  child: const Text('Check a new price'),
+                ),
+              const SizedBox(height: 16),
               ActionButton(
                 'Place order · ${money(quote!['totalPaise'])}',
                 placing ||
+                        deliveryRestartRequired ||
                         (requiresDelivery &&
                             (!deliveryReady || !deliveryAccepted))
                     ? null
@@ -1150,8 +1236,8 @@ class _CheckoutPageState extends State<CheckoutPage> {
                                 deliveryNotice =
                                     'Delivery confirmation is no longer valid. '
                                     'Check the latest windows. If a window was '
-                                    'withdrawn or expired, start a new price '
-                                    'check and confirm all suppliers again.';
+                                    'withdrawn or expired, check the price '
+                                    'again and confirm new delivery windows.';
                               });
                             }
                           }

@@ -211,6 +211,76 @@ class SplyzoReferenceBanner extends StatelessWidget {
   }
 }
 
+/// A homepage announcement is optional, public, and explicitly published by
+/// an authorized content editor. It never applies a discount to a cart.
+class PublishedHomeAnnouncement extends StatefulWidget {
+  const PublishedHomeAnnouncement({super.key});
+
+  @override
+  State<PublishedHomeAnnouncement> createState() =>
+      _PublishedHomeAnnouncementState();
+}
+
+class _PublishedHomeAnnouncementState extends State<PublishedHomeAnnouncement> {
+  static const slug = 'home-promotion-banner';
+  Future<Data?>? _content;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _content ??= _load(CustomerScope.of(context).api);
+  }
+
+  Future<Data?> _load(CustomerApi api) async {
+    try {
+      final page =
+          object(await api.call('/api/v2/content/$slug', authenticated: false));
+      if (field(page, 'slug') != slug ||
+          field(page, 'title').trim().isEmpty ||
+          field(page, 'body').trim().isEmpty) {
+        return null;
+      }
+      return page;
+    } catch (_) {
+      // A missing optional announcement must not block catalog browsing.
+      return null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<Data?>(
+      future: _content,
+      builder: (context, snapshot) {
+        final page = snapshot.data;
+        if (page == null) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: Panel(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(Icons.campaign_outlined, color: accent),
+                const SizedBox(height: 8),
+                Text(field(page, 'title'),
+                    style: Theme.of(context).textTheme.titleMedium),
+                const SizedBox(height: 6),
+                Text(field(page, 'body'),
+                    maxLines: 3, overflow: TextOverflow.ellipsis),
+                TextButton(
+                  onPressed: () =>
+                      push(context, const ContentPage(slug, 'Announcement')),
+                  child: const Text('Read full announcement'),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
 class SplyzoReferenceHome extends StatefulWidget {
   const SplyzoReferenceHome({super.key, this.onChooseLocation});
   final Future<void> Function()? onChooseLocation;
@@ -440,8 +510,9 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                 future: _future,
                 builder: (context, snapshot) {
                   final loading =
-                      snapshot.connectionState != ConnectionState.done;
-                  final data = loading ? null : snapshot.data;
+                      snapshot.connectionState != ConnectionState.done &&
+                          !snapshot.hasData;
+                  final data = snapshot.data;
                   return RefreshIndicator(
                     onRefresh: _reload,
                     child: ListView(
@@ -450,6 +521,9 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                       padding: const EdgeInsets.fromLTRB(12, 4, 12, 22),
                       children: [
                         const SplyzoReferenceBanner(),
+                        PublishedHomeAnnouncement(
+                          key: ValueKey('announcement-$_feedRevision'),
+                        ),
                         const SizedBox(height: 8),
                         _SectionTitle(
                           title: 'Shop by Category',
@@ -523,13 +597,13 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                           for (final supplier in data.suppliers!.take(3))
                             NearbySupplierCard(supplier),
                         HomeFeedSection(
-                            key: ValueKey('featured-$_feedRevision'),
-                            kind: 'featured',
-                            title: 'Featured Products'),
-                        HomeFeedSection(
                             key: ValueKey('deals-$_feedRevision'),
                             kind: 'deals',
                             title: 'Deal of the Day'),
+                        HomeFeedSection(
+                            key: ValueKey('featured-$_feedRevision'),
+                            kind: 'featured',
+                            title: 'Featured Products'),
                         HomeFeedSection(
                             key: ValueKey('best-selling-$_feedRevision'),
                             kind: 'best-selling',
@@ -712,6 +786,8 @@ class _Categories extends StatelessWidget {
         return (int.tryParse(field(a, 'displayOrder')) ?? 0)
             .compareTo(int.tryParse(field(b, 'displayOrder')) ?? 0);
       });
+    final photos =
+        CategoryThumbnail.uniquePhotos(CustomerScope.of(context).api, roots);
     if (roots.isEmpty) {
       return const _EmptyRow(
         'No categories available yet.',
@@ -728,7 +804,7 @@ class _Categories extends StatelessWidget {
           spacing: 8,
           runSpacing: 8,
           children: [
-            for (final category in roots.take(8))
+            for (final category in photos)
               SizedBox(
                 width: width,
                 child: Material(
@@ -743,7 +819,10 @@ class _Categories extends StatelessWidget {
                     ),
                     child: Column(
                       children: [
-                        CategoryThumbnail(category, size: width),
+                        Padding(
+                            padding: const EdgeInsets.all(4),
+                            child:
+                                CategoryThumbnail(category, size: width - 8)),
                         Padding(
                           padding: const EdgeInsets.all(6),
                           child: Text(

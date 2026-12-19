@@ -46,10 +46,21 @@ class CustomerFixture {
   final bool commissionBlocked;
   int version = 3;
   bool failCategories = false, failProducts = false;
+  bool freightUnavailable = false, paymentHistoryUnavailable = false;
+  List<Data> paymentAttempts = [],
+      orderRefunds = [],
+      orderReturns = [],
+      orderInvoices = [];
+
+  List<Data> projects = [], sites = [], suggestions = [];
+  final policies = <String, Data>{};
+  bool paginateWorkspace = false, failSuggestions = false;
   bool exactCatalog = true, multipleOffers = false, multipleOptions = false;
   bool availabilitySupported = false, offerCanAdd = true;
-  bool featuredSupported = false, bestSellingSupported = false;
-  List<Data> featured = [], bestSelling = [], similar = [];
+  bool featuredSupported = false,
+      bestSellingSupported = false,
+      dealsSupported = false;
+  List<Data> featured = [], bestSelling = [], similar = [], dailyDeals = [];
   List<Data> categories = [
     {'id': id(3), 'name': 'Cement & concrete', 'popularOrder': 2},
     {'id': id(5), 'name': 'Steel & TMT', 'popularOrder': 1},
@@ -152,6 +163,7 @@ class CustomerFixture {
         'capabilities': [
           if (exactCatalog) 'catalog.exact-product-detail',
           if (availabilitySupported) 'catalog.offer-availability',
+          if (dealsSupported) 'home.daily-deals',
           if (featuredSupported) 'home.featured',
           if (bestSellingSupported) 'home.best-selling',
         ],
@@ -229,6 +241,8 @@ class CustomerFixture {
       data = [
         {'id': id(80), 'name': 'Jubilee Hills'}
       ];
+    } else if (path == '/api/v2/me/home/deals') {
+      data = {'items': dailyDeals, 'nextCursor': null};
     } else if (path == '/api/v2/me/home/featured') {
       data = {'items': featured, 'nextCursor': null};
     } else if (path == '/api/v2/me/home/best-selling') {
@@ -342,13 +356,86 @@ class CustomerFixture {
       data = [
         {'id': id(8), 'name': 'Hyderabad'},
       ];
+    } else if (path.startsWith('/api/v2/content/')) {
+      final policy = policies[path.split('/').last];
+      if (policy == null) {
+        return http.Response('{"error":{"code":"NOT_FOUND"}}', 404);
+      }
+      data = policy;
+    } else if (path == '/api/v2/me/product-suggestions') {
+      if (failSuggestions) {
+        return http.Response('{"error":{"code":"UNAVAILABLE"}}', 503);
+      }
+      data = {'items': suggestions, 'nextCursor': null};
     } else if (path == '/api/v2/me/sites' || path == '/api/v2/me/projects') {
-      data = {'items': [], 'nextCursor': null};
+      final isSite = path.endsWith('/sites');
+      final records = isSite ? sites : projects;
+      if (r.method == 'POST') {
+        final item = <String, dynamic>{
+          'id': id(isSite ? 94 : 93),
+          if (isSite) ...{'active': true, 'addressAvailable': true} else
+            'status': 'ACTIVE',
+          ...body,
+        };
+        records.add(item);
+        data = item;
+      } else {
+        final addressId = r.url.queryParameters['addressId'];
+        final filtered = records
+            .where((record) =>
+                addressId == null ||
+                (record['addressId'] == addressId &&
+                    record['active'] == true &&
+                    record['addressAvailable'] != false &&
+                    (record['projectId'] == null ||
+                        projects.any((p) =>
+                            p['id'] == record['projectId'] &&
+                            p['status'] == 'ACTIVE'))))
+            .toList();
+        final cursor = r.url.queryParameters['cursor'];
+        final start = cursor == null
+            ? 0
+            : filtered.indexWhere((p) => p['id'] == cursor) + 1;
+        final items = paginateWorkspace
+            ? filtered.skip(start).take(1).toList()
+            : filtered;
+        data = {
+          'items': items,
+          'nextCursor':
+              paginateWorkspace && start + items.length < filtered.length
+                  ? items.last['id']
+                  : null
+        };
+      }
+    } else if (path.startsWith('/api/v2/me/sites/') ||
+        path.startsWith('/api/v2/me/projects/')) {
+      final isSite = path.startsWith('/api/v2/me/sites/');
+      final records = isSite ? sites : projects;
+      final record = records.firstWhere((p) => p['id'] == path.split('/').last);
+      if (r.method == 'PATCH') {
+        record.addAll(body);
+        if (isSite && body.containsKey('addressId')) {
+          record['addressAvailable'] = true;
+        }
+      } else if (r.method == 'DELETE') {
+        if (isSite) {
+          record['active'] = false;
+        } else {
+          record['status'] = 'ARCHIVED';
+        }
+      }
+      data = record;
     } else if (path == '/api/v2/orders') {
       data = [order];
     } else if (path == '/api/v2/orders/${id(9)}') {
       data = order;
     } else if (path == '/api/v2/checkouts') {
+      if (freightUnavailable) {
+        return http.Response(
+          '{"error":{"code":"DELIVERY_UNAVAILABLE"}}',
+          422,
+        );
+      }
       if (commissionBlocked) {
         return http.Response(
           '{"error":{"code":"COMMISSION_POLICY_NOT_CONFIGURED"}}',
@@ -411,6 +498,17 @@ class CustomerFixture {
     } else if (shipmentSupportCase != null &&
         path == '/api/v2/support/cases/${shipmentSupportCase!['id']}') {
       data = shipmentSupportCase;
+    } else if (path == '/api/v2/orders/${id(9)}/refunds') {
+      data = orderRefunds;
+    } else if (path == '/api/v2/orders/${id(9)}/returns') {
+      data = orderReturns;
+    } else if (path == '/api/v2/orders/${id(9)}/invoices') {
+      data = orderInvoices;
+    } else if (path == '/api/v2/orders/${id(9)}/payments') {
+      if (paymentHistoryUnavailable) {
+        return http.Response('{"error":{"code":"NOT_FOUND"}}', 404);
+      }
+      data = paymentAttempts;
     } else if (path.endsWith('/quotes') ||
         path.endsWith('/invoices') ||
         path.endsWith('/returns') ||

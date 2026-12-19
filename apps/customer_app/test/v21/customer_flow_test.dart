@@ -98,8 +98,10 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.text('UltraTech Cement 50 kg'));
       await t.pumpAndSettle();
+      expect(find.text('Add to cart').hitTestable(), findsOneWidget);
+      expect(find.text('Quantity: 10'), findsOneWidget);
       await t.scrollUntilVisible(
-        find.text('Add to cart'),
+        find.byTooltip('Increase quantity'),
         400,
         scrollable: find
             .byWidgetPredicate(
@@ -476,7 +478,7 @@ void main() {
       expect(placement.length, 1);
       expect(placement.single.headers['idempotency-key'], isNotEmpty);
       expect(find.text('SP-2026-1042'), findsOneWidget);
-      expect(find.text('Pending'), findsWidgets);
+      expect(find.text('Payment being verified'), findsOneWidget);
       expect(t.takeException(), isNull);
     },
   );

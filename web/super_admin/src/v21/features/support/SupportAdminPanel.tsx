@@ -3,6 +3,7 @@ import type {FormEvent} from 'react';
 import {Headphones,RefreshCw,ShieldAlert} from 'lucide-react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
+import {ContentAdminPanel} from './ContentAdminPanel';
 type Case={id:string;publicNumber:string;orderId:string|null;subject:string;priority:string;status:string;createdAt:string;resolvedAt:string|null};
 type Message={id:string;authorId:string;body:string;internal:boolean;createdAt:string};
 type ReplacementLine={orderItemId:string;sku:string;name:string;unitCode:string;quantity:string;minSellableQty:string;maxSellableQty:string;sellableQty?:string;segregatedQty?:string};
@@ -24,6 +25,7 @@ const show=(e:unknown)=>e instanceof V21ApiError?
 export function SupportAdminPanel(){
  const api=useV21Api();
  const [tab,setTab]=useState<Tab>('cases');
+ const [showContent,setShowContent]=useState(false);
  const [cases,setCases]=useState<Case[]>([]);
  const [returns,setReturns]=useState<Return[]>([]);
  const [reviews,setReviews]=useState<Review[]>([]);
@@ -182,6 +184,8 @@ export function SupportAdminPanel(){
    {message:responseText.trim(),internal}),internal?'Private internal note saved.':'Customer-visible response saved.');
  }
  return <div className="space-y-5">
+  <button type="button" className="v21-outline-button" disabled={busy} aria-expanded={showContent} onClick={()=>{if(showContent&&!window.confirm("Close the content editor? Unsaved edits will be lost."))return;setShowContent(v=>!v);}}>Customer policies & announcements</button>
+  {showContent&&<ContentAdminPanel/>}
   <div className="v21-surface rounded-[24px] border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
    <div className="flex flex-wrap justify-between gap-3"><div className="flex items-center gap-3"><Headphones size={23} className="text-[#174C86]"/><div><h2 className="text-xl font-extrabold tracking-tight text-[#173251]">Customer care and trust</h2>
     <p className="text-sm text-slate-500">Support cases, return decisions and independent supplier review moderation.</p></div></div><button disabled={loading||paging||busy} type="button" onClick={()=>void refreshConversation()} className="rounded-lg border px-4 py-2 text-sm font-bold disabled:opacity-50"><RefreshCw size={16} className="mr-1 inline"/>Refresh</button></div>
