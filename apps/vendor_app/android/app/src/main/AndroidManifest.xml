@@ -60,13 +60,13 @@
             android:value="order_updates" />
     </application>
     <queries>
-        <!-- url_launcher: e-mail intent (Android 11+ package visibility). -->
+        <!-- E-mail intent visibility (Android 11+ package visibility). -->
         <intent>
             <action android:name="android.intent.action.SENDTO"/>
             <data android:scheme="mailto"/>
         </intent>
 
-        <!-- "Open in Google Maps to check" (Android 11+ package visibility): any maps app for geo: links and a browser for the https link. -->
+        <!-- Maps/browser intent visibility (Android 11+ package visibility) for geo: and https links. -->
         <intent>
             <action android:name="android.intent.action.VIEW"/>
             <data android:scheme="geo"/>

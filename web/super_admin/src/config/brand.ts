@@ -3,14 +3,12 @@ export const brand = {
   "name": "Splyzo",
   "customerName": "Splyzo",
   "vendorName": "Splyzo Supplier",
-  "driverName": "Splyzo Delivery",
   "primary": "#0B2D67",
   "accent": "#F15A24",
   "logoAsset": "assets/brand/splyzo-logo.png",
   "applicationIds": {
     "customer": "in.buildto.customer",
-    "vendor": "in.grozo.vendor",
-    "driver": "in.grozo.driver"
+    "vendor": "in.grozo.vendor"
   },
   "supportEmail": "",
   "tagline": "Construction materials. Delivered."

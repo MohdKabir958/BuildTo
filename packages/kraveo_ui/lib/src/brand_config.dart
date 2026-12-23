@@ -4,7 +4,6 @@ class BrandConfig {
   static const name = "Splyzo";
   static const customerName = "Splyzo";
   static const vendorName = "Splyzo Supplier";
-  static const driverName = "Splyzo Delivery";
   static const logoAsset = "assets/brand/splyzo-logo.png";
   static const supportEmail = "";
   static const primary = 0xFF0B2D67;

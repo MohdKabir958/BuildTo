@@ -4,7 +4,7 @@
 
 ## Business model covered
 
-India-focused, customer-to-supplier construction-material marketplace. Customer Flutter app: the 16-screen PDF is the immutable visual specification. Supplier app: onboarding, verified business, product listings/stock, quote handling, supplier-owned logistics. Admin web: approval, catalog moderation, payment/refund/settlement operations, delivery exceptions, support and audit. Backend controls all privileged decisions. No platform rider app.
+India-focused, customer-to-supplier construction-material marketplace. Customer Flutter app: the 16-screen PDF (`docs/Buildto_16_Screens_Enhanced-1.pdf`) is the immutable visual specification. Supplier app: onboarding, verified business, product listings/stock, quote handling, supplier-owned logistics. Admin web: approval, catalog moderation, payment/refund/settlement operations, delivery exceptions, support and audit. Backend controls all privileged decisions. No platform rider app.
 
 * 72 Prisma models and 35 enums split across accounts, supplier organization/RBAC, identity consent, geography and construction sites, supplier catalogs and units, exact inventory, RFQ and tiered pricing, carts, reusable checkout quote, idempotent multi-supplier orders, supplier-owned shipments and delivery proofs, payment/refund/webhook/invoice/settlement/payout/ledger, returns and support, in-app notifications, outbox, audit and content.
 * Exact money: **integer paise (`BigInt`)** for total amounts, and fixed-precision `Decimal` for prices and fractional quantities. No binary `Float` in financial fields. Default currency INR.

@@ -1,6 +1,6 @@
 # BuildTo Supplier — mandatory 16-screen UI/UX fidelity contract (S00)
 
-**Design authority:** user-supplied `Buildto_16_Screens_Enhanced-1 (1).pdf`, 16 pages (customer app references). This PDF is **not** checked into the repository and is not an app asset. Treat it as a visual specification, not evidence that customer-only features exist in supplier V2.1.
+**Design authority:** user-supplied `Buildto_16_Screens_Enhanced-1 (1).pdf`, 16 pages (customer app references). This PDF is checked into the repository at `docs/Buildto_16_Screens_Enhanced-1.pdf` and is not an app asset. Treat it as a visual specification, not evidence that customer-only features exist in supplier V2.1.
 **Non-negotiable:** professional, advanced, attractive and consistent BuildTo UI; do not ship an off-the-shelf Flutter/Material look or reuse Grozo restaurant branding.
 **Enforcement begins in S01**, continues on **each** screen PR (S02–S12), and closes at S13 on real devices.
 
