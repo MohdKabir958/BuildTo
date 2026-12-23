@@ -62,7 +62,7 @@
         </intent>
         <!-- MainActivity.mapsAvailable() must see Google Play services on Android 11+. -->
         <package android:name="com.google.android.gms"/>
-        <!-- "Call" the rider (tel:) and "Email support" (mailto:) through url_launcher; Android 11+
+        <!-- "Call" the supplier vehicle contact (tel:) and "Email support" (mailto:) links; Android 11+
              package visibility needs these declared. -->
         <intent>
             <action android:name="android.intent.action.DIAL"/>

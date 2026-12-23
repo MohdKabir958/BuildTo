@@ -26,7 +26,7 @@ Existing Android application IDs, native Clerk bridge package names, database id
 
 The repository uses only the V2.1 application backend and database schema. Historical legacy sources remain in Git history. Do not run legacy Prisma migrations against the V2.1 database.
 
-Historical reports under Docs describe earlier development phases and are not active deployment instructions.
+Historical legacy reports were removed from the tree; they remain in Git history and are not active deployment instructions. The customer 16-screen visual specification is `docs/Buildto_16_Screens_Enhanced-1.pdf`.
 
 ## Local checks
 
