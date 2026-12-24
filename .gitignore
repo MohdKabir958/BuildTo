@@ -15,7 +15,6 @@ build/
 .env
 .env.*
 !.env.example
-!deploy/.env.production.example
 firebase-key.json
 *firebase-adminsdk*.json
 *.pem
@@ -67,19 +66,8 @@ deploy/secrets/
 # Generated local pilot credentials and uploaded images
 backend/var/
 
-# Reproducible QA evidence is intentionally versioned; other logs remain ignored.
-!Docs/qa/backend-full-run.log
-!Docs/qa/backend-initial-attempt.log
-!Docs/clerk/evidence/*-native-compile.log
 __pycache__/
 
-# Clerk regression evidence (synthetic fixtures and isolated local databases only).
-!Docs/clerk/evidence/backend-full/backend-full-run.log
-!Docs/clerk/evidence/backend-final/backend-full-run.log
-!Docs/clerk/evidence/backend-handover/backend-full-run.log
-!Docs/clerk/evidence/backend-release/backend-full-run.log
-!Docs/clerk/evidence/clerk-targeted-final/backend-full-run.log
-!Docs/clerk/evidence/android/*-build.log
 **/.flutter-plugins-dependencies
 
 # Private, reproducible supplier visual-review captures

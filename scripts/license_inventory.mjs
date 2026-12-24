@@ -12,8 +12,8 @@ for (const component of ['backend', 'web/super_admin', 'web/landing']) {
     inventory.push({ component, name: location.split('node_modules/').at(-1), version: pkg.version, license: pkg.license || 'REVIEW_REQUIRED', development: Boolean(pkg.dev), optional: Boolean(pkg.optional) });
   }
 }
-mkdirSync(path.join(root, 'Docs/evidence'), { recursive: true });
-writeFileSync(path.join(root, 'Docs/evidence/node-licenses.json'), JSON.stringify(inventory, null, 2) + '\n');
+mkdirSync(path.join(root, 'docs/evidence'), { recursive: true });
+writeFileSync(path.join(root, 'docs/evidence/node-licenses.json'), JSON.stringify(inventory, null, 2) + '\n');
 const counts = {};
 for (const item of inventory) counts[item.license] = (counts[item.license] || 0) + 1;
 console.log(JSON.stringify({ packages: inventory.length, licenses: counts }, null, 2));
