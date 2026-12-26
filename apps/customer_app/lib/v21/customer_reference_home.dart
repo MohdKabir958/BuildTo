@@ -19,7 +19,7 @@ abstract final class SplyzoReferenceColors {
   static const border = Color(0xFFD7E2F4);
   static const secondary = Color(0xFF455472);
   // Quick-commerce accents (literals; mirror customer_design constants).
-  static const zapYellow = Color(0xFFFFC400);
+  static const zapYellow = Color(0xFFFFCC00);
   static const zapYellowSoft = Color(0xFFFFF3C4);
   static const stepperGreen = Color(0xFF0B4F3A);
 }
@@ -375,15 +375,13 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 680),
         child: ColoredBox(
-          color: SplyzoReferenceColors.zapYellowSoft,
+          color: SplyzoReferenceColors.zapYellow,
           child: Column(
             children: [
               Container(
                 decoration: const BoxDecoration(
                   color: SplyzoReferenceColors.navy,
-                  borderRadius: BorderRadius.vertical(
-                    bottom: Radius.circular(22),
-                  ),
+                  borderRadius: BorderRadius.zero,
                 ),
                 child: Column(
                   children: [
@@ -391,7 +389,7 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                       padding: const EdgeInsets.fromLTRB(14, 13, 13, 9),
                       child: LayoutBuilder(builder: (context, constraints) {
                         final location = Material(
-                          color: Colors.white,
+                          color: Colors.transparent,
                           shape: const StadiumBorder(
                             side:
                                 BorderSide(color: SplyzoReferenceColors.border),
@@ -408,7 +406,7 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                               }
                             },
                             child: ConstrainedBox(
-                              constraints: const BoxConstraints(minHeight: 48),
+                              constraints: const BoxConstraints(minHeight: 34),
                               child: Padding(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 12,
@@ -432,14 +430,14 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                                         style: const TextStyle(
                                           fontSize: 12,
                                           fontWeight: FontWeight.w700,
-                                          color: SplyzoReferenceColors.navy,
+                                          color: Colors.white,
                                         ),
                                       ),
                                     ),
                                     const Icon(
                                         Icons.keyboard_arrow_down_rounded,
                                         size: 18,
-                                        color: SplyzoReferenceColors.navy),
+                                        color: Colors.white),
                                   ],
                                 ),
                               ),
@@ -474,7 +472,7 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                                     ),
                                     decoration: BoxDecoration(
                                       color: Colors.white,
-                                      borderRadius: BorderRadius.circular(12),
+                                      borderRadius: BorderRadius.circular(3),
                                     ),
                                     child: const SplyzoReferenceLogo(),
                                   ),
@@ -509,12 +507,12 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                             size: 24,
                           ),
                           suffixIcon: IconButton(
-                            tooltip: 'Search materials',
+                            tooltip: 'Filter materials',
                             style: IconButton.styleFrom(
-                              backgroundColor: SplyzoReferenceColors.zapYellow,
+                              backgroundColor: Colors.transparent,
                               foregroundColor: SplyzoReferenceColors.navy,
                             ),
-                            icon: const Icon(Icons.search_rounded),
+                            icon: const Icon(Icons.tune_rounded),
                             onPressed: () => push(context,
                                 CatalogPage(search: search.text.trim())),
                           ),
@@ -526,11 +524,11 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                           ),
                           isDense: true,
                           border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(14),
+                            borderRadius: BorderRadius.circular(8),
                             borderSide: BorderSide.none,
                           ),
                           enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(14),
+                            borderRadius: BorderRadius.circular(8),
                             borderSide: BorderSide.none,
                           ),
                           focusedBorder: OutlineInputBorder(
@@ -559,7 +557,7 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                       child: ListView(
                         key: const Key('reference-home-scroll'),
                         physics: const AlwaysScrollableScrollPhysics(),
-                        padding: const EdgeInsets.fromLTRB(12, 4, 12, 22),
+                        padding: const EdgeInsets.fromLTRB(8, 8, 8, 22),
                         children: [
                           const SplyzoReferenceBanner(),
                           PublishedHomeAnnouncement(
@@ -669,7 +667,7 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                             )
                           else
                             SizedBox(
-                              height: 152,
+                              height: 168,
                               child: ListView.separated(
                                 scrollDirection: Axis.horizontal,
                                 itemCount: math.min(8, data.products!.length),
@@ -711,8 +709,8 @@ class _SectionTitle extends StatelessWidget {
               width: 5,
               height: 23,
               decoration: BoxDecoration(
-                color: SplyzoReferenceColors.zapYellow,
-                borderRadius: BorderRadius.circular(5),
+                color: SplyzoReferenceColors.navy,
+                borderRadius: BorderRadius.circular(2),
               ),
             ),
             const SizedBox(width: 10),
@@ -732,9 +730,9 @@ class _SectionTitle extends StatelessWidget {
               style: TextButton.styleFrom(
                 minimumSize: const Size(48, 48),
                 foregroundColor: SplyzoReferenceColors.navy,
-                backgroundColor: SplyzoReferenceColors.zapYellow,
+                backgroundColor: Colors.white,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(6),
                 ),
                 padding: const EdgeInsets.symmetric(horizontal: 10),
               ),
@@ -902,12 +900,12 @@ class _MaterialCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final name = field(product, 'name', 'Material');
     return SizedBox(
-      width: 120,
+      width: 132,
       child: Material(
         color: Colors.white,
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(8),
           side: const BorderSide(color: SplyzoReferenceColors.border),
         ),
         child: InkWell(
@@ -958,16 +956,16 @@ class _MaterialCard extends StatelessWidget {
                     Container(
                       decoration: BoxDecoration(
                         color: SplyzoReferenceColors.zapYellow,
-                        borderRadius: BorderRadius.circular(9),
+                        borderRadius: BorderRadius.circular(4),
                       ),
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
+                        horizontal: 6,
                         vertical: 5,
                       ),
                       child: const Text(
-                        'View',
+                        'Add To Cart',
                         style: TextStyle(
-                          fontSize: 10,
+                          fontSize: 9,
                           fontWeight: FontWeight.w800,
                           color: SplyzoReferenceColors.navy,
                         ),

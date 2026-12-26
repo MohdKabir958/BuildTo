@@ -10,9 +10,9 @@ import 'customer_sourcing.dart';
 
 // Quick-commerce accents. Literals mirror customer_design.dart constants
 // (zapYellow / zapYellowSoft / stepperGreen) so this file stays independent.
-const _zapYellow = Color(0xFFFFC400);
+const _zapYellow = Color(0xFFFFCC00);
 const _zapYellowSoft = Color(0xFFFFF3C4);
-const _zapTint = Color(0xFFFFF9E6);
+const _zapTint = Color(0xFFFFCC00);
 const _stepperGreen = Color(0xFF0B4F3A);
 
 /// Yellow Add button styling for existing [ActionButton]s (same callbacks).
@@ -1097,7 +1097,7 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                   selected: selected,
                   button: true,
                   child: Material(
-                    color: selected ? Colors.white : Colors.transparent,
+                    color: selected ? _zapYellowSoft : Colors.white,
                     shape: Border(
                         left: BorderSide(
                             color: selected ? _zapYellow : Colors.transparent,
@@ -1115,7 +1115,7 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                         ),
                         child: Column(
                           children: [
-                            CategoryThumbnail(data, size: 52),
+                            CategoryThumbnail(data, size: 40),
                             const SizedBox(height: 4),
                             Text(
                               name,
@@ -1123,7 +1123,7 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 11,
+                                fontSize: 9.5,
                                 color: ink,
                                 fontWeight: selected
                                     ? FontWeight.w800
@@ -1144,9 +1144,9 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       SizedBox(
-                        width: 80,
+                        width: 64,
                         child: ColoredBox(
-                          color: _zapYellowSoft,
+                          color: Colors.white,
                           child: ListView(
                             key: const Key('customer-category-rail'),
                             children: [
@@ -1180,7 +1180,7 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                           ),
                         ),
                       ),
-                      const VerticalDivider(width: 1, color: _zapYellow),
+                      const VerticalDivider(width: 1, color: Colors.white),
                       Expanded(
                         child: RemotePage<Data>(
                           key: ValueKey('${scope.epoch}|$active|$search'),
@@ -1192,7 +1192,7 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                           refreshAlongside: reload,
                           builder: (page, reload) => ListView(
                             key: const Key('customer-category-products'),
-                            padding: const EdgeInsets.all(10),
+                            padding: const EdgeInsets.fromLTRB(6, 6, 6, 10),
                             physics: const AlwaysScrollableScrollPhysics(),
                             children: [
                               ProductGrid(
@@ -1576,9 +1576,9 @@ class CategoryGrid extends StatelessWidget {
           button: true,
           selected: active,
           child: Material(
-            color: active ? _zapYellowSoft : Colors.white,
+            color: active ? _zapYellow : Colors.white,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(8),
               side: BorderSide(
                 color: active ? _zapYellow : line,
                 width: active ? 2 : 1,
@@ -1677,7 +1677,7 @@ class ProductGrid extends StatelessWidget {
         final columns = compact
             ? (constraints.maxWidth >= 200 && scale <= 1.6 ? 2 : 1)
             : (constraints.maxWidth / (142 * scale)).floor().clamp(1, 4);
-        final gap = compact ? 8.0 : 12.0;
+        final gap = compact ? 6.0 : 8.0;
         final width = (constraints.maxWidth - (columns - 1) * gap) / columns;
         return Column(
           children: [
@@ -1761,22 +1761,22 @@ class ProductCard extends StatelessWidget {
   Widget build(BuildContext context) => Material(
         color: Colors.white,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(8),
           side: const BorderSide(color: line),
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: () => push(context, ProductPage(product)),
           child: Padding(
-            padding: EdgeInsets.all(compact ? 8 : 12),
+            padding: EdgeInsets.all(compact ? 6 : 8),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 AspectRatio(
-                  aspectRatio: compact ? 1 : 1.28,
+                  aspectRatio: compact ? 0.95 : 1.1,
                   child: ProductPhoto(product),
                 ),
-                SizedBox(height: compact ? 7 : 12),
+                SizedBox(height: compact ? 5 : 8),
                 Text(
                   field(
                       object(product['category']), 'name', 'BUILDING MATERIAL'),
@@ -1796,7 +1796,7 @@ class ProductCard extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontWeight: FontWeight.w700,
-                    fontSize: compact ? 12 : 13,
+                    fontSize: compact ? 11 : 12,
                     height: 1.35,
                   ),
                 ),
@@ -1808,11 +1808,13 @@ class ProductCard extends StatelessWidget {
                     Expanded(
                       child: product['fromPrice'] != null
                           ? Text.rich(
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               TextSpan(
                                 text: price(product['fromPrice']),
                                 style: const TextStyle(
                                   fontWeight: FontWeight.w800,
-                                  fontSize: 15,
+                                  fontSize: 13,
                                   color: ink,
                                 ),
                                 children: [
@@ -1833,24 +1835,24 @@ class ProductCard extends StatelessWidget {
                               style: TextStyle(color: muted, fontSize: 11),
                             ),
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 3),
                     Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 7,
+                        horizontal: 4,
+                        vertical: 6,
                       ),
                       decoration: BoxDecoration(
                         color: _zapYellow,
-                        borderRadius: BorderRadius.circular(9),
+                        borderRadius: BorderRadius.circular(4),
                         border: Border.all(color: _zapYellow),
                       ),
                       child: const Text(
-                        'ADD',
+                        'Add To Cart',
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: 8.5,
                           fontWeight: FontWeight.w800,
                           color: ink,
-                          letterSpacing: .6,
+                          letterSpacing: 0,
                         ),
                       ),
                     ),
@@ -1995,7 +1997,7 @@ class _CatalogPageState extends State<CatalogPage> {
               child: RefreshIndicator(
                 onRefresh: () => load(),
                 child: ListView(
-                  padding: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.all(6),
                   physics: const AlwaysScrollableScrollPhysics(),
                   children: [
                     if (error != null) ...[

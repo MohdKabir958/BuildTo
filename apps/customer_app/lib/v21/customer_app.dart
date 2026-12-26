@@ -23,7 +23,7 @@ class SplyzoLaunchArtwork extends StatelessWidget {
   static const asset = 'assets/images/splyzo_launch.webp';
   @override
   Widget build(BuildContext context) => Material(
-        color: zapSurface,
+        color: zapYellow,
         child: Stack(
           fit: StackFit.expand,
           children: [
@@ -379,8 +379,8 @@ class _CustomerShellState extends State<CustomerShell> {
           bottomNavigationBar: SafeArea(
             top: false,
             child: Container(
-              height: 66,
-              padding: const EdgeInsets.fromLTRB(8, 6, 8, 4),
+              height: 60,
+              padding: const EdgeInsets.fromLTRB(4, 4, 4, 2),
               decoration: const BoxDecoration(
                 color: Colors.white,
                 border: Border(top: BorderSide(color: line)),
@@ -448,7 +448,7 @@ class _CustomerShellState extends State<CustomerShell> {
               AnimatedContainer(
                 duration: const Duration(milliseconds: 160),
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 18,
+                  horizontal: 14,
                   vertical: 3,
                 ),
                 decoration: BoxDecoration(

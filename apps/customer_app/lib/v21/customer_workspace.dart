@@ -13,9 +13,9 @@ export 'customer_rfq.dart';
 // Presentation only: existing state, callbacks and navigation are reused
 // unchanged. Local colour literals are used on purpose so these screens do
 // not depend on design constants that are being updated separately.
-const _zapYellow = Color(0xFFFFC400);
+const _zapYellow = Color(0xFFFFCC00);
 const _zapYellowSoft = Color(0xFFFFF3C4);
-const _zapBg = Color(0xFFFFF6D8);
+const _zapBg = Color(0xFFFFCC00);
 const _zapGreen = Color(0xFF0B4F3A);
 const _zapBorder = Color(0xFFF0DFAC);
 const _zapTitle = TextStyle(
@@ -41,7 +41,7 @@ class _ZapCard extends StatelessWidget {
         color: color,
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(8),
           side: BorderSide(
             color: color == Colors.white ? _zapBorder : Colors.transparent,
           ),
@@ -55,7 +55,7 @@ class _ZapSection extends StatelessWidget {
   const _ZapSection(this.title)
       : action = null,
         onTap = null,
-        padding = const EdgeInsets.only(top: 20, bottom: 10);
+        padding = const EdgeInsets.only(top: 16, bottom: 8);
   final String title;
   final String? action;
   final VoidCallback? onTap;
@@ -69,7 +69,7 @@ class _ZapSection extends StatelessWidget {
               width: 4,
               height: 18,
               decoration: BoxDecoration(
-                color: _zapYellow,
+                color: ink,
                 borderRadius: BorderRadius.circular(2),
               ),
             ),

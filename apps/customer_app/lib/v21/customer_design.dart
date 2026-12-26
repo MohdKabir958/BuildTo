@@ -7,14 +7,14 @@ import 'customer_reference_auth.dart';
 /// Splyzo quick-commerce palette: navy headers and primary actions,
 /// bright yellow accents and warm surface tints, dark green steppers.
 const ink = Color(0xFF071B4C),
-    accent = Color(0xFFFFC400),
+    accent = Color(0xFFFFCC00),
     paper = Colors.white,
     muted = Color(0xFF5A6472),
     line = Color(0xFFE9E2D0),
     green = Color(0xFF079D62),
-    zapYellow = Color(0xFFFFC400),
+    zapYellow = Color(0xFFFFCC00),
     zapYellowSoft = Color(0xFFFFF3C4),
-    zapSurface = Color(0xFFFFFBEB),
+    zapSurface = Color(0xFFFFCC00),
     stepperGreen = Color(0xFF0B4F3A),
     headerNavy = ink;
 ThemeData customerTheme() {
@@ -30,7 +30,7 @@ ThemeData customerTheme() {
     onSurface: ink,
     surfaceContainerLowest: Colors.white,
     surfaceContainerLow: zapSurface,
-    surfaceContainer: zapYellowSoft,
+    surfaceContainer: Color(0xFFFFE14D),
     outline: line,
     outlineVariant: line,
   );
@@ -183,7 +183,7 @@ ThemeData customerTheme() {
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: Colors.white,
       surfaceTintColor: Colors.transparent,
-      indicatorColor: zapYellowSoft,
+      indicatorColor: zapYellow,
       height: 56,
       labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
       iconTheme: WidgetStateProperty.resolveWith(
@@ -313,7 +313,12 @@ class _ActionButtonState extends State<ActionButton> {
         else if (widget.icon != null)
           Icon(widget.icon, size: 18),
         if (busy || widget.icon != null) const SizedBox(width: 10),
-        Flexible(child: Text(busy ? 'Please wait…' : widget.text)),
+        Flexible(
+          child: Text(busy ? 'Please wait…' : widget.text,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center),
+        ),
       ],
     );
     Future<void> act() async {
@@ -380,7 +385,7 @@ class Panel extends StatelessWidget {
 
 /// Yellow Add-style secondary button (quick-commerce product cards).
 class AddButton extends StatelessWidget {
-  const AddButton({super.key, this.label = 'ADD', this.onPressed});
+  const AddButton({super.key, this.label = 'Add To Cart', this.onPressed});
   final String label;
   final VoidCallback? onPressed;
   @override
@@ -390,13 +395,12 @@ class AddButton extends StatelessWidget {
           foregroundColor: ink,
           disabledBackgroundColor: zapYellowSoft,
           disabledForegroundColor: muted,
-          minimumSize: const Size(72, 36),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          minimumSize: const Size(84, 30),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
           textStyle: const TextStyle(
             fontFamily: 'packages/kraveo_ui/Jakarta',
-            fontSize: 13,
+            fontSize: 11,
             fontWeight: FontWeight.w800,
             letterSpacing: .4,
           ),
@@ -501,7 +505,8 @@ class ZapSearchField extends StatelessWidget {
           filled: true,
           fillColor: Colors.white,
           isDense: true,
-          prefixIcon: const Icon(Icons.search_rounded, color: stepperGreen),
+          prefixIcon: const Icon(Icons.search_rounded, color: ink, size: 20),
+          suffixIcon: const Icon(Icons.tune_rounded, color: ink, size: 20),
           contentPadding:
               const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
           border: OutlineInputBorder(

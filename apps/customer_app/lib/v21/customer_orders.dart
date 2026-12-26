@@ -18,9 +18,9 @@ import 'customer_workspace.dart';
 // Presentation only: existing state, callbacks and navigation are reused
 // unchanged. Local colour literals are used on purpose so these screens do
 // not depend on design constants that are being updated separately.
-const _zapYellow = Color(0xFFFFC400);
+const _zapYellow = Color(0xFFFFCC00);
 const _zapYellowSoft = Color(0xFFFFF3C4);
-const _zapBg = Color(0xFFFFF6D8);
+const _zapBg = Color(0xFFFFCC00);
 const _zapGreen = Color(0xFF0B4F3A);
 const _zapBorder = Color(0xFFF0DFAC);
 const _zapTitle = TextStyle(
@@ -44,7 +44,7 @@ class _ZapCard extends StatelessWidget {
         color: color,
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(8),
           side: BorderSide(
             color: color == Colors.white ? _zapBorder : Colors.transparent,
           ),
@@ -58,7 +58,7 @@ class _ZapSection extends StatelessWidget {
   const _ZapSection(this.title)
       : action = null,
         onTap = null,
-        padding = const EdgeInsets.only(top: 20, bottom: 10);
+        padding = const EdgeInsets.only(top: 16, bottom: 8);
   final String title;
   final String? action;
   final VoidCallback? onTap;
@@ -72,7 +72,7 @@ class _ZapSection extends StatelessWidget {
               width: 4,
               height: 18,
               decoration: BoxDecoration(
-                color: _zapYellow,
+                color: ink,
                 borderRadius: BorderRadius.circular(2),
               ),
             ),
@@ -216,7 +216,7 @@ class _ZapStatusPill extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
         decoration: BoxDecoration(
           color: tone == const Color(0xFF8A5B14)
-              ? _zapYellowSoft
+              ? ink
               : tone.withValues(alpha: .1),
           borderRadius: BorderRadius.circular(999),
         ),
@@ -226,13 +226,15 @@ class _ZapStatusPill extends StatelessWidget {
             Container(
               width: 6,
               height: 6,
-              decoration: BoxDecoration(color: tone, shape: BoxShape.circle),
+              decoration: BoxDecoration(
+                  color: tone == const Color(0xFF8A5B14) ? _zapYellow : tone,
+                  shape: BoxShape.circle),
             ),
             const SizedBox(width: 6),
             Text(
               label(status),
               style: TextStyle(
-                color: tone,
+                color: tone == const Color(0xFF8A5B14) ? Colors.white : tone,
                 fontSize: 11,
                 fontWeight: FontWeight.w800,
               ),
@@ -316,7 +318,7 @@ class OrdersPage extends StatelessWidget {
         builder: (orders, reload) => ColoredBox(
           color: _zapBg,
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+            padding: const EdgeInsets.fromLTRB(10, 12, 10, 28),
             physics: const AlwaysScrollableScrollPhysics(),
             children: [
               const Text('Your builds,\nin motion.', style: _zapTitle),
@@ -513,7 +515,7 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
         return ColoredBox(
           color: _zapBg,
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+            padding: const EdgeInsets.fromLTRB(10, 12, 10, 28),
             physics: const AlwaysScrollableScrollPhysics(),
             children: [
               _ZapCard(
@@ -551,7 +553,13 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                             context: context,
                             builder: (c) => AlertDialog(
                               title: const Text('Order reference'),
-                              content: SelectableText(field(o, 'publicNumber')),
+                              content: SizedBox(
+                                width: double.maxFinite,
+                                child: SelectableText(
+                                  field(o, 'publicNumber'),
+                                  style: const TextStyle(fontSize: 13),
+                                ),
+                              ),
                               actions: [
                                 TextButton(
                                   onPressed: () => Navigator.pop(c),
@@ -638,30 +646,76 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
               ],
               if (canPay) ...[
                 const _ZapSection('Complete your order'),
-                DropdownButtonFormField<String>(
-                  isExpanded: true,
-                  initialValue: method,
-                  decoration: const InputDecoration(
-                    label: RequiredLabel('Payment method'),
-                    filled: true,
-                    fillColor: Colors.white,
+                _ZapCard(
+                  padding: 6,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.fromLTRB(10, 8, 10, 2),
+                        child: RequiredLabel('Payment method'),
+                      ),
+                      RadioGroup<String>(
+                        groupValue: method,
+                        onChanged: (v) => setState(() {
+                          method = v!;
+                          paymentKey = requestKey();
+                        }),
+                        child: Column(
+                          children: [
+                            for (final option in const [
+                              (
+                                'COD',
+                                'Cash on delivery (if eligible)',
+                                Icons.payments_outlined
+                              ),
+                              ('UPI', 'UPI', Icons.qr_code_2_rounded),
+                              ('CARD', 'Card', Icons.credit_card_rounded),
+                              (
+                                'NET_BANKING',
+                                'Net banking',
+                                Icons.account_balance_outlined
+                              ),
+                            ])
+                              RadioListTile<String>(
+                                value: option.$1,
+                                activeColor: _zapGreen,
+                                dense: true,
+                                contentPadding:
+                                    const EdgeInsets.symmetric(horizontal: 6),
+                                secondary: method == option.$1
+                                    ? const CircleAvatar(
+                                        radius: 11,
+                                        backgroundColor: _zapYellow,
+                                        child: Icon(Icons.check_rounded,
+                                            size: 14, color: ink),
+                                      )
+                                    : Icon(option.$3, color: ink, size: 20),
+                                title: Text(option.$2,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const Padding(
+                        padding: EdgeInsets.fromLTRB(10, 4, 10, 8),
+                        child: Row(
+                          children: [
+                            Icon(Icons.lock_outline,
+                                size: 15, color: _zapGreen),
+                            SizedBox(width: 6),
+                            Expanded(
+                              child: Text('Secure payment',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(fontSize: 12, color: muted)),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
-                  items: const [
-                    DropdownMenuItem(value: 'UPI', child: Text('UPI')),
-                    DropdownMenuItem(value: 'CARD', child: Text('Card')),
-                    DropdownMenuItem(
-                      value: 'NET_BANKING',
-                      child: Text('Net banking'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'COD',
-                      child: Text('Cash on delivery (if eligible)'),
-                    ),
-                  ],
-                  onChanged: (v) => setState(() {
-                    method = v!;
-                    paymentKey = requestKey();
-                  }),
                 ),
                 const SizedBox(height: 12),
                 _ZapActionButton(
@@ -1133,7 +1187,7 @@ class PaymentAttemptsPage extends StatelessWidget {
       },
       retainDuringRefresh: true,
       builder: (list, reload) => ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+        padding: const EdgeInsets.fromLTRB(10, 12, 10, 28),
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
           const Text(
@@ -1235,7 +1289,7 @@ class ShipmentsPage extends StatelessWidget {
       title: 'Shipment tracking',
       load: () async => rows(await api.call('/api/v2/orders/$id/shipments')),
       builder: (list, reload) => ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+        padding: const EdgeInsets.fromLTRB(10, 12, 10, 28),
         children: [
           const Text(
             'Your supplier manages delivery. Each shipment below has its own progress.',
@@ -1415,7 +1469,7 @@ class InvoicesPage extends StatelessWidget {
       title: 'Invoices & credit notes',
       load: () async => rows(await api.call('/api/v2/orders/$id/invoices')),
       builder: (list, reload) => ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+        padding: const EdgeInsets.fromLTRB(10, 12, 10, 28),
         children: [
           if (list.isEmpty)
             const _ZapEmpty(
@@ -1489,7 +1543,7 @@ class ReturnsPage extends StatelessWidget {
       title: 'Return requests',
       load: () async => rows(await api.call('/api/v2/orders/$id/returns')),
       builder: (list, reload) => ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+        padding: const EdgeInsets.fromLTRB(10, 12, 10, 28),
         children: [
           if (list.isEmpty)
             const _ZapEmpty(
@@ -1564,7 +1618,7 @@ class _ReturnEditorState extends State<ReturnEditor> {
       backgroundColor: _zapBg,
       appBar: AppBar(title: const Text('Request a return')),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+        padding: const EdgeInsets.fromLTRB(10, 12, 10, 28),
         children: [
           const Text(
             'Select the materials and quantities you want reviewed. Eligibility is checked against delivered quantities.',
@@ -1805,7 +1859,7 @@ class _ReviewPageState extends State<ReviewPage> {
               'Supplier order ${delivered.indexOf(supplier) + 1}',
             );
         return ListView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+          padding: const EdgeInsets.fromLTRB(10, 12, 10, 28),
           children: [
             Text(
               'Help others build better.',
@@ -1916,7 +1970,7 @@ class RefundsPage extends StatelessWidget {
       title: 'Refund status',
       load: () async => rows(await api.call('/api/v2/orders/$id/refunds')),
       builder: (list, reload) => ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+        padding: const EdgeInsets.fromLTRB(10, 12, 10, 28),
         children: [
           const Text(
             'Refunds are shown when recorded by the payment and reconciliation workflow. Return approval does not mean a refund is complete.',
