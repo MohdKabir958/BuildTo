@@ -1,14 +1,296 @@
 import 'dart:convert';
+
 import 'package:file_selector/file_selector.dart';
+
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:razorpay_flutter/razorpay_flutter.dart';
+
 import 'customer_api.dart';
 import 'customer_design.dart';
 import 'customer_return_terms.dart';
 import 'customer_checkout.dart';
 import 'customer_workspace.dart';
+
+// --- BuildZap-style quick-commerce presentation (Splyzo branding) ---
+// Presentation only: existing state, callbacks and navigation are reused
+// unchanged. Local colour literals are used on purpose so these screens do
+// not depend on design constants that are being updated separately.
+const _zapYellow = Color(0xFFFFC400);
+const _zapYellowSoft = Color(0xFFFFF3C4);
+const _zapBg = Color(0xFFFFF6D8);
+const _zapGreen = Color(0xFF0B4F3A);
+const _zapBorder = Color(0xFFF0DFAC);
+const _zapTitle = TextStyle(
+  fontSize: 23,
+  fontWeight: FontWeight.w800,
+  color: ink,
+  height: 1.15,
+);
+
+/// White compact card (radius 12) used across cart, orders and profile.
+class _ZapCard extends StatelessWidget {
+  const _ZapCard({
+    super.key,
+    required this.child,
+    this.color = Colors.white,
+    this.padding = 14,
+  });
+  final Widget child;
+  final Color color;
+  final double padding;
+  @override
+  Widget build(BuildContext context) => Material(
+    color: color,
+    clipBehavior: Clip.antiAlias,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(12),
+      side: BorderSide(
+        color: color == Colors.white ? _zapBorder : Colors.transparent,
+      ),
+    ),
+    child: Padding(padding: EdgeInsets.all(padding), child: child),
+  );
+}
+
+/// Compact section header with a yellow accent bar.
+class _ZapSection extends StatelessWidget {
+  const _ZapSection(
+    this.title, {
+    super.key,
+    this.action,
+    this.onTap,
+    this.padding = const EdgeInsets.only(top: 20, bottom: 10),
+  });
+  final String title;
+  final String? action;
+  final VoidCallback? onTap;
+  final EdgeInsetsGeometry padding;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: padding,
+    child: Row(
+      children: [
+        Container(
+          width: 4,
+          height: 18,
+          decoration: BoxDecoration(
+            color: _zapYellow,
+            borderRadius: BorderRadius.circular(2),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            title,
+            style: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: ink,
+            ),
+          ),
+        ),
+        if (action != null) TextButton(onPressed: onTap, child: Text(action!)),
+      ],
+    ),
+  );
+}
+
+/// Empty state on a white card with a soft-yellow icon disc.
+class _ZapEmpty extends StatelessWidget {
+  const _ZapEmpty(
+    this.title,
+    this.message, {
+    super.key,
+    this.icon = Icons.inventory_2_outlined,
+    this.action,
+  });
+  final String title, message;
+  final IconData icon;
+  final Widget? action;
+  @override
+  Widget build(BuildContext context) => _ZapCard(
+    padding: 20,
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Center(
+          child: CircleAvatar(
+            radius: 30,
+            backgroundColor: _zapYellowSoft,
+            child: Icon(icon, size: 27, color: ink),
+          ),
+        ),
+        const SizedBox(height: 14),
+        Text(
+          title,
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w800,
+            color: ink,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          message,
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: muted, fontSize: 13, height: 1.5),
+        ),
+        if (action != null) ...[const SizedBox(height: 16), action!],
+      ],
+    ),
+  );
+}
+
+/// Big navy primary CTA (tonal = white outlined secondary), reusing the
+/// existing ActionButton busy/error behaviour exactly.
+class _ZapActionButton extends StatelessWidget {
+  const _ZapActionButton(
+    this.text,
+    this.action, {
+    super.key,
+    this.icon,
+    this.tonal = false,
+  });
+  final String text;
+  final Future<void> Function()? action;
+  final IconData? icon;
+  final bool tonal;
+  @override
+  Widget build(BuildContext context) {
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(12),
+    );
+    const textStyle = TextStyle(
+      fontSize: 15,
+      fontWeight: FontWeight.w800,
+      fontFamily: 'packages/kraveo_ui/Jakarta',
+    );
+    return Theme(
+      data: Theme.of(context).copyWith(
+        filledButtonTheme: FilledButtonThemeData(
+          style: FilledButton.styleFrom(
+            backgroundColor: ink,
+            foregroundColor: Colors.white,
+            disabledBackgroundColor: const Color(0xFFC9CEDA),
+            disabledForegroundColor: Colors.white,
+            minimumSize: const Size(0, 54),
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            shape: shape,
+            textStyle: textStyle,
+          ),
+        ),
+        outlinedButtonTheme: OutlinedButtonThemeData(
+          style: OutlinedButton.styleFrom(
+            backgroundColor: Colors.white,
+            foregroundColor: ink,
+            side: const BorderSide(color: ink, width: 1.2),
+            minimumSize: const Size(0, 50),
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            shape: shape,
+            textStyle: textStyle,
+          ),
+        ),
+      ),
+      child: ActionButton(text, action, icon: icon, tonal: tonal),
+    );
+  }
+}
+
+/// Rounded status pill with a status dot.
+class _ZapStatusPill extends StatelessWidget {
+  const _ZapStatusPill(this.status, {super.key});
+  final String status;
+  Color get tone => ['CANCELLED', 'REJECTED', 'FAILED'].contains(status)
+      ? const Color(0xFFAB382C)
+      : [
+          'APPROVED',
+          'DELIVERED',
+          'FULFILLED',
+          'ACTIVE',
+          'DEFAULT',
+          'CAPTURED',
+          'COD_VERIFIED',
+          'PROCESSED',
+          'ACCEPTED',
+        ].contains(status)
+      ? _zapGreen
+      : const Color(0xFF8A5B14);
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+    decoration: BoxDecoration(
+      color: tone == const Color(0xFF8A5B14)
+          ? _zapYellowSoft
+          : tone.withValues(alpha: .1),
+      borderRadius: BorderRadius.circular(999),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 6,
+          height: 6,
+          decoration: BoxDecoration(color: tone, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 6),
+        Text(
+          label(status),
+          style: TextStyle(
+            color: tone,
+            fontSize: 11,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+/// "Price Details" card wrapping the existing totals rows unchanged.
+class _ZapPriceDetails extends StatelessWidget {
+  const _ZapPriceDetails(this.data, {super.key});
+  final Data data;
+  @override
+  Widget build(BuildContext context) => _ZapCard(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(7),
+              decoration: BoxDecoration(
+                color: _zapYellowSoft,
+                borderRadius: BorderRadius.circular(9),
+              ),
+              child: const Icon(
+                Icons.receipt_long_outlined,
+                color: ink,
+                size: 18,
+              ),
+            ),
+            const SizedBox(width: 10),
+            const Text(
+              'Price Details',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                color: ink,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        totals(data),
+      ],
+    ),
+  );
+}
 
 /// Keep the full server-issued reference available; never substitute an order ID.
 String shortOrderNumber(Data order) {
@@ -40,91 +322,110 @@ class OrdersPage extends StatelessWidget {
     return SignedIn(
       child: RemotePage<List<Data>>(
         load: s.api.orders,
-        builder: (orders, reload) => ListView(
-          padding: const EdgeInsets.all(22),
-          physics: const AlwaysScrollableScrollPhysics(),
-          children: [
-            Text(
-              'Your builds,\nin motion.',
-              style: Theme.of(context).textTheme.headlineLarge,
-            ),
-            const SizedBox(height: 10),
-            const Text(
-              'Every order. Every shipment. All in one place.',
-              style: TextStyle(color: muted),
-            ),
-            const SizedBox(height: 24),
-            if (orders.isEmpty)
-              const EmptyState(
-                'Your first order awaits',
-                'Orders placed from your cart or an accepted quotation will appear here.',
+        builder: (orders, reload) => ColoredBox(
+          color: _zapBg,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+            physics: const AlwaysScrollableScrollPhysics(),
+            children: [
+              const Text('Your builds,\nin motion.', style: _zapTitle),
+              const SizedBox(height: 6),
+              const Text(
+                'Every order. Every shipment. All in one place.',
+                style: TextStyle(color: muted, fontSize: 13),
               ),
-            ...orders.map(
-              (o) => Padding(
-                padding: const EdgeInsets.only(bottom: 14),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(22),
-                  onTap: () => push(context, OrderPage(field(o, 'id'))),
-                  child: Panel(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(
-                              Icons.inventory_2_outlined,
-                              color: accent,
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                shortOrderNumber(o),
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w800,
+              const SizedBox(height: 16),
+              if (orders.isEmpty)
+                const _ZapEmpty(
+                  'Your first order awaits',
+                  'Orders placed from your cart or an accepted quotation will appear here.',
+                ),
+              ...orders.map(
+                (o) => Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () => push(context, OrderPage(field(o, 'id'))),
+                    child: _ZapCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(7),
+                                decoration: BoxDecoration(
+                                  color: _zapYellowSoft,
+                                  borderRadius: BorderRadius.circular(9),
+                                ),
+                                child: const Icon(
+                                  Icons.inventory_2_outlined,
+                                  color: ink,
+                                  size: 18,
                                 ),
                               ),
-                            ),
-                            const Icon(Icons.arrow_forward_rounded, size: 18),
-                          ],
-                        ),
-                        const SizedBox(height: 16),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            StatusPill(field(o, 'status')),
-                            Text(customerPaymentLabel(
-                                field(o, 'paymentStatus'), field(o, 'status'))),
-                          ],
-                        ),
-                        const SizedBox(height: 18),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                '${rows(o['suppliers']).length} supplier orders',
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  shortOrderNumber(o),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                              const Icon(Icons.arrow_forward_rounded, size: 18),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              _ZapStatusPill(field(o, 'status')),
+                              Text(
+                                customerPaymentLabel(
+                                  field(o, 'paymentStatus'),
+                                  field(o, 'status'),
+                                ),
                                 style: const TextStyle(
                                   color: muted,
                                   fontSize: 12,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
-                            ),
-                            Text(
-                              money(o['totalPaise']),
-                              style: const TextStyle(
-                                fontSize: 21,
-                                fontWeight: FontWeight.w800,
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '${rows(o['suppliers']).length} supplier orders',
+                                  style: const TextStyle(
+                                    color: muted,
+                                    fontSize: 12,
+                                  ),
+                                ),
                               ),
-                            ),
-                          ],
-                        ),
-                      ],
+                              Text(
+                                money(o['totalPaise']),
+                                style: const TextStyle(
+                                  fontSize: 19,
+                                  fontWeight: FontWeight.w800,
+                                  color: ink,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -216,357 +517,407 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
         final suppliers = rows(o['suppliers']);
         final payStatus = field(o, 'paymentStatus');
         final orderStatus = field(o, 'status');
-        final canPay = orderStatus == 'PLACED' &&
+        final canPay =
+            orderStatus == 'PLACED' &&
             ['NOT_STARTED', 'NOT_CAPTURED'].contains(payStatus);
-        return ListView(
-          padding: const EdgeInsets.all(22),
-          physics: const AlwaysScrollableScrollPhysics(),
-          children: [
-            Panel(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.inventory_2_outlined,
-                          color: accent, size: 22),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(shortOrderNumber(o),
-                            key: const Key('order-display-reference'),
-                            style: Theme.of(context)
-                                .textTheme
-                                .titleMedium
-                                ?.copyWith(fontWeight: FontWeight.w800)),
-                      ),
-                      IconButton(
-                        tooltip: 'Full order reference',
-                        onPressed: () => showDialog<void>(
-                          context: context,
-                          builder: (c) => AlertDialog(
-                            title: const Text('Order reference'),
-                            content: SelectableText(field(o, 'publicNumber')),
-                            actions: [
-                              TextButton(
-                                  onPressed: () => Navigator.pop(c),
-                                  child: const Text('Close'))
-                            ],
+        return ColoredBox(
+          color: _zapBg,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+            physics: const AlwaysScrollableScrollPhysics(),
+            children: [
+              _ZapCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(7),
+                          decoration: BoxDecoration(
+                            color: _zapYellowSoft,
+                            borderRadius: BorderRadius.circular(9),
+                          ),
+                          child: const Icon(
+                            Icons.inventory_2_outlined,
+                            color: ink,
+                            size: 18,
                           ),
                         ),
-                        icon: const Icon(Icons.info_outline, size: 20),
-                      ),
-                    ],
-                  ),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [StatusPill(orderStatus)],
-                  ),
-                  const SizedBox(height: 14),
-                  const Divider(height: 1),
-                  const SizedBox(height: 12),
-                  Text(customerPaymentLabel(payStatus, orderStatus),
-                      style: const TextStyle(
-                          color: muted, fontWeight: FontWeight.w600)),
-                  const SizedBox(height: 4),
-                  Text(money(o['totalPaise']),
-                      style: const TextStyle(
-                          fontSize: 25, fontWeight: FontWeight.w800)),
-                ],
-              ),
-            ),
-            if ([
-              'PENDING',
-              'AUTHORIZED',
-              'CAPTURED_NEEDS_REVIEW',
-            ].contains(payStatus))
-              const Padding(
-                padding: EdgeInsets.only(top: 12),
-                child: Text(
-                  'Payment is being verified. Refresh this order before starting another payment.',
-                  style: TextStyle(color: muted, fontSize: 12),
-                ),
-              ),
-            if (payStatus == 'PENDING' && field(o, 'status') == 'PLACED') ...[
-              const SizedBox(height: 16),
-              ActionButton('Resume existing payment', () async {
-                final attempts = rows(
-                  await api.call('/api/v2/orders/${widget.id}/payments'),
-                );
-                final active = attempts
-                    .where((p) => ['CREATED', 'PENDING'].contains(p['status']))
-                    .toList();
-                if (active.isEmpty) {
-                  throw const CustomerProblem(
-                    'No active payment window was found. Refresh this order for its latest status.',
-                  );
-                }
-                if (active.length != 1) {
-                  throw const CustomerProblem(
-                    'Payment status is unclear. Contact support before paying again.',
-                  );
-                }
-                final payment = object(await api.call(
-                  '/api/v2/orders/${widget.id}/payments/${field(active.single, 'id')}/resume',
-                  method: 'POST',
-                  body: {},
-                ));
-                if (!context.mounted) return;
-                await launchCustomerPayment(payment);
-                if (context.mounted) refresh();
-              }, icon: Icons.lock_outline),
-            ],
-            if (canPay) ...[
-              const Section('Complete your order'),
-              DropdownButtonFormField<String>(
-                isExpanded: true,
-                initialValue: method,
-                decoration: const InputDecoration(
-                  label: RequiredLabel('Payment method'),
-                ),
-                items: const [
-                  DropdownMenuItem(value: 'UPI', child: Text('UPI')),
-                  DropdownMenuItem(value: 'CARD', child: Text('Card')),
-                  DropdownMenuItem(
-                    value: 'NET_BANKING',
-                    child: Text('Net banking'),
-                  ),
-                  DropdownMenuItem(
-                    value: 'COD',
-                    child: Text('Cash on delivery (if eligible)'),
-                  ),
-                ],
-                onChanged: (v) => setState(() {
-                  method = v!;
-                  paymentKey = requestKey();
-                }),
-              ),
-              const SizedBox(height: 12),
-              ActionButton(
-                method == 'COD'
-                    ? 'Request cash on delivery'
-                    : 'Open secure payment',
-                () async {
-                  if (method == 'COD') {
-                    await api.call(
-                      '/api/v2/orders/${widget.id}/cod',
-                      method: 'POST',
-                      body: {},
-                      key: codKey,
-                    );
-                    refresh();
-                    return;
-                  }
-                  final p = object(
-                    await api.call(
-                      '/api/v2/orders/${widget.id}/payments',
-                      method: 'POST',
-                      body: {'paymentMethod': method},
-                      key: paymentKey,
-                    ),
-                  );
-                  await launchCustomerPayment(p);
-                  if (!context.mounted) return;
-                  refresh();
-                  notice(
-                    context,
-                    'Payment window closed. Your server-confirmed payment status is shown on this order.',
-                  );
-                },
-                icon: Icons.lock_outline,
-              ),
-            ],
-            const Section('Materials & suppliers'),
-            ...suppliers.asMap().entries.map((entry) {
-              final child = entry.value;
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 14),
-                child: Panel(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              'Supplier order ${entry.key + 1}',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w800,
-                              ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            shortOrderNumber(o),
+                            key: const Key('order-display-reference'),
+                            style: Theme.of(context).textTheme.titleMedium
+                                ?.copyWith(fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Full order reference',
+                          onPressed: () => showDialog<void>(
+                            context: context,
+                            builder: (c) => AlertDialog(
+                              title: const Text('Order reference'),
+                              content: SelectableText(field(o, 'publicNumber')),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.pop(c),
+                                  child: const Text('Close'),
+                                ),
+                              ],
                             ),
                           ),
-                          StatusPill(field(child, 'status')),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      ...rows(child['items']).map(
-                        (i) => Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 9),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      field(i, 'name'),
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                    Text(
-                                      '${i['quantity']} ${i['unitCode']}',
-                                      style: const TextStyle(
-                                        color: muted,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                    TextButton(
-                                        onPressed: () => showDialog<void>(
-                                            context: context,
-                                            builder: (c) => AlertDialog(
-                                                    title: Text(field(i, 'name')),
-                                                    content: SingleChildScrollView(
-                                                        child: ReturnTerms(
-                                                            policy: object(i[
-                                                                'returnPolicySnapshot']),
-                                                            saved: true)),
-                                                    actions: [
-                                                      TextButton(
-                                                          onPressed: () =>
-                                                              Navigator.pop(c),
-                                                          child: const Text(
-                                                              'Close'))
-                                                    ])),
-                                        child: const Text('Return terms')),
-                                  ],
-                                ),
-                              ),
-                              Text(money(i['lineTotalPaise'])),
-                            ],
-                          ),
-                        ),
-                      ),
-                      if (child['freightSnapshot'] != null) ...[
-                        const Divider(),
-                        Text(
-                          'Quoted freight: ${money(object(child['freightSnapshot'])['amountPaise'])}',
-                          style: const TextStyle(fontSize: 12, color: muted),
+                          icon: const Icon(Icons.info_outline, size: 20),
                         ),
                       ],
-                      if ([
-                        'DELIVERED',
-                        'PARTIALLY_DELIVERED',
-                      ].contains(child['status']))
-                        ActionButton(
-                          'Request a return',
-                          () async => push(
-                            context,
-                            ReturnEditor(order: o, supplier: child),
-                          ),
-                          tonal: true,
-                        ),
-                    ],
+                    ),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [_ZapStatusPill(orderStatus)],
+                    ),
+                    const SizedBox(height: 14),
+                    const Divider(height: 1),
+                    const SizedBox(height: 12),
+                    Text(
+                      customerPaymentLabel(payStatus, orderStatus),
+                      style: const TextStyle(
+                        color: muted,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      money(o['totalPaise']),
+                      style: const TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                        color: ink,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if ([
+                'PENDING',
+                'AUTHORIZED',
+                'CAPTURED_NEEDS_REVIEW',
+              ].contains(payStatus))
+                const Padding(
+                  padding: EdgeInsets.only(top: 12),
+                  child: Text(
+                    'Payment is being verified. Refresh this order before starting another payment.',
+                    style: TextStyle(color: muted, fontSize: 12),
                   ),
                 ),
-              );
-            }),
-            if (suppliers.any((s) =>
-                s['status'] == 'DELIVERED' && s['reviewStatus'] == null)) ...[
-              ActionButton(
-                'Review a supplier',
-                () async => push(
-                  context,
-                  ReviewPage(orderId: widget.id, suppliers: suppliers),
+              if (payStatus == 'PENDING' && field(o, 'status') == 'PLACED') ...[
+                const SizedBox(height: 16),
+                _ZapActionButton('Resume existing payment', () async {
+                  final attempts = rows(
+                    await api.call('/api/v2/orders/${widget.id}/payments'),
+                  );
+                  final active = attempts
+                      .where(
+                        (p) => ['CREATED', 'PENDING'].contains(p['status']),
+                      )
+                      .toList();
+                  if (active.isEmpty) {
+                    throw const CustomerProblem(
+                      'No active payment window was found. Refresh this order for its latest status.',
+                    );
+                  }
+                  if (active.length != 1) {
+                    throw const CustomerProblem(
+                      'Payment status is unclear. Contact support before paying again.',
+                    );
+                  }
+                  final payment = object(
+                    await api.call(
+                      '/api/v2/orders/${widget.id}/payments/${field(active.single, 'id')}/resume',
+                      method: 'POST',
+                      body: {},
+                    ),
+                  );
+                  if (!context.mounted) return;
+                  await launchCustomerPayment(payment);
+                  if (context.mounted) refresh();
+                }, icon: Icons.lock_outline),
+              ],
+              if (canPay) ...[
+                const _ZapSection('Complete your order'),
+                DropdownButtonFormField<String>(
+                  isExpanded: true,
+                  initialValue: method,
+                  decoration: const InputDecoration(
+                    label: RequiredLabel('Payment method'),
+                    filled: true,
+                    fillColor: Colors.white,
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 'UPI', child: Text('UPI')),
+                    DropdownMenuItem(value: 'CARD', child: Text('Card')),
+                    DropdownMenuItem(
+                      value: 'NET_BANKING',
+                      child: Text('Net banking'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'COD',
+                      child: Text('Cash on delivery (if eligible)'),
+                    ),
+                  ],
+                  onChanged: (v) => setState(() {
+                    method = v!;
+                    paymentKey = requestKey();
+                  }),
                 ),
-                icon: Icons.star_border,
-                tonal: true,
-              ),
-              const SizedBox(height: 10),
-            ],
-            if (!['PLACED', 'CANCELLED'].contains(orderStatus))
-              ActionButton(
-                'Track shipments',
-                () async => push(context, ShipmentsPage(widget.id)),
-                icon: Icons.local_shipping_outlined,
-                tonal: true,
-              ),
-            const Section('Price breakdown'),
-            Panel(child: totals(o)),
-            const Section('Delivery address'),
-            Panel(child: Text(addressText(object(o['addressSnapshot'])))),
-            const SizedBox(height: 18),
-            const Section('Order help & records'),
-            Panel(
-              padding: 8,
-              child: Column(
-                children: [
-                  ListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-                    leading: const Icon(Icons.support_agent, color: accent),
-                    title: const Text('Get help with this order'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => push(context, SupportPage(orderId: widget.id)),
-                  ),
-                  _OrderRecordLinks(
-                    order: o,
-                    orderId: widget.id,
-                    onCancel: orderStatus == 'PLACED'
-                        ? () async {
-                            final ok = await confirm(
-                              context,
-                              'Cancel this order?',
-                              'Only eligible unpaid orders can be cancelled here. Active payment sessions must be reconciled first.',
-                            );
-                            if (!ok) return;
-                            await api.call(
-                              '/api/v2/orders/${widget.id}/cancel',
-                              method: 'POST',
-                              body: {},
-                            );
-                            refresh();
-                          }
-                        : null,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 10),
-            if (['FULFILLED', 'CLOSED', 'CANCELLED'].contains(orderStatus))
-              ActionButton('Review items for reorder', () async {
-                final ok = await confirm(
-                  context,
-                  'Add these materials to your cart?',
-                  'Current prices, quantity rules and availability will be checked. Matching cart quantities will be replaced.',
-                );
-                if (!ok) return;
-                var cart = await api.cart();
-                var added = 0;
-                for (final child in suppliers) {
-                  for (final item in rows(child['items'])) {
-                    try {
-                      cart = await api.setLine(
-                        field(item, 'listingId'),
-                        field(item, 'quantity'),
-                        cart['version'] as int,
+                const SizedBox(height: 12),
+                _ZapActionButton(
+                  method == 'COD'
+                      ? 'Request cash on delivery'
+                      : 'Open secure payment',
+                  () async {
+                    if (method == 'COD') {
+                      await api.call(
+                        '/api/v2/orders/${widget.id}/cod',
+                        method: 'POST',
+                        body: {},
+                        key: codKey,
                       );
-                      added++;
-                    } on CustomerProblem {
-                      if (context.mounted) {
-                        notice(
-                          context,
-                          '$added items added. Some materials need a new supplier offer or quantity.',
-                        );
-                      }
+                      refresh();
                       return;
                     }
+                    final p = object(
+                      await api.call(
+                        '/api/v2/orders/${widget.id}/payments',
+                        method: 'POST',
+                        body: {'paymentMethod': method},
+                        key: paymentKey,
+                      ),
+                    );
+                    await launchCustomerPayment(p);
+                    if (!context.mounted) return;
+                    refresh();
+                    notice(
+                      context,
+                      'Payment window closed. Your server-confirmed payment status is shown on this order.',
+                    );
+                  },
+                  icon: Icons.lock_outline,
+                ),
+              ],
+              const _ZapSection('Materials & suppliers'),
+              ...suppliers.asMap().entries.map((entry) {
+                final child = entry.value;
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: _ZapCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Supplier order ${entry.key + 1}',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                            _ZapStatusPill(field(child, 'status')),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        ...rows(child['items']).map(
+                          (i) => Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 9),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        field(i, 'name'),
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      Text(
+                                        '${i['quantity']} ${i['unitCode']}',
+                                        style: const TextStyle(
+                                          color: muted,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                      TextButton(
+                                        onPressed: () => showDialog<void>(
+                                          context: context,
+                                          builder: (c) => AlertDialog(
+                                            title: Text(field(i, 'name')),
+                                            content: SingleChildScrollView(
+                                              child: ReturnTerms(
+                                                policy: object(
+                                                  i['returnPolicySnapshot'],
+                                                ),
+                                                saved: true,
+                                              ),
+                                            ),
+                                            actions: [
+                                              TextButton(
+                                                onPressed: () =>
+                                                    Navigator.pop(c),
+                                                child: const Text('Close'),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        child: const Text('Return terms'),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Text(money(i['lineTotalPaise'])),
+                              ],
+                            ),
+                          ),
+                        ),
+                        if (child['freightSnapshot'] != null) ...[
+                          const Divider(),
+                          Text(
+                            'Quoted freight: ${money(object(child['freightSnapshot'])['amountPaise'])}',
+                            style: const TextStyle(fontSize: 12, color: muted),
+                          ),
+                        ],
+                        if ([
+                          'DELIVERED',
+                          'PARTIALLY_DELIVERED',
+                        ].contains(child['status']))
+                          _ZapActionButton(
+                            'Request a return',
+                            () async => push(
+                              context,
+                              ReturnEditor(order: o, supplier: child),
+                            ),
+                            tonal: true,
+                          ),
+                      ],
+                    ),
+                  ),
+                );
+              }),
+              if (suppliers.any(
+                (s) => s['status'] == 'DELIVERED' && s['reviewStatus'] == null,
+              )) ...[
+                _ZapActionButton(
+                  'Review a supplier',
+                  () async => push(
+                    context,
+                    ReviewPage(orderId: widget.id, suppliers: suppliers),
+                  ),
+                  icon: Icons.star_border,
+                  tonal: true,
+                ),
+                const SizedBox(height: 10),
+              ],
+              if (!['PLACED', 'CANCELLED'].contains(orderStatus))
+                _ZapActionButton(
+                  'Track shipments',
+                  () async => push(context, ShipmentsPage(widget.id)),
+                  icon: Icons.local_shipping_outlined,
+                  tonal: true,
+                ),
+              const SizedBox(height: 20),
+              _ZapPriceDetails(o),
+              const _ZapSection('Delivery address'),
+              _ZapCard(child: Text(addressText(object(o['addressSnapshot'])))),
+              const SizedBox(height: 18),
+              const _ZapSection('Order help & records'),
+              _ZapCard(
+                padding: 8,
+                child: Column(
+                  children: [
+                    ListTile(
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                      leading: Container(
+                        padding: const EdgeInsets.all(7),
+                        decoration: BoxDecoration(
+                          color: _zapYellowSoft,
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                        child: const Icon(
+                          Icons.support_agent,
+                          color: ink,
+                          size: 18,
+                        ),
+                      ),
+                      title: const Text('Get help with this order'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () =>
+                          push(context, SupportPage(orderId: widget.id)),
+                    ),
+                    _OrderRecordLinks(
+                      order: o,
+                      orderId: widget.id,
+                      onCancel: orderStatus == 'PLACED'
+                          ? () async {
+                              final ok = await confirm(
+                                context,
+                                'Cancel this order?',
+                                'Only eligible unpaid orders can be cancelled here. Active payment sessions must be reconciled first.',
+                              );
+                              if (!ok) return;
+                              await api.call(
+                                '/api/v2/orders/${widget.id}/cancel',
+                                method: 'POST',
+                                body: {},
+                              );
+                              refresh();
+                            }
+                          : null,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+              if (['FULFILLED', 'CLOSED', 'CANCELLED'].contains(orderStatus))
+                _ZapActionButton('Review items for reorder', () async {
+                  final ok = await confirm(
+                    context,
+                    'Add these materials to your cart?',
+                    'Current prices, quantity rules and availability will be checked. Matching cart quantities will be replaced.',
+                  );
+                  if (!ok) return;
+                  var cart = await api.cart();
+                  var added = 0;
+                  for (final child in suppliers) {
+                    for (final item in rows(child['items'])) {
+                      try {
+                        cart = await api.setLine(
+                          field(item, 'listingId'),
+                          field(item, 'quantity'),
+                          cart['version'] as int,
+                        );
+                        added++;
+                      } on CustomerProblem {
+                        if (context.mounted) {
+                          notice(
+                            context,
+                            '$added items added. Some materials need a new supplier offer or quantity.',
+                          );
+                        }
+                        return;
+                      }
+                    }
                   }
-                }
-                if (context.mounted) push(context, const CartPage());
-              }, tonal: true),
-            const SizedBox(height: 28),
-          ],
+                  if (context.mounted) push(context, const CartPage());
+                }, tonal: true),
+              const SizedBox(height: 28),
+            ],
+          ),
         );
       },
     );
@@ -576,8 +927,11 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
 /// Independently load records so an unavailable history endpoint never hides
 /// the order itself. A failed read is unknown, not an empty history.
 class _OrderRecordLinks extends StatefulWidget {
-  const _OrderRecordLinks(
-      {required this.order, required this.orderId, this.onCancel});
+  const _OrderRecordLinks({
+    required this.order,
+    required this.orderId,
+    this.onCancel,
+  });
   final Data order;
   final String orderId;
   final Future<void> Function()? onCancel;
@@ -612,8 +966,9 @@ class _OrderRecordLinksState extends State<_OrderRecordLinks> {
   Future<List<List<Data>?>> _load(CustomerApi api) async {
     Future<List<Data>?> read(String kind) async {
       try {
-        final response =
-            await api.call('/api/v2/orders/${widget.orderId}/$kind');
+        final response = await api.call(
+          '/api/v2/orders/${widget.orderId}/$kind',
+        );
         if (response is List ||
             (response is Map && response['items'] is List)) {
           return rows(response);
@@ -624,22 +979,28 @@ class _OrderRecordLinksState extends State<_OrderRecordLinks> {
       return null;
     }
 
-    return Future.wait(
-        [read('refunds'), read('returns'), read('invoices'), read('payments')]);
+    return Future.wait([
+      read('refunds'),
+      read('returns'),
+      read('invoices'),
+      read('payments'),
+    ]);
   }
 
   @override
   Widget build(BuildContext context) {
     final pay = field(widget.order, 'paymentStatus');
-    final delivered = rows(widget.order['suppliers']).any((supplier) =>
-        ['DELIVERED', 'PARTIALLY_DELIVERED'].contains(supplier['status']));
+    final delivered = rows(widget.order['suppliers']).any(
+      (supplier) =>
+          ['DELIVERED', 'PARTIALLY_DELIVERED'].contains(supplier['status']),
+    );
     Widget link(String title, Widget page, {String? subtitle}) => ListTile(
-          contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-          title: Text(title),
-          subtitle: subtitle == null ? null : Text(subtitle),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => push(context, page),
-        );
+      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+      title: Text(title),
+      subtitle: subtitle == null ? null : Text(subtitle),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => push(context, page),
+    );
 
     return Column(
       children: [
@@ -649,49 +1010,79 @@ class _OrderRecordLinksState extends State<_OrderRecordLinks> {
             if (snapshot.connectionState != ConnectionState.done) {
               return const Padding(
                 padding: EdgeInsets.all(8),
-                child: Text('Checking order records…',
-                    style: TextStyle(color: muted, fontSize: 12)),
+                child: Text(
+                  'Checking order records…',
+                  style: TextStyle(color: muted, fontSize: 12),
+                ),
               );
             }
             final records = snapshot.data ?? [null, null, null, null];
             final attempts = records[3];
-            final canCancel = widget.onCancel != null &&
+            final canCancel =
+                widget.onCancel != null &&
                 (pay == 'NOT_STARTED' &&
                         (attempts == null || attempts.isEmpty) ||
                     pay == 'NOT_CAPTURED' &&
                         attempts != null &&
                         attempts.isNotEmpty &&
-                        attempts.every((attempt) => ['FAILED', 'CANCELLED']
-                            .contains(attempt['status'])));
+                        attempts.every(
+                          (attempt) => [
+                            'FAILED',
+                            'CANCELLED',
+                          ].contains(attempt['status']),
+                        ));
 
-            return Column(children: [
-              if (attempts?.isNotEmpty == true ||
-                  (attempts == null && pay != 'NOT_STARTED') ||
-                  ['PENDING', 'AUTHORIZED', 'CAPTURED_NEEDS_REVIEW']
-                      .contains(pay))
-                link('Review payment attempts',
+            return Column(
+              children: [
+                if (attempts?.isNotEmpty == true ||
+                    (attempts == null && pay != 'NOT_STARTED') ||
+                    [
+                      'PENDING',
+                      'AUTHORIZED',
+                      'CAPTURED_NEEDS_REVIEW',
+                    ].contains(pay))
+                  link(
+                    'Review payment attempts',
                     PaymentAttemptsPage(widget.orderId),
-                    subtitle:
-                        attempts == null ? 'Could not check records' : null),
-              if (canCancel)
-                Padding(
-                  padding: const EdgeInsets.all(8),
-                  child: ActionButton('Cancel unpaid order', widget.onCancel,
-                      tonal: true),
-                ),
-              if (records[0]?.isNotEmpty != false)
-                link('Refund status', RefundsPage(widget.orderId),
-                    subtitle:
-                        records[0] == null ? 'Could not check records' : null),
-              if (delivered || records[1]?.isNotEmpty != false)
-                link('Return requests', ReturnsPage(widget.orderId),
-                    subtitle:
-                        records[1] == null ? 'Could not check records' : null),
-              if (records[2]?.isNotEmpty != false)
-                link('Invoices & credit notes', InvoicesPage(widget.orderId),
-                    subtitle:
-                        records[2] == null ? 'Could not check records' : null),
-            ]);
+                    subtitle: attempts == null
+                        ? 'Could not check records'
+                        : null,
+                  ),
+                if (canCancel)
+                  Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: _ZapActionButton(
+                      'Cancel unpaid order',
+                      widget.onCancel,
+                      tonal: true,
+                    ),
+                  ),
+                if (records[0]?.isNotEmpty != false)
+                  link(
+                    'Refund status',
+                    RefundsPage(widget.orderId),
+                    subtitle: records[0] == null
+                        ? 'Could not check records'
+                        : null,
+                  ),
+                if (delivered || records[1]?.isNotEmpty != false)
+                  link(
+                    'Return requests',
+                    ReturnsPage(widget.orderId),
+                    subtitle: records[1] == null
+                        ? 'Could not check records'
+                        : null,
+                  ),
+                if (records[2]?.isNotEmpty != false)
+                  link(
+                    'Invoices & credit notes',
+                    InvoicesPage(widget.orderId),
+                    subtitle: records[2] == null
+                        ? 'Could not check records'
+                        : null,
+                  ),
+              ],
+            );
           },
         ),
       ],
@@ -700,15 +1091,15 @@ class _OrderRecordLinksState extends State<_OrderRecordLinks> {
 }
 
 String addressText(Data a) => [
-      'recipientName',
-      'line1',
-      'line2',
-      'locality',
-      'city',
-      'cityName',
-      'stateCode',
-      'postalCode',
-    ].map((k) => field(a, k)).where((s) => s.isNotEmpty).join(', ');
+  'recipientName',
+  'line1',
+  'line2',
+  'locality',
+  'city',
+  'cityName',
+  'stateCode',
+  'postalCode',
+].map((k) => field(a, k)).where((s) => s.isNotEmpty).join(', ');
 Future<bool> confirm(BuildContext c, String title, String text) async =>
     await showDialog<bool>(
       context: c,
@@ -722,6 +1113,13 @@ Future<bool> confirm(BuildContext c, String title, String text) async =>
           ),
           FilledButton(
             onPressed: () => Navigator.pop(d, true),
+            style: FilledButton.styleFrom(
+              backgroundColor: ink,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
             child: const Text('Confirm'),
           ),
         ],
@@ -743,11 +1141,12 @@ class PaymentAttemptsPage extends StatelessWidget {
           return rows(result);
         }
         throw const CustomerProblem(
-            'Payment history could not be read. Try again.');
+          'Payment history could not be read. Try again.',
+        );
       },
       retainDuringRefresh: true,
       builder: (list, reload) => ListView(
-        padding: const EdgeInsets.all(22),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
           const Text(
@@ -755,25 +1154,25 @@ class PaymentAttemptsPage extends StatelessWidget {
             style: TextStyle(color: muted),
           ),
           if (list.isEmpty)
-            const EmptyState(
+            const _ZapEmpty(
               'No payment attempts yet',
               'Payment history will appear here after a payment is attempted.',
             ),
           ...list.map(
             (p) => Padding(
               padding: const EdgeInsets.only(top: 14),
-              child: Panel(
+              child: _ZapCard(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    StatusPill(field(p, 'status')),
+                    _ZapStatusPill(field(p, 'status')),
                     const SizedBox(height: 12),
                     Text(
                       '${label(p['paymentMethod'])} · ${money(p['amountPaise'])}',
                     ),
                     if (['CREATED', 'PENDING'].contains(p['status'])) ...[
                       const SizedBox(height: 12),
-                      ActionButton('Cancel payment session', () async {
+                      _ZapActionButton('Cancel payment session', () async {
                         if (!await confirm(
                           c,
                           'Close this payment session?',
@@ -804,8 +1203,9 @@ String _replacementTrackingMessage(Data original, List<Data> shipments) {
   const unknown =
       'Replacement status unavailable. Refresh shipment tracking or contact Support.';
   final originalId = original['id'];
-  final replacementId =
-      object(original['failureReview'])['replacementShipmentId'];
+  final replacementId = object(
+    original['failureReview'],
+  )['replacementShipmentId'];
   if (originalId is! String ||
       originalId.isEmpty ||
       replacementId is! String ||
@@ -848,21 +1248,21 @@ class ShipmentsPage extends StatelessWidget {
       title: 'Shipment tracking',
       load: () async => rows(await api.call('/api/v2/orders/$id/shipments')),
       builder: (list, reload) => ListView(
-        padding: const EdgeInsets.all(22),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
         children: [
           const Text(
             'Your supplier manages delivery. Each shipment below has its own progress.',
             style: TextStyle(color: muted),
           ),
           if (list.isEmpty)
-            const EmptyState(
+            const _ZapEmpty(
               'Preparing your delivery',
               'Shipment details will appear once your supplier creates a shipment.',
             ),
           ...list.map(
             (p) => Padding(
               padding: const EdgeInsets.only(top: 16),
-              child: Panel(
+              child: _ZapCard(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -871,7 +1271,7 @@ class ShipmentsPage extends StatelessWidget {
                       style: Theme.of(c).textTheme.titleLarge,
                     ),
                     const SizedBox(height: 12),
-                    StatusPill(field(p, 'status')),
+                    _ZapStatusPill(field(p, 'status')),
                     const SizedBox(height: 18),
                     ...rows(p['events']).map(
                       (e) => Padding(
@@ -884,7 +1284,7 @@ class ShipmentsPage extends StatelessWidget {
                                   : Icons.check_circle_outline_rounded,
                               color: e['toStatus'] == 'FAILED'
                                   ? const Color(0xFFAB382C)
-                                  : green,
+                                  : _zapGreen,
                               size: 19,
                             ),
                             const SizedBox(width: 10),
@@ -913,40 +1313,44 @@ class ShipmentsPage extends StatelessWidget {
                     if (p['replacementForShipmentId'] != null)
                       const Text('Authorized replacement shipment'),
                     if (p['failureReview'] is Map) ...[
-                      Text(p['status'] == 'FAILED'
-                          ? 'All materials rejected. No delivery recorded.'
-                          : 'Replacement partially rejected.'),
+                      Text(
+                        p['status'] == 'FAILED'
+                            ? 'All materials rejected. No delivery recorded.'
+                            : 'Replacement partially rejected.',
+                      ),
                       for (final item in rows(p['items']))
                         Text(
-                            'Accepted: ${item['deliveredQty']} · Rejected: ${item['rejectedQty']}'),
+                          'Accepted: ${item['deliveredQty']} · Rejected: ${item['rejectedQty']}',
+                        ),
                       Text(
-                          'Support case: ${field(object(p['failureReview']), 'caseNumber')}'),
+                        'Support case: ${field(object(p['failureReview']), 'caseNumber')}',
+                      ),
                       Text(switch (object(p['failureReview'])['disposition']) {
                         'REPLACE' => _replacementTrackingMessage(p, list),
-                        'LEAVE_UNDELIVERED' =>
-                          'Reviewed: rejected quantities remain undelivered. Contact Support for separate financial review.',
-                        _ =>
-                          'Awaiting explicit Support disposition. No refund or replacement has been automatically issued.',
+                        'LEAVE_UNDELIVERED' => 'Reviewed: rejected quantities remain undelivered. Contact Support for separate financial review.',
+                        _ => 'Awaiting explicit Support disposition. No refund or replacement has been automatically issued.',
                       }),
-                      ActionButton(
+                      _ZapActionButton(
                         'Open shipment support case',
                         () async => push(
                           c,
                           ConversationPage(
-                              field(object(p['failureReview']), 'caseId')),
+                            field(object(p['failureReview']), 'caseId'),
+                          ),
                         ),
                         tonal: true,
                       ),
                     ],
                     if (p['status'] == 'OUT_FOR_DELIVERY') ...[
                       const SizedBox(height: 15),
-                      ActionButton('Get delivery confirmation code', () async {
+                      _ZapActionButton('Get delivery confirmation code', () async {
                         final path =
                             '/api/v2/orders/$id/shipments/${p['id']}/otp';
                         Data otp;
                         try {
                           otp = object(
-                              await api.call(path, method: 'POST', body: {}));
+                            await api.call(path, method: 'POST', body: {}),
+                          );
                         } on CustomerProblem catch (error) {
                           if (error.code != 'OTP_ALREADY_ISSUED') rethrow;
                           if (!c.mounted) return;
@@ -957,8 +1361,13 @@ class ShipmentsPage extends StatelessWidget {
                           )) {
                             return;
                           }
-                          otp = object(await api.call(path,
-                              method: 'POST', body: {'replace': true}));
+                          otp = object(
+                            await api.call(
+                              path,
+                              method: 'POST',
+                              body: {'replace': true},
+                            ),
+                          );
                         }
                         if (!c.mounted) return;
                         await showDialog<void>(
@@ -981,7 +1390,8 @@ class ShipmentsPage extends StatelessWidget {
                                   ),
                                 ),
                                 Text(
-                                    'Expires: ${DateTime.tryParse(field(otp, 'expiresAt'))?.toLocal().toString().split('.').first ?? '5 minutes after issue'}'),
+                                  'Expires: ${DateTime.tryParse(field(otp, 'expiresAt'))?.toLocal().toString().split('.').first ?? '5 minutes after issue'}',
+                                ),
                               ],
                             ),
                             actions: [
@@ -1015,17 +1425,17 @@ class InvoicesPage extends StatelessWidget {
       title: 'Invoices & credit notes',
       load: () async => rows(await api.call('/api/v2/orders/$id/invoices')),
       builder: (list, reload) => ListView(
-        padding: const EdgeInsets.all(22),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
         children: [
           if (list.isEmpty)
-            const EmptyState(
+            const _ZapEmpty(
               'No invoices issued yet',
               'Your supplier-issued invoices and credit notes will appear here.',
             ),
           ...list.map(
             (p) => Padding(
               padding: const EdgeInsets.only(bottom: 16),
-              child: Panel(
+              child: _ZapCard(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -1037,19 +1447,22 @@ class InvoicesPage extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 10),
-                    StatusPill(field(p, 'kind')),
+                    _ZapStatusPill(field(p, 'kind')),
                     const SizedBox(height: 16),
                     Text(field(object(p['seller']), 'legalName')),
                     Text(addressText(object(object(p['seller'])['address']))),
                     AmountRow('Taxable amount', p['taxablePaise']),
                     AmountRow('Tax', p['taxPaise']),
                     AmountRow('Total', p['totalPaise'], total: true),
-                    for (final l in rows(p['lines'] is List
-                        ? p['lines']
-                        : object(p['lines'])['items'])) ...[
+                    for (final l in rows(
+                      p['lines'] is List
+                          ? p['lines']
+                          : object(p['lines'])['items'],
+                    )) ...[
                       const Divider(),
                       Text(
-                          '${l['name'] ?? l['description'] ?? ''} · ${l['quantity'] ?? ''} ${l['unitCode'] ?? ''}'),
+                        '${l['name'] ?? l['description'] ?? ''} · ${l['quantity'] ?? ''} ${l['unitCode'] ?? ''}',
+                      ),
                       if (l['unitPrice'] != null)
                         Text('Unit price: ₹${l['unitPrice']}'),
                       if (l['discountPaise'] != null)
@@ -1062,9 +1475,9 @@ class InvoicesPage extends StatelessWidget {
                     if (object(object(p['lines'])['delivery'])['amountPaise'] !=
                         null)
                       AmountRow(
-                          'Delivery charge',
-                          object(
-                              object(p['lines'])['delivery'])['amountPaise']),
+                        'Delivery charge',
+                        object(object(p['lines'])['delivery'])['amountPaise'],
+                      ),
                   ],
                 ),
               ),
@@ -1086,21 +1499,21 @@ class ReturnsPage extends StatelessWidget {
       title: 'Return requests',
       load: () async => rows(await api.call('/api/v2/orders/$id/returns')),
       builder: (list, reload) => ListView(
-        padding: const EdgeInsets.all(22),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
         children: [
           if (list.isEmpty)
-            const EmptyState(
+            const _ZapEmpty(
               'No returns requested',
               'Eligible delivered materials can be selected from your order details.',
             ),
           ...list.map(
             (r) => Padding(
               padding: const EdgeInsets.only(bottom: 14),
-              child: Panel(
+              child: _ZapCard(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    StatusPill(field(r, 'status')),
+                    _ZapStatusPill(field(r, 'status')),
                     const SizedBox(height: 12),
                     Text(field(r, 'reason')),
                     if (r['resolutionNote'] != null)
@@ -1158,9 +1571,10 @@ class _ReturnEditorState extends State<ReturnEditor> {
   Widget build(BuildContext c) {
     final api = CustomerScope.of(c).api;
     return Scaffold(
+      backgroundColor: _zapBg,
       appBar: AppBar(title: const Text('Request a return')),
       body: ListView(
-        padding: const EdgeInsets.all(22),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
         children: [
           const Text(
             'Select the materials and quantities you want reviewed. Eligibility is checked against delivered quantities.',
@@ -1170,10 +1584,13 @@ class _ReturnEditorState extends State<ReturnEditor> {
             decoration: const InputDecoration(labelText: 'Reason for return'),
             items: const [
               DropdownMenuItem(
-                  value: 'STANDARD', child: Text('Standard return')),
+                value: 'STANDARD',
+                child: Text('Standard return'),
+              ),
               DropdownMenuItem(
-                  value: 'DAMAGED_OR_WRONG',
-                  child: Text('Damaged or incorrect materials')),
+                value: 'DAMAGED_OR_WRONG',
+                child: Text('Damaged or incorrect materials'),
+              ),
             ],
             onChanged: (value) =>
                 setState(() => claimKind = value ?? 'STANDARD'),
@@ -1196,7 +1613,9 @@ class _ReturnEditorState extends State<ReturnEditor> {
                 ),
                 if (selected.contains(i['id']))
                   ReturnTerms(
-                      policy: object(i['returnPolicySnapshot']), saved: true),
+                    policy: object(i['returnPolicySnapshot']),
+                    saved: true,
+                  ),
                 if (selected.contains(i['id']))
                   TextField(
                     controller: quantities[i['id']],
@@ -1220,7 +1639,7 @@ class _ReturnEditorState extends State<ReturnEditor> {
             ),
           ),
           const SizedBox(height: 20),
-          ActionButton(
+          _ZapActionButton(
             'Attach photo or PDF',
             evidence.length >= 8
                 ? null
@@ -1248,10 +1667,10 @@ class _ReturnEditorState extends State<ReturnEditor> {
                     final mime = ext == 'pdf'
                         ? 'application/pdf'
                         : ext == 'png'
-                            ? 'image/png'
-                            : ext == 'jpg' || ext == 'jpeg'
-                                ? 'image/jpeg'
-                                : null;
+                        ? 'image/png'
+                        : ext == 'jpg' || ext == 'jpeg'
+                        ? 'image/jpeg'
+                        : null;
                     if (mime == null) {
                       throw const CustomerProblem('Choose a JPEG, PNG or PDF.');
                     }
@@ -1281,7 +1700,10 @@ class _ReturnEditorState extends State<ReturnEditor> {
           ...evidence.map(
             (e) => ListTile(
               title: Text(field(e, 'name')),
-              leading: const Icon(Icons.verified_user_outlined, color: green),
+              leading: const Icon(
+                Icons.verified_user_outlined,
+                color: _zapGreen,
+              ),
               trailing: IconButton(
                 tooltip: 'Remove attachment',
                 onPressed: () => setState(() => evidence.remove(e)),
@@ -1290,7 +1712,7 @@ class _ReturnEditorState extends State<ReturnEditor> {
             ),
           ),
           const SizedBox(height: 16),
-          ActionButton('Submit return request', () async {
+          _ZapActionButton('Submit return request', () async {
             if (selected.isEmpty || reason.text.trim().length < 12) {
               throw const CustomerProblem(
                 'Choose materials and explain the issue in at least 12 characters.',
@@ -1385,15 +1807,16 @@ class _ReviewPageState extends State<ReviewPage> {
         return delivered;
       },
       builder: (delivered, reload) {
-        final eligible =
-            delivered.where((s) => s['reviewStatus'] == null).toList();
+        final eligible = delivered
+            .where((s) => s['reviewStatus'] == null)
+            .toList();
         String shop(Data supplier) => field(
-              supplier,
-              'supplierName',
-              'Supplier order ${delivered.indexOf(supplier) + 1}',
-            );
+          supplier,
+          'supplierName',
+          'Supplier order ${delivered.indexOf(supplier) + 1}',
+        );
         return ListView(
-          padding: const EdgeInsets.all(22),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
           children: [
             Text(
               'Help others build better.',
@@ -1411,7 +1834,7 @@ class _ReviewPageState extends State<ReviewPage> {
                 ),
               ),
             if (eligible.isEmpty)
-              const EmptyState(
+              const _ZapEmpty(
                 'No new reviews available',
                 'Only delivered supplier orders that have not been reviewed '
                     'can be reviewed.',
@@ -1443,7 +1866,7 @@ class _ReviewPageState extends State<ReviewPage> {
                       i < rating
                           ? Icons.star_rounded
                           : Icons.star_border_rounded,
-                      color: accent,
+                      color: _zapYellow,
                       size: 32,
                     ),
                   ),
@@ -1459,7 +1882,7 @@ class _ReviewPageState extends State<ReviewPage> {
                 ),
               ),
               const SizedBox(height: 20),
-              ActionButton('Submit review', () async {
+              _ZapActionButton('Submit review', () async {
                 if (!eligible.any((s) => s['id'] == supplierOrder)) {
                   throw const CustomerProblem(
                     'Choose an unreviewed delivered supplier order.',
@@ -1504,25 +1927,25 @@ class RefundsPage extends StatelessWidget {
       title: 'Refund status',
       load: () async => rows(await api.call('/api/v2/orders/$id/refunds')),
       builder: (list, reload) => ListView(
-        padding: const EdgeInsets.all(22),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
         children: [
           const Text(
             'Refunds are shown when recorded by the payment and reconciliation workflow. Return approval does not mean a refund is complete.',
             style: TextStyle(color: muted),
           ),
           if (list.isEmpty)
-            const EmptyState(
+            const _ZapEmpty(
               'No refunds recorded',
               'Contact support if you need help with a payment or return.',
             ),
           ...list.map(
             (r) => Padding(
               padding: const EdgeInsets.only(top: 15),
-              child: Panel(
+              child: _ZapCard(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    StatusPill(field(r, 'status')),
+                    _ZapStatusPill(field(r, 'status')),
                     const SizedBox(height: 15),
                     Text(
                       money(r['amountPaise']),

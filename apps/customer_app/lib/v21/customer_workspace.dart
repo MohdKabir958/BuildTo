@@ -9,170 +9,419 @@ import 'customer_rfq.dart';
 import 'customer_sourcing.dart';
 export 'customer_rfq.dart';
 
+// --- BuildZap-style quick-commerce presentation (Splyzo branding) ---
+// Presentation only: existing state, callbacks and navigation are reused
+// unchanged. Local colour literals are used on purpose so these screens do
+// not depend on design constants that are being updated separately.
+const _zapYellow = Color(0xFFFFC400);
+const _zapYellowSoft = Color(0xFFFFF3C4);
+const _zapBg = Color(0xFFFFF6D8);
+const _zapGreen = Color(0xFF0B4F3A);
+const _zapBorder = Color(0xFFF0DFAC);
+const _zapTitle = TextStyle(
+  fontSize: 23,
+  fontWeight: FontWeight.w800,
+  color: ink,
+  height: 1.15,
+);
+
+/// White compact card (radius 12) used across cart, orders and profile.
+class _ZapCard extends StatelessWidget {
+  const _ZapCard({
+    super.key,
+    required this.child,
+    this.color = Colors.white,
+    this.padding = 14,
+  });
+  final Widget child;
+  final Color color;
+  final double padding;
+  @override
+  Widget build(BuildContext context) => Material(
+    color: color,
+    clipBehavior: Clip.antiAlias,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(12),
+      side: BorderSide(
+        color: color == Colors.white ? _zapBorder : Colors.transparent,
+      ),
+    ),
+    child: Padding(padding: EdgeInsets.all(padding), child: child),
+  );
+}
+
+/// Compact section header with a yellow accent bar.
+class _ZapSection extends StatelessWidget {
+  const _ZapSection(
+    this.title, {
+    super.key,
+    this.action,
+    this.onTap,
+    this.padding = const EdgeInsets.only(top: 20, bottom: 10),
+  });
+  final String title;
+  final String? action;
+  final VoidCallback? onTap;
+  final EdgeInsetsGeometry padding;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: padding,
+    child: Row(
+      children: [
+        Container(
+          width: 4,
+          height: 18,
+          decoration: BoxDecoration(
+            color: _zapYellow,
+            borderRadius: BorderRadius.circular(2),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            title,
+            style: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: ink,
+            ),
+          ),
+        ),
+        if (action != null) TextButton(onPressed: onTap, child: Text(action!)),
+      ],
+    ),
+  );
+}
+
+/// Empty state on a white card with a soft-yellow icon disc.
+class _ZapEmpty extends StatelessWidget {
+  const _ZapEmpty(
+    this.title,
+    this.message, {
+    super.key,
+    this.icon = Icons.inventory_2_outlined,
+    this.action,
+  });
+  final String title, message;
+  final IconData icon;
+  final Widget? action;
+  @override
+  Widget build(BuildContext context) => _ZapCard(
+    padding: 20,
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Center(
+          child: CircleAvatar(
+            radius: 30,
+            backgroundColor: _zapYellowSoft,
+            child: Icon(icon, size: 27, color: ink),
+          ),
+        ),
+        const SizedBox(height: 14),
+        Text(
+          title,
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w800,
+            color: ink,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          message,
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: muted, fontSize: 13, height: 1.5),
+        ),
+        if (action != null) ...[const SizedBox(height: 16), action!],
+      ],
+    ),
+  );
+}
+
+/// Big navy primary CTA (tonal = white outlined secondary), reusing the
+/// existing ActionButton busy/error behaviour exactly.
+class _ZapActionButton extends StatelessWidget {
+  const _ZapActionButton(
+    this.text,
+    this.action, {
+    super.key,
+    this.icon,
+    this.tonal = false,
+  });
+  final String text;
+  final Future<void> Function()? action;
+  final IconData? icon;
+  final bool tonal;
+  @override
+  Widget build(BuildContext context) {
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(12),
+    );
+    const textStyle = TextStyle(
+      fontSize: 15,
+      fontWeight: FontWeight.w800,
+      fontFamily: 'packages/kraveo_ui/Jakarta',
+    );
+    return Theme(
+      data: Theme.of(context).copyWith(
+        filledButtonTheme: FilledButtonThemeData(
+          style: FilledButton.styleFrom(
+            backgroundColor: ink,
+            foregroundColor: Colors.white,
+            disabledBackgroundColor: const Color(0xFFC9CEDA),
+            disabledForegroundColor: Colors.white,
+            minimumSize: const Size(0, 54),
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            shape: shape,
+            textStyle: textStyle,
+          ),
+        ),
+        outlinedButtonTheme: OutlinedButtonThemeData(
+          style: OutlinedButton.styleFrom(
+            backgroundColor: Colors.white,
+            foregroundColor: ink,
+            side: const BorderSide(color: ink, width: 1.2),
+            minimumSize: const Size(0, 50),
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            shape: shape,
+            textStyle: textStyle,
+          ),
+        ),
+      ),
+      child: ActionButton(text, action, icon: icon, tonal: tonal),
+    );
+  }
+}
+
+/// Rounded status pill with a status dot.
+class _ZapStatusPill extends StatelessWidget {
+  const _ZapStatusPill(this.status, {super.key});
+  final String status;
+  Color get tone => ['CANCELLED', 'REJECTED', 'FAILED'].contains(status)
+      ? const Color(0xFFAB382C)
+      : [
+          'APPROVED',
+          'DELIVERED',
+          'FULFILLED',
+          'ACTIVE',
+          'DEFAULT',
+          'CAPTURED',
+          'COD_VERIFIED',
+          'PROCESSED',
+          'ACCEPTED',
+        ].contains(status)
+      ? _zapGreen
+      : const Color(0xFF8A5B14);
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+    decoration: BoxDecoration(
+      color: tone == const Color(0xFF8A5B14)
+          ? _zapYellowSoft
+          : tone.withValues(alpha: .1),
+      borderRadius: BorderRadius.circular(999),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 6,
+          height: 6,
+          decoration: BoxDecoration(color: tone, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 6),
+        Text(
+          label(status),
+          style: TextStyle(
+            color: tone,
+            fontSize: 11,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
 class ProfilePage extends StatelessWidget {
   const ProfilePage({super.key});
   @override
   Widget build(BuildContext c) {
     final s = CustomerScope.of(c);
-    return ListView(
-      padding: const EdgeInsets.all(22),
-      children: [
-        Text('Built around you.', style: Theme.of(c).textTheme.headlineLarge),
-        const SizedBox(height: 22),
-        Panel(
-          child: Row(
-            children: [
-              CircleAvatar(
-                radius: 28,
-                backgroundColor: accent.withValues(alpha: .12),
-                child: const Icon(
-                  Icons.person_outline,
-                  color: accent,
-                  size: 30,
+    return ColoredBox(
+      color: _zapBg,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+        children: [
+          const Text('Built around you.', style: _zapTitle),
+          const SizedBox(height: 16),
+          _ZapCard(
+            child: Row(
+              children: [
+                const CircleAvatar(
+                  radius: 26,
+                  backgroundColor: _zapYellowSoft,
+                  child: Icon(Icons.person_outline, color: ink, size: 28),
                 ),
-              ),
-              const SizedBox(width: 15),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      s.signedIn
-                          ? field(s.user!, 'displayName', 'Your account')
-                          : 'Welcome to Splyzo',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 18,
+                const SizedBox(width: 15),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        s.signedIn
+                            ? field(s.user!, 'displayName', 'Your account')
+                            : 'Welcome to Splyzo',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 18,
+                        ),
                       ),
-                    ),
-                    Text(
-                      s.signedIn
-                          ? 'Your materials. Your projects.'
-                          : 'A better way to build.',
-                      style: const TextStyle(color: muted, fontSize: 12),
-                    ),
-                  ],
+                      Text(
+                        s.signedIn
+                            ? 'Your materials. Your projects.'
+                            : 'A better way to build.',
+                        style: const TextStyle(color: muted, fontSize: 12),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
-        if (!s.signedIn) ...[
-          const SizedBox(height: 15),
-          ActionButton(
-            'Sign in securely',
-            () async => push(c, const SplyzoReferenceAuthScreen()),
+          if (!s.signedIn) ...[
+            const SizedBox(height: 15),
+            _ZapActionButton(
+              'Sign in securely',
+              () async => push(c, const SplyzoReferenceAuthScreen()),
+            ),
+            const SizedBox(height: 8),
+            _ZapActionButton(
+              'Create account',
+              () async =>
+                  push(c, const SplyzoReferenceAuthScreen(signUp: true)),
+              tonal: true,
+            ),
+          ],
+          const _ZapSection('Your workspace'),
+          _ZapCard(
+            padding: 6,
+            child: Column(
+              children: [
+                _tile(
+                  c,
+                  Icons.location_on_outlined,
+                  'Delivery addresses',
+                  const AddressesPage(),
+                ),
+                _tile(
+                  c,
+                  Icons.business_outlined,
+                  'Projects & construction sites',
+                  const ProjectsPage(),
+                ),
+                _tile(
+                  c,
+                  Icons.request_quote_outlined,
+                  'Bulk quotations',
+                  const RfqsPage(),
+                ),
+                _tile(
+                  c,
+                  Icons.lightbulb_outline,
+                  'My product suggestions',
+                  const SuggestionsPage(),
+                ),
+                _tile(
+                  c,
+                  Icons.favorite_border,
+                  'Saved supplier offers',
+                  const WishlistPage(),
+                ),
+                _tile(
+                  c,
+                  Icons.notifications_none,
+                  'Notifications',
+                  const NotificationsPage(),
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 8),
-          ActionButton(
-            'Create account',
-            () async => push(c, const SplyzoReferenceAuthScreen(signUp: true)),
-            tonal: true,
-          ),
-        ],
-        const Section('Your workspace'),
-        Panel(
-          padding: 6,
-          child: Column(
-            children: [
-              _tile(
-                c,
-                Icons.location_on_outlined,
-                'Delivery addresses',
-                const AddressesPage(),
-              ),
-              _tile(
-                c,
-                Icons.business_outlined,
-                'Projects & construction sites',
-                const ProjectsPage(),
-              ),
-              _tile(
-                c,
-                Icons.request_quote_outlined,
-                'Bulk quotations',
-                const RfqsPage(),
-              ),
-              _tile(
-                c,
-                Icons.lightbulb_outline,
-                'My product suggestions',
-                const SuggestionsPage(),
-              ),
-              _tile(
-                c,
-                Icons.favorite_border,
-                'Saved supplier offers',
-                const WishlistPage(),
-              ),
-              _tile(
-                c,
-                Icons.notifications_none,
-                'Notifications',
-                const NotificationsPage(),
-              ),
-            ],
-          ),
-        ),
-        const Section('Here to help'),
-        Panel(
-          padding: 6,
-          child: Column(
-            children: [
-              _tile(
-                c,
-                Icons.support_agent,
-                'Help & support',
-                const SupportPage(),
-              ),
-              _tile(
-                c,
-                Icons.policy_outlined,
-                'Return & refund policy',
-                const ContentPage(
-                  'return-refund-policy',
+          const _ZapSection('Here to help'),
+          _ZapCard(
+            padding: 6,
+            child: Column(
+              children: [
+                _tile(
+                  c,
+                  Icons.support_agent,
+                  'Help & support',
+                  const SupportPage(),
+                ),
+                _tile(
+                  c,
+                  Icons.policy_outlined,
                   'Return & refund policy',
+                  const ContentPage(
+                    'return-refund-policy',
+                    'Return & refund policy',
+                  ),
                 ),
-              ),
-              _tile(
-                c,
-                Icons.privacy_tip_outlined,
-                'Privacy policy',
-                const ContentPage('privacy-policy', 'Privacy policy'),
-              ),
-            ],
+                _tile(
+                  c,
+                  Icons.privacy_tip_outlined,
+                  'Privacy policy',
+                  const ContentPage('privacy-policy', 'Privacy policy'),
+                ),
+              ],
+            ),
           ),
-        ),
-        if (s.signedIn) ...[
-          const SizedBox(height: 22),
-          ActionButton('Sign out', () async {
-            if (await confirm(
-              c,
-              'Sign out?',
-              'Your saved orders and sites remain securely in your account.',
-            )) {
-              await s.signOut();
-            }
-          }, tonal: true),
+          if (s.signedIn) ...[
+            const SizedBox(height: 22),
+            _ZapActionButton('Sign out', () async {
+              if (await confirm(
+                c,
+                'Sign out?',
+                'Your saved orders and sites remain securely in your account.',
+              )) {
+                await s.signOut();
+              }
+            }, tonal: true),
+          ],
+          const SizedBox(height: 25),
+          const Text(
+            'SPLYZO · MATERIALS FOR WHAT’S NEXT',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: muted, fontSize: 9, letterSpacing: 1),
+          ),
         ],
-        const SizedBox(height: 25),
-        const Text(
-          'SPLYZO · MATERIALS FOR WHAT’S NEXT',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: muted, fontSize: 9, letterSpacing: 1),
-        ),
-      ],
+      ),
     );
   }
 
   Widget _tile(BuildContext c, IconData icon, String text, Widget page) =>
       ListTile(
-        leading: Icon(icon, color: ink),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+        leading: Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: _zapYellowSoft,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Icon(icon, color: ink, size: 19),
+        ),
         title: Text(
           text,
-          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          style: const TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            color: ink,
+          ),
         ),
-        trailing: const Icon(Icons.chevron_right, size: 19),
+        trailing: const Icon(Icons.chevron_right, size: 19, color: muted),
         onTap: () => push(c, page),
       );
 }
@@ -184,27 +433,25 @@ class AddressesPage extends StatelessWidget {
   Widget build(BuildContext c) {
     final s = CustomerScope.of(c);
     return Scaffold(
+      backgroundColor: _zapBg,
       appBar: AppBar(title: const Text('Delivery addresses')),
       body: SignedIn(
         child: RemotePage<List<Data>>(
           load: s.api.addresses,
           builder: (list, reload) => ListView(
-            padding: const EdgeInsets.all(22),
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
             children: [
-              const Text(
-                'Deliver to the right place.',
-                style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: 20),
+              const Text('Deliver to the right place.', style: _zapTitle),
+              const SizedBox(height: 16),
               if (list.isEmpty)
-                const EmptyState(
+                const _ZapEmpty(
                   'Where are you building?',
                   'Save an address to check supplier coverage and delivery.',
                 ),
               ...list.map(
                 (a) => Padding(
                   padding: const EdgeInsets.only(bottom: 12),
-                  child: Panel(
+                  child: _ZapCard(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -215,12 +462,13 @@ class AddressesPage extends StatelessWidget {
                                 field(a, 'label'),
                                 style: const TextStyle(
                                   fontWeight: FontWeight.w800,
-                                  fontSize: 18,
+                                  fontSize: 16,
+                                  color: ink,
                                 ),
                               ),
                             ),
                             if (a['isDefault'] == true)
-                              const StatusPill('DEFAULT'),
+                              const _ZapStatusPill('DEFAULT'),
                           ],
                         ),
                         const SizedBox(height: 12),
@@ -234,7 +482,7 @@ class AddressesPage extends StatelessWidget {
                           spacing: 8,
                           runSpacing: 8,
                           children: [
-                            ActionButton(
+                            _ZapActionButton(
                               s.address?['id'] == a['id']
                                   ? 'Selected'
                                   : 'Deliver here',
@@ -246,7 +494,7 @@ class AddressesPage extends StatelessWidget {
                                 }
                               },
                             ),
-                            ActionButton('Edit', () async {
+                            _ZapActionButton('Edit', () async {
                               await Navigator.push(
                                 c,
                                 MaterialPageRoute(
@@ -295,7 +543,7 @@ class AddressesPage extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 12),
-              ActionButton('Add a delivery address', () async {
+              _ZapActionButton('Add a delivery address', () async {
                 await Navigator.push(
                   c,
                   MaterialPageRoute(builder: (_) => const AddressEditor()),
@@ -371,14 +619,11 @@ class _AddressEditorState extends State<AddressEditor> {
         autovalidateMode: AutovalidateMode.onUserInteraction,
         child: SingleChildScrollView(
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          padding: const EdgeInsets.all(22),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text(
-                'Where should we deliver?',
-                style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800),
-              ),
+              const Text('Where should we deliver?', style: _zapTitle),
               const SizedBox(height: 8),
               const Text(
                 'Add the site address and a contact for the delivery.',
@@ -421,13 +666,13 @@ class _AddressEditorState extends State<AddressEditor> {
                         : TextInputAction.next,
                     textCapitalization:
                         const ['phoneE164', 'postalCode'].contains(e.key)
-                            ? TextCapitalization.none
-                            : TextCapitalization.words,
+                        ? TextCapitalization.none
+                        : TextCapitalization.words,
                     keyboardType: e.key == 'postalCode'
                         ? TextInputType.number
                         : e.key == 'phoneE164'
-                            ? TextInputType.phone
-                            : TextInputType.streetAddress,
+                        ? TextInputType.phone
+                        : TextInputType.streetAddress,
                     decoration: InputDecoration(
                       label: e.key == 'line2'
                           ? const Text('Landmark (optional)')
@@ -458,9 +703,8 @@ class _AddressEditorState extends State<AddressEditor> {
                         return 'Enter a 6-digit PIN code';
                       }
                       if (e.key == 'phoneE164' &&
-                          !RegExp(
-                            r'^[6-9]\d{9}$',
-                          ).hasMatch(indianMobileDigits(v))) {
+                          !RegExp(r'^[6-9]\d{9}$')
+                              .hasMatch(indianMobileDigits(v))) {
                         return 'Enter a valid 10-digit mobile number';
                       }
                       return null;
@@ -475,7 +719,7 @@ class _AddressEditorState extends State<AddressEditor> {
                 onChanged: (v) => setState(() => defaultAddress = v),
               ),
               const SizedBox(height: 14),
-              ActionButton('Save address', () async {
+              _ZapActionButton('Save address', () async {
                 if (!form.currentState!.validate()) return;
                 final body = <String, dynamic>{
                   'cityId': city,
@@ -500,7 +744,8 @@ class _AddressEditorState extends State<AddressEditor> {
                 }
                 if (field(result, 'id').isEmpty) {
                   throw const CustomerProblem(
-                      'Could not confirm the saved address.');
+                    'Could not confirm the saved address.',
+                  );
                 }
                 s.chooseAddress(result);
                 Navigator.pop(c);
@@ -520,22 +765,23 @@ class WishlistPage extends StatelessWidget {
   Widget build(BuildContext c) {
     final s = CustomerScope.of(c);
     return Scaffold(
+      backgroundColor: _zapBg,
       appBar: AppBar(title: const Text('Saved supplier offers')),
       body: SignedIn(
         child: RemotePage<List<Data>>(
           load: () async => rows(await s.api.call('/api/v2/me/wishlist')),
           builder: (list, reload) => ListView(
-            padding: const EdgeInsets.all(22),
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
             children: [
               if (list.isEmpty)
-                const EmptyState(
+                const _ZapEmpty(
                   'Save a little inspiration',
                   'Tap the heart on a supplier offer to find it here.',
                 ),
               ...list.map(
                 (p) => Padding(
                   padding: const EdgeInsets.only(bottom: 14),
-                  child: Panel(
+                  child: _ZapCard(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -553,7 +799,7 @@ class WishlistPage extends StatelessWidget {
                         const SizedBox(height: 10),
                         Text('${price(p['unitPrice'])} / ${p['unitCode']}'),
                         const SizedBox(height: 14),
-                        ActionButton(
+                        _ZapActionButton(
                           p['available'] == true
                               ? 'Review latest supplier offers'
                               : 'Check availability',
@@ -607,6 +853,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
   Widget build(BuildContext c) {
     final s = CustomerScope.of(c);
     return Scaffold(
+      backgroundColor: _zapBg,
       appBar: AppBar(title: const Text('Notifications')),
       body: SignedIn(
         child: RemotePage<Data>(
@@ -626,17 +873,17 @@ class _NotificationsPageState extends State<NotificationsPage> {
             return p;
           },
           builder: (p, reload) => ListView(
-            padding: const EdgeInsets.all(22),
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
             children: [
               if (items.isEmpty)
-                const EmptyState(
+                const _ZapEmpty(
                   'You’re all caught up',
                   'Order and supplier updates will appear here.',
                 ),
               ...items.map(
                 (n) => Padding(
                   padding: const EdgeInsets.only(bottom: 12),
-                  child: Panel(
+                  child: _ZapCard(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -650,7 +897,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
                           style: const TextStyle(color: muted, fontSize: 12),
                         ),
                         const SizedBox(height: 12),
-                        ActionButton(
+                        _ZapActionButton(
                           n['readAt'] == null ? 'Mark as read' : 'Read',
                           n['readAt'] != null
                               ? null
@@ -661,19 +908,25 @@ class _NotificationsPageState extends State<NotificationsPage> {
                                     body: {},
                                   );
                                   setState(
-                                    () => n['readAt'] =
-                                        DateTime.now().toIso8601String(),
+                                    () => n['readAt'] = DateTime.now()
+                                        .toIso8601String(),
                                   );
                                 },
                           tonal: true,
                         ),
-                        if (field(object(n['payload']), 'sourcingRequestId')
-                            .isNotEmpty)
+                        if (field(
+                          object(n['payload']),
+                          'sourcingRequestId',
+                        ).isNotEmpty)
                           TextButton(
                             onPressed: () => push(
                               c,
-                              SuggestionDetailPage(field(
-                                  object(n['payload']), 'sourcingRequestId')),
+                              SuggestionDetailPage(
+                                field(
+                                  object(n['payload']),
+                                  'sourcingRequestId',
+                                ),
+                              ),
                             ),
                             child: const Text('View suggestion'),
                           ),
@@ -692,6 +945,15 @@ class _NotificationsPageState extends State<NotificationsPage> {
               ),
               if (p['nextCursor'] != null)
                 OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    foregroundColor: ink,
+                    side: const BorderSide(color: ink, width: 1.2),
+                    minimumSize: const Size(0, 50),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
                   onPressed: () {
                     cursor = field(p, 'nextCursor');
                     reload();
@@ -713,25 +975,27 @@ class SupportPage extends StatelessWidget {
   Widget build(BuildContext c) {
     final s = CustomerScope.of(c);
     return Scaffold(
+      backgroundColor: _zapBg,
       appBar: AppBar(title: const Text('Help & support')),
       body: SignedIn(
         child: RemotePage<List<Data>>(
-          load: () async => rows(await s.api.call('/api/v2/support/cases',
-              query: {if (orderId != null) 'orderId': orderId!})),
+          load: () async => rows(
+            await s.api.call(
+              '/api/v2/support/cases',
+              query: {if (orderId != null) 'orderId': orderId!},
+            ),
+          ),
           builder: (list, reload) => ListView(
-            padding: const EdgeInsets.all(22),
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
             children: [
-              Text(
-                'Let’s sort it out.',
-                style: Theme.of(c).textTheme.headlineLarge,
-              ),
+              Text('Let’s sort it out.', style: _zapTitle),
               const SizedBox(height: 12),
               const Text(
                 'Send a message to our support team and keep every update together.',
                 style: TextStyle(color: muted),
               ),
               const SizedBox(height: 22),
-              ActionButton('Create a support request', () async {
+              _ZapActionButton('Create a support request', () async {
                 await Navigator.push(
                   c,
                   MaterialPageRoute(
@@ -740,9 +1004,9 @@ class SupportPage extends StatelessWidget {
                 );
                 reload();
               }, icon: Icons.add),
-              const Section('Your conversations'),
+              const _ZapSection('Your conversations'),
               if (list.isEmpty)
-                const EmptyState(
+                const _ZapEmpty(
                   'No support requests',
                   'We’re here whenever you need a hand.',
                 ),
@@ -751,7 +1015,7 @@ class SupportPage extends StatelessWidget {
                   .map(
                     (p) => Padding(
                       padding: const EdgeInsets.only(bottom: 12),
-                      child: Panel(
+                      child: _ZapCard(
                         padding: 5,
                         child: ListTile(
                           title: Text(field(p, 'subject')),
@@ -794,9 +1058,10 @@ class _NewSupportPageState extends State<NewSupportPage> {
   Widget build(BuildContext c) {
     final api = CustomerScope.of(c).api;
     return Scaffold(
+      backgroundColor: _zapBg,
       appBar: AppBar(title: const Text('New support request')),
       body: ListView(
-        padding: const EdgeInsets.all(22),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
         children: [
           TextField(
             controller: subject,
@@ -815,7 +1080,7 @@ class _NewSupportPageState extends State<NewSupportPage> {
             ),
           ),
           const SizedBox(height: 20),
-          ActionButton('Send request', () async {
+          _ZapActionButton('Send request', () async {
             if (subject.text.trim().length < 8 ||
                 message.text.trim().length < 8) {
               throw const CustomerProblem(
@@ -874,17 +1139,17 @@ class _ConversationPageState extends State<ConversationPage> {
       load: () async =>
           object(await s.api.call('/api/v2/support/cases/${widget.id}')),
       builder: (p, reload) => ListView(
-        padding: const EdgeInsets.all(22),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
         children: [
           Text(field(p, 'subject'), style: Theme.of(c).textTheme.headlineSmall),
           const SizedBox(height: 10),
           Align(
             alignment: Alignment.centerLeft,
-            child: StatusPill(field(p, 'status')),
+            child: _ZapStatusPill(field(p, 'status')),
           ),
           const SizedBox(height: 20),
           if ((loadedEarlier ? earlierCursor : p['previousCursor']) != null)
-            ActionButton(
+            _ZapActionButton(
               loadingEarlier
                   ? 'Loading earlier messages…'
                   : 'Load earlier messages',
@@ -898,22 +1163,25 @@ class _ConversationPageState extends State<ConversationPage> {
                       final epoch = s.epoch;
                       setState(() => loadingEarlier = true);
                       try {
-                        final page = object(await s.api.call(
-                          '/api/v2/support/cases/${widget.id}?before=${Uri.encodeQueryComponent(cursor)}',
-                        ));
+                        final page = object(
+                          await s.api.call(
+                            '/api/v2/support/cases/${widget.id}?before=${Uri.encodeQueryComponent(cursor)}',
+                          ),
+                        );
                         if (!mounted || s.epoch != epoch) return;
                         if (field(page, 'id') != widget.id) {
                           throw const CustomerProblem(
-                              'Could not verify the conversation.');
+                            'Could not verify the conversation.',
+                          );
                         }
                         setState(() {
                           final seen = older.map((m) => m['id']).toSet();
                           older.insertAll(
-                              0,
-                              rows(page['messages']).where(
-                                (m) =>
-                                    m['internal'] != true && seen.add(m['id']),
-                              ));
+                            0,
+                            rows(page['messages']).where(
+                              (m) => m['internal'] != true && seen.add(m['id']),
+                            ),
+                          );
                           earlierCursor = page['previousCursor']?.toString();
                           loadedEarlier = true;
                         });
@@ -924,16 +1192,18 @@ class _ConversationPageState extends State<ConversationPage> {
               tonal: true,
             ),
           ...[
-            ...older.where((m) => !rows(p['messages']).any(
-                  (current) => current['id'] == m['id'],
-                )),
+            ...older.where(
+              (m) =>
+                  !rows(p['messages'])
+                      .any((current) => current['id'] == m['id']),
+            ),
             ...rows(p['messages']),
           ].map(
             (m) => Padding(
               padding: const EdgeInsets.only(bottom: 12),
-              child: Panel(
+              child: _ZapCard(
                 color: m['authorId'] == s.user?['id']
-                    ? const Color(0xFFEAF1EC)
+                    ? _zapYellowSoft
                     : Colors.white,
                 child: Text(field(m, 'body')),
               ),
@@ -950,7 +1220,7 @@ class _ConversationPageState extends State<ConversationPage> {
               ),
             ),
             const SizedBox(height: 12),
-            ActionButton('Send reply', () async {
+            _ZapActionButton('Send reply', () async {
               if (text.text.trim().length < 2) {
                 throw const CustomerProblem('Enter a message.');
               }
@@ -987,11 +1257,13 @@ class ContentPage extends StatelessWidget {
       load: () async {
         try {
           final page = object(
-              await api.call('/api/v2/content/$slug', authenticated: false));
+            await api.call('/api/v2/content/$slug', authenticated: false),
+          );
           if (field(page, 'slug') != slug ||
               field(page, 'body').trim().isEmpty) {
             throw const CustomerProblem(
-                'The published policy could not be read. Please try again.');
+              'The published policy could not be read. Please try again.',
+            );
           }
           return page;
         } on CustomerProblem catch (error) {
@@ -1004,38 +1276,44 @@ class ContentPage extends StatelessWidget {
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
           if (p['unavailable'] == true)
-            EmptyState(
+            _ZapEmpty(
               'Policy unavailable',
               'The published policy could not be found. Refresh to check again or contact support for the current terms.',
               icon: Icons.description_outlined,
-              action: ActionButton('Retry', reload),
+              action: _ZapActionButton('Retry', reload),
             )
           else
-            Panel(
-                child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Icon(Icons.description_outlined, color: accent, size: 28),
-                const SizedBox(height: 14),
-                SelectableText(field(p, 'title', title),
-                    style: Theme.of(c).textTheme.headlineSmall),
-                if (p['version'] != null || p['updatedAt'] != null) ...[
-                  const SizedBox(height: 8),
-                  Text(
+            _ZapCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.description_outlined, color: ink, size: 28),
+                  const SizedBox(height: 14),
+                  SelectableText(
+                    field(p, 'title', title),
+                    style: Theme.of(c).textTheme.headlineSmall,
+                  ),
+                  if (p['version'] != null || p['updatedAt'] != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
                       [
                         if (p['version'] != null) 'Version ${p['version']}',
                         if (p['updatedAt'] != null)
                           'Updated ${field(p, 'updatedAt').split('T').first}',
                       ].join(' · '),
-                      style: const TextStyle(color: muted, fontSize: 12)),
+                      style: const TextStyle(color: muted, fontSize: 12),
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  const Divider(),
+                  const SizedBox(height: 12),
+                  SelectableText(
+                    field(p, 'body'),
+                    style: const TextStyle(height: 1.8),
+                  ),
                 ],
-                const SizedBox(height: 16),
-                const Divider(),
-                const SizedBox(height: 12),
-                SelectableText(field(p, 'body'),
-                    style: const TextStyle(height: 1.8)),
-              ],
-            )),
+              ),
+            ),
         ],
       ),
     );
@@ -1048,7 +1326,8 @@ Future<List<Data>> _workspacePages(CustomerApi api, String path) async {
   String? cursor;
   do {
     final result = object(
-        await api.call(path, query: {if (cursor != null) 'cursor': cursor}));
+      await api.call(path, query: {if (cursor != null) 'cursor': cursor}),
+    );
     if (result['items'] is! List) {
       throw const CustomerProblem('Could not read your project or site list.');
     }
@@ -1067,6 +1346,7 @@ class ProjectsPage extends StatelessWidget {
   Widget build(BuildContext c) {
     final s = CustomerScope.of(c);
     return Scaffold(
+      backgroundColor: _zapBg,
       appBar: AppBar(title: const Text('Projects & sites')),
       body: SignedIn(
         child: RemotePage<Data>(
@@ -1080,19 +1360,20 @@ class ProjectsPage extends StatelessWidget {
             ]);
             if (epoch != s.epoch) {
               throw const CustomerProblem(
-                  'Your session changed. Refresh to continue.');
+                'Your session changed. Refresh to continue.',
+              );
             }
             return {
               'projects': result[0],
               'sites': result[1],
-              'addresses': result[2]
+              'addresses': result[2],
             };
           },
           builder: (data, reload) {
             final projects = rows(data['projects']);
             final sites = rows(data['sites']);
             final addresses = {
-              for (final a in rows(data['addresses'])) field(a, 'id'): a
+              for (final a in rows(data['addresses'])) field(a, 'id'): a,
             };
             final projectIds = projects.map((p) => field(p, 'id')).toSet();
             final independent = sites
@@ -1100,35 +1381,42 @@ class ProjectsPage extends StatelessWidget {
                 .toList();
             final epoch = s.epoch;
             Future<void> openSite({Data? site, String? projectId}) async {
-              await Navigator.of(c).push(MaterialPageRoute(
-                builder: (_) => NewSitePage(
+              await Navigator.of(c).push(
+                MaterialPageRoute(
+                  builder: (_) => NewSitePage(
                     projects: projects,
                     site: site,
-                    initialProjectId: projectId),
-              ));
+                    initialProjectId: projectId,
+                  ),
+                ),
+              );
               if (c.mounted && epoch == s.epoch) await reload();
             }
 
             Future<void> openProject([Data? project]) async {
-              await Navigator.of(c).push(MaterialPageRoute(
-                builder: (_) => _ProjectEditor(project: project),
-              ));
+              await Navigator.of(c).push(
+                MaterialPageRoute(
+                  builder: (_) => _ProjectEditor(project: project),
+                ),
+              );
               if (c.mounted && epoch == s.epoch) await reload();
             }
 
             Future<void> archive(Data record, bool project) async {
               if (!await confirm(
-                  c,
-                  project ? 'Archive this project?' : 'Deactivate this site?',
-                  project
-                      ? 'Its sites and past orders are preserved. Sites linked to an archived project cannot be selected at checkout.'
-                      : 'Past orders are preserved. This site will no longer appear at checkout.')) {
+                c,
+                project ? 'Archive this project?' : 'Deactivate this site?',
+                project
+                    ? 'Its sites and past orders are preserved. Sites linked to an archived project cannot be selected at checkout.'
+                    : 'Past orders are preserved. This site will no longer appear at checkout.',
+              )) {
                 return;
               }
               if (!c.mounted || epoch != s.epoch) return;
               await s.api.call(
-                  '/api/v2/me/${project ? 'projects' : 'sites'}/${field(record, 'id')}',
-                  method: 'DELETE');
+                '/api/v2/me/${project ? 'projects' : 'sites'}/${field(record, 'id')}',
+                method: 'DELETE',
+              );
               if (c.mounted && epoch == s.epoch) await reload();
             }
 
@@ -1146,63 +1434,90 @@ class ProjectsPage extends StatelessWidget {
                   key: ValueKey('workspace-site-${site['id']}'),
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                      color: const Color(0xFFF6F8FC),
-                      borderRadius: BorderRadius.circular(12)),
+                    color: _zapBg,
+                    border: Border.all(color: _zapBorder),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(children: [
-                        const Icon(Icons.location_on_outlined,
-                            color: accent, size: 20),
-                        const SizedBox(width: 8),
-                        Expanded(
-                            child: Text(field(site, 'name'),
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.w700))),
-                      ]),
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.location_on_outlined,
+                            color: ink,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              field(site, 'name'),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                       const SizedBox(height: 8),
                       if (available)
                         Text(
-                            [
-                              field(address, 'label'),
-                              field(address, 'line1'),
-                              field(address, 'locality'),
-                              field(address, 'cityName'),
-                              field(address, 'postalCode')
-                            ].where((v) => v.isNotEmpty).join(', '),
-                            style: const TextStyle(color: muted, fontSize: 12))
+                          [
+                            field(address, 'label'),
+                            field(address, 'line1'),
+                            field(address, 'locality'),
+                            field(address, 'cityName'),
+                            field(address, 'postalCode'),
+                          ].where((v) => v.isNotEmpty).join(', '),
+                          style: const TextStyle(color: muted, fontSize: 12),
+                        )
                       else
                         const Text(
-                            'Delivery address unavailable. Relink an address before checkout.',
-                            style: TextStyle(color: muted, fontSize: 12)),
+                          'Delivery address unavailable. Relink an address before checkout.',
+                          style: TextStyle(color: muted, fontSize: 12),
+                        ),
                       const SizedBox(height: 8),
-                      Wrap(spacing: 8, runSpacing: 4, children: [
-                        StatusPill(active ? 'ACTIVE' : 'ARCHIVED'),
-                        Text(
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: [
+                          _ZapStatusPill(active ? 'ACTIVE' : 'ARCHIVED'),
+                          Text(
                             !active
                                 ? 'Not available at checkout'
                                 : !available
-                                    ? 'Address needs attention'
-                                    : !projectActive
-                                        ? 'Project not active'
-                                        : 'Available at checkout',
-                            style: const TextStyle(color: muted, fontSize: 12)),
-                      ]),
+                                ? 'Address needs attention'
+                                : !projectActive
+                                ? 'Project not active'
+                                : 'Available at checkout',
+                            style: const TextStyle(color: muted, fontSize: 12),
+                          ),
+                        ],
+                      ),
                       if (field(site, 'accessNotes').isNotEmpty) ...[
                         const SizedBox(height: 8),
-                        Text(field(site, 'accessNotes'),
-                            style: const TextStyle(color: muted, fontSize: 12)),
+                        Text(
+                          field(site, 'accessNotes'),
+                          style: const TextStyle(color: muted, fontSize: 12),
+                        ),
                       ],
-                      Wrap(spacing: 8, children: [
-                        TextButton(
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          TextButton(
                             onPressed: () => openSite(site: site),
                             child: Text(
-                                !available ? 'Relink address' : 'Edit site')),
-                        if (active)
-                          ActionButton(
-                              'Deactivate site', () => archive(site, false),
-                              tonal: true),
-                      ]),
+                              !available ? 'Relink address' : 'Edit site',
+                            ),
+                          ),
+                          if (active)
+                            _ZapActionButton(
+                              'Deactivate site',
+                              () => archive(site, false),
+                              tonal: true,
+                            ),
+                        ],
+                      ),
                     ],
                   ),
                 ),
@@ -1213,113 +1528,158 @@ class ProjectsPage extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
               physics: const AlwaysScrollableScrollPhysics(),
               children: [
-                Panel(
+                _ZapCard(
                   color: ink,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(Icons.apartment_rounded,
-                          color: Color(0xFFFFBB91), size: 30),
+                      const Icon(
+                        Icons.apartment_rounded,
+                        color: _zapYellow,
+                        size: 30,
+                      ),
                       const SizedBox(height: 12),
-                      Text('Every site, organised.',
-                          style: Theme.of(c).textTheme.headlineSmall?.copyWith(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w800)),
+                      Text(
+                        'Every site, organised.',
+                        style: Theme.of(c).textTheme.headlineSmall?.copyWith(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
                       const SizedBox(height: 8),
                       const Text(
-                          'Group your construction sites under a project, then link material orders to the right delivery location at checkout.',
-                          style: TextStyle(color: Colors.white70)),
+                        'Group your construction sites under a project, then link material orders to the right delivery location at checkout.',
+                        style: TextStyle(color: Colors.white70),
+                      ),
                       const SizedBox(height: 16),
-                      Wrap(spacing: 20, runSpacing: 10, children: [
-                        Text(
+                      Wrap(
+                        spacing: 20,
+                        runSpacing: 10,
+                        children: [
+                          Text(
                             '${projects.where((p) => p['status'] == 'ACTIVE').length} active projects',
                             style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w700)),
-                        Text(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Text(
                             '${sites.where((p) => p['active'] == true).length} active sites',
                             style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w700)),
-                      ]),
+                              color: Colors.white,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
                     ],
                   ),
                 ),
                 const SizedBox(height: 16),
-                ActionButton('Create a project', () => openProject(),
-                    icon: Icons.add),
+                _ZapActionButton(
+                  'Create a project',
+                  () => openProject(),
+                  icon: Icons.add,
+                ),
                 if (projects.isEmpty)
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 12),
                     child: Text(
-                        '1. Name your project.  2. Add a delivery site.  3. Select the site at checkout. Projects and sites are optional.',
-                        style: TextStyle(color: muted)),
+                      '1. Name your project.  2. Add a delivery site.  3. Select the site at checkout. Projects and sites are optional.',
+                      style: TextStyle(color: muted),
+                    ),
                   ),
-                const Section('Your projects'),
+                const _ZapSection('Your projects'),
                 if (projects.isEmpty)
-                  const EmptyState('Start your first project',
-                      'Keep your materials organised by build or location.'),
+                  const _ZapEmpty(
+                    'Start your first project',
+                    'Keep your materials organised by build or location.',
+                  ),
                 for (final project in projects)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 12),
-                    child: Panel(
+                    child: _ZapCard(
                       key: ValueKey('workspace-project-${project['id']}'),
                       child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(children: [
-                              const Icon(Icons.folder_outlined, color: accent),
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(Icons.folder_outlined, color: ink),
                               const SizedBox(width: 10),
                               Expanded(
-                                  child: Text(field(project, 'name'),
-                                      style: Theme.of(c)
-                                          .textTheme
-                                          .titleMedium
-                                          ?.copyWith(
-                                              fontWeight: FontWeight.w800))),
-                            ]),
-                            const SizedBox(height: 8),
-                            Wrap(spacing: 10, runSpacing: 4, children: [
-                              StatusPill(field(project, 'status')),
+                                child: Text(
+                                  field(project, 'name'),
+                                  style: Theme.of(c).textTheme.titleMedium
+                                      ?.copyWith(fontWeight: FontWeight.w800),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 10,
+                            runSpacing: 4,
+                            children: [
+                              _ZapStatusPill(field(project, 'status')),
                               Text(
-                                  '${sites.where((site) => site['projectId'] == project['id']).length} sites',
-                                  style: const TextStyle(color: muted)),
-                            ]),
-                            if (field(project, 'reference').isNotEmpty)
-                              Text(field(project, 'reference'),
-                                  style: const TextStyle(color: muted)),
-                            for (final site in sites.where(
-                                (site) => site['projectId'] == project['id']))
-                              siteTile(site, project),
-                            const SizedBox(height: 8),
-                            Wrap(spacing: 8, runSpacing: 8, children: [
+                                '${sites.where((site) => site['projectId'] == project['id']).length} sites',
+                                style: const TextStyle(color: muted),
+                              ),
+                            ],
+                          ),
+                          if (field(project, 'reference').isNotEmpty)
+                            Text(
+                              field(project, 'reference'),
+                              style: const TextStyle(color: muted),
+                            ),
+                          for (final site in sites.where(
+                            (site) => site['projectId'] == project['id'],
+                          ))
+                            siteTile(site, project),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
                               if (project['status'] == 'ACTIVE')
-                                ActionButton(
-                                    'Add site',
-                                    () => openSite(
-                                        projectId: field(project, 'id')),
-                                    icon: Icons.add,
-                                    tonal: true),
+                                _ZapActionButton(
+                                  'Add site',
+                                  () =>
+                                      openSite(projectId: field(project, 'id')),
+                                  icon: Icons.add,
+                                  tonal: true,
+                                ),
                               TextButton(
-                                  onPressed: () => openProject(project),
-                                  child: const Text('Edit project')),
+                                onPressed: () => openProject(project),
+                                child: const Text('Edit project'),
+                              ),
                               if (project['status'] != 'ARCHIVED')
-                                ActionButton('Archive project',
-                                    () => archive(project, true),
-                                    tonal: true),
-                            ]),
-                          ]),
+                                _ZapActionButton(
+                                  'Archive project',
+                                  () => archive(project, true),
+                                  tonal: true,
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                const Section('Independent sites'),
+                const _ZapSection('Independent sites'),
                 if (independent.isEmpty)
                   const Text(
-                      'Sites without a project appear here. You can shop without creating a project.',
-                      style: TextStyle(color: muted)),
+                    'Sites without a project appear here. You can shop without creating a project.',
+                    style: TextStyle(color: muted),
+                  ),
                 for (final site in independent) siteTile(site, null),
                 const SizedBox(height: 16),
-                ActionButton('Add a construction site', () => openSite(),
-                    icon: Icons.add, tonal: true),
+                _ZapActionButton(
+                  'Add a construction site',
+                  () => openSite(),
+                  icon: Icons.add,
+                  tonal: true,
+                ),
               ],
             );
           },
@@ -1337,10 +1697,12 @@ class _ProjectEditor extends StatefulWidget {
 }
 
 class _ProjectEditorState extends State<_ProjectEditor> {
-  late final name =
-      TextEditingController(text: field(widget.project ?? {}, 'name'));
-  late final reference =
-      TextEditingController(text: field(widget.project ?? {}, 'reference'));
+  late final name = TextEditingController(
+    text: field(widget.project ?? {}, 'name'),
+  );
+  late final reference = TextEditingController(
+    text: field(widget.project ?? {}, 'reference'),
+  );
   late String status = field(widget.project ?? {}, 'status', 'ACTIVE');
   int? _epoch;
   @override
@@ -1356,56 +1718,74 @@ class _ProjectEditorState extends State<_ProjectEditor> {
     final epoch = _epoch ??= s.epoch;
     final existing = widget.project;
     return Scaffold(
+      backgroundColor: _zapBg,
       appBar: AppBar(
-          title: Text(existing == null ? 'New project' : 'Edit project')),
+        title: Text(existing == null ? 'New project' : 'Edit project'),
+      ),
       body: SafeArea(
-          child: ListView(padding: const EdgeInsets.all(20), children: [
-        Text(existing == null ? 'Start with a name' : 'Manage your project',
-            style: Theme.of(c).textTheme.headlineSmall),
-        const SizedBox(height: 8),
-        const Text(
-            'Keep related delivery locations together. Your previous orders are not changed.',
-            style: TextStyle(color: muted)),
-        const SizedBox(height: 20),
-        TextField(
-            controller: name,
-            maxLength: 200,
-            decoration: const InputDecoration(
+        child: ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            Text(
+              existing == null ? 'Start with a name' : 'Manage your project',
+              style: Theme.of(c).textTheme.headlineSmall,
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Keep related delivery locations together. Your previous orders are not changed.',
+              style: TextStyle(color: muted),
+            ),
+            const SizedBox(height: 20),
+            TextField(
+              controller: name,
+              maxLength: 200,
+              decoration: const InputDecoration(
                 label: RequiredLabel('Project name'),
-                hintText: 'e.g. Home renovation')),
-        const SizedBox(height: 12),
-        TextField(
-            controller: reference,
-            maxLength: 100,
-            decoration:
-                const InputDecoration(labelText: 'Reference (optional)')),
-        if (existing != null) ...[
-          const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
-            initialValue:
-                ['ACTIVE', 'ON_HOLD', 'COMPLETED', 'ARCHIVED'].contains(status)
+                hintText: 'e.g. Home renovation',
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: reference,
+              maxLength: 100,
+              decoration: const InputDecoration(
+                labelText: 'Reference (optional)',
+              ),
+            ),
+            if (existing != null) ...[
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                initialValue:
+                    [
+                      'ACTIVE',
+                      'ON_HOLD',
+                      'COMPLETED',
+                      'ARCHIVED',
+                    ].contains(status)
                     ? status
                     : null,
-            decoration: const InputDecoration(labelText: 'Project status'),
-            items: ['ACTIVE', 'ON_HOLD', 'COMPLETED', 'ARCHIVED']
-                .map((v) => DropdownMenuItem(value: v, child: Text(label(v))))
-                .toList(),
-            onChanged: (v) {
-              if (v != null) setState(() => status = v);
-            },
-          ),
-        ],
-        const SizedBox(height: 20),
-        ActionButton(
-            'Save project',
-            epoch != s.epoch
-                ? null
-                : () async {
-                    if (name.text.trim().isEmpty) {
-                      throw const CustomerProblem('Enter a project name.');
-                    }
-                    if (epoch != s.epoch) return;
-                    await s.api.call(
+                decoration: const InputDecoration(labelText: 'Project status'),
+                items: ['ACTIVE', 'ON_HOLD', 'COMPLETED', 'ARCHIVED']
+                    .map(
+                      (v) => DropdownMenuItem(value: v, child: Text(label(v))),
+                    )
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) setState(() => status = v);
+                },
+              ),
+            ],
+            const SizedBox(height: 20),
+            _ZapActionButton(
+              'Save project',
+              epoch != s.epoch
+                  ? null
+                  : () async {
+                      if (name.text.trim().isEmpty) {
+                        throw const CustomerProblem('Enter a project name.');
+                      }
+                      if (epoch != s.epoch) return;
+                      await s.api.call(
                         existing == null
                             ? '/api/v2/me/projects'
                             : '/api/v2/me/projects/${field(existing, 'id')}',
@@ -1415,18 +1795,26 @@ class _ProjectEditorState extends State<_ProjectEditor> {
                           'reference': reference.text.trim().isEmpty
                               ? null
                               : reference.text.trim(),
-                          if (existing != null) 'status': status
-                        });
-                    if (c.mounted && epoch == s.epoch) Navigator.pop(c);
-                  }),
-      ])),
+                          if (existing != null) 'status': status,
+                        },
+                      );
+                      if (c.mounted && epoch == s.epoch) Navigator.pop(c);
+                    },
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
 
 class NewSitePage extends StatefulWidget {
-  const NewSitePage(
-      {super.key, required this.projects, this.site, this.initialProjectId});
+  const NewSitePage({
+    super.key,
+    required this.projects,
+    this.site,
+    this.initialProjectId,
+  });
   final List<Data> projects;
   final Data? site;
   final String? initialProjectId;
@@ -1435,10 +1823,12 @@ class NewSitePage extends StatefulWidget {
 }
 
 class _NewSitePageState extends State<NewSitePage> {
-  late final name =
-      TextEditingController(text: field(widget.site ?? {}, 'name'));
-  late final notes =
-      TextEditingController(text: field(widget.site ?? {}, 'accessNotes'));
+  late final name = TextEditingController(
+    text: field(widget.site ?? {}, 'name'),
+  );
+  late final notes = TextEditingController(
+    text: field(widget.site ?? {}, 'accessNotes'),
+  );
   late String? address = widget.site?['addressId']?.toString();
   late String? project =
       widget.site?['projectId']?.toString() ?? widget.initialProjectId;
@@ -1456,131 +1846,165 @@ class _NewSitePageState extends State<NewSitePage> {
     final s = CustomerScope.of(c);
     final epoch = _epoch ??= s.epoch;
     final api = s.api;
-    final projects =
-        widget.projects.where((p) => p['status'] == 'ACTIVE').toList();
+    final projects = widget.projects
+        .where((p) => p['status'] == 'ACTIVE')
+        .toList();
     return RemotePage<List<Data>>(
       title: widget.site == null
           ? 'New construction site'
           : 'Edit construction site',
       load: api.addresses,
       builder: (list, reload) {
-        final selectedAddress =
-            list.any((a) => a['id'] == address) ? address : null;
-        final selectedProject =
-            projects.any((p) => p['id'] == project) ? project : null;
+        final selectedAddress = list.any((a) => a['id'] == address)
+            ? address
+            : null;
+        final selectedProject = projects.any((p) => p['id'] == project)
+            ? project
+            : null;
         final unavailableProject = project != null && selectedProject == null;
         return ListView(
           padding: const EdgeInsets.all(20),
           physics: const AlwaysScrollableScrollPhysics(),
           children: [
-            Text('Set up a delivery location',
-                style: Theme.of(c).textTheme.headlineSmall),
+            Text(
+              'Set up a delivery location',
+              style: Theme.of(c).textTheme.headlineSmall,
+            ),
             const SizedBox(height: 8),
             const Text(
-                'Choose a saved address and optionally group the site under a project.',
-                style: TextStyle(color: muted)),
+              'Choose a saved address and optionally group the site under a project.',
+              style: TextStyle(color: muted),
+            ),
             const SizedBox(height: 20),
             TextField(
-                controller: name,
-                maxLength: 200,
-                decoration: const InputDecoration(
-                    label: RequiredLabel('Site name'),
-                    hintText: 'e.g. Main house or Block A')),
+              controller: name,
+              maxLength: 200,
+              decoration: const InputDecoration(
+                label: RequiredLabel('Site name'),
+                hintText: 'e.g. Main house or Block A',
+              ),
+            ),
             const SizedBox(height: 15),
             DropdownButtonFormField<String>(
               key: ValueKey('site-address-$selectedAddress'),
               initialValue: selectedAddress,
               isExpanded: true,
               decoration: const InputDecoration(
-                  label: RequiredLabel('Delivery address')),
+                label: RequiredLabel('Delivery address'),
+              ),
               items: list
-                  .map((a) => DropdownMenuItem(
+                  .map(
+                    (a) => DropdownMenuItem(
                       value: field(a, 'id'),
-                      child: Text(field(a, 'label'),
-                          overflow: TextOverflow.ellipsis)))
+                      child: Text(
+                        field(a, 'label'),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  )
                   .toList(),
               onChanged: (v) => setState(() => address = v),
             ),
             if (address != null && selectedAddress == null)
               const Padding(
-                  padding: EdgeInsets.only(top: 8),
-                  child: Text('Choose an available delivery address.',
-                      style: TextStyle(color: muted))),
+                padding: EdgeInsets.only(top: 8),
+                child: Text(
+                  'Choose an available delivery address.',
+                  style: TextStyle(color: muted),
+                ),
+              ),
             TextButton(
               onPressed: () async {
                 await Navigator.of(c).push(
-                    MaterialPageRoute(builder: (_) => const AddressesPage()));
+                  MaterialPageRoute(builder: (_) => const AddressesPage()),
+                );
                 if (c.mounted && epoch == s.epoch) await reload();
               },
               child: const Text('Manage delivery addresses'),
             ),
             const SizedBox(height: 10),
             DropdownButtonFormField<String>(
-              key:
-                  ValueKey('site-project-$selectedProject-$unavailableProject'),
+              key: ValueKey(
+                'site-project-$selectedProject-$unavailableProject',
+              ),
               initialValue: selectedProject ?? (unavailableProject ? null : ''),
               isExpanded: true,
-              decoration:
-                  const InputDecoration(labelText: 'Project (optional)'),
+              decoration: const InputDecoration(
+                labelText: 'Project (optional)',
+              ),
               items: [
                 const DropdownMenuItem(value: '', child: Text('No project')),
-                ...projects.map((p) => DropdownMenuItem(
+                ...projects.map(
+                  (p) => DropdownMenuItem(
                     value: field(p, 'id'),
-                    child: Text(field(p, 'name'),
-                        overflow: TextOverflow.ellipsis))),
+                    child: Text(
+                      field(p, 'name'),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
               ],
               onChanged: (v) => setState(() => project = v == '' ? null : v),
             ),
             if (unavailableProject)
               const Padding(
-                  padding: EdgeInsets.only(top: 8),
-                  child: Text(
-                      'The linked project is not active. Choose an active project or explicitly select No project.',
-                      style: TextStyle(color: muted))),
+                padding: EdgeInsets.only(top: 8),
+                child: Text(
+                  'The linked project is not active. Choose an active project or explicitly select No project.',
+                  style: TextStyle(color: muted),
+                ),
+              ),
             const SizedBox(height: 15),
             TextField(
-                controller: notes,
-                maxLength: 2000,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                    labelText: 'Vehicle access / unloading notes (optional)')),
+              controller: notes,
+              maxLength: 2000,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Vehicle access / unloading notes (optional)',
+              ),
+            ),
             if (widget.site != null)
               SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Active site'),
-                  subtitle:
-                      const Text('Allow selection at checkout when eligible.'),
-                  value: active,
-                  onChanged: (v) => setState(() => active = v)),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Active site'),
+                subtitle: const Text(
+                  'Allow selection at checkout when eligible.',
+                ),
+                value: active,
+                onChanged: (v) => setState(() => active = v),
+              ),
             const SizedBox(height: 20),
-            ActionButton(
-                'Save site',
-                epoch != s.epoch
-                    ? null
-                    : () async {
-                        if (name.text.trim().isEmpty ||
-                            selectedAddress == null ||
-                            unavailableProject) {
-                          throw const CustomerProblem(
-                              'Enter a site name, choose an available address and review its project.');
-                        }
-                        if (epoch != s.epoch) return;
-                        await api.call(
-                            widget.site == null
-                                ? '/api/v2/me/sites'
-                                : '/api/v2/me/sites/${field(widget.site!, 'id')}',
-                            method: widget.site == null ? 'POST' : 'PATCH',
-                            body: {
-                              'name': name.text.trim(),
-                              'addressId': selectedAddress,
-                              'projectId': project,
-                              'accessNotes': notes.text.trim().isEmpty
-                                  ? null
-                                  : notes.text.trim(),
-                              if (widget.site != null) 'active': active,
-                            });
-                        if (c.mounted && epoch == s.epoch) Navigator.pop(c);
-                      }),
+            _ZapActionButton(
+              'Save site',
+              epoch != s.epoch
+                  ? null
+                  : () async {
+                      if (name.text.trim().isEmpty ||
+                          selectedAddress == null ||
+                          unavailableProject) {
+                        throw const CustomerProblem(
+                          'Enter a site name, choose an available address and review its project.',
+                        );
+                      }
+                      if (epoch != s.epoch) return;
+                      await api.call(
+                        widget.site == null
+                            ? '/api/v2/me/sites'
+                            : '/api/v2/me/sites/${field(widget.site!, 'id')}',
+                        method: widget.site == null ? 'POST' : 'PATCH',
+                        body: {
+                          'name': name.text.trim(),
+                          'addressId': selectedAddress,
+                          'projectId': project,
+                          'accessNotes': notes.text.trim().isEmpty
+                              ? null
+                              : notes.text.trim(),
+                          if (widget.site != null) 'active': active,
+                        },
+                      );
+                      if (c.mounted && epoch == s.epoch) Navigator.pop(c);
+                    },
+            ),
           ],
         );
       },

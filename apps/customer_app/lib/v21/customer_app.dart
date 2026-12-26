@@ -23,41 +23,47 @@ class SplyzoLaunchArtwork extends StatelessWidget {
   static const asset = 'assets/images/splyzo_launch.webp';
   @override
   Widget build(BuildContext context) => Material(
-        color: const Color(0xFFEAF3FC),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            ClipRect(
-              child: ImageFiltered(
-                imageFilter: ui.ImageFilter.blur(sigmaX: 28, sigmaY: 28),
-                child: Image.asset(asset,
-                    fit: BoxFit.cover,
-                    excludeFromSemantics: true,
-                    errorBuilder: (_, __, ___) => const SizedBox.expand()),
-              ),
-            ),
-            Image.asset(
+    color: zapSurface,
+    child: Stack(
+      fit: StackFit.expand,
+      children: [
+        ClipRect(
+          child: ImageFiltered(
+            imageFilter: ui.ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+            child: Image.asset(
               asset,
-              key: const Key('splyzo-launch-artwork'),
-              fit: BoxFit.contain,
-              frameBuilder: (context, child, frame, synchronous) {
-                if (synchronous || frame != null) {
-                  onPainted();
-                  return child;
-                }
-                return Center(
-                    child: Image.asset('assets/images/splyzo_appbar_logo.webp',
-                        width: 180, fit: BoxFit.contain));
-              },
-              errorBuilder: (context, error, stack) {
-                onPainted();
-                return const Center(child: Text('Splyzo'));
-              },
-              semanticLabel: 'Splyzo — Your building needs, just nearby.',
+              fit: BoxFit.cover,
+              excludeFromSemantics: true,
+              errorBuilder: (_, __, ___) => const SizedBox.expand(),
             ),
-          ],
+          ),
         ),
-      );
+        Image.asset(
+          asset,
+          key: const Key('splyzo-launch-artwork'),
+          fit: BoxFit.contain,
+          frameBuilder: (context, child, frame, synchronous) {
+            if (synchronous || frame != null) {
+              onPainted();
+              return child;
+            }
+            return Center(
+              child: Image.asset(
+                'assets/images/splyzo_appbar_logo.webp',
+                width: 180,
+                fit: BoxFit.contain,
+              ),
+            );
+          },
+          errorBuilder: (context, error, stack) {
+            onPainted();
+            return const Center(child: Text('Splyzo'));
+          },
+          semanticLabel: 'Splyzo — Your building needs, just nearby.',
+        ),
+      ],
+    ),
+  );
 }
 
 class SplyzoCustomerApp extends StatefulWidget {
@@ -97,8 +103,9 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
       } else {
         const configured = String.fromEnvironment(
           'BUILDTO_V21_API_BASE_URL',
-          defaultValue:
-              kReleaseMode ? '' : 'https://buildto-v21-staging.onrender.com',
+          defaultValue: kReleaseMode
+              ? ''
+              : 'https://buildto-v21-staging.onrender.com',
         );
         final origin = CustomerApi.parseOrigin(configured);
         if (kReleaseMode) {
@@ -133,9 +140,11 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
         );
       }
       session!.addListener(changed);
-      unawaited(session!.start().whenComplete(() {
-        if (mounted) setState(() => startupReady = true);
-      }));
+      unawaited(
+        session!.start().whenComplete(() {
+          if (mounted) setState(() => startupReady = true);
+        }),
+      );
     } catch (_) {
       setupError =
           'Secure customer services are not configured for this build.';
@@ -212,16 +221,16 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
       final choice = await showDialog<DeliveryLocationChoice>(
         context: navigator!.overlay!.context,
         barrierDismissible: false,
-        builder: (_) => DeliveryLocationDialog(
-          api: scope.api,
-          signedIn: scope.signedIn,
-        ),
+        builder: (_) =>
+            DeliveryLocationDialog(api: scope.api, signedIn: scope.signedIn),
       );
       if (!mounted || choice == null || scope.epoch != originalEpoch) return;
       if (choice.savedAddresses) {
-        await nav.currentState?.push<void>(MaterialPageRoute(
-          builder: (_) => const AddressesPage(returnOnSelection: true),
-        ));
+        await nav.currentState?.push<void>(
+          MaterialPageRoute(
+            builder: (_) => const AddressesPage(returnOnSelection: true),
+          ),
+        );
         return;
       }
       final draft = choice.draft;
@@ -249,9 +258,11 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
       }
       final currentNav = nav.currentState;
       if (currentNav == null) return;
-      await currentNav.push<void>(MaterialPageRoute(
-        builder: (_) => AddressEditor(initialLocation: draft),
-      ));
+      await currentNav.push<void>(
+        MaterialPageRoute(
+          builder: (_) => AddressEditor(initialLocation: draft),
+        ),
+      );
     } finally {
       locationFlowActive = false;
     }
@@ -307,7 +318,8 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
                 child: showLaunchArtwork
                     ? SplyzoLaunchArtwork(
                         key: const ValueKey('launch'),
-                        onPainted: launchArtworkPainted)
+                        onPainted: launchArtworkPainted,
+                      )
                     : const SizedBox.expand(key: ValueKey('ready')),
               ),
             ),
@@ -343,78 +355,76 @@ class _CustomerShellState extends State<CustomerShell> {
   int tab = 0;
   @override
   Widget build(BuildContext c) => PopScope<Object?>(
-        // The category browser owns its own in-page back navigation.
-        canPop: tab == 0 || tab == 1,
-        onPopInvokedWithResult: (didPop, _) {
-          if (!didPop && tab != 0 && tab != 1) {
-            setState(() => tab = 0);
-          }
-        },
-        child: Scaffold(
-          body: SafeArea(
-            bottom: false,
-            child: KeyedSubtree(
-              key: ValueKey(tab),
-              child: [
-                SplyzoReferenceHome(onChooseLocation: widget.onChooseLocation),
-                CustomerCategoryBrowser(onExit: () => setState(() => tab = 0)),
-                CartPage(
-                    embedded: true, onBrowse: () => setState(() => tab = 0)),
-                const OrdersPage(),
-                const ProfilePage(),
-              ][tab],
-            ),
+    // The category browser owns its own in-page back navigation.
+    canPop: tab == 0 || tab == 1,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop && tab != 0 && tab != 1) {
+        setState(() => tab = 0);
+      }
+    },
+    child: Scaffold(
+      body: SafeArea(
+        bottom: false,
+        child: KeyedSubtree(
+          key: ValueKey(tab),
+          child: [
+            SplyzoReferenceHome(onChooseLocation: widget.onChooseLocation),
+            CustomerCategoryBrowser(onExit: () => setState(() => tab = 0)),
+            CartPage(embedded: true, onBrowse: () => setState(() => tab = 0)),
+            const OrdersPage(),
+            const ProfilePage(),
+          ][tab],
+        ),
+      ),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Container(
+          height: 66,
+          padding: const EdgeInsets.fromLTRB(8, 6, 8, 4),
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            border: Border(top: BorderSide(color: line)),
+            boxShadow: [
+              BoxShadow(
+                color: Color(0x14071B4C),
+                blurRadius: 12,
+                offset: Offset(0, -3),
+              ),
+            ],
           ),
-          bottomNavigationBar: SafeArea(
-            top: false,
-            child: Container(
-              height: 67,
-              padding: const EdgeInsets.only(top: 7, bottom: 2),
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                border: Border(top: BorderSide(color: Color(0xFFE9EDF5))),
-                boxShadow: [
-                  BoxShadow(
-                    color: Color(0x100B214E),
-                    blurRadius: 9,
-                    offset: Offset(0, -3),
-                  ),
-                ],
+          child: Row(
+            children: [
+              _referenceTab(0, Icons.home_outlined, Icons.home_rounded, 'Home'),
+              _referenceTab(
+                1,
+                Icons.grid_view_outlined,
+                Icons.grid_view_rounded,
+                'Categories',
               ),
-              child: Row(
-                children: [
-                  _referenceTab(
-                      0, Icons.home_outlined, Icons.home_rounded, 'Home'),
-                  _referenceTab(
-                    1,
-                    Icons.grid_view_outlined,
-                    Icons.grid_view_rounded,
-                    'Categories',
-                  ),
-                  _referenceTab(
-                    2,
-                    Icons.shopping_cart_outlined,
-                    Icons.shopping_cart_rounded,
-                    'Cart',
-                  ),
-                  _referenceTab(
-                    3,
-                    Icons.storefront_outlined,
-                    Icons.storefront_rounded,
-                    'Orders',
-                  ),
-                  _referenceTab(
-                    4,
-                    Icons.person_outline_rounded,
-                    Icons.person_rounded,
-                    'Profile',
-                  ),
-                ],
+              _referenceTab(
+                2,
+                Icons.shopping_cart_outlined,
+                Icons.shopping_cart_rounded,
+                'Cart',
               ),
-            ),
+              _referenceTab(
+                3,
+                Icons.storefront_outlined,
+                Icons.storefront_rounded,
+                'Orders',
+              ),
+              _referenceTab(
+                4,
+                Icons.person_outline_rounded,
+                Icons.person_rounded,
+                'Profile',
+              ),
+            ],
           ),
         ),
-      );
+      ),
+    ),
+  );
   Widget _referenceTab(
     int index,
     IconData idleIcon,
@@ -422,8 +432,7 @@ class _CustomerShellState extends State<CustomerShell> {
     String label,
   ) {
     final chosen = tab == index;
-    final color =
-        chosen ? SplyzoReferenceColors.orange : SplyzoReferenceColors.navy;
+    final color = chosen ? ink : muted;
     return Expanded(
       child: Semantics(
         selected: chosen,
@@ -431,10 +440,26 @@ class _CustomerShellState extends State<CustomerShell> {
         label: label,
         child: InkWell(
           onTap: () => setState(() => tab = index),
+          borderRadius: BorderRadius.circular(16),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(chosen ? selectedIcon : idleIcon, color: color, size: 24),
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 160),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 3,
+                ),
+                decoration: BoxDecoration(
+                  color: chosen ? zapYellow : Colors.transparent,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Icon(
+                  chosen ? selectedIcon : idleIcon,
+                  color: color,
+                  size: 24,
+                ),
+              ),
               const SizedBox(height: 2),
               Text(
                 label,
@@ -443,17 +468,6 @@ class _CustomerShellState extends State<CustomerShell> {
                   fontSize: 10.5,
                   fontWeight: chosen ? FontWeight.w800 : FontWeight.w500,
                   color: color,
-                ),
-              ),
-              const SizedBox(height: 3),
-              Container(
-                height: 2.5,
-                width: 42,
-                decoration: BoxDecoration(
-                  color: chosen
-                      ? SplyzoReferenceColors.orange
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(4),
                 ),
               ),
             ],

@@ -8,6 +8,55 @@ import 'customer_checkout.dart';
 import 'customer_workspace.dart';
 import 'customer_sourcing.dart';
 
+// Quick-commerce accents. Literals mirror customer_design.dart constants
+// (zapYellow / zapYellowSoft / stepperGreen) so this file stays independent.
+const _zapYellow = Color(0xFFFFC400);
+const _zapYellowSoft = Color(0xFFFFF3C4);
+const _zapTint = Color(0xFFFFF9E6);
+const _stepperGreen = Color(0xFF0B4F3A);
+
+/// Yellow Add button styling for existing [ActionButton]s (same callbacks).
+Widget _zapAddButton(BuildContext context, Widget child) => Theme(
+      data: Theme.of(context).copyWith(
+        filledButtonTheme: FilledButtonThemeData(
+          style: FilledButton.styleFrom(
+            backgroundColor: _zapYellow,
+            foregroundColor: ink,
+            minimumSize: const Size(48, 52),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            textStyle: const TextStyle(
+              fontWeight: FontWeight.w800,
+              fontSize: 14,
+            ),
+          ),
+        ),
+      ),
+      child: child,
+    );
+
+InputDecoration _zapSearchDecoration(String hint) => InputDecoration(
+      hintText: hint,
+      prefixIcon: const Icon(Icons.search_rounded, color: ink),
+      filled: true,
+      fillColor: Colors.white,
+      isDense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: line),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: line),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: _zapYellow, width: 2),
+      ),
+    );
+
 IconData materialIcon(String name) {
   final n = name.toLowerCase();
   if (n.contains('plumbing') || n.contains('pipe')) {
@@ -236,7 +285,7 @@ class _CustomerHomeState extends State<CustomerHome> {
                                       const SizedBox(height: 17),
                                       FilledButton(
                                         style: FilledButton.styleFrom(
-                                          backgroundColor: accent,
+                                          backgroundColor: _zapYellow,
                                           foregroundColor: ink,
                                           minimumSize: const Size(0, 42),
                                         ),
@@ -701,19 +750,19 @@ class CategoryDirectory extends StatelessWidget {
             builder: (context, constraints) {
               final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
               final columns =
-                  (constraints.maxWidth / (74 * scale)).floor().clamp(1, 4);
+                  (constraints.maxWidth / (70 * scale)).floor().clamp(1, 4);
               const gap = 8.0;
               final width =
                   (constraints.maxWidth - (columns - 1) * gap) / columns;
               return Wrap(
                 spacing: gap,
-                runSpacing: 14,
+                runSpacing: 10,
                 children: [
                   for (final category in group.$2)
                     SizedBox(
                       width: width,
                       child: Material(
-                        color: Colors.white,
+                        color: _zapYellowSoft,
                         borderRadius: BorderRadius.circular(12),
                         child: InkWell(
                           key: ValueKey('category-directory-${category['id']}'),
@@ -724,7 +773,7 @@ class CategoryDirectory extends StatelessWidget {
                               Container(
                                 padding: const EdgeInsets.all(4),
                                 decoration: BoxDecoration(
-                                  border: Border.all(color: line),
+                                  color: Colors.white,
                                   borderRadius: BorderRadius.circular(12),
                                 ),
                                 child: CategoryThumbnail(
@@ -733,12 +782,18 @@ class CategoryDirectory extends StatelessWidget {
                                 ),
                               ),
                               const SizedBox(height: 6),
-                              Text(
-                                field(category, 'name'),
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(2, 0, 2, 6),
+                                child: Text(
+                                  field(category, 'name'),
+                                  textAlign: TextAlign.center,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: ink,
+                                  ),
                                 ),
                               ),
                             ],
@@ -795,7 +850,7 @@ class _CategoryModeSelector extends StatelessWidget {
               child: AnimatedDefaultTextStyle(
                 duration: duration,
                 style: TextStyle(
-                  color: selected ? Colors.white : ink,
+                  color: ink,
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
                 ),
@@ -808,7 +863,7 @@ class _CategoryModeSelector extends StatelessWidget {
     }
 
     return Material(
-      color: const Color(0xFFEAF0F8),
+      color: _zapYellowSoft,
       borderRadius: BorderRadius.circular(32),
       child: Padding(
         padding: const EdgeInsets.all(4),
@@ -825,7 +880,7 @@ class _CategoryModeSelector extends StatelessWidget {
                   heightFactor: 1,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: ink,
+                      color: _zapYellow,
                       borderRadius: BorderRadius.circular(28),
                     ),
                   ),
@@ -899,31 +954,34 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _handleBack();
       },
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-            child: _CategoryModeSelector(
-              nearby: showNearby,
-              onChanged: (value) => setState(() {
-                showNearby = value;
-                if (value) openedNearby = true;
-              }),
+      child: ColoredBox(
+        color: _zapTint,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+              child: _CategoryModeSelector(
+                nearby: showNearby,
+                onChanged: (value) => setState(() {
+                  showNearby = value;
+                  if (value) openedNearby = true;
+                }),
+              ),
             ),
-          ),
-          Expanded(
-            child: IndexedStack(
-              index: showNearby ? 1 : 0,
-              children: [
-                _categories(context),
-                if (openedNearby)
-                  const NearbySupplierBrowser()
-                else
-                  const SizedBox.shrink(),
-              ],
+            Expanded(
+              child: IndexedStack(
+                index: showNearby ? 1 : 0,
+                children: [
+                  _categories(context),
+                  if (openedNearby)
+                    const NearbySupplierBrowser()
+                  else
+                    const SizedBox.shrink(),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -949,16 +1007,14 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
             controller: query,
             textInputAction: TextInputAction.search,
             onSubmitted: (value) => setState(() => search = value.trim()),
-            decoration: InputDecoration(
-              hintText: 'Search materials',
-              prefixIcon: const Icon(Icons.search),
+            decoration: _zapSearchDecoration('Search materials').copyWith(
               suffixIcon: IconButton(
                 tooltip: 'Clear search',
                 onPressed: () {
                   query.clear();
                   setState(() => search = '');
                 },
-                icon: const Icon(Icons.close),
+                icon: const Icon(Icons.close, size: 18),
               ),
             ),
           ),
@@ -1041,11 +1097,11 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                   selected: selected,
                   button: true,
                   child: Material(
-                    color: selected ? const Color(0xFFFFF3EA) : paper,
+                    color: selected ? Colors.white : Colors.transparent,
                     shape: Border(
                         left: BorderSide(
-                            color: selected ? accent : Colors.transparent,
-                            width: 3)),
+                            color: selected ? _zapYellow : Colors.transparent,
+                            width: 4)),
                     child: InkWell(
                       key: ValueKey('category-rail-${id ?? 'all'}'),
                       onTap: () => setState(() {
@@ -1054,18 +1110,21 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                       }),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 5,
-                          vertical: 10,
+                          horizontal: 4,
+                          vertical: 8,
                         ),
                         child: Column(
                           children: [
-                            CategoryThumbnail(data, size: 62),
-                            const SizedBox(height: 5),
+                            CategoryThumbnail(data, size: 52),
+                            const SizedBox(height: 4),
                             Text(
                               name,
                               textAlign: TextAlign.center,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 12,
+                                fontSize: 11,
+                                color: ink,
                                 fontWeight: selected
                                     ? FontWeight.w800
                                     : FontWeight.w500,
@@ -1085,40 +1144,43 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       SizedBox(
-                        width: 86,
-                        child: ListView(
-                          key: const Key('customer-category-rail'),
-                          children: [
-                            if (!grouped)
-                              categoryTile(null, const <String, dynamic>{})
-                            else
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 4, vertical: 6),
-                                child: TextButton(
-                                  key: const Key('category-group-all'),
-                                  style: TextButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(
-                                        vertical: 10, horizontal: 2),
-                                    backgroundColor: active == root
-                                        ? const Color(0xFFFFF3EA)
-                                        : null,
+                        width: 80,
+                        child: ColoredBox(
+                          color: _zapYellowSoft,
+                          child: ListView(
+                            key: const Key('customer-category-rail'),
+                            children: [
+                              if (!grouped)
+                                categoryTile(null, const <String, dynamic>{})
+                              else
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 4, vertical: 6),
+                                  child: TextButton(
+                                    key: const Key('category-group-all'),
+                                    style: TextButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(
+                                          vertical: 10, horizontal: 2),
+                                      foregroundColor: ink,
+                                      backgroundColor:
+                                          active == root ? Colors.white : null,
+                                    ),
+                                    onPressed: () => setState(() {
+                                      category = root;
+                                      allMaterialsSelected = false;
+                                    }),
+                                    child: const Text('All in group',
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(fontSize: 11)),
                                   ),
-                                  onPressed: () => setState(() {
-                                    category = root;
-                                    allMaterialsSelected = false;
-                                  }),
-                                  child: const Text('All in group',
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(fontSize: 11)),
                                 ),
-                              ),
-                            for (final c in rail)
-                              categoryTile(field(c, 'id'), c),
-                          ],
+                              for (final c in rail)
+                                categoryTile(field(c, 'id'), c),
+                            ],
+                          ),
                         ),
                       ),
-                      const VerticalDivider(width: 1),
+                      const VerticalDivider(width: 1, color: _zapYellow),
                       Expanded(
                         child: RemotePage<Data>(
                           key: ValueKey('${scope.epoch}|$active|$search'),
@@ -1130,7 +1192,7 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                           refreshAlongside: reload,
                           builder: (page, reload) => ListView(
                             key: const Key('customer-category-products'),
-                            padding: const EdgeInsets.all(8),
+                            padding: const EdgeInsets.all(10),
                             physics: const AlwaysScrollableScrollPhysics(),
                             children: [
                               ProductGrid(
@@ -1514,20 +1576,23 @@ class CategoryGrid extends StatelessWidget {
           button: true,
           selected: active,
           child: Material(
-            color: active ? const Color(0xFFFFF3EA) : Colors.white,
+            color: active ? _zapYellowSoft : Colors.white,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-              side: BorderSide(color: active ? accent : line),
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(
+                color: active ? _zapYellow : line,
+                width: active ? 2 : 1,
+              ),
             ),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               onTap: () => select(context, entry.value),
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(8, 8, 8, 11),
+                padding: const EdgeInsets.fromLTRB(6, 6, 6, 8),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    CategoryThumbnail(photo, size: horizontal ? 60 : 76),
+                    CategoryThumbnail(photo, size: horizontal ? 52 : 64),
                     const SizedBox(height: 7),
                     Text(
                       entry.key,
@@ -1535,8 +1600,9 @@ class CategoryGrid extends StatelessWidget {
                       maxLines: horizontal ? 2 : null,
                       overflow: horizontal ? TextOverflow.ellipsis : null,
                       style: const TextStyle(
-                        fontSize: 12,
+                        fontSize: 11,
                         height: 1.25,
+                        color: ink,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
@@ -1552,13 +1618,13 @@ class CategoryGrid extends StatelessWidget {
     if (horizontal) {
       final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
       return SizedBox(
-        height: 90 + 34 * scale,
+        height: 82 + 34 * scale,
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
           itemCount: departments.length,
           separatorBuilder: (_, __) => const SizedBox(width: 9),
           itemBuilder: (_, index) =>
-              tile(departments.entries.elementAt(index), 90 + 15 * scale),
+              tile(departments.entries.elementAt(index), 82 + 15 * scale),
         ),
       );
     }
@@ -1670,13 +1736,13 @@ class ProductPhoto extends StatelessWidget {
       height: height,
       width: double.infinity,
       decoration: BoxDecoration(
-        color: const Color(0xFFF1F3EE),
-        borderRadius: BorderRadius.circular(16),
+        color: _zapTint,
+        borderRadius: BorderRadius.circular(12),
       ),
       child: uri == null
           ? fallback
           : ClipRRect(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(12),
               child: Image.network(
                 uri.toString(),
                 fit: BoxFit.contain,
@@ -1695,14 +1761,14 @@ class ProductCard extends StatelessWidget {
   Widget build(BuildContext context) => Material(
         color: Colors.white,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(14),
           side: const BorderSide(color: line),
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: () => push(context, ProductPage(product)),
           child: Padding(
-            padding: EdgeInsets.all(compact ? 7 : 12),
+            padding: EdgeInsets.all(compact ? 8 : 12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1726,7 +1792,7 @@ class ProductCard extends StatelessWidget {
                 const SizedBox(height: 5),
                 Text(
                   field(product, 'name'),
-                  maxLines: compact ? 3 : 2,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontWeight: FontWeight.w700,
@@ -1736,46 +1802,58 @@ class ProductCard extends StatelessWidget {
                 ),
                 const Spacer(),
                 const SizedBox(height: 10),
-                if (product['fromPrice'] != null)
-                  Text.rich(
-                    TextSpan(
-                      text: price(product['fromPrice']),
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 16,
-                      ),
-                      children: [
-                        TextSpan(
-                          text:
-                              ' / ${field(product, 'fromUnit').toLowerCase()}',
-                          style: const TextStyle(
-                            color: muted,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  )
-                else
-                  const Text(
-                    'Price unavailable',
-                    style: TextStyle(color: muted, fontSize: 11),
-                  ),
-                const SizedBox(height: 8),
-                const Row(
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Expanded(
-                      child: Text(
-                        'View offers',
+                      child: product['fromPrice'] != null
+                          ? Text.rich(
+                              TextSpan(
+                                text: price(product['fromPrice']),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 15,
+                                  color: ink,
+                                ),
+                                children: [
+                                  TextSpan(
+                                    text:
+                                        ' / ${field(product, 'fromUnit').toLowerCase()}',
+                                    style: const TextStyle(
+                                      color: muted,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            )
+                          : const Text(
+                              'Price unavailable',
+                              style: TextStyle(color: muted, fontSize: 11),
+                            ),
+                    ),
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _zapYellow,
+                        borderRadius: BorderRadius.circular(9),
+                        border: Border.all(color: _zapYellow),
+                      ),
+                      child: const Text(
+                        'ADD',
                         style: TextStyle(
-                          fontSize: 10,
-                          color: green,
-                          fontWeight: FontWeight.w700,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: ink,
+                          letterSpacing: .6,
                         ),
                       ),
                     ),
-                    Icon(Icons.arrow_forward_rounded, size: 17, color: green),
                   ],
                 ),
               ],
@@ -1880,6 +1958,7 @@ class _CatalogPageState extends State<CatalogPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: _zapTint,
       appBar: AppBar(
         title: Text(widget.supplierName ?? 'Materials'),
         actions: [
@@ -1894,21 +1973,19 @@ class _CatalogPageState extends State<CatalogPage> {
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
               child: TextField(
                 controller: query,
                 textInputAction: TextInputAction.search,
                 onSubmitted: submit,
-                decoration: InputDecoration(
-                  hintText: 'Search materials',
-                  prefixIcon: const Icon(Icons.search),
+                decoration: _zapSearchDecoration('Search materials').copyWith(
                   suffixIcon: IconButton(
                     tooltip: 'Clear search',
                     onPressed: () {
                       query.clear();
                       submit('');
                     },
-                    icon: const Icon(Icons.close),
+                    icon: const Icon(Icons.close, size: 18),
                   ),
                 ),
               ),
@@ -1918,7 +1995,7 @@ class _CatalogPageState extends State<CatalogPage> {
               child: RefreshIndicator(
                 onRefresh: () => load(),
                 child: ListView(
-                  padding: const EdgeInsets.all(22),
+                  padding: const EdgeInsets.all(12),
                   physics: const AlwaysScrollableScrollPhysics(),
                   children: [
                     if (error != null) ...[
@@ -1985,6 +2062,7 @@ class _ProductPageState extends State<ProductPage> {
     final requestedProduct = selected;
     final productId = field(requestedProduct, 'id');
     return Scaffold(
+      backgroundColor: _zapTint,
       appBar: AppBar(
         title: const Text('Material details'),
         actions: [
@@ -2090,7 +2168,7 @@ class _ProductGalleryState extends State<ProductGallery> {
     final images = rows(widget.product['images'])
         .where((image) => field(image, 'id').isNotEmpty)
         .toList();
-    final height = (MediaQuery.sizeOf(context).width * .74).clamp(220.0, 320.0);
+    final height = (MediaQuery.sizeOf(context).width * .62).clamp(190.0, 270.0);
     if (images.isEmpty) return ProductPhoto(widget.product, height: height);
     return Column(
       children: [
@@ -2144,7 +2222,7 @@ class _ProductGalleryState extends State<ProductGallery> {
                             width: i == index ? 18 : 7,
                             height: 7,
                             decoration: BoxDecoration(
-                              color: i == index ? ink : line,
+                              color: i == index ? _zapYellow : line,
                               borderRadius: BorderRadius.circular(8),
                             ),
                           ),
@@ -2333,7 +2411,7 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
       children: [
         Expanded(
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 120),
             physics: const AlwaysScrollableScrollPhysics(),
             children: [
               ProductGallery(product, key: ValueKey(field(product, 'id'))),
@@ -2342,8 +2420,8 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
                 Text(
                   field(object(product['category']), 'name').toUpperCase(),
                   style: const TextStyle(
-                      color: accent,
-                      fontWeight: FontWeight.w700,
+                      color: ink,
+                      fontWeight: FontWeight.w800,
                       fontSize: 12,
                       letterSpacing: .6),
                 ),
@@ -2415,7 +2493,7 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
                   indicatorSize: TabBarIndicatorSize.tab,
                   indicator: BoxDecoration(
                     borderRadius: BorderRadius.circular(12),
-                    color: const Color(0xFFEAF0F8),
+                    color: _zapYellow,
                   ),
                   labelColor: ink,
                   unselectedLabelColor: muted,
@@ -2540,11 +2618,15 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
                     child: ListTile(
                       key: ValueKey('select-offer-${offer['id']}'),
                       selected: offer['id'] == selectedOffer,
+                      selectedTileColor: _zapYellowSoft,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                       leading: Icon(
                         offer['id'] == selectedOffer
                             ? Icons.radio_button_checked
                             : Icons.radio_button_off,
-                        color: accent,
+                        color: _stepperGreen,
                       ),
                       title: Text(field(offer, 'supplierName', 'Supplier')),
                       subtitle: Text(
@@ -2598,11 +2680,11 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
         ),
         Material(
           key: const Key('sticky-product-actions'),
-          color: Colors.white,
+          color: _zapYellowSoft,
           elevation: 10,
           child: SafeArea(
             top: false,
-            minimum: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+            minimum: const EdgeInsets.fromLTRB(16, 6, 16, 6),
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final summary = Column(
@@ -2630,6 +2712,15 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
                 );
                 final action = offer == null
                     ? OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          backgroundColor: Colors.white,
+                          foregroundColor: ink,
+                          side: const BorderSide(color: ink),
+                          minimumSize: const Size(48, 44),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
                         onPressed: offersLoading || offers.isEmpty
                             ? null
                             : () async {
@@ -2681,21 +2772,25 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
                         child: Text(offersLoading
                             ? 'Loading offers…'
                             : 'Choose supplier'))
-                    : ActionButton('Add to cart', () async {
-                        setState(() => _cartError = null);
-                        try {
-                          await _addOfferToCart(
-                              context, offer, product, quantity);
-                        } catch (error) {
-                          if (mounted) {
-                            setState(() => _cartError = error is CustomerProblem
-                                ? error.message
-                                : 'Could not add this material. Please try again.');
+                    : _zapAddButton(
+                        context,
+                        ActionButton('Add to cart', () async {
+                          setState(() => _cartError = null);
+                          try {
+                            await _addOfferToCart(
+                                context, offer, product, quantity);
+                          } catch (error) {
+                            if (mounted) {
+                              setState(() => _cartError = error
+                                      is CustomerProblem
+                                  ? error.message
+                                  : 'Could not add this material. Please try again.');
+                            }
                           }
-                        }
-                      },
-                        key: ValueKey('sticky-cart-$offerId'),
-                        icon: Icons.shopping_bag_outlined);
+                        },
+                            key: ValueKey('sticky-cart-$offerId'),
+                            icon: Icons.shopping_bag_outlined),
+                      );
                 final stacked = constraints.maxWidth < 310 ||
                     MediaQuery.textScalerOf(context).scale(14) > 20;
                 final actions = stacked
@@ -3022,7 +3117,7 @@ class _OfferCardState extends State<OfferCard> {
             children: [
               Container(
                 decoration: BoxDecoration(
-                  border: Border.all(color: line),
+                  color: _stepperGreen,
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Row(
@@ -3039,9 +3134,17 @@ class _OfferCardState extends State<OfferCard> {
                           -1,
                         ),
                       ),
-                      icon: const Icon(Icons.remove, size: 18),
+                      icon: const Icon(Icons.remove,
+                          size: 18, color: Colors.white),
                     ),
                     TextButton(
+                      style: TextButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        textStyle: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 15,
+                        ),
+                      ),
                       onPressed: () async {
                         final value = await showModalBottomSheet<String>(
                           context: context,
@@ -3070,15 +3173,21 @@ class _OfferCardState extends State<OfferCard> {
                           1,
                         ),
                       ),
-                      icon: const Icon(Icons.add, size: 18),
+                      icon:
+                          const Icon(Icons.add, size: 18, color: Colors.white),
                     ),
                   ],
                 ),
               ),
               if (!widget.hideAddButton)
-                ActionButton('Add to cart',
-                    () => _addOfferToCart(context, o, widget.product, quantity),
-                    icon: Icons.shopping_bag_outlined),
+                _zapAddButton(
+                  context,
+                  ActionButton(
+                      'Add to cart',
+                      () =>
+                          _addOfferToCart(context, o, widget.product, quantity),
+                      icon: Icons.shopping_bag_outlined),
+                ),
             ],
           ),
         ],
