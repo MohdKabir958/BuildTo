@@ -327,8 +327,8 @@ class _ActionButtonState extends State<ActionButton> {
             e is CustomerProblem
                 ? e.message
                 : e is FormatException
-                ? e.message
-                : 'Unable to complete this action. Please retry.',
+                    ? e.message
+                    : 'Unable to complete this action. Please retry.',
           );
         }
       } finally {
@@ -368,14 +368,14 @@ class Panel extends StatelessWidget {
   final double padding;
   @override
   Widget build(BuildContext context) => Material(
-    color: color,
-    clipBehavior: Clip.antiAlias,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(12),
-      side: const BorderSide(color: line),
-    ),
-    child: Padding(padding: EdgeInsets.all(padding), child: child),
-  );
+        color: color,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: const BorderSide(color: line),
+        ),
+        child: Padding(padding: EdgeInsets.all(padding), child: child),
+      );
 }
 
 /// Yellow Add-style secondary button (quick-commerce product cards).
@@ -385,24 +385,25 @@ class AddButton extends StatelessWidget {
   final VoidCallback? onPressed;
   @override
   Widget build(BuildContext context) => FilledButton(
-    style: FilledButton.styleFrom(
-      backgroundColor: zapYellow,
-      foregroundColor: ink,
-      disabledBackgroundColor: zapYellowSoft,
-      disabledForegroundColor: muted,
-      minimumSize: const Size(72, 36),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      textStyle: const TextStyle(
-        fontFamily: 'packages/kraveo_ui/Jakarta',
-        fontSize: 13,
-        fontWeight: FontWeight.w800,
-        letterSpacing: .4,
-      ),
-    ),
-    onPressed: onPressed,
-    child: Text(label),
-  );
+        style: FilledButton.styleFrom(
+          backgroundColor: zapYellow,
+          foregroundColor: ink,
+          disabledBackgroundColor: zapYellowSoft,
+          disabledForegroundColor: muted,
+          minimumSize: const Size(72, 36),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          textStyle: const TextStyle(
+            fontFamily: 'packages/kraveo_ui/Jakarta',
+            fontSize: 13,
+            fontWeight: FontWeight.w800,
+            letterSpacing: .4,
+          ),
+        ),
+        onPressed: onPressed,
+        child: Text(label),
+      );
 }
 
 /// Dark green quantity stepper pill: `−  qty  +`.
@@ -421,24 +422,24 @@ class QuantityStepperPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     Widget step(IconData icon, VoidCallback? action, String label) => Semantics(
-      button: true,
-      label: label,
-      child: InkWell(
-        onTap: action,
-        borderRadius: BorderRadius.circular(999),
-        child: SizedBox(
-          width: 34,
-          height: 36,
-          child: Icon(
-            icon,
-            size: 18,
-            color: action == null
-                ? Colors.white.withValues(alpha: .45)
-                : Colors.white,
+          button: true,
+          label: label,
+          child: InkWell(
+            onTap: action,
+            borderRadius: BorderRadius.circular(999),
+            child: SizedBox(
+              width: 34,
+              height: 36,
+              child: Icon(
+                icon,
+                size: 18,
+                color: action == null
+                    ? Colors.white.withValues(alpha: .45)
+                    : Colors.white,
+              ),
+            ),
           ),
-        ),
-      ),
-    );
+        );
     return Material(
       color: stepperGreen,
       borderRadius: BorderRadius.circular(999),
@@ -487,35 +488,36 @@ class ZapSearchField extends StatelessWidget {
   final bool autofocus;
   @override
   Widget build(BuildContext context) => TextField(
-    controller: controller,
-    onChanged: onChanged,
-    onSubmitted: onSubmitted,
-    onTap: onTap,
-    readOnly: readOnly,
-    autofocus: autofocus,
-    textInputAction: TextInputAction.search,
-    style: const TextStyle(color: ink, fontSize: 14),
-    decoration: InputDecoration(
-      hintText: hintText,
-      filled: true,
-      fillColor: Colors.white,
-      isDense: true,
-      prefixIcon: const Icon(Icons.search_rounded, color: stepperGreen),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide.none,
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide.none,
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: zapYellow, width: 2),
-      ),
-    ),
-  );
+        controller: controller,
+        onChanged: onChanged,
+        onSubmitted: onSubmitted,
+        onTap: onTap,
+        readOnly: readOnly,
+        autofocus: autofocus,
+        textInputAction: TextInputAction.search,
+        style: const TextStyle(color: ink, fontSize: 14),
+        decoration: InputDecoration(
+          hintText: hintText,
+          filled: true,
+          fillColor: Colors.white,
+          isDense: true,
+          prefixIcon: const Icon(Icons.search_rounded, color: stepperGreen),
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: BorderSide.none,
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: BorderSide.none,
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: zapYellow, width: 2),
+          ),
+        ),
+      );
 }
 
 class RequiredLabel extends StatelessWidget {
@@ -524,20 +526,20 @@ class RequiredLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Text.rich(
-    TextSpan(
-      children: [
-        TextSpan(text: text),
         TextSpan(
-          text: ' *',
-          style: TextStyle(
-            color: Theme.of(context).colorScheme.error,
-            fontWeight: FontWeight.w800,
-          ),
+          children: [
+            TextSpan(text: text),
+            TextSpan(
+              text: ' *',
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.error,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ],
         ),
-      ],
-    ),
-    semanticsLabel: '$text, required',
-  );
+        semanticsLabel: '$text, required',
+      );
 }
 
 class Section extends StatelessWidget {
@@ -554,16 +556,17 @@ class Section extends StatelessWidget {
   final EdgeInsetsGeometry padding;
   @override
   Widget build(BuildContext context) => Padding(
-    padding: padding,
-    child: Row(
-      children: [
-        Expanded(
-          child: Text(title, style: Theme.of(context).textTheme.titleLarge),
+        padding: padding,
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(title, style: Theme.of(context).textTheme.titleLarge),
+            ),
+            if (action != null)
+              TextButton(onPressed: onTap, child: Text(action!)),
+          ],
         ),
-        if (action != null) TextButton(onPressed: onTap, child: Text(action!)),
-      ],
-    ),
-  );
+      );
 }
 
 class StatusPill extends StatelessWidget {
@@ -582,20 +585,21 @@ class StatusPill extends StatelessWidget {
           'PROCESSED',
           'ACCEPTED',
         ].contains(status)
-      ? green
-      : const Color(0xFF8A5B14);
+          ? green
+          : const Color(0xFF8A5B14);
   @override
   Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-    decoration: BoxDecoration(
-      color: tone.withValues(alpha: .08),
-      borderRadius: BorderRadius.circular(999),
-    ),
-    child: Text(
-      label(status),
-      style: TextStyle(color: tone, fontSize: 11, fontWeight: FontWeight.w700),
-    ),
-  );
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: tone.withValues(alpha: .08),
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Text(
+          label(status),
+          style:
+              TextStyle(color: tone, fontSize: 11, fontWeight: FontWeight.w700),
+        ),
+      );
 }
 
 class EmptyState extends StatelessWidget {
@@ -611,31 +615,31 @@ class EmptyState extends StatelessWidget {
   final Widget? action;
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 38, horizontal: 20),
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        CircleAvatar(
-          radius: 34,
-          backgroundColor: zapYellowSoft,
-          child: Icon(icon, size: 30, color: ink),
+        padding: const EdgeInsets.symmetric(vertical: 38, horizontal: 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircleAvatar(
+              radius: 34,
+              backgroundColor: zapYellowSoft,
+              child: Icon(icon, size: 30, color: ink),
+            ),
+            const SizedBox(height: 20),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 9),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: muted, height: 1.6),
+            ),
+            if (action != null) ...[const SizedBox(height: 22), action!],
+          ],
         ),
-        const SizedBox(height: 20),
-        Text(
-          title,
-          textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.titleLarge,
-        ),
-        const SizedBox(height: 9),
-        Text(
-          message,
-          textAlign: TextAlign.center,
-          style: const TextStyle(color: muted, height: 1.6),
-        ),
-        if (action != null) ...[const SizedBox(height: 22), action!],
-      ],
-    ),
-  );
+      );
 }
 
 class RemotePage<T> extends StatefulWidget {
@@ -696,17 +700,15 @@ class _RemotePageState<T> extends State<RemotePage<T>> {
           return const Center(child: CircularProgressIndicator());
         }
         if (s.hasError) {
-          final problem = s.error is CustomerProblem
-              ? s.error as CustomerProblem
-              : null;
+          final problem =
+              s.error is CustomerProblem ? s.error as CustomerProblem : null;
           final status = problem?.status;
           final heading = switch (status ?? 0) {
             401 => 'Sign in again',
             403 => 'Access unavailable',
-            404 =>
-              widget.title == null
-                  ? 'This item is unavailable'
-                  : '${widget.title} unavailable',
+            404 => widget.title == null
+                ? 'This item is unavailable'
+                : '${widget.title} unavailable',
             429 => 'Too many requests',
             >= 500 => 'Service temporarily unavailable',
             _ => 'Could not load ${widget.title?.toLowerCase() ?? 'this page'}',
@@ -722,8 +724,8 @@ class _RemotePageState<T> extends State<RemotePage<T>> {
                 icon: status == 401 || status == 403
                     ? Icons.lock_outline
                     : status == 404
-                    ? Icons.info_outline
-                    : Icons.cloud_off_outlined,
+                        ? Icons.info_outline
+                        : Icons.cloud_off_outlined,
                 action: ActionButton('Retry', reload),
               ),
             ],
@@ -811,38 +813,38 @@ class AmountRow extends StatelessWidget {
   final bool total;
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 7),
-    child: Row(
-      children: [
-        Expanded(
-          child: Text(
-            title,
-            style: TextStyle(
-              color: total ? ink : muted,
-              fontWeight: total ? FontWeight.w800 : FontWeight.w400,
+        padding: const EdgeInsets.symmetric(vertical: 7),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                title,
+                style: TextStyle(
+                  color: total ? ink : muted,
+                  fontWeight: total ? FontWeight.w800 : FontWeight.w400,
+                ),
+              ),
             ),
-          ),
+            Text(
+              money(amount),
+              style: TextStyle(
+                fontSize: total ? 22 : 14,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
         ),
-        Text(
-          money(amount),
-          style: TextStyle(
-            fontSize: total ? 22 : 14,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      ],
-    ),
-  );
+      );
 }
 
 Widget totals(Data d) => Column(
-  children: [
-    AmountRow('Materials', d['subtotalPaise']),
-    if ('${d['discountPaise'] ?? 0}' != '0')
-      AmountRow('Discount', d['discountPaise']),
-    AmountRow('Tax', d['taxPaise']),
-    AmountRow('Delivery', d['deliveryPaise']),
-    const Divider(),
-    AmountRow('Total', d['totalPaise'], total: true),
-  ],
-);
+      children: [
+        AmountRow('Materials', d['subtotalPaise']),
+        if ('${d['discountPaise'] ?? 0}' != '0')
+          AmountRow('Discount', d['discountPaise']),
+        AmountRow('Tax', d['taxPaise']),
+        AmountRow('Delivery', d['deliveryPaise']),
+        const Divider(),
+        AmountRow('Total', d['totalPaise'], total: true),
+      ],
+    );

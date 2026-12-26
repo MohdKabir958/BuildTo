@@ -33,117 +33,109 @@ const _zapTitle = TextStyle(
 /// White compact card (radius 12) used across cart, orders and profile.
 class _ZapCard extends StatelessWidget {
   const _ZapCard({
-    super.key,
     required this.child,
-    this.color = Colors.white,
     this.padding = 14,
-  });
+  }) : color = Colors.white;
   final Widget child;
   final Color color;
   final double padding;
   @override
   Widget build(BuildContext context) => Material(
-    color: color,
-    clipBehavior: Clip.antiAlias,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(12),
-      side: BorderSide(
-        color: color == Colors.white ? _zapBorder : Colors.transparent,
-      ),
-    ),
-    child: Padding(padding: EdgeInsets.all(padding), child: child),
-  );
+        color: color,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(
+            color: color == Colors.white ? _zapBorder : Colors.transparent,
+          ),
+        ),
+        child: Padding(padding: EdgeInsets.all(padding), child: child),
+      );
 }
 
 /// Compact section header with a yellow accent bar.
 class _ZapSection extends StatelessWidget {
-  const _ZapSection(
-    this.title, {
-    super.key,
-    this.action,
-    this.onTap,
-    this.padding = const EdgeInsets.only(top: 20, bottom: 10),
-  });
+  const _ZapSection(this.title)
+      : action = null,
+        onTap = null,
+        padding = const EdgeInsets.only(top: 20, bottom: 10);
   final String title;
   final String? action;
   final VoidCallback? onTap;
   final EdgeInsetsGeometry padding;
   @override
   Widget build(BuildContext context) => Padding(
-    padding: padding,
-    child: Row(
-      children: [
-        Container(
-          width: 4,
-          height: 18,
-          decoration: BoxDecoration(
-            color: _zapYellow,
-            borderRadius: BorderRadius.circular(2),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            title,
-            style: const TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w800,
-              color: ink,
+        padding: padding,
+        child: Row(
+          children: [
+            Container(
+              width: 4,
+              height: 18,
+              decoration: BoxDecoration(
+                color: _zapYellow,
+                borderRadius: BorderRadius.circular(2),
+              ),
             ),
-          ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: ink,
+                ),
+              ),
+            ),
+            if (action != null)
+              TextButton(onPressed: onTap, child: Text(action!)),
+          ],
         ),
-        if (action != null) TextButton(onPressed: onTap, child: Text(action!)),
-      ],
-    ),
-  );
+      );
 }
 
 /// Empty state on a white card with a soft-yellow icon disc.
 class _ZapEmpty extends StatelessWidget {
-  const _ZapEmpty(
-    this.title,
-    this.message, {
-    super.key,
-    this.icon = Icons.inventory_2_outlined,
-    this.action,
-  });
+  const _ZapEmpty(this.title, this.message)
+      : icon = Icons.inventory_2_outlined,
+        action = null;
   final String title, message;
   final IconData icon;
   final Widget? action;
   @override
   Widget build(BuildContext context) => _ZapCard(
-    padding: 20,
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Center(
-          child: CircleAvatar(
-            radius: 30,
-            backgroundColor: _zapYellowSoft,
-            child: Icon(icon, size: 27, color: ink),
-          ),
+        padding: 20,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: CircleAvatar(
+                radius: 30,
+                backgroundColor: _zapYellowSoft,
+                child: Icon(icon, size: 27, color: ink),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+                color: ink,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: muted, fontSize: 13, height: 1.5),
+            ),
+            if (action != null) ...[const SizedBox(height: 16), action!],
+          ],
         ),
-        const SizedBox(height: 14),
-        Text(
-          title,
-          textAlign: TextAlign.center,
-          style: const TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-            color: ink,
-          ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          message,
-          textAlign: TextAlign.center,
-          style: const TextStyle(color: muted, fontSize: 13, height: 1.5),
-        ),
-        if (action != null) ...[const SizedBox(height: 16), action!],
-      ],
-    ),
-  );
+      );
 }
 
 /// Big navy primary CTA (tonal = white outlined secondary), reusing the
@@ -152,7 +144,6 @@ class _ZapActionButton extends StatelessWidget {
   const _ZapActionButton(
     this.text,
     this.action, {
-    super.key,
     this.icon,
     this.tonal = false,
   });
@@ -203,7 +194,7 @@ class _ZapActionButton extends StatelessWidget {
 
 /// Rounded status pill with a status dot.
 class _ZapStatusPill extends StatelessWidget {
-  const _ZapStatusPill(this.status, {super.key});
+  const _ZapStatusPill(this.status);
   final String status;
   Color get tone => ['CANCELLED', 'REJECTED', 'FAILED'].contains(status)
       ? const Color(0xFFAB382C)
@@ -218,78 +209,78 @@ class _ZapStatusPill extends StatelessWidget {
           'PROCESSED',
           'ACCEPTED',
         ].contains(status)
-      ? _zapGreen
-      : const Color(0xFF8A5B14);
+          ? _zapGreen
+          : const Color(0xFF8A5B14);
   @override
   Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-    decoration: BoxDecoration(
-      color: tone == const Color(0xFF8A5B14)
-          ? _zapYellowSoft
-          : tone.withValues(alpha: .1),
-      borderRadius: BorderRadius.circular(999),
-    ),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 6,
-          height: 6,
-          decoration: BoxDecoration(color: tone, shape: BoxShape.circle),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: tone == const Color(0xFF8A5B14)
+              ? _zapYellowSoft
+              : tone.withValues(alpha: .1),
+          borderRadius: BorderRadius.circular(999),
         ),
-        const SizedBox(width: 6),
-        Text(
-          label(status),
-          style: TextStyle(
-            color: tone,
-            fontSize: 11,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-      ],
-    ),
-  );
-}
-
-/// "Price Details" card wrapping the existing totals rows unchanged.
-class _ZapPriceDetails extends StatelessWidget {
-  const _ZapPriceDetails(this.data, {super.key});
-  final Data data;
-  @override
-  Widget build(BuildContext context) => _ZapCard(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              padding: const EdgeInsets.all(7),
-              decoration: BoxDecoration(
-                color: _zapYellowSoft,
-                borderRadius: BorderRadius.circular(9),
-              ),
-              child: const Icon(
-                Icons.receipt_long_outlined,
-                color: ink,
-                size: 18,
-              ),
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(color: tone, shape: BoxShape.circle),
             ),
-            const SizedBox(width: 10),
-            const Text(
-              'Price Details',
+            const SizedBox(width: 6),
+            Text(
+              label(status),
               style: TextStyle(
-                fontSize: 16,
+                color: tone,
+                fontSize: 11,
                 fontWeight: FontWeight.w800,
-                color: ink,
               ),
             ),
           ],
         ),
-        const SizedBox(height: 8),
-        totals(data),
-      ],
-    ),
-  );
+      );
+}
+
+/// "Price Details" card wrapping the existing totals rows unchanged.
+class _ZapPriceDetails extends StatelessWidget {
+  const _ZapPriceDetails(this.data);
+  final Data data;
+  @override
+  Widget build(BuildContext context) => _ZapCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(7),
+                  decoration: BoxDecoration(
+                    color: _zapYellowSoft,
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  child: const Icon(
+                    Icons.receipt_long_outlined,
+                    color: ink,
+                    size: 18,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                const Text(
+                  'Price Details',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: ink,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            totals(data),
+          ],
+        ),
+      );
 }
 
 /// Keep the full server-issued reference available; never substitute an order ID.
@@ -517,8 +508,7 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
         final suppliers = rows(o['suppliers']);
         final payStatus = field(o, 'paymentStatus');
         final orderStatus = field(o, 'status');
-        final canPay =
-            orderStatus == 'PLACED' &&
+        final canPay = orderStatus == 'PLACED' &&
             ['NOT_STARTED', 'NOT_CAPTURED'].contains(payStatus);
         return ColoredBox(
           color: _zapBg,
@@ -549,7 +539,9 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                           child: Text(
                             shortOrderNumber(o),
                             key: const Key('order-display-reference'),
-                            style: Theme.of(context).textTheme.titleMedium
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleMedium
                                 ?.copyWith(fontWeight: FontWeight.w800),
                           ),
                         ),
@@ -995,12 +987,12 @@ class _OrderRecordLinksState extends State<_OrderRecordLinks> {
           ['DELIVERED', 'PARTIALLY_DELIVERED'].contains(supplier['status']),
     );
     Widget link(String title, Widget page, {String? subtitle}) => ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-      title: Text(title),
-      subtitle: subtitle == null ? null : Text(subtitle),
-      trailing: const Icon(Icons.chevron_right),
-      onTap: () => push(context, page),
-    );
+          contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+          title: Text(title),
+          subtitle: subtitle == null ? null : Text(subtitle),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => push(context, page),
+        );
 
     return Column(
       children: [
@@ -1018,8 +1010,7 @@ class _OrderRecordLinksState extends State<_OrderRecordLinks> {
             }
             final records = snapshot.data ?? [null, null, null, null];
             final attempts = records[3];
-            final canCancel =
-                widget.onCancel != null &&
+            final canCancel = widget.onCancel != null &&
                 (pay == 'NOT_STARTED' &&
                         (attempts == null || attempts.isEmpty) ||
                     pay == 'NOT_CAPTURED' &&
@@ -1044,9 +1035,8 @@ class _OrderRecordLinksState extends State<_OrderRecordLinks> {
                   link(
                     'Review payment attempts',
                     PaymentAttemptsPage(widget.orderId),
-                    subtitle: attempts == null
-                        ? 'Could not check records'
-                        : null,
+                    subtitle:
+                        attempts == null ? 'Could not check records' : null,
                   ),
                 if (canCancel)
                   Padding(
@@ -1061,25 +1051,22 @@ class _OrderRecordLinksState extends State<_OrderRecordLinks> {
                   link(
                     'Refund status',
                     RefundsPage(widget.orderId),
-                    subtitle: records[0] == null
-                        ? 'Could not check records'
-                        : null,
+                    subtitle:
+                        records[0] == null ? 'Could not check records' : null,
                   ),
                 if (delivered || records[1]?.isNotEmpty != false)
                   link(
                     'Return requests',
                     ReturnsPage(widget.orderId),
-                    subtitle: records[1] == null
-                        ? 'Could not check records'
-                        : null,
+                    subtitle:
+                        records[1] == null ? 'Could not check records' : null,
                   ),
                 if (records[2]?.isNotEmpty != false)
                   link(
                     'Invoices & credit notes',
                     InvoicesPage(widget.orderId),
-                    subtitle: records[2] == null
-                        ? 'Could not check records'
-                        : null,
+                    subtitle:
+                        records[2] == null ? 'Could not check records' : null,
                   ),
               ],
             );
@@ -1091,15 +1078,15 @@ class _OrderRecordLinksState extends State<_OrderRecordLinks> {
 }
 
 String addressText(Data a) => [
-  'recipientName',
-  'line1',
-  'line2',
-  'locality',
-  'city',
-  'cityName',
-  'stateCode',
-  'postalCode',
-].map((k) => field(a, k)).where((s) => s.isNotEmpty).join(', ');
+      'recipientName',
+      'line1',
+      'line2',
+      'locality',
+      'city',
+      'cityName',
+      'stateCode',
+      'postalCode',
+    ].map((k) => field(a, k)).where((s) => s.isNotEmpty).join(', ');
 Future<bool> confirm(BuildContext c, String title, String text) async =>
     await showDialog<bool>(
       context: c,
@@ -1327,8 +1314,10 @@ class ShipmentsPage extends StatelessWidget {
                       ),
                       Text(switch (object(p['failureReview'])['disposition']) {
                         'REPLACE' => _replacementTrackingMessage(p, list),
-                        'LEAVE_UNDELIVERED' => 'Reviewed: rejected quantities remain undelivered. Contact Support for separate financial review.',
-                        _ => 'Awaiting explicit Support disposition. No refund or replacement has been automatically issued.',
+                        'LEAVE_UNDELIVERED' =>
+                          'Reviewed: rejected quantities remain undelivered. Contact Support for separate financial review.',
+                        _ =>
+                          'Awaiting explicit Support disposition. No refund or replacement has been automatically issued.',
                       }),
                       _ZapActionButton(
                         'Open shipment support case',
@@ -1343,7 +1332,8 @@ class ShipmentsPage extends StatelessWidget {
                     ],
                     if (p['status'] == 'OUT_FOR_DELIVERY') ...[
                       const SizedBox(height: 15),
-                      _ZapActionButton('Get delivery confirmation code', () async {
+                      _ZapActionButton('Get delivery confirmation code',
+                          () async {
                         final path =
                             '/api/v2/orders/$id/shipments/${p['id']}/otp';
                         Data otp;
@@ -1667,10 +1657,10 @@ class _ReturnEditorState extends State<ReturnEditor> {
                     final mime = ext == 'pdf'
                         ? 'application/pdf'
                         : ext == 'png'
-                        ? 'image/png'
-                        : ext == 'jpg' || ext == 'jpeg'
-                        ? 'image/jpeg'
-                        : null;
+                            ? 'image/png'
+                            : ext == 'jpg' || ext == 'jpeg'
+                                ? 'image/jpeg'
+                                : null;
                     if (mime == null) {
                       throw const CustomerProblem('Choose a JPEG, PNG or PDF.');
                     }
@@ -1807,14 +1797,13 @@ class _ReviewPageState extends State<ReviewPage> {
         return delivered;
       },
       builder: (delivered, reload) {
-        final eligible = delivered
-            .where((s) => s['reviewStatus'] == null)
-            .toList();
+        final eligible =
+            delivered.where((s) => s['reviewStatus'] == null).toList();
         String shop(Data supplier) => field(
-          supplier,
-          'supplierName',
-          'Supplier order ${delivered.indexOf(supplier) + 1}',
-        );
+              supplier,
+              'supplierName',
+              'Supplier order ${delivered.indexOf(supplier) + 1}',
+            );
         return ListView(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
           children: [

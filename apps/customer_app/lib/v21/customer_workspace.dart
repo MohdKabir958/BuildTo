@@ -38,59 +38,57 @@ class _ZapCard extends StatelessWidget {
   final double padding;
   @override
   Widget build(BuildContext context) => Material(
-    color: color,
-    clipBehavior: Clip.antiAlias,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(12),
-      side: BorderSide(
-        color: color == Colors.white ? _zapBorder : Colors.transparent,
-      ),
-    ),
-    child: Padding(padding: EdgeInsets.all(padding), child: child),
-  );
+        color: color,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(
+            color: color == Colors.white ? _zapBorder : Colors.transparent,
+          ),
+        ),
+        child: Padding(padding: EdgeInsets.all(padding), child: child),
+      );
 }
 
 /// Compact section header with a yellow accent bar.
 class _ZapSection extends StatelessWidget {
-  const _ZapSection(
-    this.title, {
-    super.key,
-    this.action,
-    this.onTap,
-    this.padding = const EdgeInsets.only(top: 20, bottom: 10),
-  });
+  const _ZapSection(this.title)
+      : action = null,
+        onTap = null,
+        padding = const EdgeInsets.only(top: 20, bottom: 10);
   final String title;
   final String? action;
   final VoidCallback? onTap;
   final EdgeInsetsGeometry padding;
   @override
   Widget build(BuildContext context) => Padding(
-    padding: padding,
-    child: Row(
-      children: [
-        Container(
-          width: 4,
-          height: 18,
-          decoration: BoxDecoration(
-            color: _zapYellow,
-            borderRadius: BorderRadius.circular(2),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            title,
-            style: const TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w800,
-              color: ink,
+        padding: padding,
+        child: Row(
+          children: [
+            Container(
+              width: 4,
+              height: 18,
+              decoration: BoxDecoration(
+                color: _zapYellow,
+                borderRadius: BorderRadius.circular(2),
+              ),
             ),
-          ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: ink,
+                ),
+              ),
+            ),
+            if (action != null)
+              TextButton(onPressed: onTap, child: Text(action!)),
+          ],
         ),
-        if (action != null) TextButton(onPressed: onTap, child: Text(action!)),
-      ],
-    ),
-  );
+      );
 }
 
 /// Empty state on a white card with a soft-yellow icon disc.
@@ -98,7 +96,6 @@ class _ZapEmpty extends StatelessWidget {
   const _ZapEmpty(
     this.title,
     this.message, {
-    super.key,
     this.icon = Icons.inventory_2_outlined,
     this.action,
   });
@@ -107,38 +104,38 @@ class _ZapEmpty extends StatelessWidget {
   final Widget? action;
   @override
   Widget build(BuildContext context) => _ZapCard(
-    padding: 20,
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Center(
-          child: CircleAvatar(
-            radius: 30,
-            backgroundColor: _zapYellowSoft,
-            child: Icon(icon, size: 27, color: ink),
-          ),
+        padding: 20,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: CircleAvatar(
+                radius: 30,
+                backgroundColor: _zapYellowSoft,
+                child: Icon(icon, size: 27, color: ink),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+                color: ink,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: muted, fontSize: 13, height: 1.5),
+            ),
+            if (action != null) ...[const SizedBox(height: 16), action!],
+          ],
         ),
-        const SizedBox(height: 14),
-        Text(
-          title,
-          textAlign: TextAlign.center,
-          style: const TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-            color: ink,
-          ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          message,
-          textAlign: TextAlign.center,
-          style: const TextStyle(color: muted, fontSize: 13, height: 1.5),
-        ),
-        if (action != null) ...[const SizedBox(height: 16), action!],
-      ],
-    ),
-  );
+      );
 }
 
 /// Big navy primary CTA (tonal = white outlined secondary), reusing the
@@ -147,7 +144,6 @@ class _ZapActionButton extends StatelessWidget {
   const _ZapActionButton(
     this.text,
     this.action, {
-    super.key,
     this.icon,
     this.tonal = false,
   });
@@ -198,7 +194,7 @@ class _ZapActionButton extends StatelessWidget {
 
 /// Rounded status pill with a status dot.
 class _ZapStatusPill extends StatelessWidget {
-  const _ZapStatusPill(this.status, {super.key});
+  const _ZapStatusPill(this.status);
   final String status;
   Color get tone => ['CANCELLED', 'REJECTED', 'FAILED'].contains(status)
       ? const Color(0xFFAB382C)
@@ -213,37 +209,37 @@ class _ZapStatusPill extends StatelessWidget {
           'PROCESSED',
           'ACCEPTED',
         ].contains(status)
-      ? _zapGreen
-      : const Color(0xFF8A5B14);
+          ? _zapGreen
+          : const Color(0xFF8A5B14);
   @override
   Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-    decoration: BoxDecoration(
-      color: tone == const Color(0xFF8A5B14)
-          ? _zapYellowSoft
-          : tone.withValues(alpha: .1),
-      borderRadius: BorderRadius.circular(999),
-    ),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 6,
-          height: 6,
-          decoration: BoxDecoration(color: tone, shape: BoxShape.circle),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: tone == const Color(0xFF8A5B14)
+              ? _zapYellowSoft
+              : tone.withValues(alpha: .1),
+          borderRadius: BorderRadius.circular(999),
         ),
-        const SizedBox(width: 6),
-        Text(
-          label(status),
-          style: TextStyle(
-            color: tone,
-            fontSize: 11,
-            fontWeight: FontWeight.w800,
-          ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(color: tone, shape: BoxShape.circle),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              label(status),
+              style: TextStyle(
+                color: tone,
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ],
         ),
-      ],
-    ),
-  );
+      );
 }
 
 class ProfilePage extends StatelessWidget {
@@ -666,13 +662,13 @@ class _AddressEditorState extends State<AddressEditor> {
                         : TextInputAction.next,
                     textCapitalization:
                         const ['phoneE164', 'postalCode'].contains(e.key)
-                        ? TextCapitalization.none
-                        : TextCapitalization.words,
+                            ? TextCapitalization.none
+                            : TextCapitalization.words,
                     keyboardType: e.key == 'postalCode'
                         ? TextInputType.number
                         : e.key == 'phoneE164'
-                        ? TextInputType.phone
-                        : TextInputType.streetAddress,
+                            ? TextInputType.phone
+                            : TextInputType.streetAddress,
                     decoration: InputDecoration(
                       label: e.key == 'line2'
                           ? const Text('Landmark (optional)')
@@ -908,8 +904,8 @@ class _NotificationsPageState extends State<NotificationsPage> {
                                     body: {},
                                   );
                                   setState(
-                                    () => n['readAt'] = DateTime.now()
-                                        .toIso8601String(),
+                                    () => n['readAt'] =
+                                        DateTime.now().toIso8601String(),
                                   );
                                 },
                           tonal: true,
@@ -1193,9 +1189,8 @@ class _ConversationPageState extends State<ConversationPage> {
             ),
           ...[
             ...older.where(
-              (m) =>
-                  !rows(p['messages'])
-                      .any((current) => current['id'] == m['id']),
+              (m) => !rows(p['messages'])
+                  .any((current) => current['id'] == m['id']),
             ),
             ...rows(p['messages']),
           ].map(
@@ -1486,10 +1481,10 @@ class ProjectsPage extends StatelessWidget {
                             !active
                                 ? 'Not available at checkout'
                                 : !available
-                                ? 'Address needs attention'
-                                : !projectActive
-                                ? 'Project not active'
-                                : 'Available at checkout',
+                                    ? 'Address needs attention'
+                                    : !projectActive
+                                        ? 'Project not active'
+                                        : 'Available at checkout',
                             style: const TextStyle(color: muted, fontSize: 12),
                           ),
                         ],
@@ -1542,9 +1537,9 @@ class ProjectsPage extends StatelessWidget {
                       Text(
                         'Every site, organised.',
                         style: Theme.of(c).textTheme.headlineSmall?.copyWith(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w800,
-                        ),
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800,
+                            ),
                       ),
                       const SizedBox(height: 8),
                       const Text(
@@ -1610,7 +1605,9 @@ class ProjectsPage extends StatelessWidget {
                               Expanded(
                                 child: Text(
                                   field(project, 'name'),
-                                  style: Theme.of(c).textTheme.titleMedium
+                                  style: Theme.of(c)
+                                      .textTheme
+                                      .titleMedium
                                       ?.copyWith(fontWeight: FontWeight.w800),
                                 ),
                               ),
@@ -1755,13 +1752,12 @@ class _ProjectEditorState extends State<_ProjectEditor> {
             if (existing != null) ...[
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
-                initialValue:
-                    [
-                      'ACTIVE',
-                      'ON_HOLD',
-                      'COMPLETED',
-                      'ARCHIVED',
-                    ].contains(status)
+                initialValue: [
+                  'ACTIVE',
+                  'ON_HOLD',
+                  'COMPLETED',
+                  'ARCHIVED',
+                ].contains(status)
                     ? status
                     : null,
                 decoration: const InputDecoration(labelText: 'Project status'),
@@ -1846,21 +1842,18 @@ class _NewSitePageState extends State<NewSitePage> {
     final s = CustomerScope.of(c);
     final epoch = _epoch ??= s.epoch;
     final api = s.api;
-    final projects = widget.projects
-        .where((p) => p['status'] == 'ACTIVE')
-        .toList();
+    final projects =
+        widget.projects.where((p) => p['status'] == 'ACTIVE').toList();
     return RemotePage<List<Data>>(
       title: widget.site == null
           ? 'New construction site'
           : 'Edit construction site',
       load: api.addresses,
       builder: (list, reload) {
-        final selectedAddress = list.any((a) => a['id'] == address)
-            ? address
-            : null;
-        final selectedProject = projects.any((p) => p['id'] == project)
-            ? project
-            : null;
+        final selectedAddress =
+            list.any((a) => a['id'] == address) ? address : null;
+        final selectedProject =
+            projects.any((p) => p['id'] == project) ? project : null;
         final unavailableProject = project != null && selectedProject == null;
         return ListView(
           padding: const EdgeInsets.all(20),

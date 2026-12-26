@@ -25,7 +25,6 @@ const _zapTitle = TextStyle(
 /// White compact card (radius 12) used across cart, orders and profile.
 class _ZapCard extends StatelessWidget {
   const _ZapCard({
-    super.key,
     required this.child,
     this.color = Colors.white,
     this.padding = 14,
@@ -35,59 +34,57 @@ class _ZapCard extends StatelessWidget {
   final double padding;
   @override
   Widget build(BuildContext context) => Material(
-    color: color,
-    clipBehavior: Clip.antiAlias,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(12),
-      side: BorderSide(
-        color: color == Colors.white ? _zapBorder : Colors.transparent,
-      ),
-    ),
-    child: Padding(padding: EdgeInsets.all(padding), child: child),
-  );
+        color: color,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(
+            color: color == Colors.white ? _zapBorder : Colors.transparent,
+          ),
+        ),
+        child: Padding(padding: EdgeInsets.all(padding), child: child),
+      );
 }
 
 /// Compact section header with a yellow accent bar.
 class _ZapSection extends StatelessWidget {
-  const _ZapSection(
-    this.title, {
-    super.key,
-    this.action,
-    this.onTap,
-    this.padding = const EdgeInsets.only(top: 20, bottom: 10),
-  });
+  const _ZapSection(this.title)
+      : action = null,
+        onTap = null,
+        padding = const EdgeInsets.only(top: 20, bottom: 10);
   final String title;
   final String? action;
   final VoidCallback? onTap;
   final EdgeInsetsGeometry padding;
   @override
   Widget build(BuildContext context) => Padding(
-    padding: padding,
-    child: Row(
-      children: [
-        Container(
-          width: 4,
-          height: 18,
-          decoration: BoxDecoration(
-            color: _zapYellow,
-            borderRadius: BorderRadius.circular(2),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            title,
-            style: const TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w800,
-              color: ink,
+        padding: padding,
+        child: Row(
+          children: [
+            Container(
+              width: 4,
+              height: 18,
+              decoration: BoxDecoration(
+                color: _zapYellow,
+                borderRadius: BorderRadius.circular(2),
+              ),
             ),
-          ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: ink,
+                ),
+              ),
+            ),
+            if (action != null)
+              TextButton(onPressed: onTap, child: Text(action!)),
+          ],
         ),
-        if (action != null) TextButton(onPressed: onTap, child: Text(action!)),
-      ],
-    ),
-  );
+      );
 }
 
 /// Empty state on a white card with a soft-yellow icon disc.
@@ -95,7 +92,6 @@ class _ZapEmpty extends StatelessWidget {
   const _ZapEmpty(
     this.title,
     this.message, {
-    super.key,
     this.icon = Icons.inventory_2_outlined,
     this.action,
   });
@@ -104,38 +100,38 @@ class _ZapEmpty extends StatelessWidget {
   final Widget? action;
   @override
   Widget build(BuildContext context) => _ZapCard(
-    padding: 20,
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Center(
-          child: CircleAvatar(
-            radius: 30,
-            backgroundColor: _zapYellowSoft,
-            child: Icon(icon, size: 27, color: ink),
-          ),
+        padding: 20,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: CircleAvatar(
+                radius: 30,
+                backgroundColor: _zapYellowSoft,
+                child: Icon(icon, size: 27, color: ink),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+                color: ink,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: muted, fontSize: 13, height: 1.5),
+            ),
+            if (action != null) ...[const SizedBox(height: 16), action!],
+          ],
         ),
-        const SizedBox(height: 14),
-        Text(
-          title,
-          textAlign: TextAlign.center,
-          style: const TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-            color: ink,
-          ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          message,
-          textAlign: TextAlign.center,
-          style: const TextStyle(color: muted, fontSize: 13, height: 1.5),
-        ),
-        if (action != null) ...[const SizedBox(height: 16), action!],
-      ],
-    ),
-  );
+      );
 }
 
 /// Big navy primary CTA (tonal = white outlined secondary), reusing the
@@ -144,7 +140,6 @@ class _ZapActionButton extends StatelessWidget {
   const _ZapActionButton(
     this.text,
     this.action, {
-    super.key,
     this.icon,
     this.tonal = false,
   });
@@ -195,43 +190,43 @@ class _ZapActionButton extends StatelessWidget {
 
 /// "Price Details" card wrapping the existing totals rows unchanged.
 class _ZapPriceDetails extends StatelessWidget {
-  const _ZapPriceDetails(this.data, {super.key});
+  const _ZapPriceDetails(this.data);
   final Data data;
   @override
   Widget build(BuildContext context) => _ZapCard(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              padding: const EdgeInsets.all(7),
-              decoration: BoxDecoration(
-                color: _zapYellowSoft,
-                borderRadius: BorderRadius.circular(9),
-              ),
-              child: const Icon(
-                Icons.receipt_long_outlined,
-                color: ink,
-                size: 18,
-              ),
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(7),
+                  decoration: BoxDecoration(
+                    color: _zapYellowSoft,
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  child: const Icon(
+                    Icons.receipt_long_outlined,
+                    color: ink,
+                    size: 18,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                const Text(
+                  'Price Details',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: ink,
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(width: 10),
-            const Text(
-              'Price Details',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w800,
-                color: ink,
-              ),
-            ),
+            const SizedBox(height: 8),
+            totals(data),
           ],
         ),
-        const SizedBox(height: 8),
-        totals(data),
-      ],
-    ),
-  );
+      );
 }
 
 class CartPage extends StatelessWidget {
@@ -356,8 +351,7 @@ class _CartContentsState extends State<_CartContents> {
       BigInt.zero,
       (sum, item) => sum + estimatedLinePaise(item),
     );
-    final canCheckout =
-        pending == null &&
+    final canCheckout = pending == null &&
         session.pendingCheckout == null &&
         items.every((item) => item['available'] == true);
     return Column(
@@ -487,8 +481,7 @@ class _CartContentsState extends State<_CartContents> {
                         borderRadius: BorderRadius.circular(12),
                       ),
                     ),
-                    onPressed:
-                        widget.onBrowse ??
+                    onPressed: widget.onBrowse ??
                         () => Navigator.of(context).maybePop(),
                     child: const Text('Browse materials'),
                   ),
@@ -642,8 +635,8 @@ class _CartItem extends StatelessWidget {
     }
 
     final less = next(-1), more = next(1);
-    final uri = CustomerScope.of(context).api
-        .imageUri(item['imageUrl']?.toString());
+    final uri =
+        CustomerScope.of(context).api.imageUri(item['imageUrl']?.toString());
     const fallback = Icon(Icons.inventory_2_outlined, color: ink);
     // Dark-green quantity stepper pill: - qty + (same callbacks as before).
     final stepper = Container(
@@ -1013,11 +1006,12 @@ class _CheckoutPageState extends State<CheckoutPage> {
       );
 
   bool get deliveryRestartRequired => rows(quote?['deliveryConfirmations']).any(
-    (c) =>
-        c['revokedAt'] != null ||
-        (DateTime.tryParse(field(c, 'deliveryFrom'))?.isAfter(DateTime.now()) ==
-            false),
-  );
+        (c) =>
+            c['revokedAt'] != null ||
+            (DateTime.tryParse(field(c, 'deliveryFrom'))
+                    ?.isAfter(DateTime.now()) ==
+                false),
+      );
 
   void invalidateQuote() {
     quote = null;
@@ -1145,10 +1139,10 @@ class _CheckoutPageState extends State<CheckoutPage> {
                         onPressed: placing
                             ? null
                             : () => setState(() {
-                                siteId = null;
-                                siteName = null;
-                                invalidateQuote();
-                              }),
+                                  siteId = null;
+                                  siteName = null;
+                                  invalidateQuote();
+                                }),
                         child: const Text('Remove site link'),
                       ),
                     ],
@@ -1229,9 +1223,8 @@ class _CheckoutPageState extends State<CheckoutPage> {
                     }
                     setState(() {
                       siteId = selected['id']?.toString();
-                      siteName = siteId == null
-                          ? null
-                          : field(selected, 'name');
+                      siteName =
+                          siteId == null ? null : field(selected, 'name');
                       invalidateQuote();
                     });
                   }
@@ -1259,10 +1252,10 @@ class _CheckoutPageState extends State<CheckoutPage> {
                       onChanged: placing
                           ? null
                           : (value) => setState(() {
-                              applyDeals = value;
-                              if (value) promo.clear();
-                              invalidateQuote();
-                            }),
+                                applyDeals = value;
+                                if (value) promo.clear();
+                                invalidateQuote();
+                              }),
                     ),
                   ),
               ],
@@ -1299,8 +1292,8 @@ class _CheckoutPageState extends State<CheckoutPage> {
                                   : promo.text.trim(),
                               dailyDealIds: applyDeals
                                   ? eligibleDeals
-                                        .map((d) => field(d, 'dailyDealId'))
-                                        .toList()
+                                      .map((d) => field(d, 'dailyDealId'))
+                                      .toList()
                                   : const [],
                             );
                           } on CustomerProblem catch (problem) {
@@ -1423,9 +1416,8 @@ class _CheckoutPageState extends State<CheckoutPage> {
                               (c) => c['supplierId'] == supplier['supplierId'],
                             )
                             .toList();
-                        final confirmation = matches.length == 1
-                            ? matches.single
-                            : null;
+                        final confirmation =
+                            matches.length == 1 ? matches.single : null;
                         final materials =
                             rows(object(quote!['breakdown'])['items'])
                                 .where(
@@ -1450,20 +1442,20 @@ class _CheckoutPageState extends State<CheckoutPage> {
                               if (confirmation == null)
                                 Text(
                                   rows(quote!['deliveryConfirmations']).any(
-                                        (c) =>
-                                            c['supplierId'] ==
-                                                supplier['supplierId'] &&
-                                            c['revokedAt'] != null,
-                                      )
+                                    (c) =>
+                                        c['supplierId'] ==
+                                            supplier['supplierId'] &&
+                                        c['revokedAt'] != null,
+                                  )
                                       ? 'Delivery window withdrawn by supplier'
                                       : rows(quote!['deliveryConfirmations'])
-                                            .any(
-                                              (c) =>
-                                                  c['supplierId'] ==
-                                                  supplier['supplierId'],
-                                            )
-                                      ? 'Delivery window no longer valid'
-                                      : 'Waiting for supplier confirmation',
+                                              .any(
+                                          (c) =>
+                                              c['supplierId'] ==
+                                              supplier['supplierId'],
+                                        )
+                                          ? 'Delivery window no longer valid'
+                                          : 'Waiting for supplier confirmation',
                                 )
                               else
                                 Text(
@@ -1525,7 +1517,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
                       value: deliveryAccepted && deliveryReady,
                       onChanged: deliveryReady && !placing
                           ? (value) =>
-                                setState(() => deliveryAccepted = value == true)
+                              setState(() => deliveryAccepted = value == true)
                           : null,
                     ),
                   ),
@@ -1567,8 +1559,8 @@ class _CheckoutPageState extends State<CheckoutPage> {
                           }
                           final ids = requiresDelivery
                               ? currentConfirmations
-                                    .map((c) => field(c, 'id'))
-                                    .toList()
+                                  .map((c) => field(c, 'id'))
+                                  .toList()
                               : <String>[];
                           if (requiresDelivery &&
                               (!deliveryReady || !deliveryAccepted)) {
