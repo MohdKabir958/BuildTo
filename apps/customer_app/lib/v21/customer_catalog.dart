@@ -849,7 +849,7 @@ class _CategoryModeSelector extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 12),
               child: AnimatedDefaultTextStyle(
                 duration: duration,
-                style: TextStyle(
+                style: const TextStyle(
                   color: ink,
                   fontSize: 13,
                   fontWeight: FontWeight.w600,

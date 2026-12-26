@@ -361,7 +361,7 @@ class _CartContentsState extends State<_CartContents> {
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
             physics: const AlwaysScrollableScrollPhysics(),
             children: [
-              if (widget.embedded) Text('Your cart', style: _zapTitle),
+              if (widget.embedded) const Text('Your cart', style: _zapTitle),
               if (items.isNotEmpty) ...[
                 Text(
                   '${items.length} ${items.length == 1 ? 'item' : 'items'} · '
@@ -1047,7 +1047,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
           children: [
-            Text('Review your order', style: _zapTitle),
+            const Text('Review your order', style: _zapTitle),
             const SizedBox(height: 10),
             const Text(
               'Confirm your delivery site and review your order.',

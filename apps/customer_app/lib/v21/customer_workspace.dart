@@ -984,7 +984,7 @@ class SupportPage extends StatelessWidget {
           builder: (list, reload) => ListView(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
             children: [
-              Text('Let’s sort it out.', style: _zapTitle),
+              const Text('Let’s sort it out.', style: _zapTitle),
               const SizedBox(height: 12),
               const Text(
                 'Send a message to our support team and keep every update together.',
