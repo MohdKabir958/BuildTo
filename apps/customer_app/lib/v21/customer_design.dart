@@ -30,7 +30,7 @@ ThemeData customerTheme() {
     onSurface: ink,
     surfaceContainerLowest: Colors.white,
     surfaceContainerLow: zapSurface,
-    surfaceContainer: Color(0xFFFFE14D),
+    surfaceContainer: const Color(0xFFFFE14D),
     outline: line,
     outlineVariant: line,
   );
