@@ -13,11 +13,11 @@ export 'customer_rfq.dart';
 // Presentation only: existing state, callbacks and navigation are reused
 // unchanged. Local colour literals are used on purpose so these screens do
 // not depend on design constants that are being updated separately.
-const _zapYellow = Color(0xFFFFCC00);
-const _zapYellowSoft = Color(0xFFFFF3C4);
-const _zapBg = Color(0xFFFFCC00);
-const _zapGreen = Color(0xFF0B4F3A);
-const _zapBorder = Color(0xFFF0DFAC);
+const _zapYellow = Color(0xFFFF7A00);
+const _zapYellowSoft = Color(0xFFFFF1E3);
+const _zapBg = Color(0xFFFF7A00);
+const _zapGreen = Color(0xFF072B65);
+const _zapBorder = Color(0xFFFFD9B8);
 const _zapTitle = TextStyle(
   fontSize: 23,
   fontWeight: FontWeight.w800,
@@ -210,12 +210,12 @@ class _ZapStatusPill extends StatelessWidget {
           'ACCEPTED',
         ].contains(status)
           ? _zapGreen
-          : const Color(0xFF8A5B14);
+          : const Color(0xFFB45309);
   @override
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
         decoration: BoxDecoration(
-          color: tone == const Color(0xFF8A5B14)
+          color: tone == const Color(0xFFB45309)
               ? _zapYellowSoft
               : tone.withValues(alpha: .1),
           borderRadius: BorderRadius.circular(999),

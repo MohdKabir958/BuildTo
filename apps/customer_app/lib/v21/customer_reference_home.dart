@@ -19,9 +19,9 @@ abstract final class SplyzoReferenceColors {
   static const border = Color(0xFFD7E2F4);
   static const secondary = Color(0xFF455472);
   // Quick-commerce accents (literals; mirror customer_design constants).
-  static const zapYellow = Color(0xFFFFCC00);
-  static const zapYellowSoft = Color(0xFFFFF3C4);
-  static const stepperGreen = Color(0xFF0B4F3A);
+  static const zapYellow = Color(0xFFFF7A00);
+  static const zapYellowSoft = Color(0xFFFFF1E3);
+  static const stepperGreen = Color(0xFF072B65);
 }
 
 class SplyzoReferenceLogo extends StatelessWidget {
@@ -120,7 +120,7 @@ class SplyzoReferenceBanner extends StatelessWidget {
                   child: Container(
                     width: 5,
                     decoration: const BoxDecoration(
-                      color: Color(0xFFFFAD00),
+                      color: Color(0xFFFF7A00),
                       borderRadius: BorderRadius.all(Radius.circular(14)),
                     ),
                     transform: Matrix4.skewX(-.24),
@@ -144,7 +144,7 @@ class SplyzoReferenceBanner extends StatelessWidget {
                                   TextSpan(text: 'India’s Trusted\n'),
                                   TextSpan(
                                     text: 'Building Materials\n',
-                                    style: TextStyle(color: Color(0xFFFFB01A)),
+                                    style: TextStyle(color: Color(0xFFFF7A00)),
                                   ),
                                   TextSpan(text: 'Marketplace'),
                                 ]
@@ -152,7 +152,7 @@ class SplyzoReferenceBanner extends StatelessWidget {
                                   TextSpan(text: 'Building Materials\nFrom '),
                                   TextSpan(
                                     text: 'Trusted Suppliers',
-                                    style: TextStyle(color: Color(0xFFFFAD13)),
+                                    style: TextStyle(color: Color(0xFFFF7A00)),
                                   ),
                                 ],
                         ),
@@ -175,7 +175,7 @@ class SplyzoReferenceBanner extends StatelessWidget {
                             Icon(
                               Icons.verified_user_outlined,
                               size: compact ? 12 : 15,
-                              color: const Color(0xFFFFB01A),
+                              color: const Color(0xFFFF7A00),
                             ),
                             const SizedBox(width: 3),
                             Text(
@@ -190,7 +190,7 @@ class SplyzoReferenceBanner extends StatelessWidget {
                             Icon(
                               Icons.local_shipping_outlined,
                               size: compact ? 14 : 17,
-                              color: const Color(0xFFFFB01A),
+                              color: const Color(0xFFFF7A00),
                             ),
                             const SizedBox(width: 3),
                             Text(
@@ -375,12 +375,12 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 680),
         child: ColoredBox(
-          color: SplyzoReferenceColors.zapYellow,
+          color: const Color(0xFFF6F8FC),
           child: Column(
             children: [
               Container(
                 decoration: const BoxDecoration(
-                  color: SplyzoReferenceColors.navy,
+                  color: const Color(0xFFF6F8FC),
                   borderRadius: BorderRadius.zero,
                 ),
                 child: Column(
@@ -430,14 +430,14 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                                         style: const TextStyle(
                                           fontSize: 12,
                                           fontWeight: FontWeight.w700,
-                                          color: Colors.white,
+                                          color: SplyzoReferenceColors.navy,
                                         ),
                                       ),
                                     ),
                                     const Icon(
                                         Icons.keyboard_arrow_down_rounded,
                                         size: 18,
-                                        color: Colors.white),
+                                        color: SplyzoReferenceColors.navy),
                                   ],
                                 ),
                               ),
@@ -449,14 +449,14 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                           onPressed: () =>
                               push(context, const NotificationsPage()),
                           icon: const Icon(Icons.notifications_none_rounded,
-                              color: Colors.white, size: 26),
+                              color: SplyzoReferenceColors.navy, size: 26),
                         );
                         final cart = IconButton(
                           key: const Key('reference-cart'),
                           tooltip: 'View cart',
                           onPressed: () => push(context, const CartPage()),
                           icon: const Icon(Icons.shopping_cart_outlined,
-                              color: Colors.white, size: 25),
+                              color: SplyzoReferenceColors.navy, size: 25),
                         );
                         return Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -565,8 +565,8 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                           ),
                           const SizedBox(height: 8),
                           _SectionTitle(
-                            title: 'Shop by Category',
-                            action: 'View All',
+                            title: 'Popular Categories',
+                            action: 'See All',
                             onTap: () => push(
                               context,
                               Scaffold(
@@ -706,10 +706,10 @@ class _SectionTitle extends StatelessWidget {
         child: Row(
           children: [
             Container(
-              width: 5,
-              height: 23,
+              width: 3,
+              height: 18,
               decoration: BoxDecoration(
-                color: SplyzoReferenceColors.navy,
+                color: SplyzoReferenceColors.orange,
                 borderRadius: BorderRadius.circular(2),
               ),
             ),

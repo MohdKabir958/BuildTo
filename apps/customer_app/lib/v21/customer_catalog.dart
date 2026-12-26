@@ -10,10 +10,10 @@ import 'customer_sourcing.dart';
 
 // Quick-commerce accents. Literals mirror customer_design.dart constants
 // (zapYellow / zapYellowSoft / stepperGreen) so this file stays independent.
-const _zapYellow = Color(0xFFFFCC00);
-const _zapYellowSoft = Color(0xFFFFF3C4);
-const _zapTint = Color(0xFFFFCC00);
-const _stepperGreen = Color(0xFF0B4F3A);
+const _zapYellow = Color(0xFFFF7A00);
+const _zapYellowSoft = Color(0xFFFFF1E3);
+const _zapTint = Color(0xFFFF7A00);
+const _stepperGreen = Color(0xFF072B65);
 
 /// Yellow Add button styling for existing [ActionButton]s (same callbacks).
 Widget _zapAddButton(BuildContext context, Widget child) => Theme(

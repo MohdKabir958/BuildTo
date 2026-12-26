@@ -7,15 +7,15 @@ import 'customer_reference_auth.dart';
 /// Splyzo quick-commerce palette: navy headers and primary actions,
 /// bright yellow accents and warm surface tints, dark green steppers.
 const ink = Color(0xFF071B4C),
-    accent = Color(0xFFFFCC00),
+    accent = Color(0xFFFF7A00),
     paper = Colors.white,
     muted = Color(0xFF5A6472),
-    line = Color(0xFFE9E2D0),
+    line = Color(0xFFE3EAF3),
     green = Color(0xFF079D62),
-    zapYellow = Color(0xFFFFCC00),
-    zapYellowSoft = Color(0xFFFFF3C4),
-    zapSurface = Color(0xFFFFCC00),
-    stepperGreen = Color(0xFF0B4F3A),
+    zapYellow = Color(0xFFFF7A00),
+    zapYellowSoft = Color(0xFFFFF1E3),
+    zapSurface = Color(0xFFF6F8FC),
+    stepperGreen = Color(0xFF072B65),
     headerNavy = ink;
 ThemeData customerTheme() {
   final scheme = ColorScheme.fromSeed(
@@ -30,7 +30,7 @@ ThemeData customerTheme() {
     onSurface: ink,
     surfaceContainerLowest: Colors.white,
     surfaceContainerLow: zapSurface,
-    surfaceContainer: const Color(0xFFFFE14D),
+    surfaceContainer: const Color(0xFFFFF1E3),
     outline: line,
     outlineVariant: line,
   );
@@ -77,19 +77,19 @@ ThemeData customerTheme() {
       bodySmall: TextStyle(fontSize: 12, height: 1.5, color: muted),
     ),
     appBarTheme: const AppBarTheme(
-      backgroundColor: headerNavy,
-      foregroundColor: Colors.white,
+      backgroundColor: zapSurface,
+      foregroundColor: ink,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       scrolledUnderElevation: 0,
       centerTitle: false,
-      iconTheme: IconThemeData(color: Colors.white),
-      actionsIconTheme: IconThemeData(color: Colors.white),
+      iconTheme: IconThemeData(color: ink),
+      actionsIconTheme: IconThemeData(color: ink),
       titleTextStyle: TextStyle(
         fontFamily: 'packages/kraveo_ui/Jakarta',
         fontSize: 18,
         fontWeight: FontWeight.w800,
-        color: Colors.white,
+        color: ink,
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(
@@ -110,12 +110,12 @@ ThemeData customerTheme() {
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: ink, width: 1.6),
+        borderSide: const BorderSide(color: accent, width: 1.6),
       ),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        backgroundColor: ink,
+        backgroundColor: accent,
         foregroundColor: Colors.white,
         disabledBackgroundColor: line,
         disabledForegroundColor: muted,
@@ -131,7 +131,7 @@ ThemeData customerTheme() {
     ),
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
-        backgroundColor: ink,
+        backgroundColor: accent,
         foregroundColor: Colors.white,
         elevation: 0,
         minimumSize: const Size(48, 50),
@@ -183,7 +183,7 @@ ThemeData customerTheme() {
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: Colors.white,
       surfaceTintColor: Colors.transparent,
-      indicatorColor: zapYellow,
+      indicatorColor: zapYellowSoft,
       height: 56,
       labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
       iconTheme: WidgetStateProperty.resolveWith(
@@ -203,9 +203,9 @@ ThemeData customerTheme() {
       ),
     ),
     chipTheme: ChipThemeData(
-      selectedColor: zapYellow,
+      selectedColor: ink,
       backgroundColor: Colors.white,
-      checkmarkColor: ink,
+      checkmarkColor: Colors.white,
       side: const BorderSide(color: line),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
@@ -591,7 +591,7 @@ class StatusPill extends StatelessWidget {
           'ACCEPTED',
         ].contains(status)
           ? green
-          : const Color(0xFF8A5B14);
+          : const Color(0xFFB45309);
   @override
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),

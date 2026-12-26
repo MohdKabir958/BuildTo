@@ -53,7 +53,7 @@ void main() {
       'assets/images/splyzo_appbar_logo.webp',
     );
     expect(find.text('Nearby Suppliers'), findsOneWidget);
-    expect(find.text('Shop by Category'), findsOneWidget);
+    expect(find.text('Popular Categories'), findsOneWidget);
     final categoryTile = find.byKey(Key('reference-category-${id(3)}'));
     expect(categoryTile, findsOneWidget);
     expect(
