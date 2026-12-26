@@ -380,7 +380,7 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
             children: [
               Container(
                 decoration: const BoxDecoration(
-                  color: const Color(0xFFF6F8FC),
+                  color: Color(0xFFF6F8FC),
                   borderRadius: BorderRadius.zero,
                 ),
                 child: Column(
