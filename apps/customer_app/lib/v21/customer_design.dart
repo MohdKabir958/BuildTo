@@ -4,40 +4,57 @@ import 'customer_api.dart';
 import 'customer_session.dart';
 import 'customer_reference_auth.dart';
 
+/// Splyzo quick-commerce palette: navy headers and primary actions,
+/// bright yellow accents and warm surface tints, dark green steppers.
 const ink = Color(0xFF071B4C),
-    accent = Color(0xFFFF7000),
+    accent = Color(0xFFFF7A00),
     paper = Colors.white,
-    muted = Color(0xFF455472),
-    line = Color(0xFFD7E2F4),
-    green = Color(0xFF079D62);
+    muted = Color(0xFF5A6472),
+    line = Color(0xFFE3EAF3),
+    green = Color(0xFF079D62),
+    zapYellow = Color(0xFFFF7A00),
+    zapYellowSoft = Color(0xFFFFF1E3),
+    zapSurface = Color(0xFFF6F8FC),
+    stepperGreen = Color(0xFF072B65),
+    headerNavy = ink;
 ThemeData customerTheme() {
   final scheme = ColorScheme.fromSeed(
-    seedColor: ink,
+    seedColor: zapYellow,
     primary: ink,
-    secondary: accent,
+    onPrimary: Colors.white,
+    secondary: zapYellow,
+    onSecondary: ink,
+    tertiary: stepperGreen,
+    onTertiary: Colors.white,
     surface: Colors.white,
+    onSurface: ink,
+    surfaceContainerLowest: Colors.white,
+    surfaceContainerLow: zapSurface,
+    surfaceContainer: const Color(0xFFFFF1E3),
+    outline: line,
+    outlineVariant: line,
   );
   return ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
-    scaffoldBackgroundColor: paper,
+    scaffoldBackgroundColor: zapSurface,
     fontFamily: 'packages/kraveo_ui/Jakarta',
     textTheme: const TextTheme(
       headlineLarge: TextStyle(
         fontFamily: 'packages/kraveo_ui/Bricolage',
-        fontSize: 34,
-        fontWeight: FontWeight.w700,
+        fontSize: 30,
+        fontWeight: FontWeight.w800,
         height: 1.13,
         color: ink,
       ),
       headlineSmall: TextStyle(
         fontFamily: 'packages/kraveo_ui/Bricolage',
-        fontSize: 25,
-        fontWeight: FontWeight.w700,
+        fontSize: 22,
+        fontWeight: FontWeight.w800,
         color: ink,
       ),
       titleLarge: TextStyle(
-        fontSize: 20,
+        fontSize: 18,
         fontWeight: FontWeight.w700,
         color: ink,
       ),
@@ -46,36 +63,82 @@ ThemeData customerTheme() {
         fontWeight: FontWeight.w700,
         color: ink,
       ),
-      bodyMedium: TextStyle(fontSize: 14, height: 1.5, color: ink),
+      bodyMedium: TextStyle(fontSize: 14, height: 1.45, color: ink),
+      titleSmall: TextStyle(
+        fontSize: 13,
+        fontWeight: FontWeight.w700,
+        color: ink,
+      ),
+      labelLarge: TextStyle(
+        fontSize: 14,
+        fontWeight: FontWeight.w700,
+        color: ink,
+      ),
       bodySmall: TextStyle(fontSize: 12, height: 1.5, color: muted),
     ),
     appBarTheme: const AppBarTheme(
-      backgroundColor: paper,
+      backgroundColor: zapSurface,
       foregroundColor: ink,
       surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      scrolledUnderElevation: 0,
       centerTitle: false,
+      iconTheme: IconThemeData(color: ink),
+      actionsIconTheme: IconThemeData(color: ink),
+      titleTextStyle: TextStyle(
+        fontFamily: 'packages/kraveo_ui/Jakarta',
+        fontSize: 18,
+        fontWeight: FontWeight.w800,
+        color: ink,
+      ),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: const Color(0xFFECF3FD),
-      contentPadding: const EdgeInsets.all(17),
+      fillColor: Colors.white,
+      hintStyle: const TextStyle(color: muted, fontSize: 14),
+      labelStyle: const TextStyle(color: muted),
+      prefixIconColor: muted,
+      suffixIconColor: muted,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(12),
         borderSide: const BorderSide(color: line),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(12),
         borderSide: const BorderSide(color: line),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: accent, width: 1.6),
       ),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         backgroundColor: accent,
         foregroundColor: Colors.white,
-        minimumSize: const Size(48, 52),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+        disabledBackgroundColor: line,
+        disabledForegroundColor: muted,
+        minimumSize: const Size(48, 50),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         textStyle: const TextStyle(
-          fontWeight: FontWeight.w700,
+          fontWeight: FontWeight.w800,
+          fontSize: 14,
+          fontFamily: 'packages/kraveo_ui/Jakarta',
+        ),
+      ),
+    ),
+    elevatedButtonTheme: ElevatedButtonThemeData(
+      style: ElevatedButton.styleFrom(
+        backgroundColor: accent,
+        foregroundColor: Colors.white,
+        elevation: 0,
+        minimumSize: const Size(48, 50),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        textStyle: const TextStyle(
+          fontWeight: FontWeight.w800,
           fontSize: 14,
           fontFamily: 'packages/kraveo_ui/Jakarta',
         ),
@@ -83,28 +146,110 @@ ThemeData customerTheme() {
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
+        backgroundColor: Colors.white,
+        foregroundColor: ink,
         minimumSize: const Size(48, 48),
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
         side: const BorderSide(color: line),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        textStyle: const TextStyle(
+          fontWeight: FontWeight.w700,
+          fontSize: 14,
+          fontFamily: 'packages/kraveo_ui/Jakarta',
+        ),
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        foregroundColor: stepperGreen,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        textStyle: const TextStyle(
+          fontWeight: FontWeight.w800,
+          fontSize: 13,
+          fontFamily: 'packages/kraveo_ui/Jakarta',
+        ),
+      ),
+    ),
+    cardTheme: CardThemeData(
+      color: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: line),
       ),
     ),
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: Colors.white,
-      indicatorColor: accent.withValues(alpha: .13),
-      labelTextStyle: WidgetStateProperty.all(
-        const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+      surfaceTintColor: Colors.transparent,
+      indicatorColor: zapYellowSoft,
+      height: 56,
+      labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+      iconTheme: WidgetStateProperty.resolveWith(
+        (states) => IconThemeData(
+          color: states.contains(WidgetState.selected) ? ink : muted,
+          size: 24,
+        ),
+      ),
+      labelTextStyle: WidgetStateProperty.resolveWith(
+        (states) => TextStyle(
+          fontSize: 11,
+          fontWeight: states.contains(WidgetState.selected)
+              ? FontWeight.w800
+              : FontWeight.w500,
+          color: states.contains(WidgetState.selected) ? ink : muted,
+        ),
       ),
     ),
     chipTheme: ChipThemeData(
-      selectedColor: accent.withValues(alpha: .13),
+      selectedColor: ink,
       backgroundColor: Colors.white,
+      checkmarkColor: Colors.white,
       side: const BorderSide(color: line),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
       labelStyle: const TextStyle(
         fontFamily: 'packages/kraveo_ui/Jakarta',
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
+        color: ink,
+      ),
+      secondaryLabelStyle: const TextStyle(
+        fontFamily: 'packages/kraveo_ui/Jakarta',
+        fontSize: 13,
+        fontWeight: FontWeight.w800,
         color: ink,
       ),
     ),
+    tabBarTheme: const TabBarThemeData(
+      labelColor: ink,
+      unselectedLabelColor: muted,
+      indicatorColor: zapYellow,
+      indicatorSize: TabBarIndicatorSize.label,
+      dividerColor: line,
+      labelStyle: TextStyle(
+        fontFamily: 'packages/kraveo_ui/Jakarta',
+        fontWeight: FontWeight.w800,
+        fontSize: 13,
+      ),
+      unselectedLabelStyle: TextStyle(
+        fontFamily: 'packages/kraveo_ui/Jakarta',
+        fontWeight: FontWeight.w600,
+        fontSize: 13,
+      ),
+    ),
+    progressIndicatorTheme: const ProgressIndicatorThemeData(
+      color: ink,
+      linearTrackColor: zapYellowSoft,
+    ),
+    snackBarTheme: SnackBarThemeData(
+      backgroundColor: ink,
+      contentTextStyle: const TextStyle(color: Colors.white, fontSize: 14),
+      behavior: SnackBarBehavior.floating,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+    ),
+    dividerTheme: const DividerThemeData(color: line, thickness: 1, space: 1),
     dividerColor: line,
   );
 }
@@ -123,7 +268,13 @@ void push(BuildContext c, Widget page) =>
     Navigator.of(c).push(MaterialPageRoute(builder: (_) => page));
 void notice(BuildContext c, String message) =>
     ScaffoldMessenger.of(c).showSnackBar(
-      SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+      SnackBar(
+        content: Text(message),
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: ink,
+        margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
     );
 
 class ActionButton extends StatefulWidget {
@@ -151,15 +302,23 @@ class _ActionButtonState extends State<ActionButton> {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (busy)
-          const SizedBox(
+          SizedBox(
             width: 18,
             height: 18,
-            child: CircularProgressIndicator(strokeWidth: 2),
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              color: widget.tonal ? ink : Colors.white,
+            ),
           )
         else if (widget.icon != null)
           Icon(widget.icon, size: 18),
         if (busy || widget.icon != null) const SizedBox(width: 10),
-        Flexible(child: Text(busy ? 'Please wait…' : widget.text)),
+        Flexible(
+          child: Text(busy ? 'Please wait…' : widget.text,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center),
+        ),
       ],
     );
     Future<void> act() async {
@@ -182,8 +341,16 @@ class _ActionButtonState extends State<ActionButton> {
       }
     }
 
+    // Primary actions are navy; tonal (secondary / Add-style) actions are
+    // bright yellow with navy text for contrast.
     return widget.tonal
-        ? OutlinedButton(
+        ? FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: zapYellow,
+              foregroundColor: ink,
+              disabledBackgroundColor: zapYellowSoft,
+              disabledForegroundColor: muted,
+            ),
             onPressed: busy || widget.action == null ? null : act,
             child: child,
           )
@@ -199,7 +366,7 @@ class Panel extends StatelessWidget {
     super.key,
     required this.child,
     this.color = Colors.white,
-    this.padding = 20,
+    this.padding = 16,
   });
   final Widget child;
   final Color color;
@@ -209,10 +376,152 @@ class Panel extends StatelessWidget {
         color: color,
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(22),
+          borderRadius: BorderRadius.circular(12),
           side: const BorderSide(color: line),
         ),
         child: Padding(padding: EdgeInsets.all(padding), child: child),
+      );
+}
+
+/// Yellow Add-style secondary button (quick-commerce product cards).
+class AddButton extends StatelessWidget {
+  const AddButton({super.key, this.label = 'Add To Cart', this.onPressed});
+  final String label;
+  final VoidCallback? onPressed;
+  @override
+  Widget build(BuildContext context) => FilledButton(
+        style: FilledButton.styleFrom(
+          backgroundColor: zapYellow,
+          foregroundColor: ink,
+          disabledBackgroundColor: zapYellowSoft,
+          disabledForegroundColor: muted,
+          minimumSize: const Size(84, 30),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+          textStyle: const TextStyle(
+            fontFamily: 'packages/kraveo_ui/Jakarta',
+            fontSize: 11,
+            fontWeight: FontWeight.w800,
+            letterSpacing: .4,
+          ),
+        ),
+        onPressed: onPressed,
+        child: Text(label),
+      );
+}
+
+/// Dark green quantity stepper pill: `−  qty  +`.
+class QuantityStepperPill extends StatelessWidget {
+  const QuantityStepperPill({
+    super.key,
+    required this.quantity,
+    this.onIncrement,
+    this.onDecrement,
+    this.unitLabel,
+  });
+  final int quantity;
+  final VoidCallback? onIncrement;
+  final VoidCallback? onDecrement;
+  final String? unitLabel;
+  @override
+  Widget build(BuildContext context) {
+    Widget step(IconData icon, VoidCallback? action, String label) => Semantics(
+          button: true,
+          label: label,
+          child: InkWell(
+            onTap: action,
+            borderRadius: BorderRadius.circular(999),
+            child: SizedBox(
+              width: 34,
+              height: 36,
+              child: Icon(
+                icon,
+                size: 18,
+                color: action == null
+                    ? Colors.white.withValues(alpha: .45)
+                    : Colors.white,
+              ),
+            ),
+          ),
+        );
+    return Material(
+      color: stepperGreen,
+      borderRadius: BorderRadius.circular(999),
+      clipBehavior: Clip.antiAlias,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          step(Icons.remove_rounded, onDecrement, 'Decrease quantity'),
+          ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 28),
+            child: Text(
+              unitLabel == null ? '$quantity' : '$quantity $unitLabel',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+          step(Icons.add_rounded, onIncrement, 'Increase quantity'),
+        ],
+      ),
+    );
+  }
+}
+
+/// White rounded search input, as used on the navy quick-commerce header.
+class ZapSearchField extends StatelessWidget {
+  const ZapSearchField({
+    super.key,
+    this.controller,
+    this.hintText = 'Search materials…',
+    this.onChanged,
+    this.onSubmitted,
+    this.onTap,
+    this.readOnly = false,
+    this.autofocus = false,
+  });
+  final TextEditingController? controller;
+  final String hintText;
+  final ValueChanged<String>? onChanged;
+  final ValueChanged<String>? onSubmitted;
+  final VoidCallback? onTap;
+  final bool readOnly;
+  final bool autofocus;
+  @override
+  Widget build(BuildContext context) => TextField(
+        controller: controller,
+        onChanged: onChanged,
+        onSubmitted: onSubmitted,
+        onTap: onTap,
+        readOnly: readOnly,
+        autofocus: autofocus,
+        textInputAction: TextInputAction.search,
+        style: const TextStyle(color: ink, fontSize: 14),
+        decoration: InputDecoration(
+          hintText: hintText,
+          filled: true,
+          fillColor: Colors.white,
+          isDense: true,
+          prefixIcon: const Icon(Icons.search_rounded, color: ink, size: 20),
+          suffixIcon: const Icon(Icons.tune_rounded, color: ink, size: 20),
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: BorderSide.none,
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: BorderSide.none,
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: zapYellow, width: 2),
+          ),
+        ),
       );
 }
 
@@ -244,7 +553,7 @@ class Section extends StatelessWidget {
     super.key,
     this.action,
     this.onTap,
-    this.padding = const EdgeInsets.only(top: 26, bottom: 14),
+    this.padding = const EdgeInsets.only(top: 20, bottom: 10),
   });
   final String title;
   final String? action;
@@ -282,13 +591,13 @@ class StatusPill extends StatelessWidget {
           'ACCEPTED',
         ].contains(status)
           ? green
-          : const Color(0xFF8A5B14);
+          : const Color(0xFFB45309);
   @override
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         decoration: BoxDecoration(
           color: tone.withValues(alpha: .08),
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(999),
         ),
         child: Text(
           label(status),
@@ -317,8 +626,8 @@ class EmptyState extends StatelessWidget {
           children: [
             CircleAvatar(
               radius: 34,
-              backgroundColor: accent.withValues(alpha: .1),
-              child: Icon(icon, size: 30, color: accent),
+              backgroundColor: zapYellowSoft,
+              child: Icon(icon, size: 30, color: ink),
             ),
             const SizedBox(height: 20),
             Text(
@@ -375,8 +684,10 @@ class _RemotePageState<T> extends State<RemotePage<T>> {
     setState(() {
       future = next;
     });
-    final completion =
-        next.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    final completion = next.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace __) {},
+    );
     _refresh = completion;
     completion.whenComplete(() {
       if (identical(_refresh, completion)) _refresh = null;
@@ -429,6 +740,8 @@ class _RemotePageState<T> extends State<RemotePage<T>> {
         final body = widget.builder(s.data as T, reload);
         if (!widget.pullToRefresh) return body;
         return RefreshIndicator(
+          color: ink,
+          backgroundColor: zapYellow,
           onRefresh: () async {
             widget.beforeRefresh?.call();
             await Future.wait<void>([
