@@ -7,14 +7,14 @@ import 'customer_reference_auth.dart';
 /// Splyzo quick-commerce palette: navy headers and primary actions,
 /// bright yellow accents and warm surface tints, dark green steppers.
 const ink = Color(0xFF071B4C),
-    accent = Color(0xFFFF7A00),
+    accent = Color(0xFFFFC400),
     paper = Colors.white,
     muted = Color(0xFF5A6472),
     line = Color(0xFFE3EAF3),
     green = Color(0xFF079D62),
-    zapYellow = Color(0xFFFF7A00),
-    zapYellowSoft = Color(0xFFFFF1E3),
-    zapSurface = Color(0xFFF6F8FC),
+    zapYellow = Color(0xFFFFC400),
+    zapYellowSoft = Color(0xFFFFF3B3),
+    zapSurface = Color(0xFFFFC400),
     stepperGreen = Color(0xFF0B5D3B),
     headerNavy = ink;
 ThemeData customerTheme() {
@@ -30,7 +30,7 @@ ThemeData customerTheme() {
     onSurface: ink,
     surfaceContainerLowest: Colors.white,
     surfaceContainerLow: zapSurface,
-    surfaceContainer: const Color(0xFFFFF1E3),
+    surfaceContainer: const Color(0xFFFFF3B3),
     outline: line,
     outlineVariant: line,
   );
@@ -77,19 +77,19 @@ ThemeData customerTheme() {
       bodySmall: TextStyle(fontSize: 12, height: 1.5, color: muted),
     ),
     appBarTheme: const AppBarTheme(
-      backgroundColor: zapSurface,
-      foregroundColor: ink,
+      backgroundColor: ink,
+      foregroundColor: Colors.white,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       scrolledUnderElevation: 0,
       centerTitle: false,
-      iconTheme: IconThemeData(color: ink),
-      actionsIconTheme: IconThemeData(color: ink),
+      iconTheme: IconThemeData(color: Colors.white),
+      actionsIconTheme: IconThemeData(color: Colors.white),
       titleTextStyle: TextStyle(
         fontFamily: 'packages/kraveo_ui/Jakarta',
         fontSize: 18,
         fontWeight: FontWeight.w800,
-        color: ink,
+        color: Colors.white,
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(
@@ -115,7 +115,7 @@ ThemeData customerTheme() {
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        backgroundColor: accent,
+        backgroundColor: ink,
         foregroundColor: Colors.white,
         disabledBackgroundColor: line,
         disabledForegroundColor: muted,
@@ -131,7 +131,7 @@ ThemeData customerTheme() {
     ),
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
-        backgroundColor: accent,
+        backgroundColor: ink,
         foregroundColor: Colors.white,
         elevation: 0,
         minimumSize: const Size(48, 50),

@@ -10,9 +10,9 @@ import 'customer_sourcing.dart';
 
 // Quick-commerce accents. Literals mirror customer_design.dart constants
 // (zapYellow / zapYellowSoft / stepperGreen) so this file stays independent.
-const _zapYellow = Color(0xFFFF7A00);
-const _zapYellowSoft = Color(0xFFFFF1E3);
-const _zapTint = Color(0xFFFF7A00);
+const _zapYellow = Color(0xFFFFC400);
+const _zapYellowSoft = Color(0xFFFFF3B3);
+const _zapTint = Color(0xFFFFC400);
 const _stepperGreen = Color(0xFF0B5D3B);
 
 /// Yellow Add button styling for existing [ActionButton]s (same callbacks).
@@ -1756,8 +1756,8 @@ class ProductPhoto extends StatelessWidget {
       height: height,
       width: double.infinity,
       decoration: BoxDecoration(
-        color: _zapTint,
-        borderRadius: BorderRadius.circular(12),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(6),
       ),
       child: uri == null
           ? fallback

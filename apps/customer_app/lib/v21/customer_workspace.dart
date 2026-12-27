@@ -13,11 +13,11 @@ export 'customer_rfq.dart';
 // Presentation only: existing state, callbacks and navigation are reused
 // unchanged. Local colour literals are used on purpose so these screens do
 // not depend on design constants that are being updated separately.
-const _zapYellow = Color(0xFFFF7A00);
-const _zapYellowSoft = Color(0xFFFFF1E3);
-const _zapBg = Color(0xFFFF7A00);
-const _zapGreen = Color(0xFF072B65);
-const _zapBorder = Color(0xFFFFD9B8);
+const _zapYellow = Color(0xFFFFC400);
+const _zapYellowSoft = Color(0xFFFFF3B3);
+const _zapBg = Color(0xFFFFC400);
+const _zapGreen = Color(0xFF0B5D3B);
+const _zapBorder = Color(0xFFFFE58A);
 const _zapTitle = TextStyle(
   fontSize: 23,
   fontWeight: FontWeight.w800,
