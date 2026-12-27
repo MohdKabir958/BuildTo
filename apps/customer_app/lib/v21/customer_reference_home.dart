@@ -21,7 +21,7 @@ abstract final class SplyzoReferenceColors {
   // Quick-commerce accents (literals; mirror customer_design constants).
   static const zapYellow = Color(0xFFFF7A00);
   static const zapYellowSoft = Color(0xFFFFF1E3);
-  static const stepperGreen = Color(0xFF072B65);
+  static const stepperGreen = Color(0xFF0B5D3B);
 }
 
 class SplyzoReferenceLogo extends StatelessWidget {
@@ -532,7 +532,7 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                             borderSide: BorderSide.none,
                           ),
                           focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(14),
+                            borderRadius: BorderRadius.circular(8),
                             borderSide: const BorderSide(
                               color: SplyzoReferenceColors.zapYellow,
                               width: 2,

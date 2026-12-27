@@ -15,7 +15,7 @@ const ink = Color(0xFF071B4C),
     zapYellow = Color(0xFFFF7A00),
     zapYellowSoft = Color(0xFFFFF1E3),
     zapSurface = Color(0xFFF6F8FC),
-    stepperGreen = Color(0xFF072B65),
+    stepperGreen = Color(0xFF0B5D3B),
     headerNavy = ink;
 ThemeData customerTheme() {
   final scheme = ColorScheme.fromSeed(
@@ -510,11 +510,11 @@ class ZapSearchField extends StatelessWidget {
           contentPadding:
               const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
           border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(8),
             borderSide: BorderSide.none,
           ),
           enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(8),
             borderSide: BorderSide.none,
           ),
           focusedBorder: OutlineInputBorder(

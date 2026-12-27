@@ -13,7 +13,7 @@ import 'customer_sourcing.dart';
 const _zapYellow = Color(0xFFFF7A00);
 const _zapYellowSoft = Color(0xFFFFF1E3);
 const _zapTint = Color(0xFFFF7A00);
-const _stepperGreen = Color(0xFF072B65);
+const _stepperGreen = Color(0xFF0B5D3B);
 
 /// Yellow Add button styling for existing [ActionButton]s (same callbacks).
 Widget _zapAddButton(BuildContext context, Widget child) => Theme(
@@ -38,21 +38,23 @@ Widget _zapAddButton(BuildContext context, Widget child) => Theme(
 
 InputDecoration _zapSearchDecoration(String hint) => InputDecoration(
       hintText: hint,
-      prefixIcon: const Icon(Icons.search_rounded, color: ink),
+      hintStyle: const TextStyle(color: muted, fontSize: 13),
+      prefixIcon: const Icon(Icons.search_rounded, color: ink, size: 20),
+      suffixIcon: const Icon(Icons.tune_rounded, color: ink, size: 20),
       filled: true,
       fillColor: Colors.white,
       isDense: true,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: line),
+        borderRadius: BorderRadius.circular(8),
+        borderSide: BorderSide.none,
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: line),
+        borderRadius: BorderRadius.circular(8),
+        borderSide: BorderSide.none,
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(8),
         borderSide: const BorderSide(color: _zapYellow, width: 2),
       ),
     );
@@ -182,16 +184,24 @@ class _CustomerHomeState extends State<CustomerHome> {
                 controller: query,
                 textInputAction: TextInputAction.search,
                 onSubmitted: (v) => setState(() => search = v.trim()),
-                decoration: InputDecoration(
-                  hintText: 'Search materials',
-                  prefixIcon: const Icon(Icons.search_rounded),
-                  suffixIcon: IconButton(
-                    tooltip: 'Clear search',
-                    onPressed: () {
-                      query.clear();
-                      setState(() => search = '');
-                    },
-                    icon: const Icon(Icons.close, size: 18),
+                decoration: _zapSearchDecoration('Search materials').copyWith(
+                  suffixIcon: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (search.isNotEmpty)
+                        IconButton(
+                          tooltip: 'Clear search',
+                          onPressed: () {
+                            query.clear();
+                            setState(() => search = '');
+                          },
+                          icon: const Icon(Icons.close, size: 18),
+                        ),
+                      const Padding(
+                        padding: EdgeInsets.only(right: 12),
+                        child: Icon(Icons.tune_rounded, color: ink, size: 20),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -1008,13 +1018,23 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
             textInputAction: TextInputAction.search,
             onSubmitted: (value) => setState(() => search = value.trim()),
             decoration: _zapSearchDecoration('Search materials').copyWith(
-              suffixIcon: IconButton(
-                tooltip: 'Clear search',
-                onPressed: () {
-                  query.clear();
-                  setState(() => search = '');
-                },
-                icon: const Icon(Icons.close, size: 18),
+              suffixIcon: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (search.isNotEmpty)
+                    IconButton(
+                      tooltip: 'Clear search',
+                      onPressed: () {
+                        query.clear();
+                        setState(() => search = '');
+                      },
+                      icon: const Icon(Icons.close, size: 18),
+                    ),
+                  const Padding(
+                    padding: EdgeInsets.only(right: 12),
+                    child: Icon(Icons.tune_rounded, color: ink, size: 20),
+                  ),
+                ],
               ),
             ),
           ),
@@ -1101,7 +1121,7 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                     shape: Border(
                         left: BorderSide(
                             color: selected ? _zapYellow : Colors.transparent,
-                            width: 4)),
+                            width: 3)),
                     child: InkWell(
                       key: ValueKey('category-rail-${id ?? 'all'}'),
                       onTap: () => setState(() {
@@ -1115,7 +1135,7 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                         ),
                         child: Column(
                           children: [
-                            CategoryThumbnail(data, size: 40),
+                            CategoryThumbnail(data, size: 36),
                             const SizedBox(height: 4),
                             Text(
                               name,
@@ -1123,7 +1143,7 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 9.5,
+                                fontSize: 9,
                                 color: ink,
                                 fontWeight: selected
                                     ? FontWeight.w800
@@ -1144,7 +1164,7 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       SizedBox(
-                        width: 64,
+                        width: 58,
                         child: ColoredBox(
                           color: Colors.white,
                           child: ListView(
@@ -1192,7 +1212,7 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                           refreshAlongside: reload,
                           builder: (page, reload) => ListView(
                             key: const Key('customer-category-products'),
-                            padding: const EdgeInsets.fromLTRB(6, 6, 6, 10),
+                            padding: const EdgeInsets.fromLTRB(4, 4, 4, 10),
                             physics: const AlwaysScrollableScrollPhysics(),
                             children: [
                               ProductGrid(
@@ -1677,7 +1697,7 @@ class ProductGrid extends StatelessWidget {
         final columns = compact
             ? (constraints.maxWidth >= 200 && scale <= 1.6 ? 2 : 1)
             : (constraints.maxWidth / (142 * scale)).floor().clamp(1, 4);
-        final gap = compact ? 6.0 : 8.0;
+        final gap = compact ? 4.0 : 8.0;
         final width = (constraints.maxWidth - (columns - 1) * gap) / columns;
         return Column(
           children: [
@@ -1981,13 +2001,23 @@ class _CatalogPageState extends State<CatalogPage> {
                 textInputAction: TextInputAction.search,
                 onSubmitted: submit,
                 decoration: _zapSearchDecoration('Search materials').copyWith(
-                  suffixIcon: IconButton(
-                    tooltip: 'Clear search',
-                    onPressed: () {
-                      query.clear();
-                      submit('');
-                    },
-                    icon: const Icon(Icons.close, size: 18),
+                  suffixIcon: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (search.isNotEmpty)
+                        IconButton(
+                          tooltip: 'Clear search',
+                          onPressed: () {
+                            query.clear();
+                            submit('');
+                          },
+                          icon: const Icon(Icons.close, size: 18),
+                        ),
+                      const Padding(
+                        padding: EdgeInsets.only(right: 12),
+                        child: Icon(Icons.tune_rounded, color: ink, size: 20),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -3120,7 +3150,7 @@ class _OfferCardState extends State<OfferCard> {
               Container(
                 decoration: BoxDecoration(
                   color: _stepperGreen,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(999),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,

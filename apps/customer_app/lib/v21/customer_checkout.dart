@@ -13,7 +13,7 @@ import 'customer_workspace.dart';
 const _zapYellow = Color(0xFFFF7A00);
 const _zapYellowSoft = Color(0xFFFFF1E3);
 const _zapBg = Color(0xFFFF7A00);
-const _zapGreen = Color(0xFF072B65);
+const _zapGreen = Color(0xFF0B5D3B);
 const _zapBorder = Color(0xFFFFD9B8);
 const _zapTitle = TextStyle(
   fontSize: 23,
