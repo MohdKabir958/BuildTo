@@ -22,7 +22,7 @@ const shipSelect={
  items:{select:{id:true,supplierOrderItemId:true,quantity:true,deliveredQty:true,rejectedQty:true},
   orderBy:{supplierOrderItemId:'asc' as const}},
  events:{select:{id:true,fromStatus:true,toStatus:true,createdAt:true,detail:true},orderBy:[{createdAt:'asc' as const},{id:'asc' as const}]}
-} as const;
+};
 function eventDetail(events:readonly {detail:unknown}[],kind:string){
  return events.map(e=>e.detail as Record<string,any>|null).find(d=>d?.kind===kind);
 }
