@@ -37,6 +37,8 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
   bool _wasBackgrounded = false;
   bool _showLaunchArtwork = false;
   SplyzoLanguage _language = SplyzoLanguage.english;
+  bool _languageReady = false;
+  String? _languageError;
   static const _languageKey = 'splyzo_supplier_language';
   Timer? _launchTimer;
   bool _launchArtworkPaintScheduled = false;
@@ -110,11 +112,21 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
       try {
         final prefs = await SharedPreferences.getInstance();
         final code = prefs.getString(_languageKey);
-        if (mounted && code != null) {
-          setState(() => _language = SplyzoLanguage.fromCode(code));
+        if (mounted) {
+          setState(() {
+            if (code != null) _language = SplyzoLanguage.fromCode(code);
+            _languageReady = true;
+          });
         }
       } catch (error) {
         debugPrint('Splyzo language load failed: $error');
+        if (mounted) {
+          setState(() {
+            _languageReady = true;
+            _languageError =
+                SplyzoStrings(_language).languageSaveFailed;
+          });
+        }
       }
     }();
     WidgetsBinding.instance.addObserver(this);
@@ -165,13 +177,25 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_languageKey, language.code);
+      if (mounted) setState(() => _languageError = null);
     } catch (error) {
       debugPrint('Splyzo language save failed: $error');
+      if (mounted) {
+        setState(() =>
+            _languageError = SplyzoStrings(language).languageSaveFailed);
+      }
     }
   }
 
   @override
-  Widget build(BuildContext context) => SplyzoLanguageScope(
+  Widget build(BuildContext context) {
+    if (!_languageReady) {
+      return const MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(body: Center(child: CircularProgressIndicator())),
+      );
+    }
+    return SplyzoLanguageScope(
         language: _language,
         onLanguageChanged: _setLanguage,
         child: MaterialApp(
@@ -248,6 +272,29 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
                               'Splyzo — Your building needs, just nearby.',
                         ),
                       ),
+                    if (_languageError != null)
+                      Positioned(
+                        left: 16, right: 16, bottom: 16,
+                        child: Material(
+                          color: SplyzoColors.warningTint,
+                          borderRadius: BorderRadius.circular(14),
+                          child: Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Row(children: [
+                              const Icon(Icons.language_rounded,
+                                  color: SplyzoColors.warning),
+                              const SizedBox(width: 10),
+                              Expanded(child: Text(_languageError!)),
+                              IconButton(
+                                tooltip: 'Band karo',
+                                onPressed: () =>
+                                    setState(() => _languageError = null),
+                                icon: const Icon(Icons.close_rounded),
+                              ),
+                            ]),
+                          ),
+                        ),
+                      ),
                   ],
                 );
             return controller == null
@@ -318,6 +365,7 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
                 ),
         ),
       );
+  }
 }
 
 class _SupplierAccessView extends StatelessWidget {

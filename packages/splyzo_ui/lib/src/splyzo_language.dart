@@ -128,6 +128,7 @@ class SplyzoStrings {
         deliveryAreas,
         returnsReviews,
         finance,
+        financeHelp,
         addProduct,
         searchProducts,
         acceptOrder,
@@ -150,6 +151,9 @@ class SplyzoLanguageScope extends InheritedWidget {
   });
   final SplyzoLanguage language;
   final ValueChanged<SplyzoLanguage>? onLanguageChanged;
+
+  static SplyzoLanguageScope? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<SplyzoLanguageScope>();
 
   static SplyzoLanguage languageOf(BuildContext context) =>
       context

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 import '../api/supplier_v21_api.dart';
 import '../auth/supplier_auth_controller.dart';
 import '../design/buildto_components.dart';
@@ -547,6 +548,17 @@ class _ReviewDetail extends StatelessWidget {
               child: const Text('Theek karke dobara bhejo'),
             ),
         ],
+        if ((application.approval == SupplierApplicationStatus.pending ||
+                application.approval ==
+                    SupplierApplicationStatus.underReview) &&
+            detail.documents.isEmpty) ...[
+          const SizedBox(height: 12),
+          BuildToStatePanel(
+            title: context.splyzo.documentsNext,
+            icon: Icons.warning_amber_rounded,
+            message: context.splyzo.documentChecklist,
+          ),
+        ],
         const SizedBox(height: 16),
         const _StepStatus(
             'Application received', 'Your registration was submitted.', true),
@@ -581,7 +593,9 @@ class _ReviewDetail extends StatelessWidget {
       _EvidenceCard(
           type: SupplierEvidenceType.businessRegistration,
           documents: detail.documents),
-      if (application.gstRegistration.needsGstin) ...[
+      if (detail.requiredDocuments.contains('GST_CERTIFICATE') ||
+          (detail.requiredDocuments.isEmpty &&
+              application.gstRegistration.needsGstin)) ...[
         const SizedBox(height: 10),
         _EvidenceCard(
             type: SupplierEvidenceType.gstCertificate,

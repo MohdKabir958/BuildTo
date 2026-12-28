@@ -161,11 +161,7 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
     final narrow = MediaQuery.sizeOf(context).width < 350;
     final language = _localLanguage ?? SplyzoLanguageScope.languageOf(context);
     final strings = SplyzoStrings(language);
-    return SplyzoLanguageScope(
-      language: language,
-      onLanguageChanged: SplyzoLanguageScope.onLanguageChangedOf(context) ??
-          (picked) => setState(() => _localLanguage = picked),
-      child: Scaffold(
+    final content = Scaffold(
         body: SafeArea(
           child: BuildToPageWidth(
             child: Column(
@@ -205,7 +201,7 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
                             child: BuildToStatusChip(
                               label: widget.verifiedSupplier == null
                                   ? 'Staging'
-                                  : 'Verified',
+                                  : strings.verified,
                               status: widget.verifiedSupplier == null
                                   ? BuildToStatus.pending
                                   : BuildToStatus.success,
@@ -447,7 +443,13 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
             ),
           ],
         ),
-      ),
+      );
+    // One app-level scope (auth gate). Local scope only for standalone tests.
+    if (SplyzoLanguageScope.maybeOf(context) != null) return content;
+    return SplyzoLanguageScope(
+      language: language,
+      onLanguageChanged: (picked) => setState(() => _localLanguage = picked),
+      child: content,
     );
   }
 }
@@ -476,7 +478,7 @@ class _HomeTab extends StatelessWidget {
                 colors: [
                   BuildToPalette.navyDeep,
                   BuildToPalette.navy,
-                  SplyzoColors.primary,
+                  SplyzoColors.primaryText,
                 ],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
@@ -491,7 +493,7 @@ class _HomeTab extends StatelessWidget {
                   children: [
                     Icon(
                       Icons.verified_outlined,
-                      color: BuildToPalette.orange,
+                      color: BuildToPalette.white,
                       size: 21,
                     ),
                     SizedBox(width: 9),

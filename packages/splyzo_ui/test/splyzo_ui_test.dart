@@ -93,6 +93,44 @@ void main() {
         greaterThanOrEqualTo(4.5));
     expect(ratio(SplyzoColors.primaryText, SplyzoColors.mintSoft),
         greaterThanOrEqualTo(4.5));
+    // Full matrix: text on every surface, white on every fill/gradient end.
+    for (final bg in [Colors.white, SplyzoColors.background, SplyzoColors.mintSoft]) {
+      for (final fg in [SplyzoColors.primaryText, SplyzoColors.orangeDark,
+          SplyzoColors.textDark, SplyzoColors.textGrey, SplyzoColors.danger,
+          SplyzoColors.warning]) {
+        expect(ratio(fg, bg), greaterThanOrEqualTo(4.5), reason: '$fg on $bg');
+      }
+      // UI boundaries (border/focus) need >=3:1, not decoration-light.
+      expect(ratio(SplyzoColors.border, bg), greaterThanOrEqualTo(3),
+          reason: 'border on $bg');
+    }
+    for (final fill in [SplyzoColors.primaryText, SplyzoColors.orangeDark,
+        SplyzoColors.danger, const Color(0xFF1B7A3D)]) {
+      expect(ratio(Colors.white, fill), greaterThanOrEqualTo(4.5),
+          reason: 'white on $fill');
+    }
+    for (final c in SplyzoColors.freshGradient.colors) {
+      expect(ratio(Colors.white, c), greaterThanOrEqualTo(4.5),
+          reason: 'white on gradient $c');
+    }
+    expect(ratio(SplyzoColors.warning, SplyzoColors.warningTint),
+        greaterThanOrEqualTo(4.5));
+    expect(ratio(SplyzoColors.danger, SplyzoColors.dangerTint),
+        greaterThanOrEqualTo(4.5));
+  });
+
+  testWidgets('selected chip white label on green, not green-on-green',
+      (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      theme: SplyzoTheme.light(),
+      home: const Scaffold(body: ChoiceChip(
+        label: Text('Cement'), selected: true, onSelected: _noopBool)),
+    ));
+    final chip = SplyzoTheme.light().chipTheme;
+    expect(chip.selectedColor, SplyzoColors.primaryText);
+    expect(chip.secondaryLabelStyle?.color, Colors.white);
+    expect(chip.checkmarkColor, Colors.white);
+    expect(find.text('Cement'), findsOneWidget);
   });
 
   test('missing translation check all languages', () {
@@ -150,3 +188,4 @@ void main() {
 }
 
 void _noop(int _) {}
+void _noopBool(bool _) {}

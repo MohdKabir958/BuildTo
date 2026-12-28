@@ -186,7 +186,8 @@ export async function ownSupplierApplicationDetail(db:PrismaClient,actor:string,
  const rejection=['REJECTED','CHANGES_REQUESTED'].includes(supplier.approval)?await db.auditEvent.findFirst({where:{entityType:'Supplier',entityId:id,action:'SUPPLIER_APPROVAL_CHANGED'},orderBy:{createdAt:'desc'},select:{afterState:true}}):null;
  const state=rejection?.afterState as Record<string,unknown>|null;
  const supplierFeedback=['REJECTED','CHANGES_REQUESTED'].includes(String(state?.approval))&&typeof state?.supplierFeedback==='string'?state.supplierFeedback:null;
- return {...summary(supplier),supplierFeedback,canResubmit:['REJECTED','CHANGES_REQUESTED'].includes(supplier.approval),canEdit:['REJECTED','CHANGES_REQUESTED'].includes(supplier.approval),documents:documents.map(d=>({
+ return {...summary(supplier),supplierFeedback,
+  requiredDocuments:['BUSINESS_REGISTRATION',...(['REGULAR','COMPOSITION'].includes(supplier.gstRegistration)?['GST_CERTIFICATE']:[])],canResubmit:['REJECTED','CHANGES_REQUESTED'].includes(supplier.approval),canEdit:['REJECTED','CHANGES_REQUESTED'].includes(supplier.approval),documents:documents.map(d=>({
   id:d.id,documentType:d.documentType,status:d.status,
   reviewNote:d.reviewNote,createdAt:d.createdAt.toISOString()
  }))};

@@ -16,7 +16,7 @@ abstract final class SplyzoColors {
   static const mintSoft = Color(0xFFE3F5E5);
   static const textDark = Color(0xFF1B3320);
   static const textGrey = Color(0xFF5F7263);
-  static const border = Color(0xFFDCEEDC);
+  static const border = Color(0xFF5F8F6E); // >=3:1 UI boundary on white/bg/mint
   static const shadow = Color(0x141E9E4A);
   static const danger = Color(0xFFB52633);
   static const dangerTint = Color(0xFFFFEDF0);
@@ -26,7 +26,7 @@ abstract final class SplyzoColors {
   static const pendingTint = warningTint;
 
   static const freshGradient = LinearGradient(
-    colors: <Color>[primaryDark, primaryLight],
+    colors: <Color>[primaryDark, Color(0xFF1B7A3D)], // white text AA at both ends
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
@@ -173,6 +173,9 @@ abstract final class SplyzoTheme {
         selectedColor: SplyzoColors.primaryText,
         labelStyle:
             const TextStyle(color: SplyzoColors.primaryText, fontSize: 13),
+        secondaryLabelStyle:
+            const TextStyle(color: Colors.white, fontSize: 13),
+        checkmarkColor: Colors.white,
         side: const BorderSide(color: SplyzoColors.border),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       ),
