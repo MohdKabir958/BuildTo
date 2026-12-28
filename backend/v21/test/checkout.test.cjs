@@ -24,7 +24,7 @@ function send(method,url,token,body,k){
  if(k)req=req.set('Idempotency-Key',k);
  return body===undefined?req:req.send(body);
 }
-const qty=(quantity,expectedVersion)=>({quantity,expectedVersion,addressId:state.address.id});
+const qty=(quantity,expectedVersion,addressId)=>({quantity,expectedVersion,addressId:addressId??state.address.id});
 const accepted=new Map();
 const previewOnly=async(token,version,promo=null,addressId=state.address.id,dailyDealIds=[])=>{
  const data={addressId,expectedCartVersion:version,...(promo?{promotionCode:promo}:{}),...(dailyDealIds.length?{dailyDealIds}:{})};
@@ -43,7 +43,7 @@ async function schedule(supplier,closed=false){
 }
 const cart=async(token)=> (await send('get','/api/v2/cart',token)).body.data;
 const add=async(token,listingId,value)=>
- send('put','/api/v2/cart/lines/'+listingId,token,qty(value,(await cart(token)).version));
+ send('put','/api/v2/cart/lines/'+listingId,token,qty(value,(await cart(token)).version,token==='otherCustomer'?state.otherAddress.id:state.address.id));
 
 test('fixture: two suppliers, delivery zones, customer address, priced listings and warehouse stock',async()=>{
  await db.appSetting.upsert({where:{key:'marketplace.commission.v1'},
