@@ -233,7 +233,7 @@ void main() {
         const Size(393, 852));
     await controller.authenticate();
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Catalog'));
+    await tester.tap(find.text('Products'));
     await tester.pumpAndSettle();
     final shell = tester.state(find.byType(BuildToSupplierShell));
     expect(

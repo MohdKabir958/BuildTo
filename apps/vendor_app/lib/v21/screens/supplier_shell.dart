@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 import '../design/buildto_components.dart';
 import '../design/buildto_theme.dart';
 import '../api/supplier_v21_models.dart';
@@ -29,7 +30,7 @@ class BuildToSupplierPreviewApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
         title: 'Splyzo Supplier',
         debugShowCheckedModeBanner: false,
-        theme: BuildToTheme.light(),
+        theme: SplyzoTheme.light(),
         home: const BuildToSupplierShell(),
       );
 }
@@ -80,6 +81,49 @@ class BuildToSupplierShell extends StatefulWidget {
 
 class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
   BuildToSupplierTab selected = BuildToSupplierTab.home;
+  SplyzoLanguage? _localLanguage;
+
+  Future<void> _chooseLanguage(SplyzoLanguage language) async {
+    final strings = SplyzoStrings(language);
+    final picked = await showModalBottomSheet<SplyzoLanguage>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+          child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(strings.chooseLanguage,
+                    style: Theme.of(sheet).textTheme.titleLarge),
+                const SizedBox(height: 12),
+                for (final option in SplyzoLanguage.values)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                          minimumSize: const Size.fromHeight(56)),
+                      onPressed: () => Navigator.pop(sheet, option),
+                      icon: Icon(option == language
+                          ? Icons.check_circle_rounded
+                          : Icons.language_rounded),
+                      label: Text(option.label,
+                          style: const TextStyle(fontSize: 18)),
+                    ),
+                  ),
+              ]),
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    final onChanged = SplyzoLanguageScope.onLanguageChangedOf(context);
+    if (onChanged != null) {
+      onChanged(picked);
+    } else {
+      setState(() => _localLanguage = picked);
+    }
+  }
 
   Future<void> _openShipments(SupplierOrder order) async {
     final member = widget.verifiedSupplier;
@@ -115,277 +159,294 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
   @override
   Widget build(BuildContext context) {
     final narrow = MediaQuery.sizeOf(context).width < 350;
-    return Scaffold(
-      body: SafeArea(
-        child: BuildToPageWidth(
-          child: Column(
-            children: [
-              Padding(
-                padding: EdgeInsets.fromLTRB(
-                  narrow ? 8 : 12,
-                  8,
-                  narrow ? 4 : 8,
-                  8,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 180),
-                              child: Image.asset(
-                                'assets/images/splyzo_appbar_logo.webp',
-                                key: const Key('splyzo-supplier-appbar-logo'),
-                                height: 42,
-                                fit: BoxFit.contain,
-                                alignment: Alignment.centerLeft,
-                                filterQuality: FilterQuality.high,
-                                semanticLabel: 'Splyzo',
+    final language = _localLanguage ?? SplyzoLanguageScope.languageOf(context);
+    final strings = SplyzoStrings(language);
+    return SplyzoLanguageScope(
+      language: language,
+      onLanguageChanged: SplyzoLanguageScope.onLanguageChangedOf(context) ??
+          (picked) => setState(() => _localLanguage = picked),
+      child: Scaffold(
+        body: SafeArea(
+          child: BuildToPageWidth(
+            child: Column(
+              children: [
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    narrow ? 8 : 12,
+                    8,
+                    narrow ? 4 : 8,
+                    8,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: ConstrainedBox(
+                                constraints:
+                                    const BoxConstraints(maxWidth: 180),
+                                child: Image.asset(
+                                  'assets/images/splyzo_appbar_logo.webp',
+                                  key: const Key('splyzo-supplier-appbar-logo'),
+                                  height: 42,
+                                  fit: BoxFit.contain,
+                                  alignment: Alignment.centerLeft,
+                                  filterQuality: FilterQuality.high,
+                                  semanticLabel: 'Splyzo',
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: BuildToStatusChip(
-                            label: widget.verifiedSupplier == null
-                                ? 'Staging'
-                                : 'Verified',
-                            status: widget.verifiedSupplier == null
-                                ? BuildToStatus.pending
-                                : BuildToStatus.success,
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: BuildToStatusChip(
+                              label: widget.verifiedSupplier == null
+                                  ? 'Staging'
+                                  : 'Verified',
+                              status: widget.verifiedSupplier == null
+                                  ? BuildToStatus.pending
+                                  : BuildToStatus.success,
+                            ),
                           ),
+                          if (widget.verifiedSupplier != null)
+                            PopupMenuButton<String>(
+                              tooltip: 'Supplier account actions',
+                              onSelected: (value) {
+                                if (value == 'language') {
+                                  _chooseLanguage(language);
+                                }
+                                if (value == 'refresh') {
+                                  widget.onRefresh?.call();
+                                }
+                                if (value == 'switch') {
+                                  widget.onSwitchSupplier?.call();
+                                }
+                                if (value == 'signout') {
+                                  widget.onSignOut?.call();
+                                }
+                                if (value == 'applications') {
+                                  widget.onOpenApplications?.call();
+                                }
+                              },
+                              itemBuilder: (context) => [
+                                PopupMenuItem(
+                                  value: 'language',
+                                  child: Text(
+                                      '${strings.languageLabel}: ${language.label}'),
+                                ),
+                                if (widget.onRefresh != null)
+                                  PopupMenuItem(
+                                    value: 'refresh',
+                                    child: Text(strings.refresh),
+                                  ),
+                                if (widget.canSwitchSupplier &&
+                                    widget.onSwitchSupplier != null)
+                                  const PopupMenuItem(
+                                    value: 'switch',
+                                    child: Text('Switch supplier'),
+                                  ),
+                                if (widget.onOpenApplications != null)
+                                  PopupMenuItem(
+                                    value: 'applications',
+                                    child: Text(strings.applications),
+                                  ),
+                                if (widget.onSignOut != null)
+                                  PopupMenuItem(
+                                    value: 'signout',
+                                    child: Text(strings.signOut),
+                                  ),
+                              ],
+                              icon: const Icon(Icons.more_vert_rounded),
+                            ),
+                        ],
+                      ),
+                      if (widget.verifiedSupplier != null) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          widget.displayName ?? 'Supplier workspace',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleMedium,
                         ),
-                        if (widget.verifiedSupplier != null)
-                          PopupMenuButton<String>(
-                            tooltip: 'Supplier account actions',
-                            onSelected: (value) {
-                              if (value == 'refresh') widget.onRefresh?.call();
-                              if (value == 'switch') {
-                                widget.onSwitchSupplier?.call();
-                              }
-                              if (value == 'signout') widget.onSignOut?.call();
-                              if (value == 'applications') {
-                                widget.onOpenApplications?.call();
-                              }
-                            },
-                            itemBuilder: (context) => [
-                              if (widget.onRefresh != null)
-                                const PopupMenuItem(
-                                  value: 'refresh',
-                                  child: Text('Refresh permissions'),
-                                ),
-                              if (widget.canSwitchSupplier &&
-                                  widget.onSwitchSupplier != null)
-                                const PopupMenuItem(
-                                  value: 'switch',
-                                  child: Text('Switch supplier'),
-                                ),
-                              if (widget.onOpenApplications != null)
-                                const PopupMenuItem(
-                                  value: 'applications',
-                                  child: Text('Supplier applications'),
-                                ),
-                              if (widget.onSignOut != null)
-                                const PopupMenuItem(
-                                  value: 'signout',
-                                  child: Text('Sign out'),
-                                ),
-                            ],
-                            icon: const Icon(Icons.more_vert_rounded),
-                          ),
+                        Text(
+                          'Supplier • ${widget.verifiedSupplier!.role.name.toUpperCase()}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
                       ],
-                    ),
-                    if (widget.verifiedSupplier != null) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        widget.displayName ?? 'Supplier workspace',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      Text(
-                        'Supplier • ${widget.verifiedSupplier!.role.name.toUpperCase()}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
                     ],
-                  ],
+                  ),
                 ),
-              ),
-              Expanded(
-                child: IndexedStack(
-                  index: selected.index,
-                  children: [
-                    if (widget.verifiedSupplier != null &&
-                        widget.dashboardRepository != null)
-                      SupplierDashboardView(
-                        supplierId: widget.verifiedSupplier!.supplierId,
-                        role: widget.verifiedSupplier!.role,
-                        repository: widget.dashboardRepository!,
-                        onRecheckAccess: widget.onRefresh,
-                        onNavigate: (destination) => setState(() {
-                          selected = switch (destination) {
-                            DashboardDestination.orders =>
-                              BuildToSupplierTab.orders,
-                            DashboardDestination.catalog =>
-                              BuildToSupplierTab.catalog,
-                            DashboardDestination.stock =>
-                              BuildToSupplierTab.stock,
-                            DashboardDestination.more =>
-                              BuildToSupplierTab.more,
-                          };
-                        }),
-                      )
-                    else
-                      _HomeTab(verifiedSupplier: widget.verifiedSupplier),
-                    if (widget.verifiedSupplier != null &&
-                        widget.ordersRepository != null)
-                      SupplierOrdersView(
-                        key: ValueKey(
-                            'orders-${widget.verifiedSupplier!.supplierId}'),
-                        supplierId: widget.verifiedSupplier!.supplierId,
-                        repository: widget.ordersRepository!,
-                        canFulfill: const {
-                          SupplierV21Role.owner,
-                          SupplierV21Role.manager,
-                          SupplierV21Role.fulfillment,
-                        }.contains(widget.verifiedSupplier!.role),
-                        onRecheckAccess: widget.onRefresh,
-                        onOpenShipments: (order) =>
-                            unawaited(_openShipments(order)),
-                      )
-                    else
-                      _RestrictedTab(
-                        verifiedSupplier: widget.verifiedSupplier,
-                        title: 'Supplier orders',
-                        subtitle:
-                            'Review committed orders, prepare shipments and track handover.',
-                        icon: Icons.receipt_long_outlined,
-                      ),
-                    if (widget.verifiedSupplier != null &&
-                        widget.catalogRepository != null)
-                      SupplierCatalogView(
-                        key: ValueKey(
-                            'catalog-${widget.verifiedSupplier!.supplierId}'),
-                        supplierId: widget.verifiedSupplier!.supplierId,
-                        repository: widget.catalogRepository!,
-                        canWrite: const {
-                          SupplierV21Role.owner,
-                          SupplierV21Role.manager,
-                          SupplierV21Role.catalog,
-                        }.contains(widget.verifiedSupplier!.role),
-                        onRecheckAccess: widget.onRefresh,
-                      )
-                    else
-                      _RestrictedTab(
-                        verifiedSupplier: widget.verifiedSupplier,
-                        title: 'Material catalog',
-                        subtitle:
-                            'Manage construction material listings, price tiers and approvals.',
-                        icon: Icons.category_outlined,
-                      ),
-                    if (widget.verifiedSupplier != null &&
-                        widget.inventoryRepository != null &&
-                        widget.catalogRepository != null)
-                      SupplierInventoryView(
-                        key: ValueKey(
-                            'stock-${widget.verifiedSupplier!.supplierId}'),
-                        supplierId: widget.verifiedSupplier!.supplierId,
-                        repository: widget.inventoryRepository!,
-                        catalog: widget.catalogRepository!,
-                        canWrite: const {
-                          SupplierV21Role.owner,
-                          SupplierV21Role.manager,
-                          SupplierV21Role.inventory,
-                        }.contains(widget.verifiedSupplier!.role),
-                        onRecheckAccess: widget.onRefresh,
-                      )
-                    else
-                      _RestrictedTab(
-                        verifiedSupplier: widget.verifiedSupplier,
-                        title: 'Warehouse stock',
-                        subtitle:
-                            'See warehouse balances, movements and controlled stock changes.',
-                        icon: Icons.warehouse_outlined,
-                      ),
-                    if (widget.verifiedSupplier != null &&
-                        widget.deliveryRepository != null &&
-                        widget.rfqRepository != null &&
-                        widget.ordersRepository != null &&
-                        widget.careRepository != null &&
-                        widget.financeRepository != null &&
-                        widget.shipmentsRepository != null)
-                      SupplierBusinessView(
-                        key: ValueKey(
-                            'more-${widget.verifiedSupplier!.supplierId}'),
-                        supplierId: widget.verifiedSupplier!.supplierId,
-                        role: widget.verifiedSupplier!.role,
-                        delivery: widget.deliveryRepository!,
-                        rfqs: widget.rfqRepository!,
-                        orders: widget.ordersRepository!,
-                        care: widget.careRepository!,
-                        finance: widget.financeRepository!,
-                        shipments: widget.shipmentsRepository!,
-                        onRecheckAccess: widget.onRefresh,
-                        onOpenApplications: widget.onOpenApplications,
-                        onSignOut: widget.onSignOut,
-                        isVisible: selected == BuildToSupplierTab.more,
-                      )
-                    else
-                      _RestrictedTab(
-                        verifiedSupplier: widget.verifiedSupplier,
-                        onOpenApplications: widget.onOpenApplications,
-                        title: 'Business workspace',
-                        subtitle:
-                            'RFQs, delivery areas, returns, finance and account settings.',
-                        icon: Icons.business_center_outlined,
-                      ),
-                  ],
+                Expanded(
+                  child: IndexedStack(
+                    index: selected.index,
+                    children: [
+                      if (widget.verifiedSupplier != null &&
+                          widget.dashboardRepository != null)
+                        SupplierDashboardView(
+                          supplierId: widget.verifiedSupplier!.supplierId,
+                          role: widget.verifiedSupplier!.role,
+                          repository: widget.dashboardRepository!,
+                          onRecheckAccess: widget.onRefresh,
+                          onNavigate: (destination) => setState(() {
+                            selected = switch (destination) {
+                              DashboardDestination.orders =>
+                                BuildToSupplierTab.orders,
+                              DashboardDestination.catalog =>
+                                BuildToSupplierTab.catalog,
+                              DashboardDestination.stock =>
+                                BuildToSupplierTab.stock,
+                              DashboardDestination.more =>
+                                BuildToSupplierTab.more,
+                            };
+                          }),
+                        )
+                      else
+                        _HomeTab(verifiedSupplier: widget.verifiedSupplier),
+                      if (widget.verifiedSupplier != null &&
+                          widget.ordersRepository != null)
+                        SupplierOrdersView(
+                          key: ValueKey(
+                              'orders-${widget.verifiedSupplier!.supplierId}'),
+                          supplierId: widget.verifiedSupplier!.supplierId,
+                          repository: widget.ordersRepository!,
+                          canFulfill: const {
+                            SupplierV21Role.owner,
+                            SupplierV21Role.manager,
+                            SupplierV21Role.fulfillment,
+                          }.contains(widget.verifiedSupplier!.role),
+                          onRecheckAccess: widget.onRefresh,
+                          onOpenShipments: (order) =>
+                              unawaited(_openShipments(order)),
+                        )
+                      else
+                        _RestrictedTab(
+                          verifiedSupplier: widget.verifiedSupplier,
+                          title: strings.orders,
+                          subtitle: strings.ordersHelp,
+                          icon: Icons.receipt_long_outlined,
+                        ),
+                      if (widget.verifiedSupplier != null &&
+                          widget.catalogRepository != null)
+                        SupplierCatalogView(
+                          key: ValueKey(
+                              'catalog-${widget.verifiedSupplier!.supplierId}'),
+                          supplierId: widget.verifiedSupplier!.supplierId,
+                          repository: widget.catalogRepository!,
+                          canWrite: const {
+                            SupplierV21Role.owner,
+                            SupplierV21Role.manager,
+                            SupplierV21Role.catalog,
+                          }.contains(widget.verifiedSupplier!.role),
+                          onRecheckAccess: widget.onRefresh,
+                        )
+                      else
+                        _RestrictedTab(
+                          verifiedSupplier: widget.verifiedSupplier,
+                          title: strings.products,
+                          subtitle: strings.productsHelp,
+                          icon: Icons.category_outlined,
+                        ),
+                      if (widget.verifiedSupplier != null &&
+                          widget.inventoryRepository != null &&
+                          widget.catalogRepository != null)
+                        SupplierInventoryView(
+                          key: ValueKey(
+                              'stock-${widget.verifiedSupplier!.supplierId}'),
+                          supplierId: widget.verifiedSupplier!.supplierId,
+                          repository: widget.inventoryRepository!,
+                          catalog: widget.catalogRepository!,
+                          canWrite: const {
+                            SupplierV21Role.owner,
+                            SupplierV21Role.manager,
+                            SupplierV21Role.inventory,
+                          }.contains(widget.verifiedSupplier!.role),
+                          onRecheckAccess: widget.onRefresh,
+                        )
+                      else
+                        _RestrictedTab(
+                          verifiedSupplier: widget.verifiedSupplier,
+                          title: 'Warehouse stock',
+                          subtitle:
+                              'See warehouse balances, movements and controlled stock changes.',
+                          icon: Icons.warehouse_outlined,
+                        ),
+                      if (widget.verifiedSupplier != null &&
+                          widget.deliveryRepository != null &&
+                          widget.rfqRepository != null &&
+                          widget.ordersRepository != null &&
+                          widget.careRepository != null &&
+                          widget.financeRepository != null &&
+                          widget.shipmentsRepository != null)
+                        SupplierBusinessView(
+                          key: ValueKey(
+                              'more-${widget.verifiedSupplier!.supplierId}'),
+                          supplierId: widget.verifiedSupplier!.supplierId,
+                          role: widget.verifiedSupplier!.role,
+                          delivery: widget.deliveryRepository!,
+                          rfqs: widget.rfqRepository!,
+                          orders: widget.ordersRepository!,
+                          care: widget.careRepository!,
+                          finance: widget.financeRepository!,
+                          shipments: widget.shipmentsRepository!,
+                          onRecheckAccess: widget.onRefresh,
+                          onOpenApplications: widget.onOpenApplications,
+                          onSignOut: widget.onSignOut,
+                          isVisible: selected == BuildToSupplierTab.more,
+                        )
+                      else
+                        _RestrictedTab(
+                          verifiedSupplier: widget.verifiedSupplier,
+                          onOpenApplications: widget.onOpenApplications,
+                          title: strings.profile,
+                          subtitle: strings.profileHelp,
+                          icon: Icons.business_center_outlined,
+                        ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
-      ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: selected.index,
-        onDestinationSelected: (index) => setState(() {
-          selected = BuildToSupplierTab.values[index];
-        }),
-        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home_rounded),
-            label: 'Home',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.receipt_long_outlined),
-            selectedIcon: Icon(Icons.receipt_long_rounded),
-            label: 'Orders',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.grid_view_outlined),
-            selectedIcon: Icon(Icons.grid_view_rounded),
-            label: 'Catalog',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.warehouse_outlined),
-            selectedIcon: Icon(Icons.warehouse_rounded),
-            label: 'Stock',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.menu_rounded),
-            selectedIcon: Icon(Icons.menu_open_rounded),
-            label: 'More',
-          ),
-        ],
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: selected.index,
+          onDestinationSelected: (index) => setState(() {
+            selected = BuildToSupplierTab.values[index];
+          }),
+          labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+          destinations: [
+            NavigationDestination(
+              icon: const Icon(Icons.home_outlined),
+              selectedIcon: const Icon(Icons.home_rounded),
+              label: strings.home,
+            ),
+            NavigationDestination(
+              icon: const Icon(Icons.receipt_long_outlined),
+              selectedIcon: const Icon(Icons.receipt_long_rounded),
+              label: strings.orders,
+            ),
+            NavigationDestination(
+              icon: const Icon(Icons.grid_view_outlined),
+              selectedIcon: const Icon(Icons.grid_view_rounded),
+              label: strings.products,
+            ),
+            NavigationDestination(
+              icon: const Icon(Icons.warehouse_outlined),
+              selectedIcon: const Icon(Icons.warehouse_rounded),
+              label: strings.stock,
+            ),
+            NavigationDestination(
+              icon: const Icon(Icons.menu_rounded),
+              selectedIcon: const Icon(Icons.menu_open_rounded),
+              label: strings.more,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -415,7 +476,7 @@ class _HomeTab extends StatelessWidget {
                 colors: [
                   BuildToPalette.navyDeep,
                   BuildToPalette.navy,
-                  Color(0xFF07528B),
+                  SplyzoColors.primary,
                 ],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
@@ -461,7 +522,7 @@ class _HomeTab extends StatelessWidget {
                 const Text(
                   'Listings • Inventory • Orders • Fulfillment',
                   style: TextStyle(
-                    color: Color(0xFFE2F1FF),
+                    color: Colors.white,
                     fontSize: 12,
                     height: 1.5,
                   ),

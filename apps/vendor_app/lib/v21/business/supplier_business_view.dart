@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 import '../api/supplier_v21_models.dart';
 import '../delivery/supplier_delivery_repository.dart';
 import '../delivery/supplier_delivery_view.dart';
@@ -82,29 +83,29 @@ class _SupplierBusinessViewState extends State<SupplierBusinessView> {
         key: const Key('supplier-more-menu'),
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
         children: [
-          const BuildToSectionHeading(
-            title: 'More',
-            subtitle: 'Choose what you want to do.',
+          BuildToSectionHeading(
+            title: context.splyzo.profile,
+            subtitle: context.splyzo.profileHelp,
           ),
           const SizedBox(height: 16),
           _task(
             context,
             icon: Icons.local_shipping_outlined,
-            title: 'Delivery areas',
+            title: context.splyzo.deliveryAreas,
             subtitle: 'Where you deliver, charges and opening hours',
             onTap: () => setState(() => section = 0),
           ),
           _task(
             context,
             icon: Icons.request_quote_outlined,
-            title: 'RFQs & quotes',
-            subtitle: 'Send prices to customers who ask for a quote',
+            title: context.splyzo.quotes,
+            subtitle: context.splyzo.quotesHelp,
             onTap: () => setState(() => section = 1),
           ),
           _task(
             context,
             icon: Icons.assignment_return_outlined,
-            title: 'Returns & reviews',
+            title: context.splyzo.returnsReviews,
             subtitle: 'Returned materials and customer feedback',
             onTap: () => setState(() => section = 2),
           ),
@@ -112,7 +113,7 @@ class _SupplierBusinessViewState extends State<SupplierBusinessView> {
             _task(
               context,
               icon: Icons.account_balance_wallet_outlined,
-              title: 'Finance & GST',
+              title: context.splyzo.finance,
               subtitle: 'Payments, cash collection and invoices',
               onTap: () => setState(() => section = 3),
             ),
@@ -130,7 +131,7 @@ class _SupplierBusinessViewState extends State<SupplierBusinessView> {
             _task(
               context,
               icon: Icons.logout,
-              title: 'Sign out',
+              title: context.splyzo.signOut,
               subtitle: 'Sign out of this account',
               onTap: () async {
                 final confirmed = await showDialog<bool>(

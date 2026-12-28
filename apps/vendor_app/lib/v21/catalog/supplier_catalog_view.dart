@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 import '../api/supplier_v21_api.dart';
 import '../design/buildto_components.dart';
 import '../design/buildto_theme.dart';
@@ -200,9 +201,9 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                  Text('Your products',
+                  Text(context.splyzo.yourProducts,
                       style: Theme.of(context).textTheme.headlineMedium),
-                  Text('Manage products, prices and approval.',
+                  Text(context.splyzo.productsHelp,
                       style: Theme.of(context).textTheme.bodyMedium),
                 ])),
             IconButton(
@@ -214,16 +215,16 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
           TextField(
               key: const Key('catalog-sku-search'),
               controller: search,
-              decoration: const InputDecoration(
-                  prefixIcon: Icon(Icons.search_rounded),
-                  labelText: 'Search your products',
+              decoration: InputDecoration(
+                  prefixIcon: const Icon(Icons.search_rounded),
+                  labelText: context.splyzo.searchProducts,
                   hintText: 'e.g. cement, steel, sand'),
               onChanged: (_) => setState(() {})),
           const SizedBox(height: 12),
           if (widget.canWrite) ...[
             BuildToPrimaryButton(
               key: const Key('catalog-create'),
-              label: 'Add a product',
+              label: context.splyzo.addProduct,
               icon: Icons.add_circle_outline_rounded,
               onPressed: () => unawaited(create()),
             ),

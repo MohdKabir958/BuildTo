@@ -279,7 +279,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Supplier registration'), findsNothing);
     expect(find.text('Home'), findsOneWidget);
-    expect(find.text('Catalog'), findsOneWidget);
+    expect(find.text('Products'), findsOneWidget);
     expect(find.text('Verified'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

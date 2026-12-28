@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 import '../design/buildto_components.dart';
 import '../design/buildto_theme.dart';
 import 'supplier_application_models.dart';
@@ -358,12 +359,10 @@ class _SupplierRegistrationWizardState
                     _ReviewValue('Billing city & PIN',
                         '${city.text}, ${state.text} ${pinCode.text}'),
                     const SizedBox(height: 12),
-                    const BuildToStatePanel(
-                      title: 'Independent verification required',
+                    BuildToStatePanel(
+                      title: context.splyzo.documentsNext,
                       icon: Icons.fact_check_outlined,
-                      message:
-                          'Submission creates a PENDING supplier application, not an approved business. '
-                          'Splyzo operations will independently verify your documents.',
+                      message: context.splyzo.documentChecklist,
                     ),
                   ],
                 ],

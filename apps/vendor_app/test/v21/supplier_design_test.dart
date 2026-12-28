@@ -37,7 +37,7 @@ void main() {
         findsOneWidget);
     expect(find.text('Your supplier workspace'), findsOneWidget);
     expect(find.text('SPLYZO SUPPLIER'), findsOneWidget);
-    for (final name in ['Home', 'Orders', 'Catalog', 'Stock', 'More']) {
+    for (final name in ['Home', 'Orders', 'Products', 'Stock', 'More']) {
       expect(find.text(name), findsWidgets);
     }
     expect(tester.takeException(), isNull);
@@ -48,7 +48,7 @@ void main() {
     await pumpPhone(tester, const Size(393, 852));
     await tester.tap(find.text('Orders').last);
     await tester.pumpAndSettle();
-    expect(find.text('Supplier orders'), findsOneWidget);
+    expect(find.text('Orders'), findsWidgets);
     expect(find.text('Secure workspace'), findsOneWidget);
     expect(find.textContaining('S02'), findsWidgets);
     await tester.tap(find.text('Stock').last);
@@ -90,7 +90,8 @@ void main() {
       ))),
     ));
     expect(find.text('Approval pending'), findsOneWidget);
-    expect(BuildToPalette.navy, const Color(0xFF0B2D67));
+    // Fresh Green primaryDark (Kabir decision 2026-12-28).
+    expect(BuildToPalette.navy, const Color(0xFF147A38));
     expect(tester.takeException(), isNull);
   });
 

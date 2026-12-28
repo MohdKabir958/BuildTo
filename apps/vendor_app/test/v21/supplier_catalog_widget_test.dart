@@ -92,7 +92,7 @@ Future<void> buildShell(
     ),
   ));
   await tester.pumpAndSettle();
-  await tester.tap(find.text('Catalog').last);
+  await tester.tap(find.text('Products').last);
   await tester.pumpAndSettle();
 }
 

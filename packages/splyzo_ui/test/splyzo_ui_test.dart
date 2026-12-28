@@ -1,0 +1,152 @@
+import 'dart:math' as math;
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
+
+void main() {
+  test('Fresh Green tokens match Kabir-approved design', () {
+    expect(SplyzoColors.primary, const Color(0xFF1E9E4A));
+    expect(SplyzoColors.orange, const Color(0xFFFF7A00));
+    expect(SplyzoColors.background, const Color(0xFFF6FBF3));
+    final theme = SplyzoTheme.light();
+    expect(theme.colorScheme.primary, SplyzoColors.primaryText);
+    expect(theme.scaffoldBackgroundColor, SplyzoColors.background);
+    expect(theme.useMaterial3, isTrue);
+  });
+
+  testWidgets('shared widgets render and stepper reports changes', (
+    tester,
+  ) async {
+    var quantity = 1;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: SplyzoTheme.light(),
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) => Column(
+              children: [
+                const SplyzoSectionTitle(title: 'Orders', subtitle: 'Today'),
+                const SplyzoStatusChip(
+                  label: 'Pending',
+                  tone: SplyzoStatusTone.warning,
+                ),
+                const SplyzoEmptyState(
+                  title: 'No orders yet',
+                  message: 'New orders appear here.',
+                ),
+                SplyzoQuantityStepper(
+                  quantity: quantity,
+                  onChanged: (value) => setState(() => quantity = value),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Orders'), findsOneWidget);
+    expect(find.text('Pending'), findsOneWidget);
+    expect(find.text('No orders yet'), findsOneWidget);
+    await tester.tap(find.byTooltip('Increase quantity'));
+    await tester.pump();
+    expect(quantity, 2);
+    expect(find.text('2'), findsOneWidget);
+  });
+
+  test('language strings simple Hindi Hinglish English', () {
+    expect(const SplyzoStrings(SplyzoLanguage.english).orders, 'Orders');
+    expect(const SplyzoStrings(SplyzoLanguage.hindi).orders, 'ऑर्डर');
+    expect(const SplyzoStrings(SplyzoLanguage.hinglish).profile, 'Meri dukaan');
+    expect(SplyzoLanguage.fromCode('hi'), SplyzoLanguage.hindi);
+    expect(SplyzoLanguage.fromCode('bad'), SplyzoLanguage.english);
+  });
+
+  test('contrast AA for text colours', () {
+    double channel(double v) => v <= 0.03928
+        ? v / 12.92
+        : math.pow((v + 0.055) / 1.055, 2.4).toDouble();
+    double luminance(Color c) {
+      final v = c.toARGB32();
+      return 0.2126 * channel(((v >> 16) & 0xff) / 255) +
+          0.7152 * channel(((v >> 8) & 0xff) / 255) +
+          0.0722 * channel((v & 0xff) / 255);
+    }
+
+    double ratio(Color a, Color b) {
+      final l1 = luminance(a), l2 = luminance(b);
+      final hi = l1 > l2 ? l1 : l2, lo = l1 > l2 ? l2 : l1;
+      return (hi + 0.05) / (lo + 0.05);
+    }
+
+    for (final fg in [
+      SplyzoColors.primaryText,
+      SplyzoColors.orangeDark,
+      SplyzoColors.textDark,
+      SplyzoColors.textGrey,
+      SplyzoColors.danger,
+      SplyzoColors.warning,
+    ]) {
+      expect(ratio(fg, Colors.white), greaterThanOrEqualTo(4.5),
+          reason: '$fg on white');
+    }
+    expect(ratio(SplyzoColors.orangeDark, SplyzoColors.accentSoft),
+        greaterThanOrEqualTo(4.5));
+    expect(ratio(SplyzoColors.primaryText, SplyzoColors.mintSoft),
+        greaterThanOrEqualTo(4.5));
+  });
+
+  test('missing translation check all languages', () {
+    for (final lang in SplyzoLanguage.values) {
+      final values = SplyzoStrings(lang).allValues;
+      expect(values.length, greaterThan(25));
+      for (final v in values) {
+        expect(v.trim(), isNotEmpty,
+            reason: '${lang.code} missing translation');
+      }
+    }
+  });
+
+  testWidgets('stepper semantics Hindi unit large tap text scale',
+      (tester) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: SplyzoLanguageScope(
+          language: SplyzoLanguage.hindi,
+          child: Scaffold(
+            body: MediaQuery(
+              data: MediaQueryData(textScaler: TextScaler.linear(1.5)),
+              child: SplyzoQuantityStepper(
+                  quantity: 2, unit: 'bag', onChanged: _noop),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.byTooltip('मात्रा बढ़ाएं'), findsOneWidget);
+    expect(find.byTooltip('मात्रा घटाएं'), findsOneWidget);
+    expect(find.text('2 bag'), findsOneWidget);
+    final size = tester.getSize(find.byTooltip('मात्रा बढ़ाएं'));
+    expect(size.width, greaterThanOrEqualTo(48));
+    expect(size.height, greaterThanOrEqualTo(48));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('white card no tap no inkwell', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: Column(children: [
+            SplyzoWhiteCard(child: Text('plain')),
+          ]),
+        ),
+      ),
+    );
+    expect(find.byType(InkWell), findsNothing);
+    expect(find.text('plain'), findsOneWidget);
+  });
+}
+
+void _noop(int _) {}
