@@ -8,6 +8,7 @@ import '../delivery/supplier_delivery_models.dart';
 import '../design/buildto_components.dart';
 import '../design/buildto_theme.dart';
 import 'supplier_orders_repository.dart';
+import '../notifications/supplier_notifications.dart';
 
 class SupplierOrdersView extends StatefulWidget {
   const SupplierOrdersView({
@@ -35,11 +36,22 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
   String? error;
   int generation = 0;
   String filter = 'ALL';
+  ({String? phone, String? whatsapp})? support;
 
   @override
   void initState() {
     super.initState();
     unawaited(refresh());
+    unawaited(() async {
+      try {
+        final contact =
+            await SupplierNotificationsRepository(widget.repository.client)
+                .supportContact();
+        if (mounted) setState(() => support = contact);
+      } catch (_) {
+        // Support buttons simply stay hidden until admin adds a number.
+      }
+    }());
   }
 
   @override
@@ -144,7 +156,7 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
     if (deciding ||
         !widget.canFulfill ||
         !order.pending ||
-        order.canRejectUnpaid == false) {
+        (order.canReject ?? order.canRejectUnpaid) == false) {
       return;
     }
     setState(() => deciding = true);
@@ -155,12 +167,11 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
         result = await showDialog<String>(
           context: context,
           builder: (dialog) => AlertDialog(
-            title: const Text('Refuse unpaid order only'),
+            title: Text(context.splyzo.cancel),
             content: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text(
-                    'Paid or COD-selected orders cannot be refused here. The backend checks this before changing the status.'),
+                Text(context.splyzo.ordersHelp),
                 const SizedBox(height: 12),
                 TextField(
                     controller: reason,
@@ -178,7 +189,7 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
                   child: const Text('Cancel')),
               TextButton(
                   onPressed: () => Navigator.pop(dialog, reason.text.trim()),
-                  child: const Text('Request refusal')),
+                  child: Text(context.splyzo.cancel)),
             ],
           ),
         );
@@ -366,6 +377,40 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
                       Text('Supplier total: ${deliveryMoney(order.totalPaise)}',
                           style: const TextStyle(fontWeight: FontWeight.w700)),
                       const SizedBox(height: 8),
+                      if (order.pending && order.acceptBy != null) ...[
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: SplyzoCountdown(
+                            deadline: order.acceptBy!,
+                            label: context.splyzo.acceptTimeLeft,
+                            onExpired: () => unawaited(refresh()),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+                      Builder(builder: (context) {
+                        final strings = context.splyzo;
+                        final window = splyzoHumanDeliveryWindow(
+                            order.deliveryFrom, order.deliveryUntil, strings);
+                        return Text(
+                          window == null
+                              ? '${strings.deliveryTime}: ${strings.waitingSupplier}'
+                              : '${strings.deliveryTime}: $window',
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        );
+                      }),
+                      const SizedBox(height: 8),
+                      if (order.customerContact?.phone != null) ...[
+                        Text(
+                          '${context.splyzo.customerContact}'
+                          '${order.customerContact!.name == null ? '' : ': ${order.customerContact!.name}'}',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 6),
+                        SplyzoContactActions(
+                            phone: order.customerContact!.phone),
+                        const SizedBox(height: 8),
+                      ],
                       ...order.items.take(4).map((line) => Padding(
                             padding: const EdgeInsets.symmetric(vertical: 3),
                             child: Text(
@@ -401,11 +446,13 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
                                   label: Text(context.splyzo.acceptOrder)),
                               const SizedBox(height: 8),
                               OutlinedButton(
-                                  onPressed:
-                                      deciding || order.canRejectUnpaid == false
-                                          ? null
-                                          : () => unawaited(reject(order)),
-                                  child: const Text('Reject unpaid order')),
+                                  onPressed: deciding ||
+                                          (order.canReject ??
+                                                  order.canRejectUnpaid) ==
+                                              false
+                                      ? null
+                                      : () => unawaited(reject(order)),
+                                  child: Text(context.splyzo.cancel)),
                             ]),
                       if (!widget.canFulfill)
                         const Text(
@@ -421,6 +468,14 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
                         ),
                     ]),
               )),
+          if (support?.phone != null || support?.whatsapp != null) ...[
+            const SizedBox(height: 14),
+            Text(context.splyzo.helpSupport,
+                style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 8),
+            SplyzoContactActions(
+                phone: support?.phone, whatsapp: support?.whatsapp),
+          ],
           if (orders.length == 100)
             const Text(
                 'Showing at most 100 recent supplier orders. Counts are bounded.'),

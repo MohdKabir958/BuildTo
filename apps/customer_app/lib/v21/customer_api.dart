@@ -322,7 +322,7 @@ class CustomerApi {
           query: {
             if (addressId != null) 'addressId': addressId,
             if (category != null) 'categoryId': category,
-            if (supplier != null && addressId == null) 'supplierId': supplier,
+            if (supplier != null) 'supplierId': supplier,
             if (search != null && search.isNotEmpty) 'search': search,
             if (cursor != null) 'cursor': cursor,
           },

@@ -400,6 +400,7 @@ class _SupplierAccessView extends StatelessWidget {
         shipmentsRepository: controller.shipmentsRepository,
         careRepository: controller.careRepository,
         financeRepository: controller.financeRepository,
+        notificationsRepository: controller.notificationsRepository,
         displayName: controller.account?.displayName,
         onSwitchSupplier: controller.showSupplierChooser,
         onSignOut: controller.signOut,

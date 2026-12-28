@@ -202,7 +202,17 @@ class _SupplierCheckoutRequestsViewState
                     location['postalCode']
                   ].whereType<String>().join(', '),
                   style: Theme.of(context).textTheme.titleMedium),
-              if (expires != null) Text('Quote expires: ${dateLabel(expires)}'),
+              if (expires != null) ...[
+                Text('Quote expires: ${dateLabel(expires)}'),
+                const SizedBox(height: 6),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: SplyzoCountdown(
+                      deadline: expires,
+                      label: context.splyzo.quoteTimeLeft),
+                ),
+                const SizedBox(height: 6),
+              ],
               for (final raw in lines)
                 Builder(builder: (_) {
                   final item = catalogObject(raw);
@@ -212,7 +222,8 @@ class _SupplierCheckoutRequestsViewState
               if (revoked)
                 const Text('Withdrawn. Customer needs a new quote.')
               else if (confirmation != null && from != null && until != null)
-                Text('Confirmed: ${dateLabel(from)} – ${dateLabel(until)}'),
+                Text(
+                    '${context.splyzo.deliveryTime}: ${splyzoHumanDeliveryWindow(from, until, context.splyzo) ?? '${dateLabel(from)} – ${dateLabel(until)}'}'),
               if (confirmation == null)
                 FilledButton(
                     onPressed: busy || !active ? null : () => act(id),

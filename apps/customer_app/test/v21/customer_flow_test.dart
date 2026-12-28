@@ -690,6 +690,7 @@ void main() {
       'customer-home': const CustomerShell(),
       'customer-cart': const CartPage(),
       'customer-order': OrderPage(id(9)),
+      'customer-notifications': const NotificationsPage(),
     }.entries) {
       await page(
         t,

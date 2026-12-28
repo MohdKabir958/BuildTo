@@ -51,6 +51,16 @@ class SplyzoReferenceBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final largeText = MediaQuery.textScalerOf(context).scale(14) / 14;
+    // Banner text is decorative marketing; one clear semantics label.
+    return Semantics(
+      label: auth
+          ? 'Splyzo. Building materials from trusted suppliers.'
+          : 'Splyzo. Building materials from trusted suppliers.',
+      child: ExcludeSemantics(child: _banner(context, largeText)),
+    );
+  }
+
+  Widget _banner(BuildContext context, double largeText) {
     if (largeText > 1.3) {
       return Container(
         padding: const EdgeInsets.all(16),
@@ -141,7 +151,7 @@ class SplyzoReferenceBanner extends StatelessWidget {
                                   TextSpan(
                                     text: 'Building Materials\n',
                                     style: TextStyle(
-                                        color: SplyzoColors.primaryText),
+                                        color: SplyzoColors.accentOnFresh),
                                   ),
                                   TextSpan(text: 'Marketplace'),
                                 ]
@@ -150,7 +160,7 @@ class SplyzoReferenceBanner extends StatelessWidget {
                                   TextSpan(
                                     text: 'Trusted Suppliers',
                                     style: TextStyle(
-                                        color: SplyzoColors.primaryText),
+                                        color: SplyzoColors.accentOnFresh),
                                   ),
                                 ],
                         ),
@@ -173,7 +183,7 @@ class SplyzoReferenceBanner extends StatelessWidget {
                             Icon(
                               Icons.verified_user_outlined,
                               size: compact ? 12 : 15,
-                              color: SplyzoColors.primaryText,
+                              color: SplyzoColors.accentOnFresh,
                             ),
                             const SizedBox(width: 3),
                             Text(
@@ -188,7 +198,7 @@ class SplyzoReferenceBanner extends StatelessWidget {
                             Icon(
                               Icons.local_shipping_outlined,
                               size: compact ? 14 : 17,
-                              color: SplyzoColors.primaryText,
+                              color: SplyzoColors.accentOnFresh,
                             ),
                             const SizedBox(width: 3),
                             Text(
@@ -308,8 +318,10 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
     final scope = CustomerScope.of(context);
     final key = '${scope.epoch}:${scope.address?['id']}';
     if (_future == null || _scopeKey != key) {
+      final changed = _scopeKey != null && _scopeKey != key;
       _scopeKey = key;
       _future = _fetch();
+      if (changed) _feedRevision++;
     }
   }
 
@@ -328,7 +340,7 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
 
     Future<List<Data>?> safeProducts() async {
       try {
-        return rows(await api.products());
+        return rows(await api.products(addressId: addressId));
       } catch (_) {
         return null;
       }
@@ -410,7 +422,8 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                             Expanded(
                               child: Text(
                                 scope.address == null
-                                    ? 'Choose delivery location'
+                                    ? SplyzoLanguageScope.of(context)
+                                        .chooseAddressFirst
                                     : field(
                                         scope.address!,
                                         'locality',
@@ -431,11 +444,9 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                     ),
                   ),
                 );
-                final notifications = IconButton(
-                  tooltip: 'Notifications',
+                final notifications = NotificationBellButton(
+                  color: SplyzoReferenceColors.navy,
                   onPressed: () => push(context, const NotificationsPage()),
-                  icon: const Icon(Icons.notifications_none_rounded,
-                      color: SplyzoReferenceColors.navy, size: 26),
                 );
                 if (stacked) {
                   return Column(
@@ -471,14 +482,14 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                 },
                 style: const TextStyle(fontSize: 13),
                 decoration: InputDecoration(
-                  hintText: 'Search for cement, steel, paint...',
+                  hintText: SplyzoLanguageScope.of(context).searchMaterials,
                   prefixIcon: const Icon(
                     Icons.search_rounded,
                     color: SplyzoReferenceColors.navy,
                     size: 24,
                   ),
                   suffixIcon: IconButton(
-                    tooltip: 'Search materials',
+                    tooltip: SplyzoLanguageScope.of(context).searchMaterials,
                     icon: const Icon(
                       Icons.search_rounded,
                       color: SplyzoReferenceColors.secondary,
@@ -529,12 +540,14 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                         ),
                         const SizedBox(height: 8),
                         _SectionTitle(
-                          title: 'Shop by Category',
-                          action: 'View All',
+                          title: SplyzoLanguageScope.of(context).shopByCategory,
+                          action: SplyzoLanguageScope.of(context).seeAll,
                           onTap: () => push(
                             context,
                             Scaffold(
-                              appBar: AppBar(title: const Text('Categories')),
+                              appBar: AppBar(
+                                  title: Text(SplyzoLanguageScope.of(context)
+                                      .categories)),
                               body: const SafeArea(
                                 child: CustomerHome(categoriesOnly: true),
                               ),
@@ -579,7 +592,8 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                                     choose();
                                   }
                                 },
-                                child: const Text('Choose address'),
+                                child: Text(SplyzoLanguageScope.of(context)
+                                    .chooseAddressFirst),
                               ),
                             ],
                           )
@@ -612,8 +626,9 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                             kind: 'best-selling',
                             title: 'Best Selling Products'),
                         _SectionTitle(
-                          title: 'Explore Materials',
-                          action: 'See All',
+                          title:
+                              SplyzoLanguageScope.of(context).exploreMaterials,
+                          action: SplyzoLanguageScope.of(context).seeAll,
                           onTap: () => push(context, const CatalogPage()),
                         ),
                         if (data == null &&

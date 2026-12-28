@@ -85,11 +85,9 @@ class _CustomerHomeState extends State<CustomerHome> {
                       ),
                     ),
                     const Spacer(),
-                    IconButton(
-                      tooltip: 'Notifications',
-                      onPressed: () => push(context, const NotificationsPage()),
-                      icon: const Icon(Icons.notifications_none_rounded),
-                    ),
+                    NotificationBellButton(
+                        onPressed: () =>
+                            push(context, const NotificationsPage())),
                   ],
                 ),
               ),
@@ -135,10 +133,10 @@ class _CustomerHomeState extends State<CustomerHome> {
                 textInputAction: TextInputAction.search,
                 onSubmitted: (v) => setState(() => search = v.trim()),
                 decoration: InputDecoration(
-                  hintText: 'Search materials',
+                  hintText: SplyzoLanguageScope.of(context).searchMaterials,
                   prefixIcon: const Icon(Icons.search_rounded),
                   suffixIcon: IconButton(
-                    tooltip: 'Clear search',
+                    tooltip: SplyzoLanguageScope.of(context).clearSearch,
                     onPressed: () {
                       query.clear();
                       setState(() => search = '');
@@ -150,7 +148,8 @@ class _CustomerHomeState extends State<CustomerHome> {
             ),
             Expanded(
               child: RemotePage<Data>(
-                key: ValueKey('$category|$search|${widget.categoriesOnly}'),
+                key: ValueKey(
+                    '$category|$search|${widget.categoriesOnly}|${s.epoch}|${s.address?['id']}'),
                 load: () async {
                   final results = await Future.wait<dynamic>([
                     s.api.categories(),
@@ -277,9 +276,11 @@ class _CustomerHomeState extends State<CustomerHome> {
                       ],
                       Section(
                         widget.categoriesOnly
-                            ? 'All categories'
-                            : 'Shop by category',
-                        action: widget.categoriesOnly ? null : 'View all',
+                            ? SplyzoLanguageScope.of(context).categories
+                            : SplyzoLanguageScope.of(context).shopByCategory,
+                        action: widget.categoriesOnly
+                            ? null
+                            : SplyzoLanguageScope.of(context).seeAll,
                         onTap: () => push(
                           context,
                           Scaffold(
@@ -304,7 +305,7 @@ class _CustomerHomeState extends State<CustomerHome> {
                       Section(
                         search.isNotEmpty
                             ? 'Results for “$search”'
-                            : 'Explore materials',
+                            : SplyzoLanguageScope.of(context).exploreMaterials,
                         action: category != null ? 'Clear filter' : null,
                         onTap: () => setState(() => category = null),
                       ),
@@ -363,7 +364,8 @@ class _CustomerHomeState extends State<CustomerHome> {
                               ),
                             ),
                             IconButton(
-                              tooltip: 'Get support',
+                              tooltip:
+                                  SplyzoLanguageScope.of(context).getSupport,
                               onPressed: () =>
                                   push(context, const SupportPage()),
                               icon: const Icon(Icons.arrow_forward_rounded),
@@ -954,10 +956,10 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
             textInputAction: TextInputAction.search,
             onSubmitted: (value) => setState(() => search = value.trim()),
             decoration: InputDecoration(
-              hintText: 'Search materials',
+              hintText: SplyzoLanguageScope.of(context).searchMaterials,
               prefixIcon: const Icon(Icons.search),
               suffixIcon: IconButton(
-                tooltip: 'Clear search',
+                tooltip: SplyzoLanguageScope.of(context).clearSearch,
                 onPressed: () {
                   query.clear();
                   setState(() => search = '');
@@ -1763,32 +1765,146 @@ class ProductCard extends StatelessWidget {
                     ),
                   )
                 else
-                  const Text(
-                    'Price unavailable',
-                    style: TextStyle(color: muted, fontSize: 11),
+                  Text(
+                    SplyzoLanguageScope.of(context).priceAfterAddress,
+                    style: const TextStyle(color: muted, fontSize: 11),
                   ),
                 const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        SplyzoLanguageScope.of(context).add,
-                        style: const TextStyle(
-                          fontSize: 10,
-                          color: green,
-                          fontWeight: FontWeight.w700,
-                        ),
+                Semantics(
+                  button: true,
+                  label:
+                      '${SplyzoLanguageScope.of(context).add} ${field(product, 'name')}',
+                  child: InkWell(
+                    key: ValueKey('add-${product['id']}'),
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () => showAddSupplierSheet(context, product),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 48),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              SplyzoLanguageScope.of(context).add,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                color: green,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          const Icon(Icons.add_circle_rounded,
+                              size: 22, color: green),
+                        ],
                       ),
                     ),
-                    const Icon(Icons.arrow_forward_rounded,
-                        size: 17, color: green),
-                  ],
+                  ),
                 ),
               ],
             ),
           ),
         ),
       );
+}
+
+/// ADD = choose a nearby eligible supplier (Kabir decision). Only offers the
+/// backend marked eligible for the current address are shown, with price,
+/// delivery charge and minimum. If the address/account changes while the
+/// sheet is open, the choice is refused instead of adding a stale offer.
+Future<void> showAddSupplierSheet(BuildContext context, Data product) async {
+  final scope = CustomerScope.of(context);
+  final strings = SplyzoLanguageScope.of(context);
+  final offers = rows(product['eligibleOffers'])
+      .where((o) => field(o, 'listingId').isNotEmpty)
+      .toList();
+  if (offers.isEmpty) {
+    if (scope.address == null) {
+      notice(context, strings.chooseAddressFirst);
+      push(context, const AddressesPage());
+    } else {
+      push(context, ProductPage(product));
+    }
+    return;
+  }
+  final epoch = scope.epoch;
+  final addressId = field(scope.address ?? {}, 'id');
+  final chosen = await showModalBottomSheet<Data>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (sheet) => SafeArea(
+      child: ConstrainedBox(
+        constraints:
+            BoxConstraints(maxHeight: MediaQuery.sizeOf(sheet).height * .75),
+        child: ListView(
+          key: const Key('add-supplier-sheet'),
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          children: [
+            Text(strings.chooseSupplier,
+                style: Theme.of(sheet).textTheme.titleLarge),
+            const SizedBox(height: 4),
+            Text(field(product, 'name'), style: const TextStyle(color: muted)),
+            const SizedBox(height: 12),
+            for (final offer in offers)
+              Card(
+                child: ListTile(
+                  key: ValueKey('add-offer-${offer['listingId']}'),
+                  minTileHeight: 56,
+                  leading: const Icon(Icons.storefront_rounded, color: green),
+                  title: Text(
+                    field(offer, 'supplierName', strings.chooseSupplier),
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  subtitle: Text([
+                    '${price(offer['unitPrice'])} / ${field(offer, 'unitCode').toLowerCase()}',
+                    if (offer['deliveryFeePaise'] != null)
+                      '${strings.deliveryFee}: ${money(offer['deliveryFeePaise'])}',
+                    if (offer['minimumPaise'] != null &&
+                        offer['minimumPaise'].toString() != '0')
+                      '${strings.minimumOrder}: ${money(offer['minimumPaise'])}',
+                  ].join('\n')),
+                  trailing: Text(strings.add,
+                      style: const TextStyle(
+                          color: green, fontWeight: FontWeight.w800)),
+                  onTap: () => Navigator.pop(sheet, offer),
+                ),
+              ),
+            if (product['offersTruncated'] == true)
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(sheet);
+                  push(context, ProductPage(product));
+                },
+                child: Text(strings.viewOffers),
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
+  if (chosen == null || !context.mounted) return;
+  if (scope.epoch != epoch || field(scope.address ?? {}, 'id') != addressId) {
+    notice(context, strings.chooseAddressFirst);
+    return;
+  }
+  try {
+    await _addOfferToCart(
+      context,
+      {
+        ...chosen,
+        'id': field(chosen, 'listingId'),
+        'productId': field(product, 'id'),
+        'productName': field(product, 'name'),
+      },
+      product,
+      field(chosen, 'minOrderQty', '1'),
+    );
+  } catch (error) {
+    if (context.mounted) {
+      notice(context,
+          error is CustomerProblem ? error.message : strings.couldNotOpen);
+    }
+  }
 }
 
 class CatalogPage extends StatefulWidget {
@@ -1814,13 +1930,25 @@ class _CatalogPageState extends State<CatalogPage> {
   bool loading = false;
   bool started = false;
   int generation = 0;
+  String? scopeKey;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final scope = CustomerScope.of(context);
+    final key = '${scope.epoch}:${scope.address?['id']}';
     if (!started) {
       started = true;
+      scopeKey = key;
       search = query.text.trim();
+      load();
+    } else if (scopeKey != key) {
+      // Address/account changed: old prices/offers are stale. Drop them
+      // before reloading so nothing from the old address can be added.
+      scopeKey = key;
+      products.clear();
+      cursor = null;
+      error = null;
       load();
     }
   }
@@ -1907,10 +2035,10 @@ class _CatalogPageState extends State<CatalogPage> {
                 textInputAction: TextInputAction.search,
                 onSubmitted: submit,
                 decoration: InputDecoration(
-                  hintText: 'Search materials',
+                  hintText: SplyzoLanguageScope.of(context).searchMaterials,
                   prefixIcon: const Icon(Icons.search),
                   suffixIcon: IconButton(
-                    tooltip: 'Clear search',
+                    tooltip: SplyzoLanguageScope.of(context).clearSearch,
                     onPressed: () {
                       query.clear();
                       submit('');
@@ -2214,12 +2342,29 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
   bool fullDescription = false;
   final _quantities = <String, String>{};
   String? _cartError;
+  String? _scopeKey;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final scope = CustomerScope.of(context);
+    final key = '${scope.epoch}:${scope.address?['id']}';
+    if (started && _scopeKey != key) {
+      // Address changed: previous supplier offers/prices are stale.
+      _scopeKey = key;
+      offers.clear();
+      selectedOffer = null;
+      offerCursor = null;
+      _quantities.clear();
+      _cartError = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) moreOffers();
+      });
+      return;
+    }
     if (started) return;
     started = true;
+    _scopeKey = key;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (!widget.legacy) moreOptions();
@@ -2262,6 +2407,26 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
 
   Future<void> moreOffers() async {
     if (offersLoading) return;
+    // Address-eligible offers from the catalog card are the only priced
+    // offers; public offers hide price/ADD by design (Batch 5 backend).
+    final eligible = rows(widget.product['eligibleOffers'])
+        .where((o) => field(o, 'listingId').isNotEmpty)
+        .toList();
+    if (eligible.isNotEmpty && offers.isEmpty) {
+      setState(() {
+        for (final offer in eligible) {
+          offers.add({
+            ...offer,
+            'id': field(offer, 'listingId'),
+            'productId': field(widget.product, 'id'),
+          });
+        }
+        if (selectedOffer == null && offers.length == 1) {
+          selectedOffer = field(offers.single, 'id');
+        }
+      });
+      return;
+    }
     final scope = CustomerScope.of(context);
     final epoch = scope.epoch;
     final productId = field(widget.product, 'id');
