@@ -198,7 +198,7 @@ export async function resubmitSupplierApplication(db:PrismaClient,actor:string,i
  only(d,['correctionNote','legalName','displayName','contactPhone','gstRegistration','gstin','billingAddress']);
  const correctionNote=text(d.correctionNote,'correction note',8,400);
  // Optional corrected fields. Slug and verified email stay fixed (identity).
- const edits:Record<string,unknown>={};
+ const edits:Prisma.SupplierUpdateInput={};
  if(d.legalName!==undefined)edits.legalName=text(d.legalName,'legal name',3,250);
  if(d.displayName!==undefined)edits.displayName=text(d.displayName,'display name',3,200);
  if(d.contactPhone!==undefined){
@@ -206,11 +206,11 @@ export async function resubmitSupplierApplication(db:PrismaClient,actor:string,i
   if(!/^\+[1-9]\d{7,14}$/.test(phone))no('INVALID_PHONE','Use E.164 contact phone.');
   edits.contactPhone=phone;
  }
- let gstRegistration:string|undefined,gstin:string|null|undefined;
+ let gstRegistration:typeof GST[number]|undefined,gstin:string|null|undefined;
  if(d.gstRegistration!==undefined){
   if(typeof d.gstRegistration!=='string'||!GST.includes(d.gstRegistration as typeof GST[number]))
    no('INVALID_GST_REGISTRATION','Select a supported GST registration.');
-  gstRegistration=d.gstRegistration;
+  gstRegistration=d.gstRegistration as typeof GST[number];
  }
  if(d.gstin!==undefined){
   gstin=d.gstin===null?null:text(d.gstin,'GSTIN',15,15).toUpperCase();
@@ -263,7 +263,7 @@ export async function adminSupplierQueue(db:PrismaClient,actor:string,query:{sta
  const status=query.status;
  if(status!==undefined&&!STATES.includes(status as State))no('INVALID_STATUS','Invalid supplier state.');
  // Oldest first (date order). Cursor = createdAt|id, opaque to clients.
- let cursorWhere:Record<string,unknown>={};
+ let cursorWhere:Prisma.SupplierWhereInput={};
  if(query.cursor){
   const parts=query.cursor.split('|');
   if(parts.length!==2||!isUuid(parts[1])||Number.isNaN(Date.parse(parts[0])))
