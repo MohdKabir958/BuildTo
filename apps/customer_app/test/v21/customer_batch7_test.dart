@@ -12,6 +12,7 @@ import 'package:customer_app/v21/customer_workspace.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:splyzo_ui/splyzo_ui.dart';
 
 import 'customer_fixture.dart';
@@ -433,6 +434,7 @@ void main() {
       (tester) async {
     final fixture = CustomerFixture();
     addTearDown(fixture.dispose);
+    SharedPreferences.resetStatic();
     const channel = MethodChannel('plugins.flutter.io/shared_preferences');
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel,
         (call) async {
@@ -440,8 +442,11 @@ void main() {
       if (call.method.startsWith('set')) return false;
       return true;
     });
-    addTearDown(() => tester.binding.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, null));
+    addTearDown(() {
+      tester.binding.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+      SharedPreferences.resetStatic();
+    });
     await tester.pumpWidget(SplyzoCustomerApp(
       session: fixture.session,
       promptForLanguage: true,
