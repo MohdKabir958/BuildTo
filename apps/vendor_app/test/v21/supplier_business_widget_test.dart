@@ -51,10 +51,10 @@ void main() {
     await tester.tap(find.text('Delivery areas'));
     await tester.pumpAndSettle();
     expect(find.text('Delivery coverage'), findsOneWidget);
-    expect(find.text('RFQs & quotes'), findsNothing);
+    expect(find.text('Price requests'), findsNothing);
     await tester.tap(find.byKey(const Key('supplier-more-back')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('RFQs & quotes'));
+    await tester.tap(find.text('Price requests'));
     await tester.pumpAndSettle();
     expect(find.text('RFQ access restricted'), findsOneWidget);
     expect(paths.where((p) => p.endsWith('/rfqs')), isEmpty);

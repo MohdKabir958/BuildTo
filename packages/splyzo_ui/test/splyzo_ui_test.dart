@@ -51,4 +51,12 @@ void main() {
     expect(quantity, 2);
     expect(find.text('2'), findsOneWidget);
   });
+
+  test('language strings simple Hindi Hinglish English', () {
+    expect(const SplyzoStrings(SplyzoLanguage.english).orders, 'Orders');
+    expect(const SplyzoStrings(SplyzoLanguage.hindi).orders, 'ऑर्डर');
+    expect(const SplyzoStrings(SplyzoLanguage.hinglish).profile, 'Meri dukaan');
+    expect(SplyzoLanguage.fromCode('hi'), SplyzoLanguage.hindi);
+    expect(SplyzoLanguage.fromCode('bad'), SplyzoLanguage.english);
+  });
 }

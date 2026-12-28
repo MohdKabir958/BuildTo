@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 import '../api/supplier_v21_api.dart';
 import '../design/buildto_components.dart';
 import '../design/buildto_theme.dart';
@@ -200,9 +201,9 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                  Text('Your products',
+                  Text(context.splyzo.yourProducts,
                       style: Theme.of(context).textTheme.headlineMedium),
-                  Text('Manage products, prices and approval.',
+                  Text(context.splyzo.productsHelp,
                       style: Theme.of(context).textTheme.bodyMedium),
                 ])),
             IconButton(

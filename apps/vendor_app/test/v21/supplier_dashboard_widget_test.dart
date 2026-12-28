@@ -211,7 +211,7 @@ void main() {
     expect(find.text('Your supplier overview'), findsOneWidget);
     await tester.tap(find.text('Review orders'));
     await tester.pumpAndSettle();
-    expect(find.text('Supplier orders'), findsOneWidget);
+    expect(find.text('Orders'), findsWidgets);
     expect(find.text('Supplier access verified'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 import '../api/supplier_v21_api.dart';
 import '../catalog/supplier_catalog_models.dart';
 import '../catalog/catalog_search_sheet.dart';
@@ -161,7 +162,7 @@ class _SupplierRfqViewState extends State<SupplierRfqView> {
         children: [
           Row(children: [
             Expanded(
-                child: Text('Quotation requests',
+                child: Text(context.splyzo.quotes,
                     style: Theme.of(context).textTheme.headlineMedium)),
             IconButton(
               tooltip: 'Refresh RFQs',
