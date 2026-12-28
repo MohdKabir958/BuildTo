@@ -160,7 +160,6 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
     super.dispose();
   }
 
-  @override
   Future<void> _setLanguage(SplyzoLanguage language) async {
     setState(() => _language = language);
     try {
@@ -171,6 +170,7 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
     }
   }
 
+  @override
   Widget build(BuildContext context) => SplyzoLanguageScope(
         language: _language,
         onLanguageChanged: _setLanguage,
