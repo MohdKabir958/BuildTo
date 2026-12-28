@@ -307,7 +307,8 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('${pending == 100 ? '100+' : pending} ${context.splyzo.newOrders}',
+                      Text(
+                          '${pending == 100 ? '100+' : pending} ${context.splyzo.newOrders}',
                           style: Theme.of(context).textTheme.titleMedium),
                       const SizedBox(height: 4),
                       Text(

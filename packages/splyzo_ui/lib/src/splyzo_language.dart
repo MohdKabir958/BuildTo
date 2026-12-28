@@ -93,8 +93,7 @@ class SplyzoLanguageScope extends InheritedWidget {
   }
 
   @override
-  bool updateShouldNotify(SplyzoLanguageScope old) =>
-      old.language != language;
+  bool updateShouldNotify(SplyzoLanguageScope old) => old.language != language;
 }
 
 extension SplyzoStringsContext on BuildContext {
