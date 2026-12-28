@@ -4,6 +4,7 @@ import {ApiError} from './errors';
 import {serializable} from './transaction';
 import {requireSupplierPermission,isUuid} from './permissions';
 import {publishOutbox} from './outbox';
+import {parsePageQuery,pageResult,keysetWhere,type PageQuery} from './pagination';
 
 type Tx=Prisma.TransactionClient;
 function plain(v:unknown):v is Record<string,unknown>{
@@ -189,22 +190,27 @@ export async function issueSupplierInvoice(db:PrismaClient,userId:string,
   return {invoice:dto(created),replayed:false};
  });
 }
-export async function supplierInvoices(db:PrismaClient,userId:string,supplierId:string,supplierOrderId:string){
+async function invoicePage(db:PrismaClient,where:Prisma.TaxInvoiceWhereInput,
+ q:PageQuery|undefined,defaultLimit:number){
+ const {limit,cursor}=parsePageQuery(q,'Invoice',defaultLimit);
+ const anchor=cursor?await db.taxInvoice.findFirst({where:{...where,id:isUuid(cursor)?cursor:''},
+  select:{id:true,issuedAt:true}}):null;
+ if(cursor&&!anchor)throw new ApiError(404,'NOT_FOUND','Invoice cursor not found.');
+ const rows=await db.taxInvoice.findMany({where:{...where,...keysetWhere('issuedAt','desc',anchor)},
+  select:selection,orderBy:[{issuedAt:'desc'},{id:'desc'}],take:limit+1});
+ return pageResult(rows,limit,dto);
+}
+export async function supplierInvoices(db:PrismaClient,userId:string,supplierId:string,supplierOrderId:string,q?:PageQuery){
  await requireSupplierPermission(db,userId,supplierId,'FINANCE_READ');
  const exists=await db.supplierOrder.findFirst({where:{id:supplierOrderId,supplierId},
   select:{id:true}});
  if(!exists)throw new ApiError(404,'NOT_FOUND','Supplier order not found.');
- const invoices=await db.taxInvoice.findMany({where:{supplierOrderId,supplierId},
-  select:selection,orderBy:{issuedAt:'desc'},take:20});
- return invoices.map(dto);
+ return invoicePage(db,{supplierOrderId,supplierId},q,20);
 }
-export async function customerInvoices(db:PrismaClient,userId:string,orderId:string){
+export async function customerInvoices(db:PrismaClient,userId:string,orderId:string,q?:PageQuery){
  if(!isUuid(orderId))throw new ApiError(404,'NOT_FOUND','Order not found.');
  const order=await db.purchaseOrder.findFirst({where:{id:orderId,customerId:userId},
   select:{id:true}});
  if(!order)throw new ApiError(404,'NOT_FOUND','Order not found.');
- const invoices=await db.taxInvoice.findMany({where:{
-  supplierOrder:{purchaseOrderId:orderId}},select:selection,
-  orderBy:{issuedAt:'desc'},take:100});
- return invoices.map(dto);
+ return invoicePage(db,{supplierOrder:{purchaseOrderId:orderId}},q,100);
 }

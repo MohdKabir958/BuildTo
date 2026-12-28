@@ -26,13 +26,13 @@ const q=(value:unknown,name:string):string=>{
  return value;
 };
 export function registerPublicDelivery(app:Express,db:PrismaClient){
- app.get('/api/v2/delivery/cities',handlers(()=>listCities(db)));
- app.get('/api/v2/delivery/areas',handlers(req=>listAreas(db,q(req.query.cityId,'cityId'))));
+ app.get('/api/v2/delivery/cities',handlers(req=>listCities(db,req.query)));
+ app.get('/api/v2/delivery/areas',handlers(req=>listAreas(db,q(req.query.cityId,'cityId'),req.query)));
 }
 export function registerProtectedDelivery(app:Express,db:PrismaClient,auth:RequestHandler){
  const d='/api/v2/admin/delivery';
- app.get(d+'/cities',auth,handlers((_req,res)=>adminCities(db,who(res))));
- app.get(d+'/areas',auth,handlers((req,res)=>adminAreas(db,who(res),q(req.query.cityId,'cityId'))));
+ app.get(d+'/cities',auth,handlers((req,res)=>adminCities(db,who(res),req.query)));
+ app.get(d+'/areas',auth,handlers((req,res)=>adminAreas(db,who(res),q(req.query.cityId,'cityId'),req.query)));
  app.post(d+'/cities',auth,handlers((req,res)=>createCity(db,who(res),req.body),true));
  app.patch(d+'/cities/:cityId',auth,handlers((req,res)=>
   setCityActive(db,who(res),req.params.cityId,req.body)));
@@ -40,7 +40,7 @@ export function registerProtectedDelivery(app:Express,db:PrismaClient,auth:Reque
  app.patch(d+'/areas/:areaId',auth,handlers((req,res)=>
   updateArea(db,who(res),req.params.areaId,req.body)));
  const a='/api/v2/me/addresses';
- app.get(a,auth,handlers((_req,res)=>listMyAddresses(db,who(res))));
+ app.get(a,auth,handlers((req,res)=>listMyAddresses(db,who(res),req.query)));
  app.get(a+'/:addressId/areas',auth,handlers((req,res)=>addressAreas(db,who(res),req.params.addressId)));
  app.get('/api/v2/me/catalog/nearby-suppliers',auth,handlers((req,res)=>nearbySuppliers(db,who(res),req.query.addressId,req.query.categoryId,req.query.search,req.query.cursor)));
  // Supplier filter chips: only suppliers eligible at this address.
@@ -51,7 +51,7 @@ export function registerProtectedDelivery(app:Express,db:PrismaClient,auth:Reque
  app.get('/api/v2/delivery/suppliers/:supplierId/eligibility',auth,
   handlers((req,res)=>checkSupplierDelivery(db,who(res),req.params.supplierId,q(req.query.addressId,'addressId'))));
  const sp='/api/v2/suppliers/:supplierId/delivery';
- app.get(sp,auth,handlers((req,res)=>listSupplierCoverage(db,who(res),req.params.supplierId)));
+ app.get(sp,auth,handlers((req,res)=>listSupplierCoverage(db,who(res),req.params.supplierId,req.query)));
  app.put(sp+'/areas/:areaId',auth,handlers((req,res)=>
    configureSupplierArea(db,who(res),req.params.supplierId,req.params.areaId,req.body)));
  app.put(sp+'/areas/:areaId/freight-rate',auth,handlers((req,res)=>configureFreightRate(db,who(res),req.params.supplierId,req.params.areaId,req.body)));

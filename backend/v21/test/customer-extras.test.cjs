@@ -18,8 +18,8 @@ test('owned wishlist is repeat-safe, private, and requires published supplier li
  }});
  assert.equal((await saveWishlist(db,user.id,listing.id)).created,true);
  assert.equal((await saveWishlist(db,user.id,listing.id)).created,false);
- assert.equal((await customerWishlist(db,user.id)).length,1);
- assert.deepEqual(await customerWishlist(db,other.id),[]);
+ assert.equal((await customerWishlist(db,user.id)).items.length,1);
+ assert.deepEqual((await customerWishlist(db,other.id)).items,[]);
  assert.equal((await removeWishlist(db,other.id,listing.id)).removed,false);
  assert.equal((await removeWishlist(db,user.id,listing.id)).removed,true);
  assert.equal((await removeWishlist(db,user.id,listing.id)).removed,false);

@@ -7,6 +7,8 @@ import {serializable} from './transaction';
 import {stableRequestHash} from './contracts';
 import {executeIdempotently} from './idempotency';
 import {activeCategoryIds,visibleProductWhere} from './catalog-visibility';
+import {containsLiteral,cappedResult} from './pagination';
+import {assertDeepLink} from './notification-links';
 
 type Tx=Prisma.TransactionClient;
 const statuses=['NEW','UNDER_REVIEW','SOURCED','DECLINED','DUPLICATE'] as const;
@@ -69,7 +71,7 @@ const noticeText:Record<Status,{title:string;body:string}>={
 async function notice(tx:Tx,row:{id:string;customerId:string;status:string;version:number}){
  const status=statusValue(row.status),copy=noticeText[status];
  await tx.notification.create({data:{userId:row.customerId,kind:'SUPPORT',...copy,
-  deepLink:'/product-suggestions/'+row.id,payload:{sourcingRequestId:row.id,status,version:row.version,eventType:'SOURCING_REQUEST_'+status}}});
+  deepLink:assertDeepLink('/product-suggestions/'+row.id),payload:{sourcingRequestId:row.id,status,version:row.version,eventType:'SOURCING_REQUEST_'+status}}});
 }
 async function audit(tx:Tx,row:{id:string;status:string;version:number},actorId:string,action:string,role:string){
  await tx.auditEvent.create({data:{actorUserId:actorId,actorRole:role,action,entityType:'ProductSourcingRequest',entityId:row.id,afterState:{status:row.status,version:row.version}}});
@@ -77,10 +79,10 @@ async function audit(tx:Tx,row:{id:string;status:string;version:number},actorId:
 async function ownDetail(db:PrismaClient,actorId:string,id:string){
  requestId(id);
  return serializable(db,async tx=>{
-  const row=await tx.productSourcingRequest.findFirst({where:{id,customerId:actorId},select:{...customerSelect,history:{select:customerHistory,orderBy:{version:'asc' as const},take:200}}});
+  const row=await tx.productSourcingRequest.findFirst({where:{id,customerId:actorId},select:{...customerSelect,history:{select:customerHistory,orderBy:{version:'asc' as const},take:201}}});
   if(!row)throw notFound();
   const {history,...safe}=row;
-  return {...await customerDTO(tx,safe),history:history.filter((h,i)=>i===0||h.status!==history[i-1].status)};
+  return {...await customerDTO(tx,safe),history:history.slice(0,200).filter((h,i)=>i===0||h.status!==history[i-1].status),historyTruncated:history.length>200};
  });
 }
 export async function submitSuggestion(db:PrismaClient,actorId:string,key:string,input:unknown){
@@ -128,7 +130,7 @@ async function pageWhere(tx:Tx,scope:Prisma.ProductSourcingRequestWhereInput,q:Q
  }
  return {where,orderBy:[{createdAt:'desc' as const},{id:'desc' as const}],take:51};
 }
-function page<T extends {id:string}>(rows:T[]){return {items:rows.slice(0,50),nextCursor:rows.length>50?rows[49].id:null};}
+function page<T extends {id:string}>(rows:T[]){const hasMore=rows.length>50;return {items:rows.slice(0,50),nextCursor:hasMore?rows[49].id:null,hasMore,truncated:hasMore};}
 export async function customerSuggestions(db:PrismaClient,actorId:string,q:Query){
  return serializable(db,async tx=>{
   const rows=await tx.productSourcingRequest.findMany({...await pageWhere(tx,{customerId:actorId},q),select:customerSelect});
@@ -146,8 +148,8 @@ export async function getAdminSuggestion(db:PrismaClient,actorId:string,id:strin
  requestId(id);
  return serializable(db,async tx=>{
   await catalogAdmin(tx,actorId);
-  const row=await tx.productSourcingRequest.findUnique({where:{id},select:{...adminSelect,history:{select:adminHistory,orderBy:{version:'asc' as const},take:200}}});
-  if(!row)throw notFound();return row;
+  const row=await tx.productSourcingRequest.findUnique({where:{id},select:{...adminSelect,history:{select:adminHistory,orderBy:{version:'asc' as const},take:201}}});
+  if(!row)throw notFound();return {...row,history:row.history.slice(0,200),historyTruncated:row.history.length>200};
  });
 }
 async function supplierScope(tx:Tx,actorId:string,supplierId:string){
@@ -211,7 +213,8 @@ export async function reviewSuggestion(db:PrismaClient,actorId:string,id:string,
    throw new ApiError(400,'EMPTY_PATCH','No sourcing changes.');
   const saved=await tx.productSourcingRequest.updateMany({where:{id,version},data:{status,assignedAdminId,assignedSupplierId,sourcedProductId,duplicateOfId,resolutionNote,lastActorId:actorId,version:{increment:1}}});
   if(saved.count!==1)throw new ApiError(409,'SOURCING_VERSION_CONFLICT','Request changed. Reload and retry.');
-  const row=await tx.productSourcingRequest.findUniqueOrThrow({where:{id},select:{...adminSelect,history:{select:adminHistory,orderBy:{version:'asc' as const},take:200}}});
+  const full=await tx.productSourcingRequest.findUniqueOrThrow({where:{id},select:{...adminSelect,history:{select:adminHistory,orderBy:{version:'asc' as const},take:201}}});
+  const row={...full,history:full.history.slice(0,200),historyTruncated:full.history.length>200};
   if(old.status!==row.status)await notice(tx,row);
   await audit(tx,row,actorId,'SOURCING_REQUEST_UPDATED','ADMIN_'+access.role);
   return row;
@@ -222,23 +225,23 @@ export async function sourcingChoices(db:PrismaClient,actorId:string,kind:string
  if(search.length>100)throw new ApiError(400,'INVALID_QUERY','Search must be at most 100 characters.');
  return serializable(db,async tx=>{
   await catalogAdmin(tx,actorId);
-  const contains={contains:search,mode:'insensitive' as const};
+  const contains=containsLiteral(search);
   if(kind==='admins'){
-   const rows=await tx.adminMembership.findMany({where:{active:true,revokedAt:null,role:{in:['OWNER','CATALOG']},user:{status:'ACTIVE',deletedAt:null,displayName:contains}},select:{userId:true,user:{select:{displayName:true}}},orderBy:{userId:'asc'},take:50});
-   return rows.map(x=>({id:x.userId,label:x.user.displayName??x.userId}));
+   const rows=await tx.adminMembership.findMany({where:{active:true,revokedAt:null,role:{in:['OWNER','CATALOG']},user:{status:'ACTIVE',deletedAt:null,displayName:contains}},select:{userId:true,user:{select:{displayName:true}}},orderBy:{userId:'asc'},take:51});
+   return cappedResult(rows,50,x=>({id:x.userId,label:x.user.displayName??x.userId}));
   }
   if(kind==='suppliers'){
-   const rows=await tx.supplier.findMany({where:{approval:'APPROVED',suspendedAt:null,displayName:contains},select:{id:true,displayName:true},orderBy:[{displayName:'asc'},{id:'asc'}],take:50});
-   return rows.map(x=>({id:x.id,label:x.displayName}));
+   const rows=await tx.supplier.findMany({where:{approval:'APPROVED',suspendedAt:null,displayName:contains},select:{id:true,displayName:true},orderBy:[{displayName:'asc'},{id:'asc'}],take:51});
+   return cappedResult(rows,50,x=>({id:x.id,label:x.displayName}));
   }
   if(kind==='products'){
    const ids=await activeCategoryIds(tx);
-   const rows=await tx.product.findMany({where:{AND:[visibleProductWhere(ids),{OR:[{name:contains},{code:contains}]}]},select:{id:true,name:true,code:true},orderBy:[{name:'asc'},{id:'asc'}],take:50});
-   return rows.map(x=>({id:x.id,label:x.name+' · '+x.code}));
+   const rows=await tx.product.findMany({where:{AND:[visibleProductWhere(ids),{OR:[{name:contains},{code:contains}]}]},select:{id:true,name:true,code:true},orderBy:[{name:'asc'},{id:'asc'}],take:51});
+   return cappedResult(rows,50,x=>({id:x.id,label:x.name+' · '+x.code}));
   }
   if(kind==='duplicates'){
-   const rows=await tx.productSourcingRequest.findMany({where:{status:{in:['SOURCED','DECLINED']},OR:[{publicNumber:contains},{materialName:contains}]},select:{id:true,publicNumber:true,materialName:true},orderBy:[{createdAt:'desc'},{id:'asc'}],take:50});
-   return rows.map(x=>({id:x.id,label:x.publicNumber+' · '+x.materialName}));
+   const rows=await tx.productSourcingRequest.findMany({where:{status:{in:['SOURCED','DECLINED']},OR:[{publicNumber:contains},{materialName:contains}]},select:{id:true,publicNumber:true,materialName:true},orderBy:[{createdAt:'desc'},{id:'asc'}],take:51});
+   return cappedResult(rows,50,x=>({id:x.id,label:x.publicNumber+' · '+x.materialName}));
   }
   throw new ApiError(400,'INVALID_QUERY','Unknown sourcing choice.');
  });

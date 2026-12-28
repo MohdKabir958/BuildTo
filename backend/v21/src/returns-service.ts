@@ -5,6 +5,7 @@ import {executeIdempotently} from './idempotency';
 import {serializable} from './transaction';
 import {publishOutbox} from './outbox';
 import {isUuid,requireAdminPermission,requireSupplierPermission} from './permissions';
+import {parsePageQuery,pageResult,keysetWhere,type PageQuery} from './pagination';
 
 type Tx=Prisma.TransactionClient;
 const returnSelect={
@@ -146,23 +147,27 @@ export async function createReturn(db:PrismaClient,customerId:string,orderId:str
  if(!found)throw new ApiError(404,'NOT_FOUND','Return not found.');
  return {value:dto(found),replayed:result.kind==='replayed'};
 }
-export async function customerReturns(db:PrismaClient,customerId:string,orderId:string){
+async function returnPage(db:PrismaClient,where:Prisma.ReturnRequestWhereInput,q?:PageQuery){
+ const {limit,cursor}=parsePageQuery(q,'Return',100);
+ const anchor=cursor?await db.returnRequest.findFirst({where:{...where,id:uuid(cursor)},
+  select:{id:true,createdAt:true}}):null;
+ if(cursor&&!anchor)throw new ApiError(404,'NOT_FOUND','Return cursor not found.');
+ const rows=await db.returnRequest.findMany({where:{...where,...keysetWhere('createdAt','desc',anchor)},
+  select:returnSelect,orderBy:[{createdAt:'desc'},{id:'desc'}],take:limit+1});
+ return pageResult(rows,limit,dto);
+}
+export async function customerReturns(db:PrismaClient,customerId:string,orderId:string,q?:PageQuery){
  uuid(orderId);
  const owned=await db.purchaseOrder.findFirst({where:{id:orderId,customerId},select:{id:true}});
  if(!owned)throw new ApiError(404,'NOT_FOUND','Order not found.');
- const rows=await db.returnRequest.findMany({where:{customerId,
-  supplierOrder:{purchaseOrderId:orderId}},select:returnSelect,
-  orderBy:{createdAt:'desc'},take:100});
- return rows.map(dto);
+ return returnPage(db,{customerId,supplierOrder:{purchaseOrderId:orderId}},q);
 }
-export async function supplierReturns(db:PrismaClient,userId:string,supplierId:string,childId:string){
+export async function supplierReturns(db:PrismaClient,userId:string,supplierId:string,childId:string,q?:PageQuery){
  uuid(supplierId);uuid(childId);
  await requireSupplierPermission(db,userId,supplierId,'SUPPLIER_READ');
  const child=await db.supplierOrder.findFirst({where:{id:childId,supplierId},select:{id:true}});
  if(!child)throw new ApiError(404,'NOT_FOUND','Supplier order not found.');
- const rows=await db.returnRequest.findMany({where:{supplierOrderId:childId},
-  select:returnSelect,orderBy:{createdAt:'desc'},take:100});
- return rows.map(dto);
+ return returnPage(db,{supplierOrderId:childId},q);
 }
 export async function customerCancelReturn(db:PrismaClient,customerId:string,returnId:string){
  uuid(returnId);
@@ -180,12 +185,9 @@ export async function customerCancelReturn(db:PrismaClient,customerId:string,ret
   return {id:returnId,status:'CANCELLED',replayed:false};
  });
 }
-export async function adminReturns(db:PrismaClient,adminId:string){
+export async function adminReturns(db:PrismaClient,adminId:string,q?:PageQuery){
  await requireAdminPermission(db,adminId,'SUPPORT_MANAGE');
- const rows=await db.returnRequest.findMany({where:{
-  status:{in:['REQUESTED','UNDER_REVIEW','APPROVED','IN_TRANSIT','RECEIVED']}
- },select:returnSelect,orderBy:{createdAt:'desc'},take:100});
- return rows.map(dto);
+ return returnPage(db,{status:{in:['REQUESTED','UNDER_REVIEW','APPROVED','IN_TRANSIT','RECEIVED']}},q);
 }
 /** Support reviews the claim only. No refund or credit note is created here. */
 export async function adminReviewReturn(db:PrismaClient,adminId:string,returnId:string,body:unknown){

@@ -3,6 +3,7 @@ import {ApiError} from './errors';
 import {record,uuid,requiredString,integer,boolean} from './catalog-validation';
 import {requireAdminPermission} from './permissions';
 import {serializable} from './transaction';
+import {containsLiteral,cappedResult} from './pagination';
 type Tx=Prisma.TransactionClient;
 function invalid(message:string):never{throw new ApiError(400,'INVALID_RETURN_POLICY',message);}
 function conflict(message:string):never{throw new ApiError(409,'RETURN_POLICY_CONFLICT',message);}
@@ -20,8 +21,25 @@ function date(x:unknown):Date{
  if(!Number.isFinite(d.valueOf())||d.toISOString()!==x.replace(/(\d{2})Z$/,'$1.000Z')&&d.toISOString()!==x)return invalid('Invalid effective timestamp.');
  return d;
 }
-async function audit(tx:Tx,userId:string,role:string,id:string,action:string){
- await tx.auditEvent.create({data:{actorUserId:userId,actorRole:role,entityType:'ReturnPolicyVersion',entityId:id,action}});
+type ReturnPolicyRow={id:string;scope:string;scopeKey:string;categoryId:string|null;
+ listingId:string|null;platformVersionId:string|null;version:number;
+ returnsAllowed:boolean;exchangeAllowed:boolean;windowDays:number|null;
+ reviewStatus:string;effectiveFrom:Date|null};
+/** Audit before/after whitelist: policy structure only. Free-text title/
+ * conditions/exclusions/support instructions and reviewer identities are
+ * never dumped into the audit log. */
+export function returnPolicyAuditState(r:ReturnPolicyRow){
+ return {id:r.id,scope:r.scope,categoryId:r.categoryId,listingId:r.listingId,
+  platformVersionId:r.platformVersionId,version:r.version,
+  returnsAllowed:r.returnsAllowed,exchangeAllowed:r.exchangeAllowed,
+  windowDays:r.windowDays,reviewStatus:r.reviewStatus,
+  effectiveFrom:r.effectiveFrom?.toISOString()??null};
+}
+async function audit(tx:Tx,userId:string,role:string,id:string,action:string,
+ before?:ReturnPolicyRow,after?:ReturnPolicyRow){
+ await tx.auditEvent.create({data:{actorUserId:userId,actorRole:role,entityType:'ReturnPolicyVersion',entityId:id,action,
+  ...(before?{beforeState:returnPolicyAuditState(before)}:{}),
+  ...(after?{afterState:returnPolicyAuditState(after)}:{})}});
 }
 const termFields=['title','returnsAllowed','exchangeAllowed','windowDays','conditions','exclusions','supportInstructions'] as const;
 function terms(o:Record<string,unknown>){
@@ -55,7 +73,7 @@ export async function createReturnPolicy(db:PrismaClient,userId:string,input:unk
   }
   const latest=await tx.returnPolicyVersion.findFirst({where:{scopeKey},orderBy:{version:'desc'},select:{version:true}});
   const row=await tx.returnPolicyVersion.create({data:{...data,scope,scopeKey,categoryId,listingId,platformVersionId,version:(latest?.version??0)+1}});
-  await audit(tx,userId,role,row.id,'RETURN_POLICY_DRAFT_CREATED');return row;
+  await audit(tx,userId,role,row.id,'RETURN_POLICY_DRAFT_CREATED',undefined,row);return row;
  });
 }
 export async function listReturnPolicies(db:PrismaClient,userId:string,page:number,status?:string){
@@ -69,7 +87,7 @@ export async function listReturnPolicies(db:PrismaClient,userId:string,page:numb
    const canReview=r.reviewStatus==='DRAFT'&&!!creator?.actorUserId&&creator.actorUserId!==userId;
    return {...r,canReview,reviewBlockReason:r.reviewStatus==='DRAFT'&&!canReview?(creator?.actorUserId===userId?'Needs another reviewer':'Draft provenance unavailable'):null};
   }));
-  return {items,nextPage:rows.length>50?page+1:null};
+  return {items,nextPage:rows.length>50?page+1:null,nextCursor:null,hasMore:rows.length>50,truncated:rows.length>50};
  });
 }
 export async function reviewReturnPolicy(db:PrismaClient,userId:string,id:string,input:unknown){
@@ -85,7 +103,7 @@ export async function reviewReturnPolicy(db:PrismaClient,userId:string,id:string
   if(decision==='REVOKED'){
    if(row.reviewStatus!=='APPROVED')conflict('Only an approved policy may be revoked.');
    const result=await tx.returnPolicyVersion.update({where:{id},data:{reviewStatus:'REVOKED',revokedByUserId:userId,revokedAt:now}});
-   await audit(tx,userId,role,id,'RETURN_POLICY_REVOKED');return result;
+   await audit(tx,userId,role,id,'RETURN_POLICY_REVOKED',row,result);return result;
   }
   if(row.reviewStatus!=='DRAFT')conflict('Reviewed policies cannot be edited. Create a new draft.');
   const created=await tx.auditEvent.findFirst({where:{entityType:'ReturnPolicyVersion',entityId:id,action:'RETURN_POLICY_DRAFT_CREATED'},select:{actorUserId:true}});
@@ -104,7 +122,7 @@ export async function reviewReturnPolicy(db:PrismaClient,userId:string,id:string
    }
   }
   const result=await tx.returnPolicyVersion.update({where:{id},data:{reviewStatus:decision,reviewedByUserId:userId,reviewedAt:now,effectiveFrom}});
-  await audit(tx,userId,role,id,'RETURN_POLICY_'+decision);return result;
+  await audit(tx,userId,role,id,'RETURN_POLICY_'+decision,row,result);return result;
  });
 }
 // Public terms are returned only for an exact, currently visible offer.
@@ -136,18 +154,18 @@ export async function resolveReturnTerms(tx:Tx,listingId:string,at:Date){
 export async function returnPolicyChoices(db:PrismaClient,userId:string,kind:string,search:string){
  if(search.length>100)invalid('Search must be at most 100 characters.');
  return serializable(db,async tx=>{
-  await manager(tx,userId);const contains={contains:search,mode:'insensitive' as const};
+  await manager(tx,userId);const contains=containsLiteral(search);
   if(kind==='categories'){
-   const rows=await tx.category.findMany({where:{name:contains},select:{id:true,name:true,slug:true},orderBy:[{name:'asc'},{id:'asc'}],take:50});
-   return rows.map(x=>({id:x.id,label:x.name+' · '+x.slug}));
+   const rows=await tx.category.findMany({where:{name:contains},select:{id:true,name:true,slug:true},orderBy:[{name:'asc'},{id:'asc'}],take:51});
+   return cappedResult(rows,50,x=>({id:x.id,label:x.name+' · '+x.slug}));
   }
   if(kind==='listings'){
-   const rows=await tx.supplierListing.findMany({where:{deletedAt:null,OR:[{sku:contains},{product:{name:contains}},{supplier:{displayName:contains}}]},select:{id:true,sku:true,product:{select:{name:true}},supplier:{select:{displayName:true}}},orderBy:{id:'asc'},take:50});
-   return rows.map(x=>({id:x.id,label:x.product.name+' · '+x.supplier.displayName+' · '+x.sku}));
+   const rows=await tx.supplierListing.findMany({where:{deletedAt:null,OR:[{sku:contains},{product:{name:contains}},{supplier:{displayName:contains}}]},select:{id:true,sku:true,product:{select:{name:true}},supplier:{select:{displayName:true}}},orderBy:{id:'asc'},take:51});
+   return cappedResult(rows,50,x=>({id:x.id,label:x.product.name+' · '+x.supplier.displayName+' · '+x.sku}));
   }
   if(kind==='platform'){
-   const rows=await tx.returnPolicyVersion.findMany({where:{scope:'PLATFORM',reviewStatus:'APPROVED',title:contains},select:{id:true,title:true,version:true,effectiveFrom:true},orderBy:{version:'desc'},take:50});
-   return rows.map(x=>({id:x.id,label:x.title+' · Version '+x.version+' · '+(x.effectiveFrom?.toISOString()??'Not effective')}));
+   const rows=await tx.returnPolicyVersion.findMany({where:{scope:'PLATFORM',reviewStatus:'APPROVED',title:contains},select:{id:true,title:true,version:true,effectiveFrom:true},orderBy:[{version:'desc'},{id:'desc'}],take:51});
+   return cappedResult(rows,50,x=>({id:x.id,label:x.title+' · Version '+x.version+' · '+(x.effectiveFrom?.toISOString()??'Not effective')}));
   }
   return invalid('Unknown policy choice.');
  });

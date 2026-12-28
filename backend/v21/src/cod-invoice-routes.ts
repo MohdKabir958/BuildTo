@@ -30,7 +30,7 @@ export function registerCodAndInvoices(app:Express,db:PrismaClient,auth:RequestH
   }catch(error){next(error);}
  });
  app.get('/api/v2/orders/:orderId/invoices',auth,action((req,res)=>
-  customerInvoices(db,actor(res),req.params.orderId)));
+  customerInvoices(db,actor(res),req.params.orderId,req.query)));
  const supplier='/api/v2/suppliers/:supplierId/orders/:supplierOrderId';
  app.post(supplier+'/cod',auth,async(req,res,next)=>{
   try{
@@ -64,5 +64,5 @@ export function registerCodAndInvoices(app:Express,db:PrismaClient,auth:RequestH
   }catch(error){next(error);}
  });
  app.get(supplier+'/invoices',auth,action((req,res)=>
-  supplierInvoices(db,actor(res),req.params.supplierId,req.params.supplierOrderId)));
+  supplierInvoices(db,actor(res),req.params.supplierId,req.params.supplierOrderId,req.query)));
 }

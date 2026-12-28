@@ -4,6 +4,7 @@ import {ApiError} from './errors';
 import {serializable} from './transaction';
 import {publishOutbox} from './outbox';
 import {isUuid,requireAdminPermission,requireSupplierPermission} from './permissions';
+import {parsePageQuery,pageResult,keysetWhere,type PageQuery} from './pagination';
 
 type Tx=Prisma.TransactionClient;
 const fields={id:true,customerId:true,supplierOrderId:true,supplierId:true,
@@ -67,36 +68,38 @@ export async function createReview(db:PrismaClient,userId:string,orderId:string,
   return dto(row);
  });
 }
-export async function customerReviews(db:PrismaClient,userId:string,orderId:string){
+async function reviewPage(db:PrismaClient,where:Prisma.ReviewWhereInput,
+ dir:'asc'|'desc',q:PageQuery|undefined,publicView=false){
+ const {limit,cursor}=parsePageQuery(q,'Review',100);
+ const anchor=cursor?await db.review.findFirst({where:{...where,id:uuid(cursor)},
+  select:{id:true,createdAt:true}}):null;
+ if(cursor&&!anchor)throw new ApiError(404,'NOT_FOUND','Review cursor not found.');
+ const rows=await db.review.findMany({where:{...where,...keysetWhere('createdAt',dir,anchor)},
+  select:fields,orderBy:[{createdAt:dir},{id:dir}],take:limit+1});
+ return pageResult(rows,limit,r=>dto(r,publicView));
+}
+export async function customerReviews(db:PrismaClient,userId:string,orderId:string,q?:PageQuery){
  uuid(orderId);
  const order=await db.purchaseOrder.findFirst({where:{id:orderId,customerId:userId},select:{id:true}});
  if(!order)throw new ApiError(404,'NOT_FOUND','Order not found.');
- const rows=await db.review.findMany({where:{customerId:userId,
-  supplierOrder:{purchaseOrderId:orderId}},select:fields,orderBy:{createdAt:'desc'},take:100});
- return rows.map(r=>dto(r));
+ return reviewPage(db,{customerId:userId,supplierOrder:{purchaseOrderId:orderId}},'desc',q);
 }
-export async function supplierOwnReviews(db:PrismaClient,userId:string,supplierId:string){
+export async function supplierOwnReviews(db:PrismaClient,userId:string,supplierId:string,q?:PageQuery){
  uuid(supplierId);
  await requireSupplierPermission(db,userId,supplierId,'SUPPLIER_READ');
- const rows=await db.review.findMany({where:{supplierId},
-  select:fields,orderBy:{createdAt:'desc'},take:100});
- return rows.map(r=>dto(r));
+ return reviewPage(db,{supplierId},'desc',q);
 }
-export async function publicSupplierReviews(db:PrismaClient,supplierId:string){
+export async function publicSupplierReviews(db:PrismaClient,supplierId:string,q?:PageQuery){
  uuid(supplierId);
  const supplier=await db.supplier.findFirst({where:{id:supplierId,approval:'APPROVED',
   suspendedAt:null},select:{id:true}});
  if(!supplier)throw new ApiError(404,'NOT_FOUND','Supplier not found.');
- const rows=await db.review.findMany({where:{supplierId,status:'PUBLISHED'},
-  select:fields,orderBy:{createdAt:'desc'},take:100});
- return rows.map(r=>dto(r,true));
+ return reviewPage(db,{supplierId,status:'PUBLISHED'},'desc',q,true);
 }
-export async function adminReviewQueue(db:PrismaClient,adminId:string,status:unknown='PENDING'){
+export async function adminReviewQueue(db:PrismaClient,adminId:string,status:unknown='PENDING',q?:PageQuery){
  await requireAdminPermission(db,adminId,'SUPPORT_MANAGE');
  if(status!=='PENDING'&&status!=='PUBLISHED')throw new ApiError(400,'INVALID_REVIEW_STATUS','Choose pending or published reviews.');
- const rows=await db.review.findMany({where:{status},
-  select:fields,orderBy:{createdAt:'asc'},take:100});
- return rows.map(r=>dto(r));
+ return reviewPage(db,{status},'asc',q);
 }
 export async function moderateReview(db:PrismaClient,adminId:string,reviewId:string,body:unknown){
  uuid(reviewId);

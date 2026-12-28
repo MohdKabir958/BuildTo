@@ -4,6 +4,7 @@ import {serializable} from './transaction';
 import {requireAdminPermission} from './permissions';
 import {record,requiredString,integer,paise,uuid} from './catalog-validation';
 import {boundedPaise} from './rfq-validation';
+import {parsePageQuery,pageResult,keysetWhere,type PageQuery} from './pagination';
 
 type Tx=Prisma.TransactionClient;
 const promotionSelect={
@@ -58,11 +59,15 @@ async function admin(tx:Tx,actorId:string) {
  await tx.$queryRaw(Prisma.sql`SELECT "userId" FROM "AdminMembership" WHERE "userId"=${actorId}::uuid FOR SHARE`);
  return requireAdminPermission(tx,actorId,'PROMOTION_MANAGE');
 }
-export async function listPromotions(db:PrismaClient,actorId:string) {
+export async function listPromotions(db:PrismaClient,actorId:string,q?:PageQuery) {
  await requireAdminPermission(db,actorId,'PROMOTION_MANAGE');
- const items=await db.promotion.findMany({select:promotionSelect,
-  orderBy:{startsAt:'desc'},take:100});
- return items.map(promoDTO);
+ const {limit,cursor}=parsePageQuery(q,'Promotion',100);
+ const anchor=cursor?await db.promotion.findFirst({where:{id:uuid(cursor,'cursor')},
+  select:{id:true,startsAt:true}}):null;
+ if(cursor&&!anchor)throw new ApiError(404,'NOT_FOUND','Promotion cursor not found.');
+ const rows=await db.promotion.findMany({where:keysetWhere('startsAt','desc',anchor),
+  select:promotionSelect,orderBy:[{startsAt:'desc'},{id:'desc'}],take:limit+1});
+ return pageResult(rows,limit,promoDTO);
 }
 export async function createPromotion(db:PrismaClient,actorId:string,payload:unknown) {
  const data=promoInput(payload);

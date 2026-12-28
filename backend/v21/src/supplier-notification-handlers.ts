@@ -2,6 +2,7 @@ import {PrismaClient} from '../../generated/buildto-v21';
 import {executeIdempotently} from './idempotency';
 import {publishOutbox} from './outbox';
 import type {OutboxHandler,OutboxMessage} from './outbox';
+import {assertDeepLink} from './notification-links';
 
 /**
  * Batch 5 in-app notifications (no push claim yet).
@@ -24,6 +25,8 @@ function payloadIds(event:OutboxMessage):Record<string,string>{
 export async function notifyUser(db:PrismaClient,event:OutboxMessage,userId:string,
  notice:{kind:string;title:string;body:string;deepLink:string;
   payload:Record<string,string>}){
+ // Cap + allowlist every stored deep link, whoever built the notice.
+ assertDeepLink(notice.deepLink);
  await executeIdempotently(db,{
   actorId:userId,scope:'outbox-notification',requestKey:event.eventKey,
   requestPayload:{eventType:event.eventType,eventId:event.id,...notice.payload},

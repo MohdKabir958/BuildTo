@@ -229,7 +229,7 @@ test('Admin supplier offer moderation supports status pages and version-checked 
  await db.supplierMember.delete({where:{supplierId_userId:{supplierId:supplier.id,userId:catalog.id}}});
  assert.equal((await review('SUSPEND',approved.version)).status,200);
  const suspended=(await list('SUSPENDED')).find(x=>x.id===row.id);assert(suspended&&!suspended.active);
- assert.equal((await api.get('/api/v2/catalog/listings?productId='+product.id)).body.data.some(x=>x.id===row.id),false);
+ assert.equal((await api.get('/api/v2/catalog/listings?productId='+product.id)).body.data.items.some(x=>x.id===row.id),false);
  assert.equal((await review('APPROVE',suspended.version)).status,200);
  const restored=(await list('APPROVED')).find(x=>x.id===row.id);assert(restored?.active);
  assert.equal((await review('SUSPEND',restored.version)).status,200);

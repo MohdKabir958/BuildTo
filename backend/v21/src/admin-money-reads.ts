@@ -1,6 +1,7 @@
 import type {PrismaClient} from '../../generated/buildto-v21';
 import {ApiError} from './errors';
 import {requireAdminPermission,isUuid} from './permissions';
+import {parsePageQuery,pageResult,keysetWhere,type PageQuery} from './pagination';
 
 type Filter={cursor?:string;limit?:number};
 const validate=(q:Filter)=>{
@@ -49,17 +50,22 @@ export async function refundCandidates(db:PrismaClient,actor:string,query:Filter
  * approved destination. Never expose provider tokens, validation IDs, IFSC,
  * account holder, raw bank number or encrypted account data.
  */
-export async function financeBeneficiaries(db:PrismaClient,actor:string,supplierId:string){
+export async function financeBeneficiaries(db:PrismaClient,actor:string,supplierId:string,q?:PageQuery){
  await requireAdminPermission(db,actor,'FINANCE_MANAGE');
  if(!isUuid(supplierId))throw new ApiError(404,'NOT_FOUND','Supplier unavailable.');
  const supplier=await db.supplier.findUnique({where:{id:supplierId},select:{id:true}});
  if(!supplier)throw new ApiError(404,'NOT_FOUND','Supplier unavailable.');
+ const {limit,cursor}=parsePageQuery(q,'Beneficiary',20);
+ const anchor=cursor?await db.supplierPayoutAccount.findFirst({
+  where:{supplierId,id:isUuid(cursor)?cursor:''},select:{id:true,createdAt:true}}):null;
+ if(cursor&&!anchor)throw new ApiError(404,'NOT_FOUND','Beneficiary cursor not found.');
  const rows=await db.supplierPayoutAccount.findMany({
-  where:{supplierId},orderBy:{createdAt:'desc'},take:20,
+  where:{supplierId,...keysetWhere('createdAt','desc',anchor)},
+  orderBy:[{createdAt:'desc'},{id:'desc'}],take:limit+1,
   select:{id:true,active:true,verifiedAt:true,createdAt:true,
    bankAccountLast4:true,registeredById:true,approvedById:true}
  });
- return rows.map(r=>({
+ return pageResult(rows,limit,r=>({
   id:r.id,supplierId,maskedBankAccount:r.bankAccountLast4?'****'+r.bankAccountLast4:null,
   active:r.active,validated:!!r.verifiedAt,independentlyApproved:
    Boolean(r.registeredById&&r.approvedById&&r.registeredById!==r.approvedById),

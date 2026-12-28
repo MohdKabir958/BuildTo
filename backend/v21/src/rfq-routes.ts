@@ -27,7 +27,7 @@ const wrap=(fn:(req:Request,res:Response)=>Promise<unknown>,created=false):Reque
  };
 export function registerRfqAndPromotions(app:Express,db:PrismaClient,auth:RequestHandler) {
  const rfq='/api/v2/rfqs';
- app.get(rfq,auth,wrap((_req,res)=>listCustomerRfqs(db,user(res))));
+ app.get(rfq,auth,wrap((req,res)=>listCustomerRfqs(db,user(res),req.query)));
  app.post(rfq,auth,async(req,res,next)=>{
   try{
    const created=await createCustomerRfq(db,user(res),key(req),req.body);
@@ -43,12 +43,12 @@ export function registerRfqAndPromotions(app:Express,db:PrismaClient,auth:Reques
  app.post(rfq+'/:rfqId/cancel',auth,wrap((req,res)=>
   cancelCustomerRfq(db,user(res),req.params.rfqId)));
  app.get(rfq+'/:rfqId/quotes',auth,wrap((req,res)=>
-  customerQuotes(db,user(res),req.params.rfqId)));
+  customerQuotes(db,user(res),req.params.rfqId,req.query)));
  app.post(rfq+'/:rfqId/quotes/:quoteId/award',auth,wrap((req,res)=>
   acceptCustomerQuote(db,user(res),req.params.rfqId,req.params.quoteId)));
  const supplier='/api/v2/suppliers/:supplierId/rfqs';
  app.get(supplier,auth,wrap((req,res)=>
-  invitedSupplierRfqs(db,user(res),req.params.supplierId)));
+  invitedSupplierRfqs(db,user(res),req.params.supplierId,req.query)));
  app.post(supplier+'/:rfqId/quotes',auth,async(req,res,next)=>{
   try{
    const result=await submitSupplierQuote(db,user(res),req.params.supplierId,
@@ -59,9 +59,9 @@ export function registerRfqAndPromotions(app:Express,db:PrismaClient,auth:Reques
   }catch(e){next(e);}
  });
  app.get(supplier+'/:rfqId/quotes',auth,wrap((req,res)=>
-  mySupplierQuotes(db,user(res),req.params.supplierId,req.params.rfqId)));
+  mySupplierQuotes(db,user(res),req.params.supplierId,req.params.rfqId,req.query)));
  const promotions='/api/v2/admin/promotions';
- app.get(promotions,auth,wrap((_req,res)=>listPromotions(db,user(res))));
+ app.get(promotions,auth,wrap((req,res)=>listPromotions(db,user(res),req.query)));
  app.post(promotions,auth,wrap((req,res)=>
   createPromotion(db,user(res),req.body),true));
  app.patch(promotions+'/:promotionId',auth,wrap((req,res)=>

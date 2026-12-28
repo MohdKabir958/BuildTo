@@ -8,6 +8,7 @@ import {executeIdempotently} from './idempotency';
 import {publishOutbox} from './outbox';
 import {requireSupplierPermission} from './permissions';
 import {uuid,createRfqInput,quoteInput,quoteLineAmounts,boundedPaise} from './rfq-validation';
+import {parsePageQuery,pageResult,keysetWhere,type PageQuery} from './pagination';
 
 type Tx=Prisma.TransactionClient;
 const rfqSelect={
@@ -99,17 +100,21 @@ export async function createCustomerRfq(db:PrismaClient,customerId:string,key:st
  if(!row)throw new ApiError(404,'NOT_FOUND','RFQ not found.');
  return {rfq:rfqDTO(row),replayed:result.kind==='replayed'};
 }
-export async function listCustomerRfqs(db:PrismaClient,userId:string) {
- const rows=await db.rfq.findMany({where:{customerId:userId},select:rfqSelect,
-  orderBy:{createdAt:'desc'},take:100});
- return rows.map(rfqDTO);
+export async function listCustomerRfqs(db:PrismaClient,userId:string,q?:PageQuery) {
+ const {limit,cursor}=parsePageQuery(q,'RFQ',100);
+ const anchor=cursor?await db.rfq.findFirst({where:{id:uuid(cursor,'cursor'),customerId:userId},
+  select:{id:true,createdAt:true}}):null;
+ if(cursor&&!anchor)throw new ApiError(404,'NOT_FOUND','RFQ cursor not found.');
+ const rows=await db.rfq.findMany({where:{customerId:userId,...keysetWhere('createdAt','desc',anchor)},
+  select:rfqSelect,orderBy:[{createdAt:'desc'},{id:'desc'}],take:limit+1});
+ return pageResult(rows,limit,rfqDTO);
 }
 export async function customerRfq(db:PrismaClient,userId:string,rfqId:string) {
  uuid(rfqId,'rfqId');
  const r=await db.rfq.findFirst({where:{id:rfqId,customerId:userId},
-  select:{...rfqSelect,invitations:{select:{supplierId:true,invitedAt:true},take:100}}});
+  select:{...rfqSelect,invitations:{select:{supplierId:true,invitedAt:true},orderBy:[{invitedAt:'asc'},{supplierId:'asc'}],take:101}}});
  if(!r)throw new ApiError(404,'NOT_FOUND','RFQ not found.');
- return {...rfqDTO(r),invitedSuppliers:r.invitations.map(i=>({supplierId:i.supplierId,invitedAt:i.invitedAt.toISOString()}))};
+ return {...rfqDTO(r),invitedSuppliers:r.invitations.slice(0,100).map(i=>({supplierId:i.supplierId,invitedAt:i.invitedAt.toISOString()})),invitedSuppliersTruncated:r.invitations.length>100};
 }
 /** Request a stocked revision without awarding, cancelling or paying for a quote. */
 export async function requestStockedRevision(db:PrismaClient,userId:string,rfqId:string,quoteId:string){
@@ -192,13 +197,21 @@ export async function cancelCustomerRfq(db:PrismaClient,userId:string,rfqId:stri
   return {id:rfqId,status:'CANCELLED'};
  });
 }
-export async function invitedSupplierRfqs(db:PrismaClient,userId:string,supplierId:string) {
+export async function invitedSupplierRfqs(db:PrismaClient,userId:string,supplierId:string,q?:PageQuery) {
  uuid(supplierId,'supplierId');
  await requireSupplierPermission(db,userId,supplierId,'RFQ_QUOTE');
- const rows=await db.rfqInvitation.findMany({where:{supplierId,rfq:{
-  status:'OPEN',OR:[{responseDueAt:null},{responseDueAt:{gt:new Date()}}]
- }},select:{invitedAt:true,rfq:{select:rfqSelect}},orderBy:{invitedAt:'desc'},take:100});
- return rows.map(x=>({...rfqDTO(x.rfq),invitedAt:x.invitedAt.toISOString()}));
+ const {limit,cursor}=parsePageQuery(q,'Invited RFQ',100);
+ const scope={supplierId,rfq:{status:'OPEN' as const,
+  OR:[{responseDueAt:null},{responseDueAt:{gt:new Date()}}]}};
+ const anchor=cursor?await db.rfqInvitation.findFirst({where:{...scope,rfqId:uuid(cursor,'cursor')},
+  select:{rfqId:true,invitedAt:true}}):null;
+ if(cursor&&!anchor)throw new ApiError(404,'NOT_FOUND','RFQ cursor not found.');
+ const rows=await db.rfqInvitation.findMany({where:{...scope,
+  ...(anchor?{OR:[{invitedAt:{lt:anchor.invitedAt}},
+   {invitedAt:anchor.invitedAt,rfqId:{lt:anchor.rfqId}}]}:{})},
+  select:{invitedAt:true,rfq:{select:rfqSelect}},
+  orderBy:[{invitedAt:'desc'},{rfqId:'desc'}],take:limit+1});
+ return pageResult(rows,limit,x=>({...rfqDTO(x.rfq),invitedAt:x.invitedAt.toISOString()}),x=>x.rfq.id);
 }
 async function supplierGrant(tx:Tx,userId:string,supplierId:string) {
  await tx.$queryRaw(Prisma.sql`SELECT "supplierId" FROM "SupplierMember"
@@ -276,23 +289,37 @@ export async function submitSupplierQuote(db:PrismaClient,userId:string,supplier
  if(!quote)throw new ApiError(404,'NOT_FOUND','Quote not found.');
  return {quote:quoteDTO(quote),replayed:saved.kind==='replayed'};
 }
-export async function mySupplierQuotes(db:PrismaClient,userId:string,supplierId:string,rfqId:string) {
+export async function mySupplierQuotes(db:PrismaClient,userId:string,supplierId:string,rfqId:string,q?:PageQuery) {
  uuid(supplierId,'supplierId');uuid(rfqId,'rfqId');
  await requireSupplierPermission(db,userId,supplierId,'RFQ_QUOTE');
  const invitation=await db.rfqInvitation.findUnique({where:{rfqId_supplierId:{rfqId,supplierId}}});
  if(!invitation)throw new ApiError(404,'NOT_FOUND','Invited RFQ not found.');
- const quotes=await db.supplierQuote.findMany({where:{rfqId,supplierId},
-  select:quoteSelect,orderBy:{version:'desc'},take:50});
- return quotesWithRevisionRequests(db,quotes);
+ const {limit,cursor}=parsePageQuery(q,'Supplier quote',50);
+ const anchor=cursor?await db.supplierQuote.findFirst({where:{id:uuid(cursor,'cursor'),rfqId,supplierId},
+  select:{id:true,version:true}}):null;
+ if(cursor&&!anchor)throw new ApiError(404,'NOT_FOUND','Quote cursor not found.');
+ const quotes=await db.supplierQuote.findMany({where:{rfqId,supplierId,
+  ...keysetWhere('version','desc',anchor)},
+  select:quoteSelect,orderBy:[{version:'desc'},{id:'desc'}],take:limit+1});
+ const page=pageResult(quotes,limit,x=>x);
+ return {...page,items:await quotesWithRevisionRequests(db,page.items)};
 }
-export async function customerQuotes(db:PrismaClient,userId:string,rfqId:string) {
+export async function customerQuotes(db:PrismaClient,userId:string,rfqId:string,q?:PageQuery) {
  uuid(rfqId,'rfqId');
  const r=await db.rfq.findFirst({where:{id:rfqId,customerId:userId},select:{id:true}});
  if(!r)throw new ApiError(404,'NOT_FOUND','RFQ not found.');
- const quotes=await db.supplierQuote.findMany({where:{rfqId,
-   status:{in:['SUBMITTED','ACCEPTED','REVISED','REJECTED','WITHDRAWN']}
- },select:quoteSelect,orderBy:[{supplierId:'asc'},{version:'desc'}],take:100});
- return quotesWithRevisionRequests(db,quotes);
+ const {limit,cursor}=parsePageQuery(q,'Quote',100);
+ const scope={rfqId,status:{in:['SUBMITTED','ACCEPTED','REVISED','REJECTED','WITHDRAWN'] as Array<'SUBMITTED'|'ACCEPTED'|'REVISED'|'REJECTED'|'WITHDRAWN'>}};
+ const anchor=cursor?await db.supplierQuote.findFirst({where:{...scope,id:uuid(cursor,'cursor')},
+  select:{id:true,supplierId:true,version:true}}):null;
+ if(cursor&&!anchor)throw new ApiError(404,'NOT_FOUND','Quote cursor not found.');
+ const quotes=await db.supplierQuote.findMany({where:{...scope,
+  ...(anchor?{OR:[{supplierId:{gt:anchor.supplierId}},
+   {supplierId:anchor.supplierId,version:{lt:anchor.version}},
+   {supplierId:anchor.supplierId,version:anchor.version,id:{lt:anchor.id}}]}:{})},
+  select:quoteSelect,orderBy:[{supplierId:'asc'},{version:'desc'},{id:'desc'}],take:limit+1});
+ const page=pageResult(quotes,limit,x=>x);
+ return {...page,items:await quotesWithRevisionRequests(db,page.items)};
 }
 export async function acceptCustomerQuote(db:PrismaClient,userId:string,rfqId:string,quoteId:string) {
  uuid(rfqId,'rfqId');uuid(quoteId,'quoteId');

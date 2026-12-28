@@ -26,11 +26,11 @@ const go=(handler:(req:Request,res:Response)=>Promise<unknown>):RequestHandler=>
 export function registerPayouts(app:Express,db:PrismaClient,auth:RequestHandler,
  gateway?:PayoutEvidenceGateway){
  app.get('/api/v2/suppliers/:supplierId/finance/beneficiaries',auth,go((req,res)=>
-  supplierBeneficiaries(db,actor(res),req.params.supplierId)));
+  supplierBeneficiaries(db,actor(res),req.params.supplierId,req.query)));
  app.get('/api/v2/suppliers/:supplierId/finance/payouts',auth,go((req,res)=>
-  supplierPayouts(db,actor(res),req.params.supplierId)));
+  supplierPayouts(db,actor(res),req.params.supplierId,req.query)));
  app.get('/api/v2/admin/finance/suppliers/:supplierId/beneficiaries',auth,go((req,res)=>
-  financeBeneficiaries(db,actor(res),req.params.supplierId)));
+  financeBeneficiaries(db,actor(res),req.params.supplierId,req.query)));
  app.post('/api/v2/admin/finance/suppliers/:supplierId/beneficiaries',auth,
   async(req,res,next)=>{
    try{
@@ -49,12 +49,12 @@ export function registerPayouts(app:Express,db:PrismaClient,auth:RequestHandler,
      requestId:res.locals.requestId});
    }catch(e){next(e);}
   });
- app.get('/api/v2/admin/finance/payouts',auth,go((_req,res)=>
-  adminPayoutQueue(db,actor(res))));
+ app.get('/api/v2/admin/finance/payouts',auth,go((req,res)=>
+  adminPayoutQueue(db,actor(res),req.query)));
  app.post('/api/v2/admin/finance/payouts/:payoutId/reconcile',auth,go((req,res)=>
   reconcilePayout(db,actor(res),req.params.payoutId,req.body,gateway)));
  app.post('/api/v2/admin/finance/payouts/:payoutId/bank-attest',auth,go((req,res)=>
   attestBankDebit(db,actor(res),req.params.payoutId,req.body)));
- app.get('/api/v2/admin/finance/payouts-reconciliation',auth,go((_req,res)=>
-  financePayoutReport(db,actor(res))));
+ app.get('/api/v2/admin/finance/payouts-reconciliation',auth,go((req,res)=>
+  financePayoutReport(db,actor(res),req.query)));
 }

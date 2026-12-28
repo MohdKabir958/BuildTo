@@ -21,18 +21,13 @@ const {InMemoryTestLimiter}=require('../dist/rateLimit.js');
 const {processOutboxBatch}=require('../dist/outbox.js');
 const {customerNotificationHandlers}=require('../dist/customer-notification-handlers.js');
 const {supplierNotificationHandlers}=require('../dist/supplier-notification-handlers.js');
-// Fail before any write unless the target is clearly a test database:
-// database name ending _test, or a loopback host. A shared/staging/prod
-// DATABASE_URL must never be mutated by this suite.
-(function guardTestDatabase(){
- const raw=process.env.DATABASE_URL;
- if(!raw)throw new Error('DATABASE_URL is required for the integration gate; refusing to guess a target.');
- let url;try{url=new URL(raw);}catch{throw new Error('DATABASE_URL is not a valid URL; refusing to run.');}
- const name=decodeURIComponent(url.pathname.replace(/^\//,''));
- const loopback=['localhost','127.0.0.1','::1','[::1]'].includes(url.hostname);
- if(!loopback&&!/_test$/.test(name))
-  throw new Error('Refusing to run integration gate against non-test database "'+name+'" on '+url.hostname+'. Use a *_test database or loopback.');
-})();
+// Fail before any write unless BOTH hold: loopback host AND an explicit
+// allowlist entry (BUILDTO_V21_INTEGRATION_TEST_DB_ALLOWLIST=host/dbname).
+// Either alone is not enough: a local production copy is loopback, and a
+// remote *_test database can be shared staging.
+require('../dist/integration-test-gate.js').assertIntegrationTestDatabase(
+ process.env.DATABASE_URL,
+ process.env.BUILDTO_V21_INTEGRATION_TEST_DB_ALLOWLIST);
 const db=new PrismaClient();
 const id=()=>randomUUID(),sub=()=>'user_'+id().replaceAll('-','');
 const key=()=>'b6_'+id().replaceAll('-','');
@@ -161,7 +156,7 @@ test('admin creates dynamic Prayagraj city and Bamrauli 211012 PIN area',async()
  assert.equal(enabled.status,200,JSON.stringify(enabled.body));
  const visible=await api.get('/api/v2/delivery/areas?cityId='+st.cityId);
  assert.equal(visible.status,200,JSON.stringify(visible.body));
- assert.ok(visible.body.data.some(a=>a.id===st.areaId&&
+ assert.ok(visible.body.data.items.some(a=>a.id===st.areaId&&
   a.postalCodes.includes('211012')),'dynamic 211012 area must be public');
 });
 
@@ -213,7 +208,7 @@ test('supplier sets delivery area, flat rate and approved open schedule',async()
  assert.equal(rate.body.data.baseFeePaise,'5000');
  const coverage=await send('get',sup()+'/delivery','applicant');
  assert.equal(coverage.status,200,JSON.stringify(coverage.body));
- const row=coverage.body.data.find(x=>x.areaId===st.areaId);
+ const row=coverage.body.data.items.find(x=>x.areaId===st.areaId);
  assert.ok(row,'supplier coverage must contain the Bamrauli area');
  assert.ok(row.rates.some(r=>r.baseFeePaise==='5000'&&!r.quoteRequired),
   'flat rate must not be quote-required freight');
@@ -255,7 +250,7 @@ test('admin catalog product, supplier listing approved, warehouse stock',async()
  st.listingId=listing.body.data.id;
  const pending=await send('get','/api/v2/admin/catalog/listings/pending',
   'catalogAdmin');
- assert.ok(pending.body.data.some(x=>x.id===st.listingId),
+ assert.ok(pending.body.data.items.some(x=>x.id===st.listingId),
   'pending queue must contain the new listing');
  const approved=await send('post',
   '/api/v2/admin/catalog/listings/'+st.listingId+'/review','catalogAdmin',

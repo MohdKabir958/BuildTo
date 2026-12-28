@@ -6,6 +6,7 @@ import {executeIdempotently} from './idempotency';
 import {isUuid,requireAdminPermission,requireSupplierPermission} from './permissions';
 import {publishOutbox} from './outbox';
 import type {PayoutEvidenceGateway,PayoutProviderRecord} from './payout-gateway';
+import {parsePageQuery,pageResult,keysetWhere,type PageQuery} from './pagination';
 
 type Tx=Prisma.TransactionClient;
 const uuid=(x:unknown):string=>{
@@ -147,19 +148,24 @@ export async function reservePayout(db:PrismaClient,userId:string,settlementId:s
  if(!saved)throw new ApiError(404,'NOT_FOUND','Payout unavailable.');
  return {payout:dto(saved),replayed:result.kind==='replayed'};
 }
-export async function supplierPayouts(db:PrismaClient,userId:string,supplierId:string){
+async function payoutPage(db:PrismaClient,where:Prisma.PayoutTransferWhereInput,
+ dir:'asc'|'desc',q?:PageQuery){
+ const {limit,cursor}=parsePageQuery(q,'Payout',100);
+ const anchor=cursor?await db.payoutTransfer.findFirst({where:{...where,id:uuid(cursor)},
+  select:{id:true,createdAt:true}}):null;
+ if(cursor&&!anchor)throw new ApiError(404,'NOT_FOUND','Payout cursor not found.');
+ const rows=await db.payoutTransfer.findMany({where:{...where,...keysetWhere('createdAt',dir,anchor)},
+  select:selection,orderBy:[{createdAt:dir},{id:dir}],take:limit+1});
+ return pageResult(rows,limit,dto);
+}
+export async function supplierPayouts(db:PrismaClient,userId:string,supplierId:string,q?:PageQuery){
  uuid(supplierId);
  await requireSupplierPermission(db,userId,supplierId,'FINANCE_READ');
- const payouts=await db.payoutTransfer.findMany({where:{settlement:{supplierId}},
-  select:selection,orderBy:{createdAt:'desc'},take:100});
- return payouts.map(dto);
+ return payoutPage(db,{settlement:{supplierId}},'desc',q);
 }
-export async function adminPayoutQueue(db:PrismaClient,userId:string){
+export async function adminPayoutQueue(db:PrismaClient,userId:string,q?:PageQuery){
  await requireAdminPermission(db,userId,'FINANCE_MANAGE');
- const payouts=await db.payoutTransfer.findMany({where:{status:{
-  in:['PENDING','PROCESSING','FAILED']}},select:selection,
-  orderBy:{createdAt:'asc'},take:100});
- return payouts.map(dto);
+ return payoutPage(db,{status:{in:['PENDING','PROCESSING','FAILED']}},'asc',q);
 }
 export {selection as payoutSelection,dto as payoutDTO,ref as payoutExternalRef,
  lockSettlement,independence,event as payoutEvent};
