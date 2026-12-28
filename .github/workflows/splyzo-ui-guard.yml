@@ -28,4 +28,4 @@ jobs:
         working-directory: packages/splyzo_ui
         run: |
           flutter pub get
-          flutter test
+          flutter test -r expanded
