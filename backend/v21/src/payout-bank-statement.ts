@@ -24,7 +24,7 @@ export async function attestBankDebit(db:PrismaClient,userId:string,payoutId:str
     account:{select:{supplierId:true}}}});
   if(!p)throw new ApiError(404,'NOT_FOUND','Payout unavailable.');
   await lockSettlement(tx,p.settlementId);
-  await independence(tx,userId,p.account.supplierId);
+  const access=await independence(tx,userId,p.account.supplierId);
   if(p.status!=='SUCCEEDED'||!p.providerRef)
    throw new ApiError(409,'BANK_PAYOUT_NOT_PROCESSED',
     'Bank-debit attestation requires a verified provider-processed payout.');
@@ -66,7 +66,7 @@ export async function attestBankDebit(db:PrismaClient,userId:string,payoutId:str
   await payoutEvent(tx,userId,payoutId,'PAYOUT_BANK_STATEMENT_HUMAN_ATTESTED',{
    bankStatementReference:bankReference,providerUtr:bankUtr,
    amountPaise:p.amountPaise.toString(),bankStatementAPIReconciled:false,
-   attestationType:'INDEPENDENT_MANUAL_REVIEW'});
+   attestationType:'INDEPENDENT_MANUAL_REVIEW'},access.role);
   return {payoutId,replayed:false,bankStatementAttested:true,
    bankEvidenceType:'HUMAN_ATTESTATION',bankStatementAPIReconciled:false};
  });

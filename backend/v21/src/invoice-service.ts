@@ -74,7 +74,7 @@ export async function issueSupplierInvoice(db:PrismaClient,userId:string,
  if(!plain(body)||Object.keys(body).length!==0)
   throw new ApiError(400,'INVOICE_NOT_CLIENT_PRICED','Invoice fields are calculated from server-owned order snapshots.');
  return serializable(db,async tx=>{
-  await requireSupplierPermission(tx,userId,supplierId,'INVOICE_ISSUE');
+  const access=await requireSupplierPermission(tx,userId,supplierId,'INVOICE_ISSUE');
   const found=await tx.supplierOrder.findFirst({where:{id:supplierOrderId,supplierId},
    select:{purchaseOrderId:true}});
   if(!found)throw new ApiError(404,'NOT_FOUND','Supplier order not found.');
@@ -182,7 +182,7 @@ export async function issueSupplierInvoice(db:PrismaClient,userId:string,
   },select:selection});
   await tx.auditEvent.create({data:{action:'SUPPLIER_INVOICE_ISSUED',
    entityType:'TaxInvoice',entityId:created.id,actorUserId:userId,
-   actorRole:'SUPPLIER_FINANCE'}});
+   actorRole:'SUPPLIER_'+access.role}});
   await publishOutbox(tx,{eventKey:'invoice:'+randomUUID(),
    eventType:'SUPPLIER_INVOICE_ISSUED',aggregateType:'TaxInvoice',
    aggregateId:created.id,payload:{invoiceId:created.id,supplierOrderId}});

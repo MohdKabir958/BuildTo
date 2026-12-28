@@ -20,11 +20,16 @@ function date(x:unknown){
 async function permission(tx:Tx,userId:string,supplierId:string){
  uuid(supplierId,'supplierId');
  await tx.$queryRaw`SELECT "userId" FROM "SupplierMember" WHERE "supplierId"=${supplierId}::uuid AND "userId"=${userId}::uuid FOR SHARE`;
- await requireSupplierPermission(tx,userId,supplierId,'DELIVERY_MANAGE');
+ return requireSupplierPermission(tx,userId,supplierId,'DELIVERY_MANAGE');
 }
 function scope(snapshot:unknown,supplierId:string){
  const p=snapshot as PricedCheckout;
- if(p?.deliveryConfirmationRequired!==true||!Array.isArray(p.items)||!Array.isArray(p.suppliers))return null;
+ if(!p||typeof p!=='object'||Array.isArray(p)||
+    (p.deliveryConfirmationRequired!==true&&p.deliveryConfirmationRequired!==false)||
+    !Array.isArray(p.items)||!Array.isArray(p.suppliers)||
+    !p.addressSnapshot||typeof p.addressSnapshot!=='object'||Array.isArray(p.addressSnapshot))
+  throw new ApiError(409,'CHECKOUT_SNAPSHOT_INVALID','Checkout snapshot is invalid. Request a new quote. / Checkout jaankari kharab hai. Naya quote mangayein.');
+ if(p.deliveryConfirmationRequired!==true)return null;
  const supplier=p.suppliers.find(x=>x.supplierId===supplierId),items=p.items.filter(x=>x.supplierId===supplierId);
  return supplier&&items.length?{supplier,items,location:{city:p.addressSnapshot.city??null,locality:p.addressSnapshot.locality??null,postalCode:p.addressSnapshot.postalCode??null}}:null;
 }
@@ -49,7 +54,7 @@ export async function listDeliveryRequests(db:PrismaClient,userId:string,supplie
 export async function confirmCheckoutDelivery(db:PrismaClient,userId:string,supplierId:string,quoteId:string,input:unknown){
  const o=record(input,['deliveryFrom','deliveryUntil']);const deliveryFrom=date(o.deliveryFrom),deliveryUntil=date(o.deliveryUntil);
  return serializable(db,async tx=>{
-  await permission(tx,userId,supplierId);const {q,scoped}=await lockedQuote(tx,quoteId,supplierId);
+  const access=await permission(tx,userId,supplierId);const {q,scoped}=await lockedQuote(tx,quoteId,supplierId);
   const now=new Date();
   if(deliveryFrom<=now||deliveryUntil<=deliveryFrom)throw new ApiError(422,'INVALID_DELIVERY_WINDOW','Confirm a future delivery window.');
   const prior=await tx.checkoutDeliveryConfirmation.findUnique({where:{quoteId_supplierId:{quoteId,supplierId}}});
@@ -62,7 +67,7 @@ export async function confirmCheckoutDelivery(db:PrismaClient,userId:string,supp
    if(result.supplierId!==supplierId||result.listingVersion!==item.listingVersion||result.storeStatus!=='OPEN'||result.stockStatus!=='SUFFICIENT'||result.serviceability!=='SERVICEABLE'||result.deliveryMode!=='FLAT'||result.rateId!==scoped.supplier.rateId)throw conflict('Offer, opening hours, stock or coverage changed. Request a new quote.');
   }
   const row=await tx.checkoutDeliveryConfirmation.create({data:{quoteId,supplierId,confirmedByUserId:userId,confirmedAt:now,deliveryFrom,deliveryUntil}});
-  await tx.auditEvent.create({data:{actorUserId:userId,actorSupplierId:supplierId,actorRole:'SUPPLIER_DELIVERY',action:'CHECKOUT_DELIVERY_CONFIRMED',entityType:'CheckoutDeliveryConfirmation',entityId:row.id}});
+  await tx.auditEvent.create({data:{actorUserId:userId,actorSupplierId:supplierId,actorRole:'SUPPLIER_'+access.role,action:'CHECKOUT_DELIVERY_CONFIRMED',entityType:'CheckoutDeliveryConfirmation',entityId:row.id}});
   await publishOutbox(tx,{eventKey:'checkout-delivery-confirmed:'+row.id,
    eventType:'CHECKOUT_DELIVERY_CONFIRMED',aggregateType:'CheckoutDeliveryConfirmation',
    aggregateId:row.id,payload:{confirmationId:row.id,quoteId,supplierId}});
@@ -71,11 +76,11 @@ export async function confirmCheckoutDelivery(db:PrismaClient,userId:string,supp
 }
 export async function revokeCheckoutDelivery(db:PrismaClient,userId:string,supplierId:string,quoteId:string){
  return serializable(db,async tx=>{
-  await permission(tx,userId,supplierId);await lockedQuote(tx,quoteId,supplierId);
+  const access=await permission(tx,userId,supplierId);await lockedQuote(tx,quoteId,supplierId);
   const row=await tx.checkoutDeliveryConfirmation.findUnique({where:{quoteId_supplierId:{quoteId,supplierId}}});if(!row)throw missing();
   if(row.revokedAt)return confirmationDTO(row);
   const saved=await tx.checkoutDeliveryConfirmation.update({where:{id:row.id},data:{revokedAt:new Date(),revokedByUserId:userId}});
-  await tx.auditEvent.create({data:{actorUserId:userId,actorSupplierId:supplierId,actorRole:'SUPPLIER_DELIVERY',action:'CHECKOUT_DELIVERY_REVOKED',entityType:'CheckoutDeliveryConfirmation',entityId:row.id}});
+  await tx.auditEvent.create({data:{actorUserId:userId,actorSupplierId:supplierId,actorRole:'SUPPLIER_'+access.role,action:'CHECKOUT_DELIVERY_REVOKED',entityType:'CheckoutDeliveryConfirmation',entityId:row.id}});
   await publishOutbox(tx,{eventKey:'checkout-delivery-revoked:'+row.id,
    eventType:'CHECKOUT_DELIVERY_REVOKED',aggregateType:'CheckoutDeliveryConfirmation',
    aggregateId:row.id,payload:{confirmationId:row.id,quoteId,supplierId}});

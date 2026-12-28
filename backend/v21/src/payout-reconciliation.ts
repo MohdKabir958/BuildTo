@@ -68,7 +68,7 @@ export async function reconcilePayout(db:PrismaClient,userId:string,payoutId:str
   const record=await tx.payoutTransfer.findUnique({where:{id:payoutId},
    select:payoutSelection});
   if(!record)throw new ApiError(404,'NOT_FOUND','Payout unavailable.');
-  await independence(tx,userId,record.settlement.supplierId);
+  const access=await independence(tx,userId,record.settlement.supplierId);
   const creator=await tx.auditEvent.findFirst({where:{
    entityType:'PayoutTransfer',entityId:payoutId,
    action:'PAYOUT_INTENT_RESERVED_NOT_SENT'},select:{actorUserId:true}});
@@ -108,7 +108,7 @@ export async function reconcilePayout(db:PrismaClient,userId:string,payoutId:str
    'PAYOUT_PROVIDER_TERMINAL_FAILURE':'PAYOUT_PROVIDER_PENDING',{
     providerPayoutId:result.id,providerStatus:result.status,
     providerUtr:result.utr??'',amountPaise:result.amount.toString(),
-    bankStatementCrossChecked:false,executedByApi:false});
+    bankStatementCrossChecked:false,executedByApi:false},access.role);
   return {payout:payoutDTO({...saved,settlement:{...saved.settlement,status:state}}),
    replayed:false,providerStatus:result.status};
  });

@@ -4,7 +4,7 @@ import {uuid} from './catalog-validation';
 import {serializable} from './transaction';
 import {activeCategoryIds,visibleProductWhere} from './catalog-visibility';
 import {areaProductCards,addressOfferDTOs,type AreaProductSelection,type AddressOfferSelection} from './catalog-read';
-import {orderableAddressCtes} from './home-eligibility';
+import {orderableAddressCtes,priceableListingSql} from './home-eligibility';
 
 // Address-scoped catalog: only suppliers who can deliver to this address now.
 // Guest/global catalog stays public and labelled STOCK_ONLY; never mix.
@@ -33,6 +33,7 @@ export async function addressProducts(db:PrismaClient,userId:string,addressInput
   if(!await tx.address.findFirst({where:{id:addressId,userId,deletedAt:null},select:{id:true}}))
    throw new ApiError(404,'NOT_FOUND','Delivery address not found.');
   const ids=await activeCategoryIds(tx,categoryId??undefined);
+  const allIds=await activeCategoryIds(tx);
   if(!ids.length)return {addressId,items:[],nextCursor:null};
   const rows=await tx.$queryRaw<AreaProductSelection[]>`
   WITH ${orderableAddressCtes(userId,addressId,null,now)}, visible_products AS (
@@ -57,6 +58,23 @@ export async function addressProducts(db:PrismaClient,userId:string,addressInput
     AND l."stepQty">0 AND l."stepQty"<'Infinity'::numeric
     AND (l."maxOrderQty" IS NULL OR l."maxOrderQty">=l."minOrderQty")
     AND l."unitPrice">0 AND l."unitPrice"<'Infinity'::numeric
+    ${priceableListingSql(now)}
+    AND (SELECT SUM(b."onHandQty"-b."reservedQty") FROM "InventoryBalance" b JOIN "Warehouse" w ON w.id=b."warehouseId" AND w.active AND w."supplierId"=l."supplierId" WHERE b."listingId"=l.id)>=l."minOrderQty"
+  ), family_products AS (
+   SELECT p.id,p."familyId" FROM "Product" p LEFT JOIN "ProductFamily" f ON f.id=p."familyId"
+   WHERE p.active AND p."categoryId" IN (${Prisma.join(allIds.map(id=>Prisma.sql`${id}::uuid`))})
+    AND (p."familyId" IS NULL OR f.active)
+  ), family_offers AS (
+   SELECT l.id,l."productId" FROM "SupplierListing" l JOIN family_products p ON p.id=l."productId"
+   JOIN open_rates r ON r."supplierId"=l."supplierId"
+   JOIN "UnitOfMeasure" u ON u.code=l."unitCode" AND u.active
+   WHERE l.active AND l.status='APPROVED' AND l."publishedAt"<=${now} AND l."deletedAt" IS NULL
+    AND l."minOrderQty">0 AND l."minOrderQty"<'Infinity'::numeric
+    AND l."packSize">0 AND l."packSize"<'Infinity'::numeric
+    AND l."stepQty">0 AND l."stepQty"<'Infinity'::numeric
+    AND (l."maxOrderQty" IS NULL OR l."maxOrderQty">=l."minOrderQty")
+    AND l."unitPrice">0 AND l."unitPrice"<'Infinity'::numeric
+    ${priceableListingSql(now)}
     AND (SELECT SUM(b."onHandQty"-b."reservedQty") FROM "InventoryBalance" b JOIN "Warehouse" w ON w.id=b."warehouseId" AND w.active AND w."supplierId"=l."supplierId" WHERE b."listingId"=l.id)>=l."minOrderQty"
   ), page AS (
    SELECT DISTINCT p.id AS "productId",p."familyId" FROM visible_products p JOIN eligible_offers e ON e."productId"=p.id
@@ -76,8 +94,8 @@ export async function addressProducts(db:PrismaClient,userId:string,addressInput
    -- choice; counting global siblings would block ADD when the other
    -- options cannot deliver to this address at all.
    CASE WHEN page."familyId" IS NULL THEN 1 ELSE
-    (SELECT COUNT(DISTINCT p.id)::int FROM visible_products p
-     JOIN eligible_offers e ON e."productId"=p.id
+    (SELECT COUNT(DISTINCT p.id)::int FROM family_products p
+     JOIN family_offers e ON e."productId"=p.id
      WHERE p."familyId"=page."familyId") END AS "optionCount"
   FROM page ORDER BY page."productId"`;
   const page=rows.slice(0,25),cards=await areaProductCards(tx,page,now);
@@ -132,6 +150,7 @@ export async function addressProductOffers(db:PrismaClient,userId:string,product
    AND l."stepQty">0 AND l."stepQty"<'Infinity'::numeric
    AND (l."maxOrderQty" IS NULL OR l."maxOrderQty">=l."minOrderQty")
    AND l."unitPrice">0 AND l."unitPrice"<'Infinity'::numeric
+   ${priceableListingSql(now)}
    AND (SELECT SUM(b."onHandQty"-b."reservedQty") FROM "InventoryBalance" b JOIN "Warehouse" w ON w.id=b."warehouseId" AND w.active AND w."supplierId"=l."supplierId" WHERE b."listingId"=l.id)>=l."minOrderQty"
   ORDER BY l.id LIMIT 51`;
   const page=rows.slice(0,50),items=await addressOfferDTOs(tx,page,now);
@@ -139,3 +158,86 @@ export async function addressProductOffers(db:PrismaClient,userId:string,product
   return {addressId,productId,items,nextCursor:rows.length>50&&last?Buffer.from(JSON.stringify({addressId,productId,id:last.listingId})).toString('base64url'):null};
  });
 }
+
+// Address-scoped similar/options (Batch 7): same eligibility as
+// addressProducts (open flat-rate supplier, stock, priceable tiers), priced
+// cards, cursor bound to address+product+kind so replay under another
+// address/product/kind restarts instead of leaking scope. Similar = same
+// category, excluding self and its family; options = family siblings
+// (including self), or just self when it has no family.
+async function addressRelated(db:PrismaClient,userId:string,productInput:unknown,
+ addressInput:unknown,cursorInput:string|undefined,kind:'similar'|'options'){
+ const productId=uuid(productInput,'productId').toLowerCase();
+ const addressId=uuid(addressInput,'addressId').toLowerCase();
+ const now=new Date();
+ return serializable(db,async tx=>{
+  if(!await tx.address.findFirst({where:{id:addressId,userId,deletedAt:null},select:{id:true}}))
+   throw new ApiError(404,'NOT_FOUND','Delivery address not found.');
+  let after:string|null=null;
+  if(cursorInput){
+   try{const c=JSON.parse(Buffer.from(cursorInput,'base64url').toString('utf8'));
+    if(c.addressId!==addressId||c.productId!==productId||c.kind!==kind)throw new Error('cursor');
+    after=uuid(c.id,'cursor').toLowerCase();
+   }catch{throw new ApiError(400,'INVALID_CURSOR','Invalid cursor for this delivery location.');}
+  }
+  const ids=await activeCategoryIds(tx);
+  const product=ids.length?await tx.product.findFirst({
+   where:{active:true,id:productId,categoryId:{in:ids},
+    OR:[{familyId:null},{family:{active:true}}]},
+   select:{id:true,categoryId:true,familyId:true}}):null;
+  if(!product)throw new ApiError(404,'NOT_FOUND','Catalog product not found.');
+  const rows=await tx.$queryRaw<AreaProductSelection[]>`
+  WITH ${orderableAddressCtes(userId,addressId,null,now)}, visible_products AS (
+   SELECT p.id,p."familyId" FROM "Product" p LEFT JOIN "ProductFamily" f ON f.id=p."familyId"
+   WHERE p.active AND p."categoryId" IN (${Prisma.join(ids.map(id=>Prisma.sql`${id}::uuid`))})
+    AND (p."familyId" IS NULL OR f.active)
+    AND CASE WHEN ${kind}='options'
+     THEN (${product.familyId}::uuid IS NULL AND p.id=${productId}::uuid
+      OR ${product.familyId}::uuid IS NOT NULL AND p."familyId"=${product.familyId}::uuid)
+     ELSE p."categoryId"=${product.categoryId}::uuid AND p.id<>${productId}::uuid
+      AND (${product.familyId}::uuid IS NULL OR p."familyId" IS NULL OR p."familyId"<>${product.familyId}::uuid)
+     END
+  ), eligible_offers AS (
+   SELECT l.id,l."productId",l."supplierId",s."displayName" AS "supplierName",
+    r."deliveryFeePaise"::text AS "deliveryFeePaise",
+    r."minimumPaise"::text AS "minimumPaise",
+    r."freeAbovePaise"::text AS "freeAbovePaise"
+   FROM "SupplierListing" l JOIN visible_products p ON p.id=l."productId"
+   JOIN open_rates r ON r."supplierId"=l."supplierId"
+   JOIN "Supplier" s ON s.id=l."supplierId"
+   JOIN "UnitOfMeasure" u ON u.code=l."unitCode" AND u.active
+   WHERE l.active AND l.status='APPROVED' AND l."publishedAt"<=${now} AND l."deletedAt" IS NULL
+    AND l."minOrderQty">0 AND l."minOrderQty"<'Infinity'::numeric
+    AND l."packSize">0 AND l."packSize"<'Infinity'::numeric
+    AND l."stepQty">0 AND l."stepQty"<'Infinity'::numeric
+    AND (l."maxOrderQty" IS NULL OR l."maxOrderQty">=l."minOrderQty")
+    AND l."unitPrice">0 AND l."unitPrice"<'Infinity'::numeric
+    ${priceableListingSql(now)}
+    AND (SELECT SUM(b."onHandQty"-b."reservedQty") FROM "InventoryBalance" b JOIN "Warehouse" w ON w.id=b."warehouseId" AND w.active AND w."supplierId"=l."supplierId" WHERE b."listingId"=l.id)>=l."minOrderQty"
+  ), page AS (
+   SELECT DISTINCT p.id AS "productId",p."familyId" FROM visible_products p JOIN eligible_offers e ON e."productId"=p.id
+   WHERE (${after}::uuid IS NULL OR p.id>${after}::uuid) ORDER BY p.id LIMIT 26
+  )
+  SELECT page."productId",
+   ARRAY(SELECT e.id::text FROM eligible_offers e WHERE e."productId"=page."productId" ORDER BY e.id LIMIT 101) AS "offerIds",
+   COALESCE((SELECT jsonb_agg(jsonb_build_object('listingId',e.id::text,
+     'supplierName',e."supplierName",'deliveryFeePaise',e."deliveryFeePaise",
+     'minimumPaise',e."minimumPaise",'freeAbovePaise',e."freeAbovePaise") ORDER BY e.id)
+    FROM (SELECT * FROM eligible_offers WHERE "productId"=page."productId"
+     ORDER BY id LIMIT 101) e),'[]'::jsonb) AS "offerMeta",
+   (SELECT COUNT(*)::int FROM eligible_offers e WHERE e."productId"=page."productId") AS "offerCount",
+   (SELECT COUNT(DISTINCT e."supplierId")::int FROM eligible_offers e WHERE e."productId"=page."productId") AS "supplierCount",
+   CASE WHEN page."familyId" IS NULL THEN 1 ELSE
+    (SELECT COUNT(DISTINCT p2.id)::int FROM "Product" p2
+     JOIN eligible_offers e ON e."productId"=p2.id
+     WHERE p2."familyId"=page."familyId") END AS "optionCount"
+  FROM page ORDER BY page."productId"`;
+  const page=rows.slice(0,25),cards=await areaProductCards(tx,page,now);
+  const last=page[page.length-1];
+  return {addressId,productId,items:cards,nextCursor:rows.length>25&&last?Buffer.from(JSON.stringify({addressId,productId,kind,id:last.productId})).toString('base64url'):null};
+ });
+}
+export const addressSimilarProducts=(db:PrismaClient,userId:string,productId:unknown,addressId:unknown,cursor?:string)=>
+ addressRelated(db,userId,productId,addressId,cursor,'similar');
+export const addressProductOptions=(db:PrismaClient,userId:string,productId:unknown,addressId:unknown,cursor?:string)=>
+ addressRelated(db,userId,productId,addressId,cursor,'options');

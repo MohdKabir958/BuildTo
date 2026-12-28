@@ -5,6 +5,7 @@ import {requireAdminPermission} from './permissions';
 import {serializable} from './transaction';
 import {activeCategoryIds,visibleProductWhere} from './catalog-visibility';
 import {featuredProductCards,type FeaturedSelection} from './catalog-read';
+import {priceableListingSql} from './home-eligibility';
 type Tx=Prisma.TransactionClient;
 const invalid=(message:string)=>new ApiError(400,'INVALID_FEATURED_PLACEMENT',message);
 const conflict=(message:string)=>new ApiError(409,'FEATURED_CONFLICT',message);
@@ -120,7 +121,8 @@ export async function featuredFeed(db:PrismaClient,userId:string,areaInput:unkno
      WHEN sa."geoBoundary" IS NULL AND sa."geoCenter" IS NULL AND sa."radiusKm" IS NULL THEN true ELSE false END
   ), local_clock AS (SELECT ${now}::timestamptz AT TIME ZONE 'Asia/Kolkata' AS t),
   eligible_suppliers AS (
-   SELECT DISTINCT s.id
+   SELECT DISTINCT ON (s.id) s.id,ssa."minimumPaise",
+    (rate."baseFeePaise"+rate."handlingFeePaise") AS "deliveryFeePaise",rate."freeAbovePaise"
    FROM location loc JOIN "SupplierServiceArea" ssa ON ssa."areaId"=loc.id AND ssa.active
    JOIN "Supplier" s ON s.id=ssa."supplierId" AND s.approval='APPROVED' AND s."suspendedAt" IS NULL
    JOIN "SupplierDeliveryRate" rate ON rate."supplierId"=s.id AND rate."areaId"=loc.id AND rate.active
@@ -136,6 +138,7 @@ export async function featuredFeed(db:PrismaClient,userId:string,areaInput:unkno
    WHERE EXISTS(SELECT 1 FROM jsonb_array_elements(COALESCE(hours.exceptions->to_char(clock.t,'YYYY-MM-DD'),hours."weeklyHours"->(EXTRACT(ISODOW FROM clock.t)::int-1))) w
     WHERE (w->>0)::int<=EXTRACT(HOUR FROM clock.t)*60+EXTRACT(MINUTE FROM clock.t)
       AND (w->>1)::int>EXTRACT(HOUR FROM clock.t)*60+EXTRACT(MINUTE FROM clock.t))
+   ORDER BY s.id,rate."baseFeePaise"+rate."handlingFeePaise",rate.id
   ), placements AS (
    SELECT DISTINCT ON (h."productId") h.id,h."productId",h."displayOrder"
    FROM "HomeFeaturedPlacement" h JOIN location loc ON h."areaId" IS NULL OR h."areaId"=loc.id
@@ -147,13 +150,17 @@ export async function featuredFeed(db:PrismaClient,userId:string,areaInput:unkno
    WHERE p.active AND p."categoryId" IN (${Prisma.join(ids.map(id=>Prisma.sql`${id}::uuid`))}) AND (p."familyId" IS NULL OR family.active)
     AND (p.id IN (SELECT "productId" FROM placements) OR p."familyId" IN (SELECT pp."familyId" FROM "Product" pp JOIN placements pl ON pl."productId"=pp.id WHERE pp."familyId" IS NOT NULL))
   ), eligible_offers AS (
-   SELECT l.id,l."productId",l."supplierId" FROM "SupplierListing" l
+   SELECT l.id,l."productId",l."supplierId",sup."displayName" AS "supplierName",
+    s."deliveryFeePaise"::text AS "deliveryFeePaise",s."minimumPaise"::text AS "minimumPaise",
+    s."freeAbovePaise"::text AS "freeAbovePaise" FROM "SupplierListing" l
    JOIN relevant_products p ON p.id=l."productId" JOIN eligible_suppliers s ON s.id=l."supplierId"
+   JOIN "Supplier" sup ON sup.id=l."supplierId"
    JOIN "UnitOfMeasure" u ON u.code=l."unitCode" AND u.active
    WHERE l.active AND l.status='APPROVED' AND l."publishedAt"<=${now} AND l."deletedAt" IS NULL
     AND l."minOrderQty">0 AND l."minOrderQty"<'Infinity'::numeric AND l."packSize">0 AND l."packSize"<'Infinity'::numeric
     AND l."stepQty">0 AND l."stepQty"<'Infinity'::numeric AND (l."maxOrderQty" IS NULL OR l."maxOrderQty">=l."minOrderQty")
     AND l."unitPrice">0 AND l."unitPrice"<'Infinity'::numeric
+    ${priceableListingSql(now)}
     AND (SELECT SUM(b."onHandQty"-b."reservedQty") FROM "InventoryBalance" b JOIN "Warehouse" w ON w.id=b."warehouseId" AND w.active AND w."supplierId"=l."supplierId" WHERE b."listingId"=l.id)>=l."minOrderQty"
   ), page AS (
    SELECT pl.*,p."familyId" FROM placements pl JOIN relevant_products p ON p.id=pl."productId"
@@ -163,6 +170,11 @@ export async function featuredFeed(db:PrismaClient,userId:string,areaInput:unkno
   )
   SELECT page.id AS "placementId",page."productId",page."displayOrder",
    ARRAY(SELECT e.id::text FROM eligible_offers e WHERE e."productId"=page."productId" ORDER BY e.id LIMIT 101) AS "offerIds",
+   COALESCE((SELECT jsonb_agg(jsonb_build_object('listingId',e.id::text,
+     'supplierName',e."supplierName",'deliveryFeePaise',e."deliveryFeePaise",
+     'minimumPaise',e."minimumPaise",'freeAbovePaise',e."freeAbovePaise") ORDER BY e.id)
+    FROM (SELECT * FROM eligible_offers WHERE "productId"=page."productId"
+     ORDER BY id LIMIT 101) e),'[]'::jsonb) AS "offerMeta",
    (SELECT count(*)::int FROM eligible_offers e WHERE e."productId"=page."productId") AS "offerCount",
    (SELECT count(DISTINCT e."supplierId")::int FROM eligible_offers e WHERE e."productId"=page."productId") AS "supplierCount",
    CASE WHEN page."familyId" IS NULL THEN 1 ELSE (SELECT count(DISTINCT p.id)::int FROM relevant_products p JOIN eligible_offers e ON e."productId"=p.id WHERE p."familyId"=page."familyId") END AS "optionCount"

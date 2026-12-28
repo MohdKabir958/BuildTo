@@ -6,6 +6,7 @@ import {verifiedCapturedPayment} from './payment-funding';
 import {executeIdempotently} from './idempotency';
 import {publishOutbox} from './outbox';
 import {isUuid,requireAdminPermission} from './permissions';
+import {assertPageFlag,parseLimit} from './pagination';
 
 export type Tx=Prisma.TransactionClient;
 export function uuid(x:unknown):string{
@@ -186,21 +187,16 @@ export async function approveFullRefund(db:PrismaClient,userId:string,refundId:s
 }
 export interface RefundPageQuery{page?:unknown;cursor?:unknown;limit?:unknown}
 function pageQuery(q:RefundPageQuery|undefined,defaultLimit:number){
- if(q?.page!==undefined&&q.page!=='true')
-  throw new ApiError(400,'INVALID_QUERY','Use page=true.');
- if(q?.cursor!==undefined&&q?.page!=='true')
-  throw new ApiError(400,'INVALID_QUERY','Pagination requires page=true.');
- const limit=q?.limit===undefined?defaultLimit:Number(q.limit);
- if(!Number.isSafeInteger(limit)||limit<1||limit>100)
-  throw new ApiError(400,'INVALID_LIMIT','Refund page size must be 1-100.');
+ assertPageFlag(q?.page);
+ const limit=parseLimit(q?.limit,defaultLimit,100,'Refund');
  const cursor=q?.cursor===undefined?undefined:uuid(q.cursor);
- return {paged:q?.page==='true',cursor,limit};
+ return {cursor,limit};
 }
 /** Keyset page over (createdAt,id); anchor must exist in the same scope so
  * a cursor from another order/queue cannot skip or leak rows. */
 async function refundPage(db:PrismaClient,where:Prisma.RefundRequestWhereInput,
  order:'asc'|'desc',q:RefundPageQuery|undefined,defaultLimit:number){
- const {paged,cursor,limit}=pageQuery(q,defaultLimit);
+ const {cursor,limit}=pageQuery(q,defaultLimit);
  let anchor:{id:string;createdAt:Date}|null=null;
  if(cursor){
   anchor=await db.refundRequest.findFirst({where:{AND:[where,{id:cursor}]},
@@ -212,9 +208,9 @@ async function refundPage(db:PrismaClient,where:Prisma.RefundRequestWhereInput,
   :{OR:[{createdAt:{gt:anchor.createdAt}},{createdAt:anchor.createdAt,id:{gt:anchor.id}}]};
  const rows=await db.refundRequest.findMany({
   where:{AND:[where,keyset]},select:refundSelect,
-  orderBy:[{createdAt:order},{id:order}],take:paged?limit+1:limit});
+  orderBy:[{createdAt:order},{id:order}],take:limit+1});
  const items=rows.slice(0,limit).map(refundDTO);
- return paged?{items,nextCursor:rows.length>limit?rows[limit-1].id:null}:items;
+ return {items,nextCursor:rows.length>limit?rows[limit-1].id:null};
 }
 export async function customerRefunds(db:PrismaClient,userId:string,orderId:string,
  q?:RefundPageQuery){

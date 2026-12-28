@@ -204,7 +204,7 @@ test('support case requires customer-owned order and does not disclose cross-use
  assert.equal(replay.status,200);assert.equal(replay.body.data.id,st.caseId);
  assert.equal((await send('get',support()+'/x','customer')).status,404);
  assert.equal((await send('get',support()+'/'+st.caseId,'outsider')).status,404);
- assert.equal((await send('get',support(),'customer')).body.data.length,1);
+ assert.equal((await send('get',support(),'customer')).body.data.items.length,1);
  const admin=await send('get','/api/v2/admin/support/cases/'+st.caseId,'supportAdmin');
  assert.equal(admin.status,200,JSON.stringify(admin.body));
  assert.equal(admin.body.data.messages[0].internal,false);

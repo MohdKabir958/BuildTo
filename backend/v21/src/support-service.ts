@@ -6,6 +6,7 @@ import {executeIdempotently} from './idempotency';
 import {publishOutbox} from './outbox';
 import {isUuid,requireAdminPermission} from './permissions';
 import {legacyDispositionMessage,shipmentReviewForCase} from './fulfillment-service';
+import {assertPageFlag,parseLimit} from './pagination';
 
 type Tx=Prisma.TransactionClient;
 const summarySelect={id:true,publicNumber:true,customerId:true,purchaseOrderId:true,
@@ -65,11 +66,10 @@ export async function createSupportCase(db:PrismaClient,userId:string,key:string
  return {value:summary(c),replayed:result.kind==='replayed'};
 }
 export async function customerCases(db:PrismaClient,userId:string,order?:unknown,
- page?:unknown,cursor?:unknown){
+ page?:unknown,cursor?:unknown,limitInput?:unknown){
  const orderId=order===undefined?undefined:uuid(order);
- if(page!==undefined&&page!=='true')throw new ApiError(400,'INVALID_QUERY','Use page=true.');
- if(cursor!==undefined&&page!=='true')
-  throw new ApiError(400,'INVALID_QUERY','Pagination requires page=true.');
+ assertPageFlag(page);
+ const limit=parseLimit(limitInput,100,100,'Support case');
  const where={customerId:userId,...(orderId?{purchaseOrderId:orderId}:{})};
  let anchor:{id:string;createdAt:Date}|null=null;
  if(cursor!==undefined){
@@ -81,9 +81,9 @@ export async function customerCases(db:PrismaClient,userId:string,order?:unknown
   where:{AND:[where,...(anchor?[{OR:[{createdAt:{lt:anchor.createdAt}},
    {createdAt:anchor.createdAt,id:{lt:anchor.id}}]}]:[])]},
   select:summarySelect,orderBy:[{createdAt:'desc'},{id:'desc'}],
-  take:page==='true'?101:100});
- const items=rows.slice(0,100).map(summary);
- return page==='true'?{items,nextCursor:rows.length>100?rows[99].id:null}:items;
+  take:limit+1});
+ const items=rows.slice(0,limit).map(summary);
+ return {items,nextCursor:rows.length>limit?rows[limit-1].id:null};
 }
 export async function getSupportCase(db:PrismaClient,userId:string,id:string,admin=false,before?:unknown){
  uuid(id);
@@ -127,18 +127,18 @@ export async function postSupportMessage(db:PrismaClient,userId:string,id:string
   return message(entry);
  });
 }
-export async function adminCases(db:PrismaClient,adminId:string,page?:unknown,cursor?:unknown){
+export async function adminCases(db:PrismaClient,adminId:string,page?:unknown,cursor?:unknown,limitInput?:unknown){
  await requireAdminPermission(db,adminId,'SUPPORT_MANAGE');
- if(page!==undefined&&page!=='true')throw new ApiError(400,'INVALID_QUERY','Use page=true.');
- if(cursor!==undefined&&page!=='true')throw new ApiError(400,'INVALID_QUERY','Pagination requires page=true.');
+ assertPageFlag(page);
+ const limit=parseLimit(limitInput,100,100,'Support case');
  const anchor=cursor===undefined?null:await db.supportCase.findUnique({where:{id:uuid(cursor)},select:{id:true,createdAt:true}});
  if(cursor!==undefined&&!anchor)throw new ApiError(404,'NOT_FOUND','Support cursor not found.');
  const rows=await db.supportCase.findMany({where:{AND:[
   {OR:[{status:{not:'CLOSED'}},{publicNumber:{startsWith:'SUP-SH-'}}]},
   ...(anchor?[{OR:[{createdAt:{gt:anchor.createdAt}},{createdAt:anchor.createdAt,id:{gt:anchor.id}}]}]:[])]},
-  select:summarySelect,orderBy:[{createdAt:'asc'},{id:'asc'}],take:page==='true'?101:100});
- const items=rows.slice(0,100).map(summary);
- return page==='true'?{items,nextCursor:rows.length>100?rows[99].id:null}:items;
+  select:summarySelect,orderBy:[{createdAt:'asc'},{id:'asc'}],take:limit+1});
+ const items=rows.slice(0,limit).map(summary);
+ return {items,nextCursor:rows.length>limit?rows[limit-1].id:null};
 }
 export async function adminUpdateCase(db:PrismaClient,adminId:string,id:string,body:unknown){
  uuid(id);

@@ -56,7 +56,7 @@ function promoInput(payload:unknown) {
 }
 async function admin(tx:Tx,actorId:string) {
  await tx.$queryRaw(Prisma.sql`SELECT "userId" FROM "AdminMembership" WHERE "userId"=${actorId}::uuid FOR SHARE`);
- await requireAdminPermission(tx,actorId,'PROMOTION_MANAGE');
+ return requireAdminPermission(tx,actorId,'PROMOTION_MANAGE');
 }
 export async function listPromotions(db:PrismaClient,actorId:string) {
  await requireAdminPermission(db,actorId,'PROMOTION_MANAGE');
@@ -67,9 +67,9 @@ export async function listPromotions(db:PrismaClient,actorId:string) {
 export async function createPromotion(db:PrismaClient,actorId:string,payload:unknown) {
  const data=promoInput(payload);
  return serializable(db,async tx=>{
-  await admin(tx,actorId);
+  const access=await admin(tx,actorId);
   const created=await tx.promotion.create({data,select:promotionSelect});
-  await tx.auditEvent.create({data:{actorUserId:actorId,actorRole:'ADMIN_PROMOTION',
+  await tx.auditEvent.create({data:{actorUserId:actorId,actorRole:'ADMIN_'+access.role,
    action:'PROMOTION_CREATED',entityType:'Promotion',entityId:created.id}});
   return promoDTO(created);
  });
@@ -80,14 +80,14 @@ export async function setPromotionActive(db:PrismaClient,actorId:string,promotio
  if(typeof o.active!=='boolean')throw new ApiError(400,'INVALID_ACTIVE','active must be boolean.');
  const active=o.active as boolean;
  return serializable(db,async tx=>{
-  await admin(tx,actorId);
+  const access=await admin(tx,actorId);
   const promotion=await tx.promotion.findUnique({where:{id:promotionId},select:promotionSelect});
   if(!promotion)throw new ApiError(404,'NOT_FOUND','Promotion not found.');
   if(active&&promotion.endsAt<=new Date())
    throw new ApiError(409,'PROMOTION_EXPIRED','Expired promotion cannot be activated.');
   const updated=await tx.promotion.update({where:{id:promotionId},
    data:{active},select:promotionSelect});
-  await tx.auditEvent.create({data:{actorUserId:actorId,actorRole:'ADMIN_PROMOTION',
+  await tx.auditEvent.create({data:{actorUserId:actorId,actorRole:'ADMIN_'+access.role,
    action:active?'PROMOTION_ACTIVATED':'PROMOTION_DEACTIVATED',
    entityType:'Promotion',entityId:promotionId}});
   return promoDTO(updated);

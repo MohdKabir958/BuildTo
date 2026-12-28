@@ -4,7 +4,7 @@ import {uuid,requiredString,record,integer} from './catalog-validation';
 import {serializable} from './transaction';
 import {activeCategoryIds} from './catalog-visibility';
 import {supplierOperatingHours} from './offer-availability';
-import {orderableAddressCtes} from './home-eligibility';
+import {orderableAddressCtes,priceableListingSql} from './home-eligibility';
 
 type Tx=Prisma.TransactionClient;
 async function ownAddress(tx:Tx,userId:string,addressId:string){
@@ -81,6 +81,7 @@ export async function nearbySuppliers(db:PrismaClient,userId:string,addressInput
      AND l."stepQty">0 AND l."stepQty"<'Infinity'::numeric
      AND (l."maxOrderQty" IS NULL OR l."maxOrderQty">=l."minOrderQty")
      AND l."unitPrice">0 AND l."unitPrice"<'Infinity'::numeric
+     ${priceableListingSql(now)}
      AND (SELECT SUM(b."onHandQty"-b."reservedQty") FROM "InventoryBalance" b
       JOIN "Warehouse" w ON w.id=b."warehouseId" AND w.active AND w."supplierId"=l."supplierId"
       WHERE b."listingId"=l.id)>=l."minOrderQty")

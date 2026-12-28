@@ -60,7 +60,7 @@ export function registerProtectedCheckout(app:Express,db:PrismaClient,auth:Reque
   }catch(error){next(error);}
  });
  const orders='/api/v2/orders';
- app.get(orders,auth,result((_req,res)=>listCustomerOrders(db,actor(res))));
+ app.get(orders,auth,result((req,res)=>listCustomerOrders(db,actor(res),{page:req.query.page,cursor:req.query.cursor,limit:req.query.limit})));
  app.get(orders+'/:orderId',auth,result((req,res)=>getCustomerOrder(db,actor(res),req.params.orderId)));
  app.post(orders+'/:orderId/cancel',auth,result((req,res)=>
   cancelCustomerOrder(db,actor(res),req.params.orderId)));

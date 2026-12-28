@@ -9,15 +9,15 @@ type Tx=Prisma.TransactionClient;
 const serial=serializable;
 async function admin(tx:Tx,userId:string) {
  await tx.$queryRaw(Prisma.sql`SELECT "userId" FROM "AdminMembership" WHERE "userId"=${userId}::uuid FOR SHARE`);
- await requireAdminPermission(tx,userId,'SERVICE_AREA_MANAGE');
+ return requireAdminPermission(tx,userId,'SERVICE_AREA_MANAGE');
 }
 async function supplierManager(tx:Tx,userId:string,supplierId:string) {
  await tx.$queryRaw(Prisma.sql`SELECT "supplierId" FROM "SupplierMember" WHERE "supplierId"=${supplierId}::uuid AND "userId"=${userId}::uuid FOR SHARE`);
  await tx.$queryRaw(Prisma.sql`SELECT id FROM "Supplier" WHERE id=${supplierId}::uuid FOR SHARE`);
- await requireSupplierPermission(tx,userId,supplierId,'DELIVERY_MANAGE');
+ return requireSupplierPermission(tx,userId,supplierId,'DELIVERY_MANAGE');
 }
-async function logAudit(tx:Tx,userId:string,entityType:string,entityId:string,action:string) {
- await tx.auditEvent.create({data:{actorUserId:userId,actorRole:'DELIVERY_CONFIG',action,entityType,entityId}});
+async function logAudit(tx:Tx,userId:string,entityType:string,entityId:string,action:string,actorRole:string) {
+ await tx.auditEvent.create({data:{actorUserId:userId,actorRole,action,entityType,entityId}});
 }
 export async function listCities(db:PrismaClient) {
  return db.city.findMany({where:{active:true},select:{id:true,code:true,name:true,stateCode:true,countryCode:true},
@@ -38,9 +38,9 @@ export async function createCity(db:PrismaClient,userId:string,input:unknown) {
  const data={code:cityCode(o.code),name:requiredString(o.name,'name',120),
   stateCode:stateCode(o.stateCode),countryCode:'IN',active:false};
  return serial(db,async tx=>{
-  await admin(tx,userId);
+  const access=await admin(tx,userId);
   const row=await tx.city.create({data,select:{id:true,code:true,name:true,stateCode:true,active:true}});
-  await logAudit(tx,userId,'City',row.id,'CITY_CREATED');
+  await logAudit(tx,userId,'City',row.id,'CITY_CREATED','ADMIN_'+access.role);
   return row;
  });
 }
@@ -49,13 +49,13 @@ export async function setCityActive(db:PrismaClient,userId:string,cityId:string,
  const o=record(input,['active']);
  const active=boolean(o.active,'active');
  return serial(db,async tx=>{
-  await admin(tx,userId);
+  const access=await admin(tx,userId);
   if(!await tx.city.findUnique({where:{id:cityId}}))throw new ApiError(404,'NOT_FOUND','City not found.');
   if(!active && (await tx.serviceArea.count({where:{cityId,active:true}}))>0)
    throw new ApiError(409,'CITY_HAS_ACTIVE_AREAS','Deactivate delivery areas first.');
   const row=await tx.city.update({where:{id:cityId},data:{active},
     select:{id:true,code:true,name:true,active:true}});
-  await logAudit(tx,userId,'City',cityId,'CITY_STATUS_CHANGED');
+  await logAudit(tx,userId,'City',cityId,'CITY_STATUS_CHANGED','ADMIN_'+access.role);
   return row;
  });
 }
@@ -71,11 +71,11 @@ export async function createArea(db:PrismaClient,userId:string,input:unknown) {
  };
  assertAreaShape(data);
  return serial(db,async tx=>{
-  await admin(tx,userId);
+  const access=await admin(tx,userId);
   const city=await tx.city.findUnique({where:{id:data.cityId},select:{active:true}});
   if(!city?.active)throw new ApiError(422,'CITY_INACTIVE','Choose an active city.');
   const row=await tx.serviceArea.create({data,select:{id:true,cityId:true,name:true,postalCodes:true,active:true}});
-  await logAudit(tx,userId,'ServiceArea',row.id,'DELIVERY_AREA_CREATED');
+  await logAudit(tx,userId,'ServiceArea',row.id,'DELIVERY_AREA_CREATED','ADMIN_'+access.role);
   return row;
  });
 }
@@ -87,7 +87,7 @@ export async function updateArea(db:PrismaClient,userId:string,areaId:string,inp
    throw new ApiError(400,'COORDINATE_PAIR_REQUIRED','Supply both center coordinates.');
  const point=o.centerLat!==undefined?centerCoordinates(o.centerLat,o.centerLng):{};
  return serial(db,async tx=>{
-  await admin(tx,userId);
+  const access=await admin(tx,userId);
   const old=await tx.serviceArea.findUnique({
    where:{id:areaId},select:{id:true,cityId:true,active:true,name:true,postalCodes:true,
     centerLat:true,centerLng:true,radiusKm:true,city:{select:{active:true}}},
@@ -109,7 +109,7 @@ export async function updateArea(db:PrismaClient,userId:string,areaId:string,inp
   assertAreaShape(data);
   const row=await tx.serviceArea.update({where:{id:areaId},data,
    select:{id:true,cityId:true,name:true,postalCodes:true,active:true}});
-  await logAudit(tx,userId,'ServiceArea',areaId,'DELIVERY_AREA_UPDATED');
+  await logAudit(tx,userId,'ServiceArea',areaId,'DELIVERY_AREA_UPDATED','ADMIN_'+access.role);
   return row;
  });
 }
@@ -119,7 +119,7 @@ export async function configureSupplierArea(db:PrismaClient,userId:string,suppli
  const active=boolean(o.active,'active');
  const min=o.minimumPaise===undefined?0n:minimumPaise(o.minimumPaise);
  return serial(db,async tx=>{
-  await supplierManager(tx,userId,supplierId);
+  const access=await supplierManager(tx,userId,supplierId);
   const area=await tx.serviceArea.findUnique({where:{id:areaId},select:{active:true,city:{select:{active:true}}}});
   if(!area||!area.active||!area.city.active)
    throw new ApiError(422,'AREA_UNAVAILABLE','Only approved active delivery areas can be selected.');
@@ -129,7 +129,7 @@ export async function configureSupplierArea(db:PrismaClient,userId:string,suppli
     update:{active,minimumPaise:min},
     select:{supplierId:true,areaId:true,active:true,minimumPaise:true},
   });
-  await logAudit(tx,userId,'SupplierServiceArea',areaId,'SUPPLIER_AREA_CONFIGURED');
+  await logAudit(tx,userId,'SupplierServiceArea',areaId,'SUPPLIER_AREA_CONFIGURED','SUPPLIER_'+access.role);
   return {...row,minimumPaise:row.minimumPaise.toString()};
  });
 }
@@ -141,7 +141,7 @@ export async function configureFlatDeliveryFee(db:PrismaClient,userId:string,sup
  const freeAbove=o.freeAbovePaise===undefined||o.freeAbovePaise===null?null:minimumPaise(o.freeAbovePaise);
  if(base+handling>100000000000n)throw new ApiError(400,'AMOUNT_TOO_LARGE','Total delivery fee is too high.');
  return serial(db,async tx=>{
-  await supplierManager(tx,userId,supplierId);
+  const access=await supplierManager(tx,userId,supplierId);
   // Lock the association: concurrent reconfiguration cannot publish two live rates.
   await tx.$queryRaw(Prisma.sql`SELECT "supplierId" FROM "SupplierServiceArea"
    WHERE "supplierId"=${supplierId}::uuid AND "areaId"=${areaId}::uuid FOR UPDATE`);
@@ -186,7 +186,7 @@ export async function configureFlatDeliveryFee(db:PrismaClient,userId:string,sup
     effectiveFrom:now,
   },select:{id:true,supplierId:true,areaId:true,active:true,baseFeePaise:true,
     handlingFeePaise:true,freeAbovePaise:true,effectiveFrom:true}});
-  await logAudit(tx,userId,'SupplierDeliveryRate',row.id,'DELIVERY_FLAT_RATE_CONFIGURED');
+  await logAudit(tx,userId,'SupplierDeliveryRate',row.id,'DELIVERY_FLAT_RATE_CONFIGURED','SUPPLIER_'+access.role);
   return {...row,baseFeePaise:row.baseFeePaise.toString(),handlingFeePaise:row.handlingFeePaise.toString(),
     freeAbovePaise:row.freeAbovePaise?.toString()??null};
  });

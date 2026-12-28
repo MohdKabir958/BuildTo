@@ -14,12 +14,13 @@ export async function publishOutbox(tx:Prisma.TransactionClient,intent:OutboxInt
 }
 // SKIP LOCKED prevents workers on two replicas from taking the same event concurrently.
 // Expired leases are eligible for re-claim. At-least-once delivery: external handlers MUST deduplicate on eventKey.
-export async function claimOutbox(db:PrismaClient,limit=20,leaseSeconds=45,eventTypes?:readonly string[]):Promise<OutboxMessage[]> {
+export async function claimOutbox(db:PrismaClient,limit=20,leaseSeconds=45,eventTypes?:readonly string[],aggregateIds?:readonly string[]):Promise<OutboxMessage[]> {
   if(!Number.isInteger(limit)||limit<1||limit>50||!Number.isInteger(leaseSeconds)||leaseSeconds<10||leaseSeconds>300)
     throw new Error('INVALID_OUTBOX_CLAIM');
   if(eventTypes && (!eventTypes.length || eventTypes.some(x=>typeof x!=='string'||!x||x.length>120)))
     throw new Error('INVALID_OUTBOX_EVENT_FILTER');
   const filter=eventTypes?Prisma.sql`AND "eventType" IN (${Prisma.join(eventTypes)})`:Prisma.empty;
+  const aggregateFilter=aggregateIds?Prisma.sql`AND "aggregateId" IN (${Prisma.join(aggregateIds)})`:Prisma.empty;
   return db.$queryRaw<OutboxMessage[]>(Prisma.sql`
     WITH candidates AS (
       SELECT id FROM "OutboxEvent"
@@ -27,7 +28,7 @@ export async function claimOutbox(db:PrismaClient,limit=20,leaseSeconds=45,event
         ("status" IN ('PENDING','FAILED') AND ("nextAttemptAt" IS NULL OR "nextAttemptAt" <= NOW()))
         OR ("status" = 'PROCESSING' AND "leaseUntil" <= NOW())
       )
-      ${filter}
+      ${filter} ${aggregateFilter}
       ORDER BY "createdAt","id"
       FOR UPDATE SKIP LOCKED
       LIMIT ${limit}
@@ -59,9 +60,9 @@ export async function rejectOutbox(db:PrismaClient,message:Pick<OutboxMessage,'i
   return result.count===1;
 }
 export type OutboxHandler=(message:OutboxMessage)=>Promise<void>;
-export async function processOutboxBatch(db:PrismaClient,handlers:ReadonlyMap<string,OutboxHandler>,limit=20) {
+export async function processOutboxBatch(db:PrismaClient,handlers:ReadonlyMap<string,OutboxHandler>,limit=20,aggregateIds?:readonly string[]) {
   if(handlers.size===0)return {claimed:0,completed:0,failed:0,unclaimed:0};
-  const events=await claimOutbox(db,limit,45,[...handlers.keys()]);
+  const events=await claimOutbox(db,limit,45,[...handlers.keys()],aggregateIds);
   let completed=0,failed=0,unclaimed=0;
   for(const event of events) {
     const handler=handlers.get(event.eventType);
