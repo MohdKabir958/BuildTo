@@ -9,6 +9,7 @@ on:
       - 'apps/customer_app/lib/**'
       - 'apps/customer_app/test/**'
       - '.github/workflows/splyzo-ui-guard.yml'
+      - 'scripts/qa/**'
   pull_request:
     paths:
       - 'packages/splyzo_ui/**'
@@ -17,6 +18,7 @@ on:
       - 'apps/customer_app/lib/**'
       - 'apps/customer_app/test/**'
       - '.github/workflows/splyzo-ui-guard.yml'
+      - 'scripts/qa/**'
 permissions:
   contents: read
 jobs:
@@ -36,7 +38,7 @@ jobs:
             echo 'Use packages/splyzo_ui tokens, do not hard-code brand colours.'
             exit 1
           fi
-      - name: No hard-coded vendor tooltip/semantics labels
+      - name: No hard-coded vendor tooltip/semantics labels (customer tooltips counted in ratchet below)
         run: |
           if grep -RInE "tooltip: '[^$]" apps/vendor_app/lib; then
             echo 'Localize tooltip/semantics via context.splyzo strings.'
@@ -54,25 +56,22 @@ jobs:
       - name: splyzo_ui tests (contrast, translation, accessibility)
         working-directory: packages/splyzo_ui
         run: |
-          flutter pub get
+          flutter pub get --enforce-lockfile
           flutter analyze
           flutter test -r expanded
       - name: vendor analyze and tests
         working-directory: apps/vendor_app
         run: |
-          flutter pub get
+          flutter pub get --enforce-lockfile
           flutter analyze
           flutter test -r expanded
-      - name: customer analyze
+      - name: customer analyze and tests
         working-directory: apps/customer_app
         run: |
-          flutter pub get
+          flutter pub get --enforce-lockfile
           flutter analyze
-      - name: Hard-coded UI text ratchet (language debt must only shrink)
+          flutter test -r expanded
+      - name: Hard-coded UI text ratchet (per-app AST-style ceilings, only shrink)
         run: |
-          count=$(grep -rn "Text('" apps/customer_app/lib apps/vendor_app/lib | wc -l)
-          echo "Hard-coded Text(' count: $count (Batch 6 ceiling 363)"
-          if [ "$count" -gt 363 ]; then
-            echo 'New UI text must use context.splyzo strings (Hindi/Roman Hinglish/English).'
-            exit 1
-          fi
+          python3 scripts/qa/dart_literals.py --self-test
+          python3 scripts/qa/dart_literals.py customer=473 vendor=599
