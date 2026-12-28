@@ -49,6 +49,9 @@ test('fixture: two suppliers, delivery zones, customer address, priced listings 
  await db.appSetting.upsert({where:{key:'marketplace.commission.v1'},
   create:{key:'marketplace.commission.v1',value:{schemaVersion:1,basis:'NET_MATERIALS',rateBps:500}},
   update:{value:{schemaVersion:1,basis:'NET_MATERIALS',rateBps:500}}});
+ await db.appSetting.upsert({where:{key:'marketplace.settings.v1'},
+  create:{key:'marketplace.settings.v1',value:{schemaVersion:1,codEnabled:true,codLimitPaise:null,supportPhone:'+919876543210',supportWhatsapp:'+919876543210',acceptDeadlineMinutes:1440}},
+  update:{value:{schemaVersion:1,codEnabled:true,codLimitPaise:null,supportPhone:'+919876543210',supportWhatsapp:'+919876543210',acceptDeadlineMinutes:1440}}});
  for(const name of ['customer','otherCustomer']){
   const user=await db.user.create({data:{clerkUserId:subject(),displayName:'Checkout '+name}});
   state[name]=user;tokens[name]=user.clerkUserId;

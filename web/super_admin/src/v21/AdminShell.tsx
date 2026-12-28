@@ -176,7 +176,7 @@ export function AdminShell({apiBaseUrl,administrator,onSignOut}:Props) {
             : active==='audit'&&administrator&&['OWNER','AUDITOR'].includes(administrator.role)
             ? <AuditPanel/>
             : active==='settings'&&administrator&&['OWNER','FINANCE'].includes(administrator.role)
-            ? <SettingsPanel canEdit={administrator.role==='OWNER'}/>
+            ? <SettingsPanel canEditCommission={['OWNER','FINANCE'].includes(administrator.role)} canEditSettings={administrator.role==='OWNER'}/>
             : active==='team'&&administrator?.role==='OWNER'
             ? <TeamPanel currentAdminId={administrator.id}/>
             : <ModulePlaceholder section={current} />}

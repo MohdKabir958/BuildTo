@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 
 import '../api/supplier_v21_api.dart';
 import '../catalog/catalog_search_sheet.dart';
@@ -321,7 +322,7 @@ class _SupplierStockActionPageState extends State<SupplierStockActionPage> {
         appBar: AppBar(
           title: Text(widget.transfer ? 'Move stock' : 'Update stock'),
           leading: IconButton(
-            tooltip: 'Back',
+            tooltip: context.splyzo.back,
             onPressed: _busy ? null : () => unawaited(_leave()),
             icon: const Icon(Icons.arrow_back_rounded),
           ),

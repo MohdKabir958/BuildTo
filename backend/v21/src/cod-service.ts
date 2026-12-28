@@ -5,6 +5,7 @@ import {serializable} from './transaction';
 import {commitOrderItemStock} from './inventory-reservations';
 import {requireSupplierPermission,requireAdminPermission,isUuid} from './permissions';
 import {publishOutbox} from './outbox';
+import {requireMarketplaceSettings,parseSettingsSnapshot} from './marketplace-settings';
 
 type Tx=Prisma.TransactionClient;
 const keyValid=(s:unknown):s is string=>typeof s==='string'&&/^[A-Za-z0-9:_-]{8,140}$/.test(s);
@@ -42,7 +43,7 @@ export async function selectCod(db:PrismaClient,customerId:string,orderId:string
  return serializable(db,async tx=>{
   await lockParent(tx,orderId);
   const order=await tx.purchaseOrder.findFirst({where:{id:orderId,customerId},
-   select:{id:true,status:true,currency:true,totalPaise:true,
+   select:{id:true,status:true,currency:true,totalPaise:true,addressSnapshot:true,
     supplierOrders:{select:{id:true,status:true,items:{select:{
      listingId:true,quantity:true,reservations:{
       select:{id:true,state:true,quantity:true,expiresAt:true,orderItemId:true,balanceId:true}
@@ -56,6 +57,17 @@ export async function selectCod(db:PrismaClient,customerId:string,orderId:string
   // Authorized/pending provider payments still prevent double charging.
   if(order.payments.some(p=>!['FAILED','CANCELLED'].includes(p.status)))
    throw new ApiError(409,'PAYMENT_METHOD_LOCKED','Payment is already selected for this order.');
+  // COD terms fail closed: current settings must be configured/valid, COD
+  // must be enabled now and in the order snapshot, and the order total must
+  // fit both limits. Replay above is unaffected (already selected).
+  const current=await requireMarketplaceSettings(tx);
+  const snap=parseSettingsSnapshot(order.addressSnapshot&&typeof order.addressSnapshot==='object'&&!Array.isArray(order.addressSnapshot)
+   ?(order.addressSnapshot as Record<string,unknown>).marketplaceSettings:null);
+  for(const terms of [current,...(snap?[snap]:[])]) {
+   if(!terms.codEnabled)throw new ApiError(409,'COD_DISABLED','Cash on Delivery is not available right now.');
+   if(terms.codLimitPaise!==null&&order.totalPaise>BigInt(terms.codLimitPaise))
+    throw new ApiError(409,'COD_LIMIT_EXCEEDED','This order is above the Cash on Delivery limit.');
+  }
   if(order.status!=='PLACED'||order.currency!=='INR'||order.totalPaise<=0n||
    order.supplierOrders.length===0)
    throw new ApiError(409,'ORDER_NOT_COD_ELIGIBLE','Order cannot switch to COD.');

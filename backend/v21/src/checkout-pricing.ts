@@ -2,6 +2,7 @@ import {Prisma} from '../../generated/buildto-v21';
 import {ApiError} from './errors';
 import {computeDiscount} from './promotion-service';
 import {requireCommissionPolicy} from './commission-policy';
+import {requireMarketplaceSettings,MarketplaceSettingsSnapshot} from './marketplace-settings';
 import {splitOrderGst} from './checkout-tax';
 import {activeCategoryIds,visibleProductWhere} from './catalog-visibility';
 import {resolveReturnTerms} from './return-policy';
@@ -27,6 +28,7 @@ export type PricedSupplier={
 export type PricedCheckout={
  deliveryConfirmationRequired:true;
  commissionPolicyVersion:number;commissionRateBps:number;
+ marketplaceSettings:MarketplaceSettingsSnapshot;
  cartVersion:number;addressId:string;siteId:string|null;addressSnapshot:Prisma.InputJsonObject;
  promotionCode:string|null;promotionType:string|null;promotionAmountPaise:string;
  deliveryBeforePromotionPaise:string;
@@ -95,6 +97,7 @@ export async function priceCheckout(tx:Tx,customerId:string,opts:{
 },now=new Date()):Promise<PricedCheckout> {
  const cart=await lockedCartSnapshot(tx,customerId);
  const commissionPolicy=await requireCommissionPolicy(tx);
+ const marketplaceSettings=await requireMarketplaceSettings(tx);
  const addr=await tx.address.findFirst({where:{
   id:opts.addressId,userId:customerId,deletedAt:null,city:{active:true}
  },select:{
@@ -237,7 +240,7 @@ export async function priceCheckout(tx:Tx,customerId:string,opts:{
  });
  if(sum(supplierGroups.map(x=>BigInt(x.totalPaise)))!==total)
   throw new Error('CHECKOUT_ALLOCATION_MISMATCH');
- return {deliveryConfirmationRequired:true,commissionPolicyVersion:commissionPolicy.version,commissionRateBps:commissionPolicy.rateBps,
+ return {deliveryConfirmationRequired:true,commissionPolicyVersion:commissionPolicy.version,commissionRateBps:commissionPolicy.rateBps,marketplaceSettings,
   cartVersion:cart.version,addressId:addr.id,siteId:opts.siteId,
   addressSnapshot,promotionCode:opts.promotionCode,promotionType,
   promotionAmountPaise:promotionAmount.toString(),

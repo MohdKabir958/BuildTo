@@ -180,57 +180,106 @@ class _SupplierOnboardingFlowState extends State<SupplierOnboardingFlow> {
   Future<void> resubmit(SupplierApplicationDetail current) async {
     if (linking || !sessionOk || !current.canResubmit) return;
     final session = widget.controller.sessionKey;
+    final strings = context.splyzo;
     var note = '';
     var displayName = current.summary.displayName;
     var legalName = current.summary.legalName;
+    var phone = current.contactPhone ?? '';
+    var gst = current.summary.gstRegistration;
     var gstin = current.summary.gstin ?? '';
+    var line1 = current.billingAddress['line1'] ?? '';
+    var line2 = current.billingAddress['line2'] ?? '';
+    var city = current.billingAddress['city'] ?? '';
+    var stateName = current.billingAddress['state'] ?? '';
+    var pinCode = current.billingAddress['pinCode'] ?? '';
+    bool valid() =>
+        note.trim().length >= 8 &&
+        displayName.trim().length >= 3 &&
+        legalName.trim().length >= 3 &&
+        SupplierRegistrationDraft.validatePhone(phone) == null &&
+        SupplierRegistrationDraft.validateGstin(gstin, gst) == null &&
+        line1.trim().length >= 5 &&
+        city.trim().length >= 2 &&
+        stateName.trim().length >= 2 &&
+        SupplierRegistrationDraft.validatePinCode(pinCode) == null;
     final correction = await showDialog<String>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Theek karke dobara bhejo'),
-          content: SingleChildScrollView(
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-            TextFormField(
-              initialValue: displayName,
-              decoration: const InputDecoration(labelText: 'Dukaan ka naam'),
-              onChanged: (value) => displayName = value,
-            ),
-            TextFormField(
-              initialValue: legalName,
-              decoration:
-                  const InputDecoration(labelText: 'Business ka poora naam'),
-              onChanged: (value) => legalName = value,
-            ),
-            if (current.summary.gstRegistration.needsGstin)
-              TextFormField(
-                initialValue: gstin,
-                decoration: const InputDecoration(labelText: 'GST number'),
-                onChanged: (value) => gstin = value,
+        builder: (context, setDialogState) {
+          Widget field(
+                  String label, String value, ValueChanged<String> onChanged,
+                  {TextInputType? keyboard}) =>
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: TextFormField(
+                  initialValue: value,
+                  keyboardType: keyboard,
+                  decoration: InputDecoration(labelText: label),
+                  onChanged: (v) => setDialogState(() => onChanged(v)),
+                ),
+              );
+          return AlertDialog(
+            title: Text(strings.fixAndResend),
+            content: SingleChildScrollView(
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Text(strings.correctionHelp),
+              const SizedBox(height: 12),
+              field(strings.shopName, displayName, (v) => displayName = v),
+              field(strings.legalName, legalName, (v) => legalName = v),
+              field(strings.mobileNumber, phone, (v) => phone = v,
+                  keyboard: TextInputType.phone),
+              DropdownButtonFormField<SupplierGstRegistration>(
+                initialValue: gst,
+                decoration: InputDecoration(labelText: strings.gstType),
+                items: SupplierGstRegistration.values
+                    .map((g) => DropdownMenuItem(
+                          value: g,
+                          child: Text(switch (g) {
+                            SupplierGstRegistration.regular =>
+                              strings.gstRegular,
+                            SupplierGstRegistration.composition =>
+                              strings.gstComposition,
+                            SupplierGstRegistration.unregistered =>
+                              strings.gstUnregistered,
+                            SupplierGstRegistration.exempt => strings.gstExempt,
+                          }),
+                        ))
+                    .toList(),
+                onChanged: (g) => setDialogState(() => gst = g ?? gst),
               ),
-            TextField(
-              maxLength: 400,
-              maxLines: 4,
-              decoration: const InputDecoration(
-                labelText: 'Kya theek kiya?',
-                helperText: 'Kam se kam 8 akshar likho.',
+              const SizedBox(height: 12),
+              if (gst.needsGstin)
+                field(strings.gstNumber, gstin, (v) => gstin = v),
+              field(strings.addressLine1, line1, (v) => line1 = v),
+              field(strings.addressLine2, line2, (v) => line2 = v),
+              field(strings.city, city, (v) => city = v),
+              field(strings.stateName, stateName, (v) => stateName = v),
+              field(strings.pinCode, pinCode, (v) => pinCode = v,
+                  keyboard: TextInputType.number),
+              TextField(
+                maxLength: 400,
+                maxLines: 4,
+                decoration: InputDecoration(
+                  labelText: strings.whatFixed,
+                  helperText: strings.whatFixedHelp,
+                ),
+                onChanged: (value) => setDialogState(() => note = value),
               ),
-              onChanged: (value) => setDialogState(() => note = value),
-            ),
-          ])),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: note.trim().length < 8
-                  ? null
-                  : () => Navigator.pop(dialogContext, note.trim()),
-              child: const Text('Dobara bhejo'),
-            ),
-          ],
-        ),
+            ])),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: Text(strings.cancel),
+              ),
+              FilledButton(
+                onPressed: valid()
+                    ? () => Navigator.pop(dialogContext, note.trim())
+                    : null,
+                child: Text(strings.sendAgain),
+              ),
+            ],
+          );
+        },
       ),
     );
     if (!mounted ||
@@ -245,11 +294,18 @@ class _SupplierOnboardingFlowState extends State<SupplierOnboardingFlow> {
     });
     try {
       await widget.api.resubmit(current.summary.id, correction, edits: {
-        if (displayName.trim().isNotEmpty) 'displayName': displayName.trim(),
-        if (legalName.trim().isNotEmpty) 'legalName': legalName.trim(),
-        if (current.summary.gstRegistration.needsGstin &&
-            gstin.trim().isNotEmpty)
-          'gstin': gstin.trim().toUpperCase(),
+        'displayName': displayName.trim(),
+        'legalName': legalName.trim(),
+        'contactPhone': SupplierRegistrationDraft.normalizePhone(phone),
+        'gstRegistration': gst.apiValue,
+        'gstin': gst.needsGstin ? gstin.trim().toUpperCase() : null,
+        'billingAddress': <String, String>{
+          'line1': line1.trim(),
+          if (line2.trim().isNotEmpty) 'line2': line2.trim(),
+          'city': city.trim(),
+          'state': stateName.trim(),
+          'pinCode': pinCode.trim(),
+        },
       });
       if (!mounted || !sessionOk || session != widget.controller.sessionKey) {
         return;
@@ -321,12 +377,12 @@ class _SupplierOnboardingFlowState extends State<SupplierOnboardingFlow> {
       appBar: AppBar(
         title: const Text('Supplier registration'),
         leading: IconButton(
-            tooltip: 'Back',
+            tooltip: context.splyzo.back,
             onPressed: submitting ? null : () => leaveRegistration(close: true),
             icon: const Icon(Icons.arrow_back_rounded)),
         actions: [
           IconButton(
-              tooltip: 'Refresh applications',
+              tooltip: context.splyzo.refreshApplications,
               onPressed:
                   loading || showWizard || submitting ? null : () => load(),
               icon: const Icon(Icons.refresh_rounded))
@@ -534,18 +590,13 @@ class _ReviewDetail extends StatelessWidget {
             application.approval ==
                 SupplierApplicationStatus.changesRequested) ...[
           const SizedBox(height: 12),
-          Text(
-            detail.supplierFeedback ??
-                'Neeche admin ka message dekho. Samajh na aaye to support ko call karo.',
-          ),
+          Text(detail.supplierFeedback ?? context.splyzo.adminMessageMissing),
           const SizedBox(height: 8),
-          const Text(
-            'Galti theek karo, sahi document lagao, phir dobara bhejo.',
-          ),
+          Text(context.splyzo.correctionHelp),
           if (detail.canResubmit)
             OutlinedButton(
               onPressed: onResubmit,
-              child: const Text('Theek karke dobara bhejo'),
+              child: Text(context.splyzo.fixAndResend),
             ),
         ],
         if ((application.approval == SupplierApplicationStatus.pending ||

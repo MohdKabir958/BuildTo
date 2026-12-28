@@ -210,7 +210,7 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
                         ),
                         if (widget.verifiedSupplier != null)
                           PopupMenuButton<String>(
-                            tooltip: 'Supplier account actions',
+                            tooltip: context.splyzo.accountActions,
                             onSelected: (value) {
                               if (value == 'language') {
                                 _chooseLanguage(language);

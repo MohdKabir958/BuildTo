@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 import '../api/supplier_v21_api.dart';
 import '../design/buildto_components.dart';
 import '../design/buildto_theme.dart';
@@ -414,7 +415,7 @@ class _SupplierTierEditorState extends State<SupplierTierEditor> {
                         child: Text('Discount ${index + 1}',
                             style: Theme.of(context).textTheme.titleMedium)),
                     IconButton(
-                      tooltip: 'Remove tier ${index + 1}',
+                      tooltip: '${context.splyzo.removeItem} ${index + 1}',
                       onPressed: busy
                           ? null
                           : () => setState(() {

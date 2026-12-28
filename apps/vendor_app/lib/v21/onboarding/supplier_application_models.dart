@@ -198,13 +198,17 @@ class SupplierApplicationDetail {
       {this.supplierFeedback,
       this.canResubmit = false,
       this.canEdit = false,
-      this.requiredDocuments = const []});
+      this.requiredDocuments = const [],
+      this.contactPhone,
+      this.billingAddress = const {}});
   final SupplierApplicationSummary summary;
   final List<SupplierEvidenceReview> documents;
   final String? supplierFeedback;
   final bool canResubmit;
   final bool canEdit;
   final List<String> requiredDocuments;
+  final String? contactPhone;
+  final Map<String, String> billingAddress;
 
   factory SupplierApplicationDetail.fromJson(Object? source) {
     if (source is! Map<String, dynamic>) {
@@ -226,6 +230,16 @@ class SupplierApplicationDetail {
           ? List.unmodifiable((source['requiredDocuments'] as List<dynamic>)
               .whereType<String>())
           : const [],
+      contactPhone: source['contactPhone'] is String
+          ? source['contactPhone'] as String
+          : null,
+      billingAddress: source['billingAddress'] is Map<String, dynamic>
+          ? Map<String, String>.unmodifiable(Map.fromEntries(
+              (source['billingAddress'] as Map<String, dynamic>)
+                  .entries
+                  .where((e) => e.value is String)
+                  .map((e) => MapEntry(e.key, e.value as String))))
+          : const {},
     );
   }
 }

@@ -84,6 +84,9 @@ async function advance(route,actor='fulfillment'){
  }
 }
 test('fixture: approved supplier, warehouse stock, separate personnel and unpaid parent',async()=>{
+ await db.appSetting.upsert({where:{key:'marketplace.settings.v1'},
+  create:{key:'marketplace.settings.v1',value:{schemaVersion:1,codEnabled:true,codLimitPaise:null,supportPhone:'+919876543210',supportWhatsapp:'+919876543210',acceptDeadlineMinutes:1440}},
+  update:{value:{schemaVersion:1,codEnabled:true,codLimitPaise:null,supportPhone:'+919876543210',supportWhatsapp:'+919876543210',acceptDeadlineMinutes:1440}}});
  for(const role of ['customer','outsider','fulfillment','viewer','finance','admin','conflicted']){
   const user=await db.user.create({data:{clerkUserId:sub(),displayName:'Ship '+role}});
   users[role]=user;tokens[role]=user.clerkUserId;

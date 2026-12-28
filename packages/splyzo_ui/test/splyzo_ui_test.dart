@@ -150,11 +150,25 @@ void main() {
   test('missing translation check all languages', () {
     for (final lang in SplyzoLanguage.values) {
       final values = SplyzoStrings(lang).allValues;
-      expect(values.length, greaterThan(25));
+      expect(values.length, 65, reason: 'allValues must list every string');
       for (final v in values) {
         expect(v.trim(), isNotEmpty,
             reason: '${lang.code} missing translation');
       }
+    }
+  });
+
+  test('Hindi body completeness: Devanagari in nearly every string', () {
+    final hindi = const SplyzoStrings(SplyzoLanguage.hindi).allValues;
+    final devanagari = RegExp(r'[\u0900-\u097F]');
+    final covered = hindi.where(devanagari.hasMatch).length;
+    expect(covered, greaterThanOrEqualTo(60),
+        reason: 'Hindi strings must be real Hindi, not English fallback');
+    final english = const SplyzoStrings(SplyzoLanguage.english).allValues;
+    final hinglish = const SplyzoStrings(SplyzoLanguage.hinglish).allValues;
+    for (var i = 0; i < english.length; i++) {
+      expect(hindi[i], isNot(english[i]), reason: 'Hindi[$i] equals English');
+      expect(hinglish[i].trim(), isNotEmpty);
     }
   });
 

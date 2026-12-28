@@ -292,7 +292,7 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
             IconButton(
                 onPressed: () => unawaited(refresh()),
                 icon: const Icon(Icons.refresh_rounded),
-                tooltip: 'Refresh orders'),
+                tooltip: context.splyzo.refresh),
           ]),
           const SizedBox(height: 12),
           BuildToCard(

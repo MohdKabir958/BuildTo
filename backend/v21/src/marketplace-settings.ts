@@ -21,12 +21,12 @@ const phone=(v:unknown):string|null=>{
   throw new ApiError(400,'INVALID_MARKETPLACE_SETTINGS','Support number must use +91 style format.');
  return v.trim();
 };
-function validate(input:unknown):MarketplaceSettings{
+function validate(input:unknown,stored=false):MarketplaceSettings{
  if(!input||typeof input!=='object'||Array.isArray(input))
   throw new ApiError(400,'INVALID_MARKETPLACE_SETTINGS','Expected a settings object.');
  const d=input as Record<string,unknown>;
  const keys=['codEnabled','codLimitPaise','supportPhone','supportWhatsapp','acceptDeadlineMinutes'];
- if(Object.keys(d).some(k=>!keys.includes(k)&&k!=='expectedVersion'&&k!=='reason'))
+ if(Object.keys(d).some(k=>!keys.includes(k)&&k!=='expectedVersion'&&k!=='reason'&&!(stored&&(k==='schemaVersion'||k==='version'))))
   throw new ApiError(400,'INVALID_MARKETPLACE_SETTINGS','Unexpected settings field.');
  if(typeof d.codEnabled!=='boolean')
   throw new ApiError(400,'INVALID_MARKETPLACE_SETTINGS','COD on/off is required.');
@@ -47,7 +47,7 @@ function validate(input:unknown):MarketplaceSettings{
 function decode(value:Prisma.JsonValue):MarketplaceSettings{
  if(!value||typeof value!=='object'||Array.isArray(value)||value.schemaVersion!==1)
   throw new ApiError(503,'MARKETPLACE_SETTINGS_INVALID','Marketplace settings configuration is invalid.');
- try{return validate(value);}catch{
+ try{return validate(value,true);}catch{
   throw new ApiError(503,'MARKETPLACE_SETTINGS_INVALID','Marketplace settings configuration is invalid.');
  }
 }
@@ -56,6 +56,32 @@ export async function readMarketplaceSettings(
  const row=await db.appSetting.findUnique({where:{key:MARKETPLACE_SETTINGS_KEY},select:{value:true,version:true}});
  return row?{configured:true,version:row.version,...decode(row.value)}
   :{configured:false,version:0,...MARKETPLACE_SETTINGS_DEFAULTS};
+}
+export type MarketplaceSettingsSnapshot=MarketplaceSettings&{version:number};
+export const settingsSnapshot=(s:MarketplaceSettings&{version:number}):MarketplaceSettingsSnapshot=>({
+ version:s.version,codEnabled:s.codEnabled,codLimitPaise:s.codLimitPaise,
+ supportPhone:s.supportPhone,supportWhatsapp:s.supportWhatsapp,
+ acceptDeadlineMinutes:s.acceptDeadlineMinutes});
+/** Fail closed: COD, support and accept-deadline terms must be deliberately
+ * configured by an admin. Unconfigured/invalid settings never fall back to
+ * silent defaults where money or a deadline depends on them. */
+export async function requireMarketplaceSettings(
+ db:PrismaClient|Prisma.TransactionClient):Promise<MarketplaceSettingsSnapshot>{
+ const s=await readMarketplaceSettings(db);
+ if(!s.configured)throw new ApiError(409,'MARKETPLACE_SETTINGS_NOT_CONFIGURED',
+  'Marketplace settings must be configured by admin before this action.');
+ return settingsSnapshot(s);
+}
+export function parseSettingsSnapshot(value:unknown):MarketplaceSettingsSnapshot|null{
+ if(!value||typeof value!=='object'||Array.isArray(value))return null;
+ const d=value as Record<string,unknown>;
+ if(!Number.isInteger(d.version)||(d.version as number)<1)return null;
+ try{return {version:d.version as number,...validate(d,true)};}catch{return null;}
+}
+export async function publicSupportContact(db:PrismaClient){
+ const s=await readMarketplaceSettings(db);
+ if(!s.configured)return {configured:false,supportPhone:null,supportWhatsapp:null};
+ return {configured:true,supportPhone:s.supportPhone,supportWhatsapp:s.supportWhatsapp};
 }
 export async function getMarketplaceSettings(db:PrismaClient,actorId:string){
  await requireAdminPermission(db,actorId,'ADMIN_READ');
@@ -73,7 +99,7 @@ export async function setMarketplaceSettings(db:PrismaClient,actorId:string,inpu
   const old=await tx.appSetting.findUnique({where:{key:MARKETPLACE_SETTINGS_KEY}});
   if((old?.version??0)!==expectedVersion)
    throw new ApiError(409,'MARKETPLACE_SETTINGS_VERSION_CONFLICT','Settings changed. Reload and retry.');
-  if(old)decode(old.value);
+  const before=old?decode(old.value):null;
   const value={schemaVersion:1,...settings};
   if(old){
    const updated=await tx.appSetting.updateMany({
@@ -86,8 +112,8 @@ export async function setMarketplaceSettings(db:PrismaClient,actorId:string,inpu
   await tx.auditEvent.create({data:{
    actorUserId:actorId,actorRole:'ADMIN_OWNER',action:'MARKETPLACE_SETTINGS_UPDATED',
    entityType:'AppSetting',entityId:MARKETPLACE_SETTINGS_KEY,
-   beforeState:{version:old?.version??0},
-   afterState:{version:expectedVersion+1,...settings,reason:(d.reason as string).trim()}}});
+   beforeState:before?{configured:true,version:old!.version,...before}:{configured:false,version:0},
+   afterState:{configured:true,version:expectedVersion+1,...settings,reason:(d.reason as string).trim()}}});
   return {configured:true,version:expectedVersion+1,...settings};
  });
 }

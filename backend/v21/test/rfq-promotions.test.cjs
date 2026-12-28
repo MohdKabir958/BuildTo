@@ -39,6 +39,9 @@ test('fixture: normal customer, separate customer, two approved suppliers and op
  await db.appSetting.upsert({where:{key:'marketplace.commission.v1'},
   create:{key:'marketplace.commission.v1',value:{schemaVersion:1,basis:'NET_MATERIALS',rateBps:500}},
   update:{value:{schemaVersion:1,basis:'NET_MATERIALS',rateBps:500}}});
+ await db.appSetting.upsert({where:{key:'marketplace.settings.v1'},
+  create:{key:'marketplace.settings.v1',value:{schemaVersion:1,codEnabled:true,codLimitPaise:null,supportPhone:'+919876543210',supportWhatsapp:'+919876543210',acceptDeadlineMinutes:1440}},
+  update:{value:{schemaVersion:1,codEnabled:true,codLimitPaise:null,supportPhone:'+919876543210',supportWhatsapp:'+919876543210',acceptDeadlineMinutes:1440}}});
  const users={};
  for(const key of ['customer','otherCustomer','supplier','secondSupplier','viewer','admin']){
   users[key]=await db.user.create({data:{clerkUserId:sub(),displayName:'RFQ '+key}});

@@ -151,7 +151,7 @@ void main() {
     expect(find.text('CEMENT-43'), findsOneWidget);
     server.forbidden = true;
     await tester.scrollUntilVisible(
-      find.byTooltip('Refresh supplier listings'),
+      find.byTooltip('Refresh'),
       -180,
       scrollable: find
           .descendant(
@@ -161,7 +161,7 @@ void main() {
           .first,
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Refresh supplier listings'));
+    await tester.tap(find.byTooltip('Refresh'));
     await tester.pumpAndSettle();
     expect(find.text('Catalog unavailable'), findsOneWidget);
     expect(find.text('CEMENT-43'), findsNothing);

@@ -8,6 +8,7 @@ import {publishOutbox} from './outbox';
 import {priceCheckout,lockedCartSnapshot,PricedCheckout} from './checkout-pricing';
 import {recordOrderPromotion} from './promotion-service';
 import {commissionPaise} from './commission-policy';
+import {parseSettingsSnapshot} from './marketplace-settings';
 import {holdOrderItemStock,releaseOrderItemStock} from './inventory-reservations';
 import {checkoutInput,placementInput,uuid} from './checkout-validation';
 import {confirmationDTO,requireAcceptedDelivery} from './checkout-delivery';
@@ -60,6 +61,9 @@ function orderDTO(o:any){
   subtotalPaise:o.subtotalPaise.toString(),discountPaise:o.discountPaise.toString(),
   taxPaise:o.taxPaise.toString(),deliveryPaise:o.deliveryPaise.toString(),
   totalPaise:o.totalPaise.toString(),addressSnapshot:o.addressSnapshot,
+  marketplaceSettings:parseSettingsSnapshot(
+   o.addressSnapshot&&typeof o.addressSnapshot==='object'&&!Array.isArray(o.addressSnapshot)
+    ?(o.addressSnapshot as any).marketplaceSettings:null),
   suppliers:o.supplierOrders.map((s:any)=>({
    id:s.id,supplierId:s.supplierId,sourceQuoteId:s.sourceQuoteId,status:s.status,
    supplierName:s.supplier?.displayName??null,reviewStatus:s.reviews?.[0]?.status??null,
@@ -196,7 +200,7 @@ export async function placeCheckoutOrder(db:PrismaClient,userId:string,quoteId:s
    const order=await tx.purchaseOrder.create({data:{
     customerId:userId,checkoutQuoteId:quoteId,clientRequestId:command.clientRequestId,
     publicNumber:'BT-'+randomUUID().replaceAll('-','').slice(0,26).toUpperCase(),
-    currency:'INR',status:'PLACED',placedAt,addressSnapshot:priced.addressSnapshot,
+    currency:'INR',status:'PLACED',placedAt,addressSnapshot:{...priced.addressSnapshot,marketplaceSettings:priced.marketplaceSettings as unknown as Prisma.InputJsonObject},
     siteId:priced.siteId,subtotalPaise:BigInt(priced.subtotalPaise),
     discountPaise:BigInt(priced.discountPaise),taxPaise:BigInt(priced.taxPaise),
     deliveryPaise:BigInt(priced.deliveryPaise),totalPaise:BigInt(priced.totalPaise)
