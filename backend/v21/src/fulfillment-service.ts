@@ -8,6 +8,7 @@ import {publishOutbox} from './outbox';
 import {releaseOrderItemStock} from './inventory-reservations';
 import {verifiedFulfillmentPayment} from './payment-funding';
 import {isUuid,requireAdminPermission,requireSupplierPermission} from './permissions';
+import {requireMarketplaceSettings,parseSettingsSnapshot} from './marketplace-settings';
 
 type Tx=Prisma.TransactionClient;
 const zero=()=>new Prisma.Decimal(0);
@@ -137,7 +138,7 @@ async function source(tx:Tx,supplierId:string,supplierOrderId:string){
  await lockParent(tx,row.purchaseOrderId);
  return tx.supplierOrder.findUniqueOrThrow({where:{id:supplierOrderId},select:{
   id:true,supplierId:true,status:true,acceptedAt:true,purchaseOrderId:true,
-  purchaseOrder:{select:{customerId:true,status:true,currency:true,totalPaise:true,payments:{
+  purchaseOrder:{select:{customerId:true,status:true,currency:true,totalPaise:true,placedAt:true,addressSnapshot:true,payments:{
    select:{provider:true,paymentMethod:true,status:true,amountPaise:true,
     capturedPaise:true,verifiedAt:true,providerPayRef:true}}}},
   items:{select:{id:true,listingId:true,quantity:true,allocatedShipmentQty:true,
@@ -204,6 +205,14 @@ export async function acceptSupplierOrder(db:PrismaClient,userId:string,
   if(s.status==='CONFIRMED')return {id:s.id,status:s.status,replayed:true};
   if(s.status!=='PENDING_ACCEPTANCE')
    throw new ApiError(409,'ORDER_STATE_CONFLICT','Supplier order cannot be newly accepted.');
+  // Accept deadline from the order snapshot; legacy orders without a
+  // snapshot use current settings and fail closed when unconfigured/invalid.
+  const snap=parseSettingsSnapshot(s.purchaseOrder.addressSnapshot&&typeof s.purchaseOrder.addressSnapshot==='object'&&!Array.isArray(s.purchaseOrder.addressSnapshot)
+   ?(s.purchaseOrder.addressSnapshot as Record<string,unknown>).marketplaceSettings:null);
+  const acceptMinutes=snap?snap.acceptDeadlineMinutes
+   :(await requireMarketplaceSettings(tx)).acceptDeadlineMinutes;
+  if(Date.now()>s.purchaseOrder.placedAt.getTime()+acceptMinutes*60000)
+   throw new ApiError(409,'ACCEPT_DEADLINE_PASSED','Accept time for this order is over. Contact support.');
   await supplierEvent(tx,s.id,s.status,'CONFIRMED',userId);
   await audit(tx,s.purchaseOrderId,userId,'SUPPLIER_ORDER_ACCEPTED','SUPPLIER_FULFILLMENT');
   return {id:s.id,status:'CONFIRMED',replayed:false};

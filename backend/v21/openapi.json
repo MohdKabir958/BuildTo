@@ -15282,6 +15282,19 @@
           }
         }
       }
+    },
+    "/api/v2/support/contact": {
+      "get": {
+        "summary": "Public support contact from admin settings (null when unconfigured)",
+        "responses": {
+          "200": {
+            "description": "Configured support phone/WhatsApp or nulls"
+          },
+          "503": {
+            "description": "Stored settings invalid; fail closed"
+          }
+        }
+      }
     }
   },
   "components": {

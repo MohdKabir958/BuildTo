@@ -248,6 +248,18 @@ test('Batch3: dynamic settings and commission 0% admin control',async()=>{
  const saved=await auth(api,'put','/api/v2/admin/marketplace-settings','owner',body);
  assert.equal(saved.status,200,JSON.stringify(saved.body));
  assert.equal(saved.body.data.acceptDeadlineMinutes,90);
+ // Decode-after-save regression: stored schemaVersion must not be rejected.
+ const reread=await auth(api,'get','/api/v2/admin/marketplace-settings','owner');
+ assert.equal(reread.status,200,JSON.stringify(reread.body));
+ assert.equal(reread.body.data.codLimitPaise,5000000);
+ assert.equal(reread.body.data.supportPhone,'+919876543210');
+ const contact=await api.get('/api/v2/support/contact');
+ assert.equal(contact.status,200,JSON.stringify(contact.body));
+ assert.deepEqual(contact.body.data,{configured:true,supportPhone:'+919876543210',supportWhatsapp:'+919876543210'});
+ const audit=await db.auditEvent.findFirst({where:{entityId:'marketplace.settings.v1',action:'MARKETPLACE_SETTINGS_UPDATED'},orderBy:{createdAt:'desc'}});
+ assert.equal(audit.afterState.codEnabled,true);
+ assert.equal(audit.afterState.acceptDeadlineMinutes,90);
+ assert('codEnabled' in audit.beforeState||audit.beforeState.configured===false,'audit before must be full or explicit unconfigured');
  assert.equal((await auth(api,'put','/api/v2/admin/marketplace-settings','owner',body)).status,409);
  const commission=await auth(api,'get','/api/v2/admin/finance/commission-policy','owner');
  assert.equal(commission.status,200,JSON.stringify(commission.body));
@@ -255,6 +267,19 @@ test('Batch3: dynamic settings and commission 0% admin control',async()=>{
   {rateBps:0,expectedVersion:commission.body.data.version,reason:'Launch commission zero percent'});
  assert.equal(zero.status,200,JSON.stringify(zero.body));
  assert.equal(zero.body.data.rateBps,0);
+ // Commission is FINANCE_MANAGE; marketplace settings stay OWNER (TEAM_MANAGE).
+ const fin=await user('settings-finance');
+ await db.adminMembership.create({data:{userId:fin.id,role:'FINANCE',active:true}});
+ const finApi=request(app({fin:fin.clerkUserId,owner:owner.clerkUserId}));
+ assert.equal((await auth(finApi,'get','/api/v2/admin/finance/commission-policy','fin')).status,200);
+ assert.equal((await auth(finApi,'put','/api/v2/admin/marketplace-settings','fin',
+  {...body,expectedVersion:reread.body.data.version})).status,403);
+ // Invalid stored settings fail closed on support contact.
+ await db.appSetting.update({where:{key:'marketplace.settings.v1'},data:{value:{schemaVersion:1,codEnabled:'yes'}}});
+ assert.equal((await api.get('/api/v2/support/contact')).status,503);
+ assert.equal((await auth(api,'get','/api/v2/admin/marketplace-settings','owner')).status,503);
  // Restore unconfigured state: later suites expect fail-closed defaults.
  await db.appSetting.deleteMany({where:{key:{in:['marketplace.settings.v1','marketplace.commission.v1']}}});
+ const unconfigured=await api.get('/api/v2/support/contact');
+ assert.deepEqual(unconfigured.body.data,{configured:false,supportPhone:null,supportWhatsapp:null});
 });

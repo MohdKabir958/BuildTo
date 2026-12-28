@@ -31,6 +31,9 @@ const key=()=> 'cod_'+id().replaceAll('-');
 const customerUrl=()=>'/api/v2/orders/'+store.parent.id;
 const supplierUrl=()=>'/api/v2/suppliers/'+store.supplier.id+'/orders/'+store.child.id;
 test('fixture: customer, COD seller, separately staffed finance and warehouse-held stock',async()=>{
+ await db.appSetting.upsert({where:{key:'marketplace.settings.v1'},
+  create:{key:'marketplace.settings.v1',value:{schemaVersion:1,codEnabled:true,codLimitPaise:null,supportPhone:'+919876543210',supportWhatsapp:'+919876543210',acceptDeadlineMinutes:1440}},
+  update:{value:{schemaVersion:1,codEnabled:true,codLimitPaise:null,supportPhone:'+919876543210',supportWhatsapp:'+919876543210',acceptDeadlineMinutes:1440}}});
  for(const role of ['customer','outsider','fulfillment','finance','admin','conflicted','viewer']){
   const user=await db.user.create({data:{clerkUserId:sub(),displayName:'COD '+role}});
   store[role]=user;tokenSubjects[role]=user.clerkUserId;
@@ -123,6 +126,26 @@ test('COD is owner-authorized, exact-amount, idempotent and not an online captur
  assert.deepEqual(await customerPayments(db,store.customer.id,store.parent.id,'rzp_test_fixture'),[],
   'MANUAL COD records must not be mislabeled Razorpay payment attempts');
  assert.equal((await call('post',customerUrl()+'/cancel','customer',{})).status,409);
+});
+test('COD fails closed when disabled, over limit, or settings unconfigured',async()=>{
+ const order=await db.purchaseOrder.create({data:{
+  customerId:store.customer.id,clientRequestId:key(),
+  publicNumber:'BT-'+id().replaceAll('-').slice(0,24),
+  addressSnapshot:{city:'Hyderabad',marketplaceSettings:{version:1,codEnabled:true,codLimitPaise:null,supportPhone:null,supportWhatsapp:null,acceptDeadlineMinutes:120}},
+  subtotalPaise:50000n,totalPaise:50000n
+ }});
+ const setSettings=value=>db.appSetting.upsert({where:{key:'marketplace.settings.v1'},
+  create:{key:'marketplace.settings.v1',value},update:{value}});
+ await setSettings({schemaVersion:1,codEnabled:false,codLimitPaise:null,supportPhone:null,supportWhatsapp:null,acceptDeadlineMinutes:120});
+ let r=await call('post','/api/v2/orders/'+order.id+'/cod','customer',{},key());
+ assert.equal(r.status,409);assert.equal(r.body.error.code,'COD_DISABLED');
+ await setSettings({schemaVersion:1,codEnabled:true,codLimitPaise:10000,supportPhone:null,supportWhatsapp:null,acceptDeadlineMinutes:120});
+ r=await call('post','/api/v2/orders/'+order.id+'/cod','customer',{},key());
+ assert.equal(r.status,409);assert.equal(r.body.error.code,'COD_LIMIT_EXCEEDED');
+ await db.appSetting.deleteMany({where:{key:'marketplace.settings.v1'}});
+ r=await call('post','/api/v2/orders/'+order.id+'/cod','customer',{},key());
+ assert.equal(r.status,409);assert.equal(r.body.error.code,'MARKETPLACE_SETTINGS_NOT_CONFIGURED');
+ await setSettings({schemaVersion:1,codEnabled:true,codLimitPaise:null,supportPhone:'+919876543210',supportWhatsapp:'+919876543210',acceptDeadlineMinutes:1440});
 });
 test('terminated Razorpay attempt cannot make an incomplete order COD-eligible',async()=>{
  const order=await db.purchaseOrder.create({data:{

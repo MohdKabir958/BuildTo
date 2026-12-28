@@ -6,6 +6,7 @@ import {placementInput,record,uuid,money} from './checkout-validation';
 import {quoteLineAmounts} from './rfq-validation';
 import {splitOrderGst} from './checkout-tax';
 import {requireCommissionPolicy,commissionPaise} from './commission-policy';
+import {requireMarketplaceSettings} from './marketplace-settings';
 import {outbox,reserveStock,getCustomerOrder} from './order-service';
 
 // RFQ customer accepts the quote first; this separate action converts the
@@ -110,10 +111,11 @@ export async function placeAcceptedRfqOrder(db:PrismaClient,customerId:string,
     },select:{id:true}}))
     throw new ApiError(409,'CLIENT_REQUEST_ID_REUSED','Use a new request ID.');
    const commissionPolicy=await requireCommissionPolicy(tx);
+   const marketplaceSettings=await requireMarketplaceSettings(tx);
    const parent=await tx.purchaseOrder.create({data:{
     customerId,clientRequestId,publicNumber:'BT-RFQ-'+randomUUID().replaceAll('-','').slice(0,24).toUpperCase(),
     currency:'INR',status:'PLACED',
-    projectId:quote.rfq.projectId,addressSnapshot,
+    projectId:quote.rfq.projectId,addressSnapshot:{...addressSnapshot,marketplaceSettings:marketplaceSettings as unknown as Prisma.InputJsonObject},
     subtotalPaise:quote.subtotalPaise,taxPaise:quote.taxPaise,discountPaise:0n,
     deliveryPaise:quote.deliveryPaise,totalPaise:quote.totalPaise
    },select:{id:true}});
