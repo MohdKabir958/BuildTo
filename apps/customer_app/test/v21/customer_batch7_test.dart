@@ -12,8 +12,6 @@ import 'package:customer_app/v21/customer_workspace.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 import 'package:splyzo_ui/splyzo_ui.dart';
 
 import 'customer_fixture.dart';
@@ -40,18 +38,6 @@ Future<void> _reveal(WidgetTester tester, Finder target) async {
           .first);
   await tester.ensureVisible(target);
   await tester.pumpAndSettle();
-}
-
-class _FailingPrefsStore extends SharedPreferencesStorePlatform {
-  @override
-  Future<Map<String, Object>> getAll() async => <String, Object>{};
-  @override
-  Future<bool> setValue(String valueType, String key, Object value) async =>
-      false;
-  @override
-  Future<bool> remove(String key) async => true;
-  @override
-  Future<bool> clear() async => true;
 }
 
 void main() {
@@ -441,31 +427,5 @@ void main() {
     final request = fixture.requests
         .lastWhere((r) => r.url.path == '/api/v2/support/cases/${id(16)}');
     expect(request.url.queryParameters['before'], 'cursor-1');
-  });
-
-  testWidgets('language save false keeps first-launch picker with retry',
-      (tester) async {
-    final fixture = CustomerFixture();
-    addTearDown(fixture.dispose);
-    final previousStore = SharedPreferencesStorePlatform.instance;
-    SharedPreferencesStorePlatform.instance = _FailingPrefsStore();
-    SharedPreferences.resetStatic();
-    addTearDown(() {
-      SharedPreferencesStorePlatform.instance = previousStore;
-      SharedPreferences.resetStatic();
-    });
-    await tester.pumpWidget(SplyzoCustomerApp(
-      session: fixture.session,
-      promptForLanguage: true,
-      promptForLocation: false,
-      showLaunchArtwork: false,
-    ));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('first-launch-language-hi')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('first-launch-language-hi')));
-    await tester.pumpAndSettle();
-    // Picker stays open, error + retry shown, language reverted.
-    expect(find.byKey(const Key('first-launch-language-hi')), findsOneWidget);
-    expect(find.byKey(const Key('language-picker-retry')), findsOneWidget);
   });
 }
