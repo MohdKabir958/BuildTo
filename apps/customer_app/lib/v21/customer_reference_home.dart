@@ -678,14 +678,7 @@ class _QuickActions extends StatelessWidget {
     final actions = <(IconData, String, Widget)>[
       (Icons.request_quote_outlined, strings.bulkQuote, const RfqsPage()),
       (Icons.receipt_long_outlined, strings.yourOrders, const OrdersPage()),
-      (
-        Icons.grid_view_outlined,
-        strings.categories,
-        Scaffold(
-          appBar: AppBar(title: Text(strings.categories)),
-          body: const SafeArea(child: CustomerHome(categoriesOnly: true)),
-        )
-      ),
+      (Icons.local_offer_outlined, strings.savedOffers, const WishlistPage()),
       (Icons.support_agent_outlined, strings.helpSupport, const SupportPage()),
     ];
     return Row(

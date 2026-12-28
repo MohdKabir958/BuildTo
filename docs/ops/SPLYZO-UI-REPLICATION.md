@@ -29,7 +29,7 @@ SPLYZO10, no-minimum, store-open hours, demo data/images, Google sign-in).
   highlight is accentSoft, not green-on-green.
 - Quick-action row added (TGS 4 white cards, radius 16, padding 16×6,
   orange icon 27, label 12 w800, gap 12) wired to real pages only:
-  Bulk quote, Your orders, Categories, Help & support (TGS Calculator /
+  Bulk quote, Your orders, Saved offers, Help & support (TGS Calculator /
   Expert Services / Offers have no BuildTo backend, not faked).
 - Location pill: one line with ellipsis, 12.5 w800 (was wrapping 3 lines).
 
