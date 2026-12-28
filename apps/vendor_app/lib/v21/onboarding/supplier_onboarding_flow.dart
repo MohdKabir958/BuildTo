@@ -206,7 +206,8 @@ class _SupplierOnboardingFlowState extends State<SupplierOnboardingFlow> {
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) {
-          Widget field(String label, String value, ValueChanged<String> onChanged,
+          Widget field(
+                  String label, String value, ValueChanged<String> onChanged,
                   {TextInputType? keyboard}) =>
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
@@ -240,8 +241,7 @@ class _SupplierOnboardingFlowState extends State<SupplierOnboardingFlow> {
                               strings.gstComposition,
                             SupplierGstRegistration.unregistered =>
                               strings.gstUnregistered,
-                            SupplierGstRegistration.exempt =>
-                              strings.gstExempt,
+                            SupplierGstRegistration.exempt => strings.gstExempt,
                           }),
                         ))
                     .toList(),

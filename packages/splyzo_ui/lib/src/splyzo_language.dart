@@ -106,41 +106,53 @@ class SplyzoStrings {
       );
   String get close => _pick('Close', 'बंद करें', 'Band karo');
 
-  String get fixAndResend => _pick('Fix and send again', 'ठीक करके फिर भेजें', 'Theek karke dobara bhejo');
+  String get fixAndResend => _pick(
+      'Fix and send again', 'ठीक करके फिर भेजें', 'Theek karke dobara bhejo');
   String get shopName => _pick('Shop name', 'दुकान का नाम', 'Dukaan ka naam');
-  String get legalName => _pick('Full business name', 'बिज़नेस का पूरा नाम', 'Business ka poora naam');
-  String get mobileNumber => _pick('Mobile number', 'मोबाइल नंबर', 'Mobile number');
+  String get legalName => _pick(
+      'Full business name', 'बिज़नेस का पूरा नाम', 'Business ka poora naam');
+  String get mobileNumber =>
+      _pick('Mobile number', 'मोबाइल नंबर', 'Mobile number');
   String get gstType => _pick('GST type', 'GST का प्रकार', 'GST type');
   String get gstNumber => _pick('GST number', 'GST नंबर', 'GST number');
   String get gstRegular => _pick('GST regular', 'GST रेगुलर', 'GST regular');
-  String get gstComposition => _pick('GST composition', 'GST कंपोज़िशन', 'GST composition');
+  String get gstComposition =>
+      _pick('GST composition', 'GST कंपोज़िशन', 'GST composition');
   String get gstUnregistered => _pick('No GST', 'GST नहीं है', 'GST nahi hai');
   String get gstExempt => _pick('GST exempt', 'GST से छूट', 'GST exempt');
   String get addressLine1 => _pick('Address', 'पता', 'Pata');
-  String get addressLine2 => _pick('Address line 2 (optional)', 'पता लाइन 2 (चाहें तो)', 'Pata line 2 (optional)');
+  String get addressLine2 => _pick('Address line 2 (optional)',
+      'पता लाइन 2 (चाहें तो)', 'Pata line 2 (optional)');
   String get city => _pick('City', 'शहर', 'Sheher');
   String get stateName => _pick('State', 'राज्य', 'Rajya');
   String get pinCode => _pick('PIN code', 'पिन कोड', 'PIN code');
-  String get whatFixed => _pick('What did you fix?', 'क्या ठीक किया?', 'Kya theek kiya?');
-  String get whatFixedHelp => _pick('Write at least 8 letters.', 'कम से कम 8 अक्षर लिखें।', 'Kam se kam 8 akshar likho.');
+  String get whatFixed =>
+      _pick('What did you fix?', 'क्या ठीक किया?', 'Kya theek kiya?');
+  String get whatFixedHelp => _pick('Write at least 8 letters.',
+      'कम से कम 8 अक्षर लिखें।', 'Kam se kam 8 akshar likho.');
   String get cancel => _pick('Cancel', 'रद्द करें', 'Cancel karo');
   String get sendAgain => _pick('Send again', 'फिर भेजें', 'Dobara bhejo');
   String get correctionHelp => _pick(
-        'Fix the mistake, add the right document, then send again. If you change business name or GST, documents will be checked again.',
-        'गलती ठीक करें, सही कागज़ लगाएं, फिर भेजें। बिज़नेस नाम या GST बदलने पर कागज़ फिर जांचे जाएंगे।',
-        'Galti theek karo, sahi document lagao, phir dobara bhejo. Business naam ya GST badla to document phir check honge.');
+      'Fix the mistake, add the right document, then send again. If you change business name or GST, documents will be checked again.',
+      'गलती ठीक करें, सही कागज़ लगाएं, फिर भेजें। बिज़नेस नाम या GST बदलने पर कागज़ फिर जांचे जाएंगे।',
+      'Galti theek karo, sahi document lagao, phir dobara bhejo. Business naam ya GST badla to document phir check honge.');
   String get adminMessageMissing => _pick(
-        'See the admin message below. If not clear, call support.',
-        'नीचे एडमिन का संदेश देखें। समझ न आए तो सपोर्ट को कॉल करें।',
-        'Neeche admin ka message dekho. Samajh na aaye to support ko call karo.');
+      'See the admin message below. If not clear, call support.',
+      'नीचे एडमिन का संदेश देखें। समझ न आए तो सपोर्ट को कॉल करें।',
+      'Neeche admin ka message dekho. Samajh na aaye to support ko call karo.');
   String get back => _pick('Back', 'पीछे', 'Peeche');
-  String get refreshApplications => _pick('Refresh applications', 'अर्ज़ी फिर देखें', 'Application phir dekho');
-  String get accountActions => _pick('Account actions', 'खाते के काम', 'Account ke kaam');
+  String get refreshApplications => _pick(
+      'Refresh applications', 'अर्ज़ी फिर देखें', 'Application phir dekho');
+  String get accountActions =>
+      _pick('Account actions', 'खाते के काम', 'Account ke kaam');
   String get notifications => _pick('Notifications', 'सूचनाएं', 'Suchnaein');
   String get getSupport => _pick('Get support', 'मदद लें', 'Madad lo');
-  String get clearSearch => _pick('Clear search', 'खोज साफ़ करें', 'Search saaf karo');
-  String get searchMaterials => _pick('Search materials', 'सामान खोजें', 'Samaan khojo');
-  String get previousPhoto => _pick('Previous photo', 'पिछली फोटो', 'Pichli photo');
+  String get clearSearch =>
+      _pick('Clear search', 'खोज साफ़ करें', 'Search saaf karo');
+  String get searchMaterials =>
+      _pick('Search materials', 'सामान खोजें', 'Samaan khojo');
+  String get previousPhoto =>
+      _pick('Previous photo', 'पिछली फोटो', 'Pichli photo');
   String get nextPhoto => _pick('Next photo', 'अगली फोटो', 'Agli photo');
   String get removeItem => _pick('Remove item', 'सामान हटाएं', 'Samaan hatao');
 
