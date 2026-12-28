@@ -227,11 +227,10 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
         final totalPaise = int.tryParse('${o['totalPaise'] ?? ''}');
         final codLimitValid =
             codLimit == null || (codLimit is int && codLimit >= 0);
-        final codOverLimit = codLimit is int &&
-            (totalPaise == null || totalPaise > codLimit);
-        final codEnabled = settings['codEnabled'] == true &&
-            codLimitValid &&
-            !codOverLimit;
+        final codOverLimit =
+            codLimit is int && (totalPaise == null || totalPaise > codLimit);
+        final codEnabled =
+            settings['codEnabled'] == true && codLimitValid && !codOverLimit;
         final codReason = settings['codEnabled'] != true
             ? 'Cash on delivery is not available right now.'
             : !codLimitValid
@@ -649,8 +648,7 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                     final listingId = field(item, 'listingId');
                     final quantity = field(item, 'quantity');
                     if (listingId.isEmpty ||
-                        !RegExp(r'^\d+(?:\.\d{1,3})?$')
-                            .hasMatch(quantity) ||
+                        !RegExp(r'^\d+(?:\.\d{1,3})?$').hasMatch(quantity) ||
                         scaled(quantity, 3) <= BigInt.zero) {
                       throw const CustomerProblem(
                           'Some items from this order cannot be reordered. '
@@ -709,7 +707,7 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                   await showDialog<void>(
                     context: context,
                     builder: (d) => AlertDialog(
-                      title: const Text('Cannot reorder everything'),
+                      title: Text(SplyzoLanguageScope.of(d).cannotReorderTitle),
                       content: SingleChildScrollView(
                         child: Text(
                             'These items are not available for your address '
@@ -720,7 +718,7 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                       actions: [
                         FilledButton(
                             onPressed: () => Navigator.pop(d),
-                            child: const Text('OK')),
+                            child: Text(SplyzoLanguageScope.of(d).ok)),
                       ],
                     ),
                   );
@@ -729,7 +727,8 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                 final ok = await showDialog<bool>(
                       context: context,
                       builder: (d) => AlertDialog(
-                        title: const Text('Add these materials to your cart?'),
+                        title:
+                            Text(SplyzoLanguageScope.of(d).addMaterialsTitle),
                         content: SingleChildScrollView(
                           child: Text(
                               '${wanted.values.map((i) => '• ${field(i, 'name')} — ${field(i, 'quantity')} ${field(i, 'unitCode')}').join('\n')}\n\n'
@@ -739,10 +738,10 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                         actions: [
                           TextButton(
                               onPressed: () => Navigator.pop(d, false),
-                              child: const Text('Go back')),
+                              child: Text(SplyzoLanguageScope.of(d).goBack)),
                           FilledButton(
                               onPressed: () => Navigator.pop(d, true),
-                              child: const Text('Add all')),
+                              child: Text(SplyzoLanguageScope.of(d).addAll)),
                         ],
                       ),
                     ) ??

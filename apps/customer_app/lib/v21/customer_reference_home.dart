@@ -618,15 +618,18 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                           for (final supplier in data.suppliers!.take(3))
                             NearbySupplierCard(supplier),
                         HomeFeedSection(
-                            key: ValueKey('deals-$_feedRevision-${scope.addressScope}'),
+                            key: ValueKey(
+                                'deals-$_feedRevision-${scope.addressScope}'),
                             kind: 'deals',
                             title: 'Deal of the Day'),
                         HomeFeedSection(
-                            key: ValueKey('featured-$_feedRevision-${scope.addressScope}'),
+                            key: ValueKey(
+                                'featured-$_feedRevision-${scope.addressScope}'),
                             kind: 'featured',
                             title: 'Featured Products'),
                         HomeFeedSection(
-                            key: ValueKey('best-selling-$_feedRevision-${scope.addressScope}'),
+                            key: ValueKey(
+                                'best-selling-$_feedRevision-${scope.addressScope}'),
                             kind: 'best-selling',
                             title: 'Best Selling Products'),
                         _SectionTitle(

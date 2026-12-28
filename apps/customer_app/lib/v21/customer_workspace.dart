@@ -542,14 +542,14 @@ class _AddressEditorState extends State<AddressEditor> {
                         color: muted, size: 20),
                     const SizedBox(width: 8),
                     const Expanded(
-                      child: Text(
-                          'Saved GPS location will be removed because the '
-                          'address changed.'),
+                      child:
+                          Text('Saved GPS location will be removed because the '
+                              'address changed.'),
                     ),
                     if (removeGps && !_gpsStale)
                       TextButton(
                         onPressed: () => setState(() => removeGps = false),
-                        child: const Text('Keep GPS'),
+                        child: Text(SplyzoLanguageScope.of(c).keepGps),
                       ),
                   ],
                 ),

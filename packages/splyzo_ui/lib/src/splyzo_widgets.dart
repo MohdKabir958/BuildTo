@@ -94,24 +94,24 @@ class SplyzoPrimaryButton extends StatelessWidget {
       label: busy ? '$label, ${context.splyzo.loading}' : label,
       button: true,
       child: ElevatedButton(
-      onPressed: busy ? null : onPressed,
-      child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                  if (busy) ...[
-                    const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2, color: Colors.white)),
-                    const SizedBox(width: 8)
-                  ] else if (icon != null) ...[
-                    Icon(icon, size: 18),
-                    const SizedBox(width: 8)
-                  ],
-                  Flexible(child: Text(label, textAlign: TextAlign.center)),
-                ]),
+        onPressed: busy ? null : onPressed,
+        child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (busy) ...[
+                const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: Colors.white)),
+                const SizedBox(width: 8)
+              ] else if (icon != null) ...[
+                Icon(icon, size: 18),
+                const SizedBox(width: 8)
+              ],
+              Flexible(child: Text(label, textAlign: TextAlign.center)),
+            ]),
       ),
     );
   }

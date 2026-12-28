@@ -453,6 +453,14 @@ class SplyzoStrings {
       'One shop order was cancelled. If you paid online, money will come back.',
       'एक दुकान ऑर्डर रद्द हो गया। ऑनलाइन पेमेंट किया था तो पैसे वापस आएंगे।',
       'Ek dukaan order cancel ho gaya. Online payment kiya tha to paise wapas aayenge.');
+  String get cannotReorderTitle => _pick('Cannot reorder everything',
+      'सब कुछ फिर ऑर्डर नहीं होगा', 'Sab kuch phir order nahi hoga');
+  String get ok => _pick('OK', 'ठीक है', 'Theek hai');
+  String get addMaterialsTitle => _pick('Add these materials to your cart?',
+      'यह सामान कार्ट में डालें?', 'Ye samaan cart mein daalein?');
+  String get goBack => _pick('Go back', 'वापस जाएं', 'Wapas jao');
+  String get addAll => _pick('Add all', 'सब डालें', 'Sab daalo');
+  String get keepGps => _pick('Keep GPS', 'GPS रखें', 'GPS rakho');
 
   /// Every user-facing string, for missing-translation CI checks.
   List<String> get allValues => [
@@ -647,6 +655,12 @@ class SplyzoStrings {
         deliveryCancelledBody,
         supplierOrderCancelledTitle,
         supplierOrderCancelledBody,
+        cannotReorderTitle,
+        ok,
+        addMaterialsTitle,
+        goBack,
+        addAll,
+        keepGps,
       ];
 
   String get documentChecklist => _pick(

@@ -336,7 +336,9 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
     final enabled = widget.promptForLocation ?? (widget.session == null);
     if (enabled &&
         startupReady &&
-        languageReady &&
+        // Only wait for the language load when the picker can appear;
+        // otherwise a slow/failed prefs read must not block location.
+        (languageReady || !_pickerEnabled) &&
         !needsLanguagePicker &&
         !showLaunchArtwork &&
         !initialLocationRequested &&
@@ -416,21 +418,21 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
               ? app
               : Stack(children: [
                   app,
-              Positioned(
-                left: 16,
-                right: 16,
-                bottom: 84,
-                child: Material(
-                  color: SplyzoColors.dangerTint,
-                  borderRadius: BorderRadius.circular(12),
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Text(languageError!,
-                        style: const TextStyle(color: SplyzoColors.danger)),
+                  Positioned(
+                    left: 16,
+                    right: 16,
+                    bottom: 84,
+                    child: Material(
+                      color: SplyzoColors.dangerTint,
+                      borderRadius: BorderRadius.circular(12),
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Text(languageError!,
+                            style: const TextStyle(color: SplyzoColors.danger)),
+                      ),
+                    ),
                   ),
-                ),
-              ),
-            ]),
+                ]),
     );
     return session == null
         ? scoped

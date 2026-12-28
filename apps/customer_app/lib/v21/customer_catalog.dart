@@ -1127,7 +1127,8 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                       const VerticalDivider(width: 1),
                       Expanded(
                         child: RemotePage<Data>(
-                          key: ValueKey('${scope.addressScope}|$active|$search'),
+                          key:
+                              ValueKey('${scope.addressScope}|$active|$search'),
                           load: () => api.products(
                             category: active,
                             search: search,
@@ -3421,8 +3422,7 @@ class _SimilarMaterialsState extends State<SimilarMaterials> {
     super.didChangeDependencies();
     // Card prices/offers are address-scoped; an address change must drop
     // the old page and its pagination instead of keeping stale cards.
-    final key =
-        '${CustomerScope.of(context).addressScope}|${widget.productId}';
+    final key = '${CustomerScope.of(context).addressScope}|${widget.productId}';
     if (_scopeKey != key) {
       _scopeKey = key;
       cursor = null;
