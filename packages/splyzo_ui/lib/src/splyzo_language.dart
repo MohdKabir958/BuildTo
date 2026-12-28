@@ -18,6 +18,24 @@ enum SplyzoLanguage {
       );
 }
 
+/// Serializes language saves: writes run one at a time in pick order, so a
+/// slow earlier write can never overwrite a later pick (last pick wins).
+/// Each save future completes with its own result; one failure does not
+/// block or fail the next save.
+class SerializedLanguageSaver {
+  SerializedLanguageSaver(this._write);
+  final Future<void> Function(SplyzoLanguage language) _write;
+  Future<void> _chain = Future<void>.value();
+
+  Future<void> save(SplyzoLanguage language) {
+    final result = _chain.then((_) => _write(language));
+    // Keep the chain alive after a failure without swallowing the caller's
+    // own error (returned via [result]).
+    _chain = result.then((_) {}, onError: (Object _) {});
+    return result;
+  }
+}
+
 class SplyzoStrings {
   const SplyzoStrings(this.language);
   final SplyzoLanguage language;
@@ -33,7 +51,7 @@ class SplyzoStrings {
   String get products => _pick('Products', 'प्रोडक्ट', 'Product');
   String get stock => _pick('Stock', 'स्टॉक', 'Stock');
   String get more => _pick('More', 'और', 'Aur');
-  String get quotes => _pick('Price requests', 'रेट मांग', 'Rate maang');
+  String get quotes => _pick('Price requests', 'रेट की मांग', 'Rate ki maang');
   String get profile => _pick('My shop', 'मेरी दुकान', 'Meri dukaan');
   String get languageLabel => _pick('Language', 'भाषा', 'Bhasha');
   String get chooseLanguage =>
@@ -43,7 +61,7 @@ class SplyzoStrings {
       _pick('Your products', 'आपके प्रोडक्ट', 'Aapke product');
   String get productsHelp => _pick(
         'Add product, price and stock. Customer will see approved products.',
-        'प्रोडक्ट, रेट और स्टॉक डालें। मंज़ूर प्रोडक्ट ग्राहक को दिखेगा।',
+        'प्रोडक्ट, रेट और स्टॉक डालें। मंज़ूर हुए प्रोडक्ट ग्राहकों को दिखेंगे।',
         'Product, rate aur stock daalein. Manzoor product customer ko dikhega.',
       );
   String get ordersHelp => _pick(
@@ -64,7 +82,7 @@ class SplyzoStrings {
   String get signOut => _pick('Sign out', 'बाहर निकलें', 'Baher niklein');
   String get refresh => _pick('Refresh', 'फिर देखें', 'Phir dekhein');
   String get applications =>
-      _pick('My applications', 'मेरी अर्ज़ी', 'Meri arzi');
+      _pick('My applications', 'मेरी अर्ज़ियां', 'Meri arziyaan');
   String get verified => _pick('Approved', 'मंज़ूर', 'Manzoor');
   String get documentsNext => _pick(
         'Next step: upload shop documents. Admin will check and approve.',
@@ -94,15 +112,15 @@ class SplyzoStrings {
   String get acceptOrder =>
       _pick('Accept order', 'ऑर्डर स्वीकार करें', 'Order accept karein');
   String get languageSaveFailed => _pick(
-        'Language choice could not be saved.',
-        'भाषा की पसंद सेव नहीं हुई।',
-        'Bhasha ki pasand save nahi hui.',
+        'Language could not be saved. Please try again.',
+        'भाषा सेव नहीं हुई। फिर कोशिश करें।',
+        'Bhasha save nahi hui. Phir try karein.',
       );
 
   String get languageLoadFailed => _pick(
-        'Language choice could not be loaded.',
-        'भाषा की पसंद लोड नहीं हुई।',
-        'Bhasha ki pasand load nahi hui.',
+        'Saved language could not be loaded.',
+        'सेव की हुई भाषा लोड नहीं हुई।',
+        'Save ki hui bhasha load nahi hui.',
       );
   String get close => _pick('Close', 'बंद करें', 'Band karo');
 
@@ -140,9 +158,9 @@ class SplyzoStrings {
       'See the admin message below. If not clear, call support.',
       'नीचे एडमिन का संदेश देखें। समझ न आए तो सपोर्ट को कॉल करें।',
       'Neeche admin ka message dekho. Samajh na aaye to support ko call karo.');
-  String get back => _pick('Back', 'पीछे', 'Peeche');
+  String get back => _pick('Back', 'वापस', 'Wapas');
   String get refreshApplications => _pick(
-      'Refresh applications', 'अर्ज़ी फिर देखें', 'Application phir dekho');
+      'Refresh applications', 'अर्ज़ियां फिर देखें', 'Arziyaan phir dekhein');
   String get accountActions =>
       _pick('Account actions', 'खाते के काम', 'Account ke kaam');
   String get notifications => _pick('Notifications', 'सूचनाएं', 'Suchnaein');
@@ -183,11 +201,11 @@ class SplyzoStrings {
   String get updatesHere => _pick('Order updates will come here.',
       'ऑर्डर की सूचना यहाँ आएगी।', 'Order ki suchna yahan aayegi.');
   String get markRead =>
-      _pick('Mark as read', 'पढ़ा हुआ मानें', 'Padha hua maano');
+      _pick('Mark as read', 'पढ़ा मान लें', 'Padha maan lein');
   String get readDone => _pick('Read', 'पढ़ा', 'Padha');
   String get viewOrder => _pick('View order', 'ऑर्डर देखें', 'Order dekho');
   String get viewRequest =>
-      _pick('View request', 'रेट मांग देखें', 'Request dekho');
+      _pick('View request', 'रेट की मांग देखें', 'Rate ki maang dekhein');
   String get openUpdate => _pick('Open', 'खोलें', 'Kholo');
   String get timeLeft => _pick('Time left', 'बचा समय', 'Bacha samay');
   String get acceptTimeLeft =>
@@ -201,7 +219,7 @@ class SplyzoStrings {
       _pick('Delivery time', 'डिलीवरी का समय', 'Delivery ka samay');
   String get waitingSupplier => _pick(
       'Waiting for supplier to confirm delivery time',
-      'दुकानदार डिलीवरी समय बताएगा',
+      'दुकानदार डिलीवरी का समय बताएगा',
       'Dukaan-daar delivery samay batayega');
   String get chooseAddressFirst => _pick('Choose delivery address first',
       'पहले डिलीवरी पता चुनें', 'Pehle delivery pata chuno');
@@ -225,15 +243,15 @@ class SplyzoStrings {
       'Ye sirf aapke pate ke saath save hogi, taaki delivery sahi jagah pahunche. Aap mana kar sakte ho.');
   String get gpsUse =>
       _pick('Use current location', 'हाँ, लोकेशन लें', 'Haan, location lo');
-  String get gpsNo => _pick(
-      'Search delivery location', 'नहीं, पता लिखूंगा', 'Nahi, pata likhunga');
+  String get gpsNo => _pick('Search delivery location', 'नहीं, पता खुद लिखें',
+      'Nahi, pata khud likhein');
   String get gpsSaved => _pick('Location saved with address',
       'लोकेशन पते के साथ सेव है', 'Location pate ke saath save hai');
   String get gpsRemove =>
       _pick('Remove saved location', 'सेव लोकेशन हटाएं', 'Save location hatao');
   String get gpsWeak => _pick(
       'Location is not clear. Type address or try outside.',
-      'लोकेशन साफ नहीं है। पता लिखें या बाहर जाकर कोशिश करें।',
+      'लोकेशन ठीक से नहीं मिली। पता लिखें या बाहर जाकर कोशिश करें।',
       'Location saaf nahi hai. Pata likho ya bahar jaakar try karo.');
   String get customerContact =>
       _pick('Customer number', 'ग्राहक का नंबर', 'Customer ka number');
@@ -266,9 +284,9 @@ class SplyzoStrings {
   String get savedOffers => _pick('Saved supplier offers',
       'सेव किए दुकानदार रेट', 'Save kiye dukaan-daar rate');
   String get returnPolicy => _pick('Return & refund policy',
-      'वापसी और रिफंड नियम', 'Wapsi aur refund niyam');
+      'वापसी और रिफंड के नियम', 'Wapsi aur refund ke niyam');
   String get privacyPolicy =>
-      _pick('Privacy policy', 'प्राइवेसी नियम', 'Privacy niyam');
+      _pick('Privacy policy', 'प्राइवेसी के नियम', 'Privacy ke niyam');
   String get signIn => _pick('Sign in', 'साइन इन करें', 'Sign in karo');
   String get createAccount =>
       _pick('Create account', 'खाता बनाएं', 'Account banao');
@@ -291,10 +309,10 @@ class SplyzoStrings {
       _pick('Splyzo Supplier', 'Splyzo दुकानदार', 'Splyzo Dukaan-daar');
   String get brandTagline => _pick(
       'Splyzo — Your building needs, just nearby.',
-      'Splyzo — building का सामान, आपके पास।',
+      'Splyzo — बिल्डिंग का सामान, आपके पास।',
       'Splyzo — building ka samaan, aapke paas.');
   String get checkingAccountAccess => _pick('Checking account access…',
-      'खाता जांच रहे हैं…', 'Account check kar rahe hain…');
+      'खाते की जांच हो रही है…', 'Account ki check ho rahi hai…');
   String get retryConnection =>
       _pick('Retry connection', 'फिर कोशिश करें', 'Phir try karo');
   String get secureSetupTitle => _pick(
@@ -307,11 +325,11 @@ class SplyzoStrings {
       _pick('Retry setup', 'फिर कोशिश करें', 'Phir try karo');
   String get verifyingAccountTitle => _pick(
       'Verifying your supplier account',
-      'आपका दुकानदार खाता जांच रहे हैं',
-      'Aapka dukaan-daar account check kar rahe hain');
+      'आपके दुकान खाते की जांच हो रही है',
+      'Aapke dukaan account ki check ho rahi hai');
   String get verifyingAccountBody => _pick(
       'Checking your account. Please wait.',
-      'खाता जांच रहे हैं। थोड़ा रुकें।',
+      'खाते की जांच हो रही है। थोड़ा रुकें।',
       'Account check kar rahe hain. Thoda ruko.');
   String get cancelReturnWelcome => _pick('Cancel and return to welcome',
       'रद्द करें, वापस जाएं', 'Cancel karo, wapas jao');
@@ -333,12 +351,12 @@ class SplyzoStrings {
       'You cannot open this shop now. Ask Splyzo support, or sign in with another account.',
       'आप यह दुकान अभी नहीं खोल सकते। Splyzo सपोर्ट से पूछें, या दूसरे खाते से साइन इन करें।',
       'Aap ye dukaan abhi nahi khol sakte. Splyzo support se poochho, ya dusre account se sign in karo.');
-  String get sessionExpiredTitle =>
-      _pick('Session expired', 'समय खत्म हो गया', 'Samay khatam ho gaya');
+  String get sessionExpiredTitle => _pick('Session expired',
+      'लॉगिन का समय खत्म हो गया', 'Login ka samay khatam ho gaya');
   String get sessionExpiredBody => _pick('Please sign in again.',
       'कृपया फिर साइन इन करें।', 'Phir se sign in karo.');
   String get cannotVerifyTitle => _pick('Cannot verify your access',
-      'खाता जांच नहीं हुआ', 'Account check nahi hua');
+      'खाते की जांच नहीं हुई', 'Account ki check nahi hui');
   String get cannotVerifyBody => _pick(
       'Check your internet and try again. Your shop details are safe.',
       'इंटरनेट देखें और फिर कोशिश करें। दुकान की जानकारी सुरक्षित है।',
@@ -373,7 +391,7 @@ class SplyzoStrings {
       _pick('Signed in as', 'इस ईमेल से साइन इन', 'Is email se sign in');
   String get connectingSecurely => _pick(
       'Connecting. If it fails, try again.',
-      'जोड़ रहे हैं। न हो तो फिर कोशिश करें।',
+      'कनेक्ट हो रहे हैं। न हो तो फिर कोशिश करें।',
       'Jod rahe hain. Na ho to phir try karo.');
   String get secureSupplierWorkspace => _pick(
       'Splyzo • Secure supplier workspace',
@@ -484,7 +502,7 @@ class SplyzoStrings {
       'भरोसेमंद दुकानदारों से सामान', 'Bharosemand dukaan-daar se samaan');
   String get bannerTitleAuth => _pick(
       'India’s trusted building materials marketplace',
-      'भारत का भरोसेमंद सामान बाज़ार',
+      'भारत का भरोसेमंद बिल्डिंग सामान बाज़ार',
       'Bharat ka bharosemand samaan bazaar');
   String get bannerTrustVerified => _pick(
       'Verified suppliers', 'जांचे हुए दुकानदार', 'Check kiye dukaan-daar');
@@ -527,7 +545,7 @@ class SplyzoStrings {
   String get supportReplyBody => _pick('Support sent you a message.',
       'मदद टीम ने संदेश भेजा है।', 'Madad team ne message bheja hai.');
   String get supportAssignedTitle => _pick('Support is on your case',
-      'मदद टीम आपकी बात देखेगी', 'Madad team aapki baat dekhegi');
+      'मदद टीम आपकी समस्या देखेगी', 'Madad team aapki samasya dekhegi');
   String get supportAssignedBody => _pick('We will update you soon.',
       'हम जल्द सूचना देंगे।', 'Hum jald suchna denge.');
   String get supportWorkingTitle => _pick('Support is working on it',
@@ -538,14 +556,14 @@ class SplyzoStrings {
       'मदद टीम को आपका जवाब चाहिए', 'Madad team ko aapka jawab chahiye');
   String get supportWaitingBody => _pick('Open support and reply.',
       'मदद खोलकर जवाब दें।', 'Madad kholkar jawab do.');
-  String get supportResolvedTitle => _pick(
-      'Support case solved', 'आपकी बात हल हो गई', 'Aapki baat hal ho gayi');
+  String get supportResolvedTitle => _pick('Support case solved',
+      'आपकी समस्या हल हो गई', 'Aapki samasya hal ho gayi');
   String get supportResolvedBody =>
       _pick('Please check the reply.', 'कृपया जवाब देखें।', 'Jawab dekho.');
-  String get supportClosedTitle => _pick(
-      'Support case closed', 'मदद बात बंद हो गई', 'Madad baat band ho gayi');
+  String get supportClosedTitle => _pick('Support case closed',
+      'मदद का मामला बंद हो गया', 'Madad ka maamla band ho gaya');
   String get supportClosedBody => _pick('This support case is closed.',
-      'यह मदद बात बंद है।', 'Ye madad baat band hai.');
+      'यह मदद का मामला बंद है।', 'Ye madad ka maamla band hai.');
   String get refundApprovedTitle =>
       _pick('Refund approved', 'रिफंड मंज़ूर है', 'Refund manzoor hai');
   String get refundApprovedBody => _pick(
@@ -612,6 +630,22 @@ class SplyzoStrings {
       _pick('Take location again', 'लोकेशन फिर लें', 'Location phir lo');
   String get gpsDropWarning => _pick('Saved GPS location will be removed.',
       'सेव GPS लोकेशन हट जाएगी।', 'Save GPS location hat jayegi.');
+
+  // Batch 8: vendor home tiles (were hard-coded English).
+  String get manageBusiness => _pick('Manage your business',
+      'अपना बिज़नेस संभालें', 'Apna business sambhalein');
+  String get manageBusinessHelp => _pick(
+      'Each workspace connects to your own authorized supplier account.',
+      'हर हिस्सा आपके अपने दुकान खाते से जुड़ा है।',
+      'Har hissa aapke apne dukaan account se juda hai.');
+  String get fulfillmentQueue => _pick('Fulfillment queue',
+      'ऑर्डर तैयार करके भेजें', 'Order taiyaar karke bhejein');
+  String get productsPricing =>
+      _pick('Products & pricing', 'प्रोडक्ट और रेट', 'Product aur rate');
+  String get warehousesStock =>
+      _pick('Warehouses & stock', 'गोदाम और स्टॉक', 'Godaam aur stock');
+  String get quotesRequests =>
+      _pick('Quotes & requests', 'रेट और मांग', 'Rate aur maang');
 
   /// Short month name in the chosen language (digits stay Latin).
   String monthShort(int month) {
@@ -688,9 +722,8 @@ class SplyzoStrings {
       'OUT_FOR_DELIVERY' =>
         _pick('Coming today', 'आज आ रहा है', 'Aaj aa raha hai'),
       'DELIVERED' => _pick('Delivered', 'पहुंच गया', 'Pahunch gaya'),
-      'PARTIALLY_DELIVERED' ||
-      'PARTIALLY_FULFILLED' =>
-        _pick('Part delivered', 'कुछ पहुंच गया', 'Kuch pahunch gaya'),
+      'PARTIALLY_DELIVERED' || 'PARTIALLY_FULFILLED' => _pick(
+          'Part delivered', 'कुछ सामान पहुंच गया', 'Kuch samaan pahunch gaya'),
       'FULFILLED' ||
       'COMPLETED' ||
       'RESOLVED' ||
@@ -993,6 +1026,12 @@ class SplyzoStrings {
         gpsConsentSwitch,
         gpsRecapture,
         gpsDropWarning,
+        manageBusiness,
+        manageBusinessHelp,
+        fulfillmentQueue,
+        productsPricing,
+        warehousesStock,
+        quotesRequests,
       ];
 
   String get documentChecklist => _pick(
