@@ -4,7 +4,8 @@
     <uses-permission android:name="android.permission.VIBRATE"/>
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
-    <!-- Android 13+: new-order and cancellation pushes need this runtime permission. -->
+    <!-- Android 13+ notification permission. Push/FCM sending is NOT wired yet:
+         alerts are in-app inbox + polling while the app is open. Do not claim closed-app push. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <!-- Lets the app ask (with an explanation first) to be exempt from battery optimisation so orders are never delayed. -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
@@ -47,8 +48,8 @@
             android:name="flutterEmbedding"
             android:value="2" />
 
-        <!-- Push (FCM): small status-bar icon, accent colour and the channel used when a push names none.
-             The real channels (new_orders, order_updates) are created by the app at start-up. -->
+        <!-- FCM meta-data prepared for future push. No Firebase init/sender yet:
+             pushDeliveryEnabled=false on the backend; in-app alerts only. -->
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_icon"
             android:resource="@drawable/ic_stat_splyzo" />

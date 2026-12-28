@@ -49,12 +49,12 @@ jobs:
             exit 1
           fi
           export CLERK_PUBLISHABLE_KEY="$STAGING_CLERK_PUBLISHABLE_KEY"
-          flutter build apk --debug --no-pub --split-per-abi --target-platform android-arm64 \
+          flutter build apk --profile --tree-shake-icons --obfuscate --split-debug-info=build/symbols --no-pub --split-per-abi --target-platform android-arm64 \
             --dart-define=BUILDTO_CUSTOMER_V21=true \
             --dart-define=AUTH_MODE=clerk-test \
             --dart-define=BUILDTO_V21_API_BASE_URL=https://buildto-v21-staging.onrender.com
           mkdir -p ../../build/splyzo-customer-staging
-          cp build/app/outputs/flutter-apk/app-arm64-v8a-debug.apk \
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-profile.apk \
             ../../build/splyzo-customer-staging/Splyzo-Customer-Staging-ARM64.apk
       - name: Checksums and install notes
         run: |
@@ -65,7 +65,7 @@ jobs:
           Splyzo Customer V2.1 staging Android APK
           Source commit: ${GITHUB_SHA}
           Package: in.buildto.customer
-          Debug-signed ARM64 build; test only, not production.
+          Profile-signed ARM64 build; test only, not production.
           Native Clerk sign-in and V2.1 customer marketplace.
           Backend: https://buildto-v21-staging.onrender.com
           External services (Clerk and Render) must be live and use matching configuration.

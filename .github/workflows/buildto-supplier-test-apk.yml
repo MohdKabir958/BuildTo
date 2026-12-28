@@ -77,11 +77,11 @@ jobs:
           echo 'REAL_STAGING_CLERK_TEST_KEY_CONFIGURED=yes' > ../../build/splyzo-supplier-test/STAGING-CONFIG.txt
           echo 'Splyzo Clerk native test key supplied. Android sign-in requires this Clerk instance to be active.' >> ../../build/splyzo-supplier-test/STAGING-CONFIG.txt
           echo 'Staging API: https://buildto-v21-staging.onrender.com (reachability not guaranteed by compile).' >> ../../build/splyzo-supplier-test/STAGING-CONFIG.txt
-          flutter build apk --debug --no-pub --split-per-abi --target-platform android-arm64 \
+          flutter build apk --profile --tree-shake-icons --obfuscate --split-debug-info=build/symbols --no-pub --split-per-abi --target-platform android-arm64 \
             --dart-define=BUILDTO_SUPPLIER_V21=true \
             --dart-define=AUTH_MODE=clerk-test \
             --dart-define=BUILDTO_V21_API_BASE_URL=https://buildto-v21-staging.onrender.com
-          cp build/app/outputs/flutter-apk/app-arm64-v8a-debug.apk \
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-profile.apk \
             ../../build/splyzo-supplier-test/Splyzo-Supplier-Staging-ARM64.apk
       - name: SHA256 checksum, provenance and installation instructions
         run: |
@@ -92,7 +92,7 @@ jobs:
           Splyzo Supplier Android V2.1 - ARM64 test APK (NOT Play Store releases)
           Source branch: ${GITHUB_REF_NAME}
           Commit: ${GITHUB_SHA}
-          Flutter: 3.44.9, Android debug signatures, ARM64 only.
+          Flutter: 3.44.9, Android profile signatures, ARM64 only.
           
           Splyzo-Supplier-Staging-ARM64.apk
              Android package: in.buildto.supplier.staging
