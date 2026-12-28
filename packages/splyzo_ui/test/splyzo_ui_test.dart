@@ -65,8 +65,13 @@ void main() {
     double channel(double v) => v <= 0.03928
         ? v / 12.92
         : math.pow((v + 0.055) / 1.055, 2.4).toDouble();
-    double luminance(Color c) =>
-        0.2126 * channel(c.r) + 0.7152 * channel(c.g) + 0.0722 * channel(c.b);
+    double luminance(Color c) {
+      final v = c.toARGB32();
+      return 0.2126 * channel(((v >> 16) & 0xff) / 255) +
+          0.7152 * channel(((v >> 8) & 0xff) / 255) +
+          0.0722 * channel((v & 0xff) / 255);
+    }
+
     double ratio(Color a, Color b) {
       final l1 = luminance(a), l2 = luminance(b);
       final hi = l1 > l2 ? l1 : l2, lo = l1 > l2 ? l2 : l1;
