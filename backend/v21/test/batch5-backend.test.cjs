@@ -193,7 +193,7 @@ test('checkout delivery requested/confirmed/revoked notices, stale confirm skipp
  st.city=city;st.address=address;
  const makeQuote=async()=>{
   const quote=await db.checkoutQuote.create({data:{customerId:users.customer.id,
-   addressId:address.id,cartVersion:1,cartFingerprint:'b5'+id().replaceAll('-'),
+   addressId:address.id,cartVersion:1,cartFingerprint:id().replaceAll('-')+id().replaceAll('-'),
    addressSnapshot:snapshot(),
    quoteSnapshot:{deliveryConfirmationRequired:true,
     suppliers:[{supplierId:st.supplier.id}],items:[]},
