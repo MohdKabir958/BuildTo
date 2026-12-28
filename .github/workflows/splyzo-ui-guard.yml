@@ -19,7 +19,6 @@ on:
       - '.github/workflows/splyzo-ui-guard.yml'
 permissions:
   contents: read
-  pull-requests: write
 jobs:
   brand-colours:
     runs-on: ubuntu-latest
@@ -62,10 +61,8 @@ jobs:
         working-directory: apps/vendor_app
         run: |
           flutter pub get
-          flutter analyze > /tmp/a.log 2>&1 || { tail -c 6000 /tmp/a.log > /tmp/err.txt; gh pr comment 141 --repo MohdKabir958/BuildTo --body-file /tmp/err.txt || true; exit 1; }
-          flutter test -r expanded > /tmp/t.log 2>&1 || { grep -B2 -A20 "\[E\]\|failed" /tmp/t.log | head -c 9000 > /tmp/err.txt; gh pr comment 141 --repo MohdKabir958/BuildTo --body-file /tmp/err.txt || true; exit 1; }
-        env:
-          GH_TOKEN: ${{ github.token }}
+          flutter analyze
+          flutter test -r expanded
       - name: customer analyze
         working-directory: apps/customer_app
         run: |

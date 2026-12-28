@@ -461,6 +461,10 @@ class SplyzoStrings {
   String get goBack => _pick('Go back', 'वापस जाएं', 'Wapas jao');
   String get addAll => _pick('Add all', 'सब डालें', 'Sab daalo');
   String get keepGps => _pick('Keep GPS', 'GPS रखें', 'GPS rakho');
+  String get gpsRemovedAddressChanged => _pick(
+      'Saved GPS location will be removed because the address changed.',
+      'पता बदल गया, इसलिए सेव GPS लोकेशन हट जाएगी।',
+      'Address badal gaya, isliye saved GPS location hat jayegi.');
 
   /// Every user-facing string, for missing-translation CI checks.
   List<String> get allValues => [
@@ -661,6 +665,7 @@ class SplyzoStrings {
         goBack,
         addAll,
         keepGps,
+        gpsRemovedAddressChanged,
       ];
 
   String get documentChecklist => _pick(

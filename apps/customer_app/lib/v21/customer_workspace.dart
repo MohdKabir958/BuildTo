@@ -541,10 +541,9 @@ class _AddressEditorState extends State<AddressEditor> {
                     const Icon(Icons.location_off_outlined,
                         color: muted, size: 20),
                     const SizedBox(width: 8),
-                    const Expanded(
-                      child:
-                          Text('Saved GPS location will be removed because the '
-                              'address changed.'),
+                    Expanded(
+                      child: Text(
+                          SplyzoLanguageScope.of(c).gpsRemovedAddressChanged),
                     ),
                     if (removeGps && !_gpsStale)
                       TextButton(
