@@ -405,10 +405,12 @@ test('no-address catalog hides price/ADD; address+supplier filter scopes offers'
  await db.supplierDeliveryRate.create({data:{supplierId:st.supplier.id,
   areaId:area.id,active:true,baseFeePaise:5000n,handlingFeePaise:0n,
   perKmPaise:0n,perTonneKmPaise:0n,perCubicMetreKmPaise:0n}});
- await db.supplierOperatingSchedule.create({data:{supplierId:st.supplier.id,
-  revision:1,timezone:'Asia/Kolkata',reviewStatus:'APPROVED',
-  effectiveFrom:new Date(Date.now()-86400000),
+ const draft=await db.supplierOperatingSchedule.create({data:{
+  supplierId:st.supplier.id,revision:1,timezone:'Asia/Kolkata',
   weeklyHours:Array.from({length:7},()=>[[0,1440]]),exceptions:{}}});
+ await db.supplierOperatingSchedule.update({where:{id:draft.id},data:{
+  reviewStatus:'APPROVED',reviewedByUserId:users.opsAdmin.id,
+  reviewedAt:new Date(),effectiveFrom:new Date(Date.now()-86400000)}});
  const scoped=await send('get','/api/v2/me/catalog/products?addressId='+
   st.address.id+'&supplierId='+st.supplier.id,'customer');
  assert.equal(scoped.status,200,JSON.stringify(scoped.body));
