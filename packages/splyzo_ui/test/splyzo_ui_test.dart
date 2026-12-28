@@ -150,7 +150,7 @@ void main() {
   test('missing translation check all languages', () {
     for (final lang in SplyzoLanguage.values) {
       final values = SplyzoStrings(lang).allValues;
-      expect(values.length, 72, reason: 'allValues must list every string');
+      expect(values.length, 131, reason: 'allValues must list every string');
       for (final v in values) {
         expect(v.trim(), isNotEmpty,
             reason: '${lang.code} missing translation');
@@ -212,6 +212,106 @@ void main() {
     );
     expect(find.byType(InkWell), findsNothing);
     expect(find.text('plain'), findsOneWidget);
+  });
+  test('batch5 countdown, human delivery, phone cleaning', () {
+    const en = SplyzoStrings(SplyzoLanguage.english);
+    const hi = SplyzoStrings(SplyzoLanguage.hindi);
+    final now = DateTime.utc(2026, 12, 28, 4); // 9:30 AM IST
+    expect(splyzoCountdownText(now.add(const Duration(minutes: 45)), en, now),
+        '45 min');
+    expect(
+        splyzoCountdownText(
+            now.add(const Duration(hours: 2, minutes: 5)), en, now),
+        '2 hr 5 min');
+    expect(
+        splyzoCountdownText(now.subtract(const Duration(minutes: 1)), hi, now),
+        hi.timeOver);
+    // Tomorrow 10 AM-12 PM IST = 04:30-06:30 UTC next day.
+    final window = splyzoHumanDeliveryWindow(DateTime.utc(2026, 12, 29, 4, 30),
+        DateTime.utc(2026, 12, 29, 6, 30), en,
+        now: now);
+    expect(window, 'Tomorrow, 10:00 AM – 12:00 PM');
+    expect(splyzoHumanDeliveryWindow(null, now, en, now: now), isNull);
+    expect(splyzoHumanDeliveryWindow(now, now, en, now: now), isNull);
+    expect(splyzoCleanPhone('+91 98765 43210'), '+919876543210');
+    expect(splyzoCleanPhone('123'), isNull);
+    expect(splyzoCleanPhone(null), isNull);
+    expect(splyzoPhoneUri('+919876543210').toString(), 'tel:+919876543210');
+    expect(splyzoWhatsAppUri('+919876543210').toString(),
+        'https://wa.me/919876543210');
+    // Bare number: tel ok, WhatsApp must not invent a country code.
+    expect(splyzoWhatsAppUri('9876543210'), isNull);
+    expect(splyzoPhoneUri('9876543210').toString(), 'tel:9876543210');
+  });
+
+  testWidgets('contact actions hide without number, launch with number',
+      (tester) async {
+    final launched = <Uri>[];
+    await tester.pumpWidget(MaterialApp(
+      home: SplyzoLanguageScope(
+        language: SplyzoLanguage.hinglish,
+        child: Scaffold(
+            body: Column(children: [
+          const SplyzoContactActions(),
+          SplyzoContactActions(
+              phone: '+919876543210',
+              launcher: (uri) async {
+                launched.add(uri);
+                return true;
+              }),
+        ])),
+      ),
+    ));
+    expect(find.byKey(const Key('splyzo-call')), findsOneWidget);
+    expect(find.text('Call karo'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('splyzo-whatsapp')));
+    await tester.pump();
+    expect(launched.single.toString(), 'https://wa.me/919876543210');
+  });
+
+  testWidgets('countdown chip shows time left and expiry', (tester) async {
+    final now = DateTime.utc(2026, 12, 28, 4);
+    var expired = false;
+    await tester.pumpWidget(MaterialApp(
+      home: SplyzoLanguageScope(
+        language: SplyzoLanguage.english,
+        child: Scaffold(
+            body: SplyzoCountdown(
+          deadline: now.add(const Duration(minutes: 30)),
+          label: 'Accept order in',
+          now: () => now,
+          onExpired: () => expired = true,
+        )),
+      ),
+    ));
+    expect(find.text('Accept order in: 30 min'), findsOneWidget);
+    expect(expired, isFalse);
+  });
+
+  test('banner highlight is not green-on-green', () {
+    double channel(double v) => v <= 0.03928
+        ? v / 12.92
+        : math.pow((v + 0.055) / 1.055, 2.4).toDouble();
+    double luminance(Color c) {
+      final v = c.toARGB32();
+      return 0.2126 * channel(((v >> 16) & 0xff) / 255) +
+          0.7152 * channel(((v >> 8) & 0xff) / 255) +
+          0.0722 * channel((v & 0xff) / 255);
+    }
+
+    double ratio(Color a, Color b) {
+      final l1 = luminance(a), l2 = luminance(b);
+      final hi = l1 > l2 ? l1 : l2, lo = l1 > l2 ? l2 : l1;
+      return (hi + 0.05) / (lo + 0.05);
+    }
+
+    for (final bg in SplyzoColors.freshGradient.colors) {
+      expect(ratio(SplyzoColors.accentOnFresh, bg), greaterThanOrEqualTo(4.5));
+      expect(ratio(SplyzoColors.onFresh, bg), greaterThanOrEqualTo(4.5));
+      // The old banner bug: primaryText on primaryDark was ~1:1.
+      expect(ratio(SplyzoColors.primaryText, SplyzoColors.primaryDark),
+          lessThan(1.1));
+    }
   });
 }
 

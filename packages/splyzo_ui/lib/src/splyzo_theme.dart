@@ -24,6 +24,9 @@ abstract final class SplyzoColors {
   static const warningTint = Color(0xFFFFF3D9);
   static const pending = warning; // pending is amber, never success green
   static const pendingTint = warningTint;
+  static const onFresh = Color(0xFFFFFFFF); // text on freshGradient, AA
+  static const accentOnFresh =
+      accentSoft; // highlight text on freshGradient, AA (not primaryText: green-on-green)
 
   static const freshGradient = LinearGradient(
     colors: <Color>[

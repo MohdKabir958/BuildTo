@@ -28,6 +28,7 @@ import 'package:vendor_app/v21/shipments/supplier_shipments_repository.dart';
 import 'package:vendor_app/v21/design/buildto_theme.dart';
 import 'package:vendor_app/v21/onboarding/supplier_evidence_link_sheet.dart';
 import 'package:vendor_app/v21/screens/supplier_shell.dart';
+import 'package:vendor_app/v21/notifications/supplier_notifications.dart';
 import 'supplier_dashboard_widget_test.dart' as dashboard;
 import 'supplier_auth_gate_test.dart' as auth;
 
@@ -61,14 +62,34 @@ void main() {
         token: () async => 'fixture-only',
         httpClient: MockClient((request) async => http.Response(
             jsonEncode({
-              'data': request.url.path.endsWith('/finance/statement')
+              'data': request.url.path.endsWith('/me/notifications')
                   ? {
-                      'settlements': [],
-                      'codCommissionReceivables': [],
-                      'bankingReconciled': false,
-                      'payoutExecutionEnabled': false,
+                      'unreadCount': 1,
+                      'nextCursor': null,
+                      'items': [
+                        {
+                          'id': '22222222-2222-4222-8222-222222222222',
+                          'kind': 'ORDER',
+                          'title': 'New order to accept',
+                          'body': 'A paid or COD order is waiting.',
+                          'deepLink':
+                              '/supplier/orders/11111111-1111-4111-8111-111111111111',
+                          'payload': {
+                            'eventType': 'SUPPLIER_ORDER_READY_TO_ACCEPT'
+                          },
+                          'readAt': null,
+                          'createdAt': '2026-12-28T04:00:00.000Z',
+                        }
+                      ],
                     }
-                  : []
+                  : request.url.path.endsWith('/finance/statement')
+                      ? {
+                          'settlements': [],
+                          'codCommissionReceivables': [],
+                          'bankingReconciled': false,
+                          'payoutExecutionEnabled': false,
+                        }
+                      : []
             }),
             200)));
     addTearDown(client.close);
@@ -122,6 +143,9 @@ void main() {
           canReceive: true),
       '10-upload':
           PrivateEvidenceLinkSheet(upload: (bytes, mime) async => supplier),
+      '11-notifications': SupplierNotificationsView(
+          repository: SupplierNotificationsRepository(client),
+          onOpenTarget: (_) {}),
     };
     for (final screen in screens.entries) {
       final boundaryKey = GlobalKey();

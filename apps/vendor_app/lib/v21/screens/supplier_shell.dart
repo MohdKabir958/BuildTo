@@ -19,6 +19,8 @@ import '../shipments/supplier_shipments_repository.dart';
 import '../shipments/supplier_shipments_view.dart';
 import '../care/supplier_care_repository.dart';
 import '../finance/supplier_finance_repository.dart';
+import '../notifications/supplier_notifications.dart';
+import '../delivery/supplier_checkout_requests_view.dart';
 
 /// S01 visual shell. It does not activate the legacy restaurant APIs or
 /// represent unauthenticated fixture values as live supplier data.
@@ -50,6 +52,7 @@ class BuildToSupplierShell extends StatefulWidget {
     this.shipmentsRepository,
     this.careRepository,
     this.financeRepository,
+    this.notificationsRepository,
     this.displayName,
     this.onSwitchSupplier,
     this.onSignOut,
@@ -68,6 +71,7 @@ class BuildToSupplierShell extends StatefulWidget {
   final SupplierShipmentsRepository? shipmentsRepository;
   final SupplierCareRepository? careRepository;
   final SupplierFinanceRepository? financeRepository;
+  final SupplierNotificationsRepository? notificationsRepository;
   final String? displayName;
   final VoidCallback? onSwitchSupplier,
       onSignOut,
@@ -82,6 +86,34 @@ class BuildToSupplierShell extends StatefulWidget {
 class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
   BuildToSupplierTab selected = BuildToSupplierTab.home;
   SplyzoLanguage? _localLanguage;
+  final _bellKey = GlobalKey<SupplierNotificationBellState>();
+
+  Future<void> _openNotifications() async {
+    final repo = widget.notificationsRepository;
+    if (repo == null) return;
+    await Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => SupplierNotificationsView(
+        repository: repo,
+        onUnreadChanged: (count) => _bellKey.currentState?.setUnread(count),
+        onOpenTarget: (target) {
+          if (!mounted) return;
+          if (target == SupplierDeepLinkTarget.orders) {
+            setState(() => selected = BuildToSupplierTab.orders);
+          } else if (target == SupplierDeepLinkTarget.checkoutRequests &&
+              widget.deliveryRepository != null &&
+              widget.verifiedSupplier != null) {
+            Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => SupplierCheckoutRequestsView(
+                repository: widget.deliveryRepository!,
+                supplierId: widget.verifiedSupplier!.supplierId,
+              ),
+            ));
+          }
+        },
+      ),
+    ));
+    _bellKey.currentState?.poll();
+  }
 
   Future<void> _chooseLanguage(SplyzoLanguage language) async {
     final strings = SplyzoStrings(language);
@@ -208,6 +240,13 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
                                 : BuildToStatus.success,
                           ),
                         ),
+                        if (widget.verifiedSupplier != null &&
+                            widget.notificationsRepository != null)
+                          SupplierNotificationBell(
+                            key: _bellKey,
+                            repository: widget.notificationsRepository!,
+                            onPressed: () => unawaited(_openNotifications()),
+                          ),
                         if (widget.verifiedSupplier != null)
                           PopupMenuButton<String>(
                             tooltip: context.splyzo.accountActions,

@@ -45,7 +45,9 @@ Future<Data> lookupCurrentDeliveryLocation() async {
   return {
     ...result,
     'latitude': position.latitude.toStringAsFixed(6),
-    'longitude': position.longitude.toStringAsFixed(6)
+    'longitude': position.longitude.toStringAsFixed(6),
+    'gpsAccuracyM': position.accuracy.toStringAsFixed(1),
+    'gpsCapturedAt': position.timestamp.toUtc().toIso8601String(),
   };
 }
 
@@ -71,6 +73,8 @@ class _DeliveryLocationDialogState extends State<DeliveryLocationDialog> {
   Future<List<Data>>? cities;
   Future<List<Data>>? areas;
   String? cityId, error, latitude, longitude, gpsPin, gpsLocality;
+  String? gpsAccuracyM, gpsCapturedAt;
+  bool gpsConsent = false;
   bool searching = false, locating = false;
 
   Future<List<Data>> loadCities() async => rows(
@@ -83,6 +87,11 @@ class _DeliveryLocationDialogState extends State<DeliveryLocationDialog> {
   void manual() {
     setState(() {
       searching = true;
+      gpsConsent = false;
+      latitude = null;
+      longitude = null;
+      gpsAccuracyM = null;
+      gpsCapturedAt = null;
       cities ??= loadCities();
     });
   }
@@ -106,20 +115,28 @@ class _DeliveryLocationDialogState extends State<DeliveryLocationDialog> {
             (c) => names.contains(field(c, 'name').trim().toLowerCase()),
           )
           .toList();
+      final accuracy = double.tryParse(field(found, 'gpsAccuracyM'));
+      final weak = accuracy == null || accuracy > 500;
       setState(() {
         searching = true;
         cityId = matches.length == 1 ? field(matches.single, 'id') : null;
         areas = cityId == null ? null : loadAreas(cityId!);
         locality.text = field(found, 'locality');
-        latitude = field(found, 'latitude');
-        longitude = field(found, 'longitude');
+        // Weak GPS is not saved: user types/confirms the address instead.
+        latitude = weak ? null : field(found, 'latitude');
+        longitude = weak ? null : field(found, 'longitude');
+        gpsAccuracyM = weak ? null : field(found, 'gpsAccuracyM');
+        gpsCapturedAt = weak ? null : field(found, 'gpsCapturedAt');
+        gpsConsent = !weak;
         gpsLocality = locality.text;
         final code = field(found, 'postalCode');
         pin.text = RegExp(r'^[1-9]\d{5}$').hasMatch(code) ? code : '';
         gpsPin = pin.text;
-        error = cityId == null
-            ? 'Confirm your delivery city and PIN code.'
-            : 'Location found. Check the details before continuing.';
+        error = weak
+            ? SplyzoLanguageScope.of(context).gpsWeak
+            : cityId == null
+                ? 'Confirm your delivery city and PIN code.'
+                : 'Location found. Check the details before continuing.';
       });
     } catch (e) {
       if (!mounted) return;
@@ -139,6 +156,11 @@ class _DeliveryLocationDialogState extends State<DeliveryLocationDialog> {
       areas = id == null ? null : loadAreas(id);
       locality.clear();
       pin.clear();
+      gpsConsent = false;
+      latitude = null;
+      longitude = null;
+      gpsAccuracyM = null;
+      gpsCapturedAt = null;
       error = null;
     });
   }
@@ -156,9 +178,15 @@ class _DeliveryLocationDialogState extends State<DeliveryLocationDialog> {
               longitude != null &&
               longitude!.isNotEmpty &&
               pin.text.trim() == gpsPin &&
-              locality.text.trim() == gpsLocality) ...{
+              locality.text.trim() == gpsLocality &&
+              gpsConsent &&
+              gpsAccuracyM != null &&
+              gpsCapturedAt != null) ...{
             'latitude': latitude,
             'longitude': longitude,
+            'gpsConsent': true,
+            'gpsAccuracyM': gpsAccuracyM,
+            'gpsCapturedAt': gpsCapturedAt,
           },
         }));
   }
@@ -206,7 +234,7 @@ class _DeliveryLocationDialogState extends State<DeliveryLocationDialog> {
                   Text(
                       searching
                           ? 'Choose your city and area or enter your PIN code.'
-                          : 'Choose where you need materials to check nearby suppliers, prices and delivery.',
+                          : SplyzoLanguageScope.of(context).gpsBody,
                       textAlign: TextAlign.center,
                       style: const TextStyle(color: muted)),
                   if (error != null) ...[
@@ -228,13 +256,13 @@ class _DeliveryLocationDialogState extends State<DeliveryLocationDialog> {
                           : const Icon(Icons.my_location_rounded),
                       label: Text(locating
                           ? 'Finding your location…'
-                          : 'Use current location'),
+                          : SplyzoLanguageScope.of(context).gpsUse),
                     ),
                     const SizedBox(height: 10),
                     OutlinedButton.icon(
                       onPressed: locating ? null : manual,
                       icon: const Icon(Icons.search_rounded),
-                      label: const Text('Search delivery location'),
+                      label: Text(SplyzoLanguageScope.of(context).gpsNo),
                     ),
                     if (widget.signedIn)
                       TextButton(

@@ -101,6 +101,33 @@ class SupplierOrderReturnTerms {
   }
 }
 
+class SupplierOrderContact {
+  const SupplierOrderContact(
+      {this.name,
+      this.phone,
+      this.locality,
+      this.city,
+      this.postalCode,
+      this.instructions});
+  final String? name, phone, locality, city, postalCode, instructions;
+  static SupplierOrderContact? parse(Object? value) {
+    if (value == null) return null;
+    final json = catalogObject(value);
+    String? text(String key) =>
+        json[key] is String && (json[key] as String).isNotEmpty
+            ? json[key] as String
+            : null;
+    return SupplierOrderContact(
+      name: text('name'),
+      phone: text('phone'),
+      locality: text('locality'),
+      city: text('city'),
+      postalCode: text('postalCode'),
+      instructions: text('instructions'),
+    );
+  }
+}
+
 class SupplierOrder {
   const SupplierOrder({
     required this.id,
@@ -111,15 +138,23 @@ class SupplierOrder {
     required this.items,
     this.canAccept,
     this.canRejectUnpaid,
+    this.canReject,
     this.acceptanceBlockReason,
     this.siteAccessNotes,
+    this.placedAt,
+    this.acceptBy,
+    this.deliveryFrom,
+    this.deliveryUntil,
+    this.customerContact,
   });
   final String id, purchaseOrderId, totalPaise;
   final DashboardOrderStatus status;
   final DateTime createdAt;
   final List<SupplierOrderLine> items;
-  final bool? canAccept, canRejectUnpaid;
+  final bool? canAccept, canRejectUnpaid, canReject;
   final String? acceptanceBlockReason, siteAccessNotes;
+  final DateTime? placedAt, acceptBy, deliveryFrom, deliveryUntil;
+  final SupplierOrderContact? customerContact;
 
   bool get pending => status == DashboardOrderStatus.pendingAcceptance;
 
@@ -130,7 +165,7 @@ class SupplierOrder {
     if (parsed == null) {
       throw const FormatException('Invalid supplier order date');
     }
-    for (final field in ['canAccept', 'canRejectUnpaid']) {
+    for (final field in ['canAccept', 'canRejectUnpaid', 'canReject']) {
       if (json[field] != null && json[field] is! bool) {
         throw const FormatException('Invalid order eligibility');
       }
@@ -153,6 +188,18 @@ class SupplierOrder {
       items: items,
       canAccept: json['canAccept'] as bool?,
       canRejectUnpaid: json['canRejectUnpaid'] as bool?,
+      canReject: json['canReject'] as bool?,
+      placedAt: DateTime.tryParse('${json['placedAt']}'),
+      acceptBy: DateTime.tryParse('${json['acceptBy']}'),
+      deliveryFrom: json['deliveryWindow'] is Map
+          ? DateTime.tryParse(
+              '${(json['deliveryWindow'] as Map)['deliveryFrom']}')
+          : null,
+      deliveryUntil: json['deliveryWindow'] is Map
+          ? DateTime.tryParse(
+              '${(json['deliveryWindow'] as Map)['deliveryUntil']}')
+          : null,
+      customerContact: SupplierOrderContact.parse(json['customerContact']),
       siteAccessNotes: json['siteAccessNotes'] as String?,
       acceptanceBlockReason: json['acceptanceBlockReason'] == null
           ? null
@@ -212,6 +259,8 @@ class SupplierOrdersRepository {
     return result;
   }
 
+  /// Reject a pending order (unpaid or funded). Funded reject refunds the
+  /// customer through the backend; the reason is audited.
   Future<SupplierOrderDecision> rejectUnpaid({
     required String supplierId,
     required String supplierOrderId,

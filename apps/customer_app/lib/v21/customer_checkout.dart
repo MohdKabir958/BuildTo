@@ -16,7 +16,7 @@ class CartPage extends StatelessWidget {
     final session = CustomerScope.of(context);
     final body = SignedIn(
       child: RemotePage<Data>(
-        title: embedded ? null : 'Your cart',
+        title: embedded ? null : SplyzoLanguageScope.of(context).cart,
         load: session.api.cart,
         builder: (cart, reload) => _CartContents(
           cart: cart,
@@ -727,7 +727,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
         padding: const EdgeInsets.all(22),
         children: [
           Text(
-            'Review your order',
+            SplyzoLanguageScope.of(context).reviewOrder,
             style: Theme.of(context).textTheme.headlineLarge,
           ),
           const SizedBox(height: 10),
@@ -735,7 +735,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
             'Confirm your delivery site and review your order.',
             style: TextStyle(color: muted),
           ),
-          const Section('Delivery address'),
+          Section(SplyzoLanguageScope.of(context).deliveryAddress),
           if (addresses.isEmpty)
             const EmptyState(
               'Add your delivery address',
@@ -923,7 +923,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
             const SizedBox(height: 20),
             if (quote == null)
               ActionButton(
-                'Check delivery & final price',
+                SplyzoLanguageScope.of(context).checkPrice,
                 addressId == null || placing
                     ? null
                     : () async {
@@ -1017,10 +1017,17 @@ class _CheckoutPageState extends State<CheckoutPage> {
                           policy: object(object(item['returnTerms'])['policy']))
                     ])),
               const SizedBox(height: 10),
-              Text(
-                'Price quote valid until ${DateTime.tryParse(field(quote!, 'expiresAt'))?.toLocal().toString().substring(0, 16) ?? field(quote!, 'expiresAt')}. Payment is selected after placing your order.',
-                style: const TextStyle(fontSize: 11, color: muted),
-              ),
+              if (DateTime.tryParse(field(quote!, 'expiresAt')) != null)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: SplyzoCountdown(
+                    deadline: DateTime.parse(field(quote!, 'expiresAt')),
+                    label: SplyzoLanguageScope.of(context).quoteTimeLeft,
+                    onExpired: () {
+                      if (mounted) setState(invalidateQuote);
+                    },
+                  ),
+                ),
               const SizedBox(height: 20),
               if (requiresDelivery) ...[
                 const Section('Confirm delivery'),
@@ -1075,7 +1082,9 @@ class _CheckoutPageState extends State<CheckoutPage> {
                             )
                           else
                             Text(
-                                '${deliveryDate(context, confirmation['deliveryFrom'])} – ${deliveryDate(context, confirmation['deliveryUntil'])}'),
+                                '${SplyzoLanguageScope.of(context).deliveryTime}: ${splyzoHumanDeliveryWindow(DateTime.tryParse(field(confirmation, 'deliveryFrom')), DateTime.tryParse(field(confirmation, 'deliveryUntil')), SplyzoLanguageScope.of(context)) ?? '${deliveryDate(context, confirmation['deliveryFrom'])} – ${deliveryDate(context, confirmation['deliveryUntil'])}'}',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w700)),
                         ]));
                   }),
                 ActionButton(
@@ -1117,7 +1126,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
                           },
                     tonal: deliveryReady || deliveryRestartRequired),
                 CheckboxListTile(
-                  title: const Text('I accept the confirmed delivery windows'),
+                  title: Text(SplyzoLanguageScope.of(context).deliveryTime),
                   value: deliveryAccepted && deliveryReady,
                   onChanged: deliveryReady && !placing
                       ? (value) =>
@@ -1141,7 +1150,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
                 ),
               const SizedBox(height: 16),
               ActionButton(
-                'Place order · ${money(quote!['totalPaise'])}',
+                '${SplyzoLanguageScope.of(context).placeOrder} · ${money(quote!['totalPaise'])}',
                 placing ||
                         deliveryRestartRequired ||
                         (requiresDelivery &&

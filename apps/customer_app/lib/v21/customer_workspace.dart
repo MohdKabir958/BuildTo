@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:splyzo_ui/splyzo_ui.dart';
 
@@ -32,12 +34,17 @@ class ProfilePage extends StatelessWidget {
                 spacing: 8,
                 children: [
                   for (final lang in SplyzoLanguage.values)
-                    ChoiceChip(
-                      label: Text(lang.label),
+                    Semantics(
+                      button: true,
                       selected: SplyzoLanguageScope.languageOf(c) == lang,
-                      onSelected: (_) =>
-                          SplyzoLanguageScope.onLanguageChangedOf(c)
-                              ?.call(lang),
+                      label: lang.label,
+                      child: ChoiceChip(
+                        label: Text(lang.label),
+                        selected: SplyzoLanguageScope.languageOf(c) == lang,
+                        onSelected: (_) =>
+                            SplyzoLanguageScope.onLanguageChangedOf(c)
+                                ?.call(lang),
+                      ),
                     ),
                 ],
               ),
@@ -86,12 +93,12 @@ class ProfilePage extends StatelessWidget {
         if (!s.signedIn) ...[
           const SizedBox(height: 15),
           ActionButton(
-            'Sign in securely',
+            SplyzoLanguageScope.of(c).signIn,
             () async => push(c, const SplyzoReferenceAuthScreen()),
           ),
           const SizedBox(height: 8),
           ActionButton(
-            'Create account',
+            SplyzoLanguageScope.of(c).createAccount,
             () async => push(c, const SplyzoReferenceAuthScreen(signUp: true)),
             tonal: true,
           ),
@@ -104,37 +111,37 @@ class ProfilePage extends StatelessWidget {
               _tile(
                 c,
                 Icons.location_on_outlined,
-                'Delivery addresses',
+                SplyzoLanguageScope.of(c).myAddresses,
                 const AddressesPage(),
               ),
               _tile(
                 c,
                 Icons.business_outlined,
-                'Projects & construction sites',
+                SplyzoLanguageScope.of(c).projectsSites,
                 const ProjectsPage(),
               ),
               _tile(
                 c,
                 Icons.request_quote_outlined,
-                'Bulk quotations',
+                SplyzoLanguageScope.of(c).bulkQuotes,
                 const RfqsPage(),
               ),
               _tile(
                 c,
                 Icons.lightbulb_outline,
-                'My product suggestions',
+                SplyzoLanguageScope.of(c).mySuggestions,
                 const SuggestionsPage(),
               ),
               _tile(
                 c,
                 Icons.favorite_border,
-                'Saved supplier offers',
+                SplyzoLanguageScope.of(c).savedOffers,
                 const WishlistPage(),
               ),
               _tile(
                 c,
                 Icons.notifications_none,
-                'Notifications',
+                SplyzoLanguageScope.of(c).notifications,
                 const NotificationsPage(),
               ),
             ],
@@ -148,13 +155,13 @@ class ProfilePage extends StatelessWidget {
               _tile(
                 c,
                 Icons.support_agent,
-                'Help & support',
+                SplyzoLanguageScope.of(c).helpSupport,
                 const SupportPage(),
               ),
               _tile(
                 c,
                 Icons.policy_outlined,
-                'Return & refund policy',
+                SplyzoLanguageScope.of(c).returnPolicy,
                 const ContentPage(
                   'return-refund-policy',
                   'Return & refund policy',
@@ -163,7 +170,7 @@ class ProfilePage extends StatelessWidget {
               _tile(
                 c,
                 Icons.privacy_tip_outlined,
-                'Privacy policy',
+                SplyzoLanguageScope.of(c).privacyPolicy,
                 const ContentPage('privacy-policy', 'Privacy policy'),
               ),
             ],
@@ -171,7 +178,7 @@ class ProfilePage extends StatelessWidget {
         ),
         if (s.signedIn) ...[
           const SizedBox(height: 22),
-          ActionButton('Sign out', () async {
+          ActionButton(SplyzoLanguageScope.of(c).signOut, () async {
             if (await confirm(
               c,
               'Sign out?',
@@ -353,6 +360,7 @@ class _AddressEditorState extends State<AddressEditor> {
   final controls = <String, TextEditingController>{};
   String? city;
   bool defaultAddress = false;
+  bool removeGps = false;
   @override
   void initState() {
     super.initState();
@@ -494,6 +502,21 @@ class _AddressEditorState extends State<AddressEditor> {
                   ),
                 ),
               ),
+              if (widget.address?['gpsConsent'] == true && !removeGps) ...[
+                Row(
+                  children: [
+                    const Icon(Icons.location_on_rounded,
+                        color: SplyzoColors.primaryText, size: 20),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(SplyzoLanguageScope.of(c).gpsSaved)),
+                    TextButton(
+                      onPressed: () => setState(() => removeGps = true),
+                      child: Text(SplyzoLanguageScope.of(c).gpsRemove),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+              ],
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Default delivery address'),
@@ -511,18 +534,20 @@ class _AddressEditorState extends State<AddressEditor> {
                       e.key: e.value.text.trim(),
                   'phoneE164':
                       '+91${indianMobileDigits(controls['phoneE164']!.text)}',
-                  if ((widget.initialLocation?['latitude'] != null &&
-                          controls['postalCode']!.text.trim() ==
-                              field(widget.initialLocation!, 'postalCode') &&
-                          controls['locality']!.text.trim() ==
-                              field(widget.initialLocation!, 'locality')) ||
-                      (widget.address?['latitude'] != null &&
-                          controls['postalCode']!.text.trim() ==
-                              field(widget.address!, 'postalCode'))) ...{
-                    'latitude':
-                        (widget.initialLocation ?? widget.address)!['latitude'],
-                    'longitude': (widget.initialLocation ??
-                        widget.address)!['longitude'],
+                  if (removeGps) ...{
+                    'latitude': null,
+                    'longitude': null,
+                  } else if (widget.initialLocation?['latitude'] != null &&
+                      widget.initialLocation?['gpsConsent'] == true &&
+                      controls['postalCode']!.text.trim() ==
+                          field(widget.initialLocation!, 'postalCode') &&
+                      controls['locality']!.text.trim() ==
+                          field(widget.initialLocation!, 'locality')) ...{
+                    'latitude': widget.initialLocation!['latitude'],
+                    'longitude': widget.initialLocation!['longitude'],
+                    'gpsConsent': true,
+                    'gpsAccuracyM': widget.initialLocation!['gpsAccuracyM'],
+                    'gpsCapturedAt': widget.initialLocation!['gpsCapturedAt'],
                   },
                 };
                 final id = widget.address?['id'];
@@ -633,6 +658,105 @@ class WishlistPage extends StatelessWidget {
   }
 }
 
+/// Bell with unread badge. Polls while the app is open (in-app only, no
+/// push claim); signed-out users see a plain bell.
+class NotificationBellButton extends StatefulWidget {
+  const NotificationBellButton(
+      {super.key, required this.onPressed, this.color});
+  final VoidCallback onPressed;
+  final Color? color;
+  @override
+  State<NotificationBellButton> createState() => _NotificationBellButtonState();
+}
+
+class _NotificationBellButtonState extends State<NotificationBellButton>
+    with WidgetsBindingObserver {
+  int unread = 0;
+  Timer? _timer;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _poll());
+    _timer = Timer.periodic(const Duration(seconds: 45), (_) => _poll());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _poll();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _poll() async {
+    if (_busy || !mounted) return;
+    final scope = CustomerScope.of(context);
+    if (!scope.signedIn) {
+      if (unread != 0 && mounted) setState(() => unread = 0);
+      return;
+    }
+    _busy = true;
+    try {
+      final page = object(await scope.api
+          .call('/api/v2/me/notifications', query: {'limit': '1'}));
+      final count = page['unreadCount'];
+      if (mounted && count is int) setState(() => unread = count);
+    } catch (_) {
+      // Keep last count; next poll retries.
+    } finally {
+      _busy = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = SplyzoLanguageScope.of(context);
+    final label = unread > 0
+        ? '${strings.notifications}: $unread'
+        : strings.notifications;
+    return Semantics(
+      button: true,
+      label: label,
+      child: IconButton(
+        key: const Key('customer-notification-bell'),
+        tooltip: label,
+        onPressed: widget.onPressed,
+        icon: Badge(
+          isLabelVisible: unread > 0,
+          label: Text(unread > 99 ? '99+' : '$unread'),
+          child: Icon(Icons.notifications_none_rounded,
+              color: widget.color, size: 26),
+        ),
+      ),
+    );
+  }
+}
+
+/// Known customer deepLinks only; unknown links open nothing.
+Widget? customerDeepLinkPage(String deepLink, Data payload) {
+  final orderId = field(payload, 'orderId');
+  if (deepLink.startsWith('/orders/')) {
+    final id = deepLink.substring('/orders/'.length);
+    if (id.isNotEmpty) return OrderPage(id);
+  }
+  if (orderId.isNotEmpty &&
+      (deepLink.startsWith('/checkouts/') || deepLink.isEmpty)) {
+    return OrderPage(orderId);
+  }
+  final suggestionId = field(payload, 'sourcingRequestId');
+  if (deepLink.startsWith('/product-suggestions/') && suggestionId.isNotEmpty) {
+    return SuggestionDetailPage(suggestionId);
+  }
+  return null;
+}
+
 class NotificationsPage extends StatefulWidget {
   const NotificationsPage({super.key});
   @override
@@ -646,7 +770,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
   Widget build(BuildContext c) {
     final s = CustomerScope.of(c);
     return Scaffold(
-      appBar: AppBar(title: const Text('Notifications')),
+      appBar: AppBar(title: Text(SplyzoLanguageScope.of(c).notifications)),
       body: SignedIn(
         child: RemotePage<Data>(
           beforeRefresh: () => cursor = null,
@@ -668,9 +792,10 @@ class _NotificationsPageState extends State<NotificationsPage> {
             padding: const EdgeInsets.all(22),
             children: [
               if (items.isEmpty)
-                const EmptyState(
-                  'You’re all caught up',
-                  'Order and supplier updates will appear here.',
+                EmptyState(
+                  SplyzoLanguageScope.of(c).noUpdatesYet,
+                  SplyzoLanguageScope.of(c).updatesHere,
+                  icon: Icons.notifications_none_rounded,
                 ),
               ...items.map(
                 (n) => Padding(
@@ -690,7 +815,9 @@ class _NotificationsPageState extends State<NotificationsPage> {
                         ),
                         const SizedBox(height: 12),
                         ActionButton(
-                          n['readAt'] == null ? 'Mark as read' : 'Read',
+                          n['readAt'] == null
+                              ? SplyzoLanguageScope.of(c).markRead
+                              : SplyzoLanguageScope.of(c).readDone,
                           n['readAt'] != null
                               ? null
                               : () async {
@@ -706,24 +833,28 @@ class _NotificationsPageState extends State<NotificationsPage> {
                                 },
                           tonal: true,
                         ),
-                        if (field(object(n['payload']), 'sourcingRequestId')
-                            .isNotEmpty)
-                          TextButton(
-                            onPressed: () => push(
-                              c,
-                              SuggestionDetailPage(field(
-                                  object(n['payload']), 'sourcingRequestId')),
-                            ),
-                            child: const Text('View suggestion'),
-                          ),
-                        if (object(n['payload'])['orderId'] != null)
-                          TextButton(
-                            onPressed: () => push(
-                              c,
-                              OrderPage(field(object(n['payload']), 'orderId')),
-                            ),
-                            child: const Text('View order'),
-                          ),
+                        Builder(builder: (context) {
+                          final page = customerDeepLinkPage(
+                              field(n, 'deepLink'), object(n['payload']));
+                          if (page == null) return const SizedBox.shrink();
+                          return TextButton.icon(
+                            onPressed: () async {
+                              if (n['readAt'] == null) {
+                                try {
+                                  await s.api.call(
+                                    '/api/v2/me/notifications/${n['id']}/read',
+                                    method: 'POST',
+                                    body: {},
+                                  );
+                                } catch (_) {}
+                              }
+                              if (context.mounted) push(context, page);
+                            },
+                            icon: const Icon(Icons.arrow_forward_rounded),
+                            label:
+                                Text(SplyzoLanguageScope.of(context).viewOrder),
+                          );
+                        }),
                       ],
                     ),
                   ),
@@ -745,6 +876,66 @@ class _NotificationsPageState extends State<NotificationsPage> {
   }
 }
 
+/// Call/WhatsApp support from admin settings. Hidden when admin has not
+/// added a number — never a hard-coded/demo number.
+class SupportContactActions extends StatefulWidget {
+  const SupportContactActions({super.key, this.orderReference});
+  final String? orderReference;
+  @override
+  State<SupportContactActions> createState() => _SupportContactActionsState();
+}
+
+class _SupportContactActionsState extends State<SupportContactActions> {
+  Future<Data>? _future;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _future ??= () async {
+      try {
+        return object(await CustomerScope.of(context)
+            .api
+            .call('/api/v2/support/contact', authenticated: false));
+      } catch (_) {
+        return <String, dynamic>{};
+      }
+    }();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = SplyzoLanguageScope.of(context);
+    return FutureBuilder<Data>(
+      future: _future,
+      builder: (context, snapshot) {
+        final data = snapshot.data ?? const <String, dynamic>{};
+        final phone = field(data, 'supportPhone');
+        final whatsapp = field(data, 'supportWhatsapp');
+        if (phone.isEmpty && whatsapp.isEmpty) {
+          return snapshot.connectionState == ConnectionState.done
+              ? Text(strings.supportUnavailable,
+                  style: const TextStyle(color: muted, fontSize: 12))
+              : const SizedBox.shrink();
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(strings.helpSupport,
+                style: const TextStyle(fontWeight: FontWeight.w800)),
+            const SizedBox(height: 8),
+            SplyzoContactActions(
+              phone: phone.isEmpty ? null : phone,
+              whatsapp: whatsapp.isEmpty ? null : whatsapp,
+              whatsappMessage: widget.orderReference == null
+                  ? null
+                  : 'Order ${widget.orderReference}',
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
 class SupportPage extends StatelessWidget {
   const SupportPage({super.key, this.orderId});
   final String? orderId;
@@ -752,7 +943,7 @@ class SupportPage extends StatelessWidget {
   Widget build(BuildContext c) {
     final s = CustomerScope.of(c);
     return Scaffold(
-      appBar: AppBar(title: const Text('Help & support')),
+      appBar: AppBar(title: Text(SplyzoLanguageScope.of(c).helpSupport)),
       body: SignedIn(
         child: RemotePage<List<Data>>(
           load: () async => rows(await s.api.call('/api/v2/support/cases',
@@ -769,6 +960,8 @@ class SupportPage extends StatelessWidget {
                 'Send a message to our support team and keep every update together.',
                 style: TextStyle(color: muted),
               ),
+              const SizedBox(height: 18),
+              const SupportContactActions(),
               const SizedBox(height: 22),
               ActionButton('Create a support request', () async {
                 await Navigator.push(

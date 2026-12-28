@@ -46,7 +46,7 @@ class OrdersPage extends StatelessWidget {
           physics: const AlwaysScrollableScrollPhysics(),
           children: [
             Text(
-              'Your builds,\nin motion.',
+              SplyzoLanguageScope.of(context).yourOrders,
               style: Theme.of(context).textTheme.headlineLarge,
             ),
             const SizedBox(height: 10),
@@ -219,6 +219,9 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
         final orderStatus = field(o, 'status');
         final canPay = orderStatus == 'PLACED' &&
             ['NOT_STARTED', 'NOT_CAPTURED'].contains(payStatus);
+        final settings = object(o['marketplaceSettings']);
+        final codEnabled = settings['codEnabled'] != false;
+        if (!codEnabled && method == 'COD') method = 'UPI';
         return ListView(
           padding: const EdgeInsets.all(22),
           physics: const AlwaysScrollableScrollPhysics(),
@@ -322,20 +325,23 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
               DropdownButtonFormField<String>(
                 isExpanded: true,
                 initialValue: method,
-                decoration: const InputDecoration(
-                  label: RequiredLabel('Payment method'),
+                decoration: InputDecoration(
+                  label: RequiredLabel(
+                      SplyzoLanguageScope.of(context).paymentMethod),
                 ),
-                items: const [
-                  DropdownMenuItem(value: 'UPI', child: Text('UPI')),
-                  DropdownMenuItem(value: 'CARD', child: Text('Card')),
-                  DropdownMenuItem(
+                items: [
+                  const DropdownMenuItem(value: 'UPI', child: Text('UPI')),
+                  const DropdownMenuItem(value: 'CARD', child: Text('Card')),
+                  const DropdownMenuItem(
                     value: 'NET_BANKING',
                     child: Text('Net banking'),
                   ),
-                  DropdownMenuItem(
-                    value: 'COD',
-                    child: Text('Cash on delivery (if eligible)'),
-                  ),
+                  if (codEnabled)
+                    DropdownMenuItem(
+                      value: 'COD',
+                      child:
+                          Text(SplyzoLanguageScope.of(context).cashOnDelivery),
+                    ),
                 ],
                 onChanged: (v) => setState(() {
                   method = v!;
@@ -345,8 +351,8 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
               const SizedBox(height: 12),
               ActionButton(
                 method == 'COD'
-                    ? 'Request cash on delivery'
-                    : 'Open secure payment',
+                    ? SplyzoLanguageScope.of(context).cashOnDelivery
+                    : SplyzoLanguageScope.of(context).payOnline,
                 () async {
                   if (method == 'COD') {
                     await api.call(
@@ -390,7 +396,9 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                         children: [
                           Expanded(
                             child: Text(
-                              'Supplier order ${entry.key + 1}',
+                              field(child, 'supplierName').isNotEmpty
+                                  ? field(child, 'supplierName')
+                                  : 'Supplier order ${entry.key + 1}',
                               style: const TextStyle(
                                 fontWeight: FontWeight.w800,
                               ),
@@ -399,6 +407,43 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                           StatusPill(field(child, 'status')),
                         ],
                       ),
+                      const SizedBox(height: 10),
+                      Builder(builder: (context) {
+                        final strings = SplyzoLanguageScope.of(context);
+                        final window = object(child['deliveryWindow']);
+                        final human = splyzoHumanDeliveryWindow(
+                          DateTime.tryParse(field(window, 'deliveryFrom')),
+                          DateTime.tryParse(field(window, 'deliveryUntil')),
+                          strings,
+                        );
+                        return Text(
+                          human == null
+                              ? '${strings.deliveryTime}: ${strings.waitingSupplier}'
+                              : '${strings.deliveryTime}: $human',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        );
+                      }),
+                      const SizedBox(height: 10),
+                      Builder(builder: (context) {
+                        final strings = SplyzoLanguageScope.of(context);
+                        final contact = object(child['supplierContact']);
+                        final phone = field(contact, 'phone');
+                        if (phone.isEmpty) {
+                          return Text(strings.supplierNumberAfterAccept,
+                              style:
+                                  const TextStyle(color: muted, fontSize: 12));
+                        }
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(strings.supplierContact,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w700)),
+                            const SizedBox(height: 6),
+                            SplyzoContactActions(phone: phone),
+                          ],
+                        );
+                      }),
                       const SizedBox(height: 14),
                       ...rows(child['items']).map(
                         (i) => Padding(
@@ -498,7 +543,23 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
             const Section('Delivery address'),
             Panel(child: Text(addressText(object(o['addressSnapshot'])))),
             const SizedBox(height: 18),
-            const Section('Order help & records'),
+            Section(SplyzoLanguageScope.of(context).helpSupport),
+            if (field(settings, 'supportPhone').isNotEmpty ||
+                field(settings, 'supportWhatsapp').isNotEmpty) ...[
+              SplyzoContactActions(
+                phone: field(settings, 'supportPhone').isEmpty
+                    ? null
+                    : field(settings, 'supportPhone'),
+                whatsapp: field(settings, 'supportWhatsapp').isEmpty
+                    ? null
+                    : field(settings, 'supportWhatsapp'),
+                whatsappMessage: 'Order ${field(o, 'publicNumber')}',
+              ),
+              const SizedBox(height: 12),
+            ] else ...[
+              const SupportContactActions(),
+              const SizedBox(height: 12),
+            ],
             Panel(
               padding: 8,
               child: Column(
@@ -506,7 +567,7 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                   ListTile(
                     contentPadding: const EdgeInsets.symmetric(horizontal: 8),
                     leading: const Icon(Icons.support_agent, color: accent),
-                    title: const Text('Get help with this order'),
+                    title: Text(SplyzoLanguageScope.of(context).orderHelp),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => push(context, SupportPage(orderId: widget.id)),
                   ),

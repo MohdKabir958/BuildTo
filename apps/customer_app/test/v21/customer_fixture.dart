@@ -459,7 +459,13 @@ class CustomerFixture {
     } else if (path == '/api/v2/me/wishlist') {
       data = [];
     } else if (path == '/api/v2/me/notifications') {
-      data = {'items': [], 'nextCursor': null};
+      data = {'items': [], 'nextCursor': null, 'unreadCount': 0};
+    } else if (path == '/api/v2/support/contact') {
+      data = {
+        'configured': true,
+        'supportPhone': '+919876543210',
+        'supportWhatsapp': '+919876543210',
+      };
     } else if (path == '/api/v2/support/cases') {
       data =
           r.method == 'GET' ? [] : {'id': id(16), 'subject': body['subject']};
