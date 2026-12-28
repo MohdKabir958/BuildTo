@@ -4,6 +4,7 @@ import {record,uuid} from './catalog-validation';
 import {requireSupplierPermission} from './permissions';
 import {serializable} from './transaction';
 import {evaluateOfferAvailability} from './offer-availability';
+import {publishOutbox} from './outbox';
 import type {PricedCheckout} from './checkout-pricing';
 type Tx=Prisma.TransactionClient;
 const missing=()=>new ApiError(404,'NOT_FOUND','Checkout delivery request not found.');
@@ -62,6 +63,9 @@ export async function confirmCheckoutDelivery(db:PrismaClient,userId:string,supp
   }
   const row=await tx.checkoutDeliveryConfirmation.create({data:{quoteId,supplierId,confirmedByUserId:userId,confirmedAt:now,deliveryFrom,deliveryUntil}});
   await tx.auditEvent.create({data:{actorUserId:userId,actorSupplierId:supplierId,actorRole:'SUPPLIER_DELIVERY',action:'CHECKOUT_DELIVERY_CONFIRMED',entityType:'CheckoutDeliveryConfirmation',entityId:row.id}});
+  await publishOutbox(tx,{eventKey:'checkout-delivery-confirmed:'+row.id,
+   eventType:'CHECKOUT_DELIVERY_CONFIRMED',aggregateType:'CheckoutDeliveryConfirmation',
+   aggregateId:row.id,payload:{confirmationId:row.id,quoteId,supplierId}});
   return confirmationDTO(row);
  });
 }
@@ -72,6 +76,9 @@ export async function revokeCheckoutDelivery(db:PrismaClient,userId:string,suppl
   if(row.revokedAt)return confirmationDTO(row);
   const saved=await tx.checkoutDeliveryConfirmation.update({where:{id:row.id},data:{revokedAt:new Date(),revokedByUserId:userId}});
   await tx.auditEvent.create({data:{actorUserId:userId,actorSupplierId:supplierId,actorRole:'SUPPLIER_DELIVERY',action:'CHECKOUT_DELIVERY_REVOKED',entityType:'CheckoutDeliveryConfirmation',entityId:row.id}});
+  await publishOutbox(tx,{eventKey:'checkout-delivery-revoked:'+row.id,
+   eventType:'CHECKOUT_DELIVERY_REVOKED',aggregateType:'CheckoutDeliveryConfirmation',
+   aggregateId:row.id,payload:{confirmationId:row.id,quoteId,supplierId}});
   return confirmationDTO(saved);
  });
 }

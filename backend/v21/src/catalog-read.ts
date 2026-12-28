@@ -47,7 +47,9 @@ function comparablePrice(row:OfferPreview):Prisma.Decimal|null{
  const price=new Prisma.Decimal(tier?.pricePerUnit??row.unitPrice);
  return price.isFinite()&&price.gt(0)?price:null;
 }
-function summarize(row:ProductRow){
+// No-address (global/public) surfaces never show price or ADD: price is
+// supplier/PIN-specific and only address-scoped cards may carry it.
+function summarize(row:ProductRow,priced=false){
  const evaluated=row.listings.map(l=>({listing:l,stock:stockStatus(l)}));
  const sufficient=evaluated.filter(x=>x.stock==='SUFFICIENT').map(x=>x.listing);
  const truncated=row._count.listings>MAX_OFFERS;
@@ -60,9 +62,16 @@ function summarize(row:ProductRow){
    for(const candidate of priced)if(candidate.price&&(!best||candidate.price.lt(best.price)))best={listing:candidate.listing,price:candidate.price};
   }
  }
+ if(!priced)return {stockStatus:stock,availabilityScope:'STOCK_ONLY',
+  offerCount:row._count.listings,
+  supplierCount:truncated?null:new Set(row.listings.map(x=>x.supplierId)).size,
+  priceStatus:'ADDRESS_REQUIRED',canAdd:false,requiresAddress:true,
+  fromListingId:null,fromPrice:null,fromUnit:null,fromPackSize:null,
+  fromMinimumQuantity:null,fromPriceTaxInclusive:null,fromPriceTaxRateBps:null};
  return {stockStatus:stock,availabilityScope:'STOCK_ONLY',offerCount:row._count.listings,
   supplierCount:truncated?null:new Set(row.listings.map(x=>x.supplierId)).size,
   priceStatus:best?'COMPARABLE_MINIMUM_PRICE':stock==='SUFFICIENT'?'CHOOSE_OFFER':stock,
+  canAdd:false,requiresAddress:false,
   fromListingId:best?.listing.id??null,fromPrice:best?.price.toString()??null,fromUnit:best?.listing.unitCode??null,
   fromPackSize:best?.listing.packSize.toString()??null,fromMinimumQuantity:best?.listing.minOrderQty.toString()??null,
   fromPriceTaxInclusive:best?.listing.taxInclusive??null,fromPriceTaxRateBps:best?.listing.taxRateBps??null};
@@ -76,11 +85,11 @@ async function optionCounts(tx:Tx,rows:ProductRow[],ids:string[],now:Date,suppli
  }
  return result;
 }
-function card(row:ProductRow,counts:Map<string,number>){
+function card(row:ProductRow,counts:Map<string,number>,priced=false){
  const {listings,gallery,images:legacy,_count,netWeightKg,...product}=row;
  const images=gallery.length?gallery.map(x=>({id:x.imageId,position:x.position})):legacy;
  return {...product,netWeightKg:netWeightKg?.toString()??null,images,imageUrl:images.length?'/api/v2/catalog/images/'+images[0].id:null,
-  optionCount:row.familyId?counts.get(row.familyId)??0:row._count.listings>0?1:0,...summarize(row)};
+  optionCount:row.familyId?counts.get(row.familyId)??0:row._count.listings>0?1:0,...summarize(row,priced)};
 }
 function checkCursor(cursor?:string){if(cursor!==undefined)uuid(cursor,'cursor');}
 const categorySelect={id:true,parentId:true,slug:true,name:true,displayOrder:true,popularOrder:true,attributeDefinitions:{where:{active:true},orderBy:[{displayOrder:'asc'},{key:'asc'}],select:{key:true,label:true,valueType:true,unitLabel:true,choices:true,required:true}},allowedUnits:{where:{active:true,unit:{active:true}},select:{unitCode:true},orderBy:{unitCode:'asc' as const}},image:{select:{id:true,reviewStatus:true}}} satisfies Prisma.CategorySelect;
@@ -191,7 +200,11 @@ export async function publicOfferPage(db:PrismaClient,productId:string,cursor?:s
  return serializable(db,async tx=>{
   const ids=await activeCategoryIds(tx),now=new Date();
   const rows=await tx.supplierListing.findMany({where:{...discoveredListing(now),productId,product:visibleProductWhere(ids),...(cursor?{id:{gt:cursor}}:{})},select:listingSelect(now),orderBy:{id:'asc'},take:limit+1});
-  return {items:rows.slice(0,limit).map(row=>({...listingDTO(row),stockStatus:stockStatus(row),availabilityScope:'STOCK_ONLY'})),nextCursor:rows.length>limit?rows[limit-1].id:null};
+  return {items:rows.slice(0,limit).map(row=>({...listingDTO(row),
+   unitPrice:null,mrpPaise:null,priceTiers:[],canAdd:false,requiresAddress:true,
+   priceStatus:'ADDRESS_REQUIRED',
+   stockStatus:stockStatus(row),availabilityScope:'STOCK_ONLY'})),
+   nextCursor:rows.length>limit?rows[limit-1].id:null};
  });
 }
 export async function publicListings(db:PrismaClient,productId:string){return (await publicOfferPage(db,productId,undefined,100)).items;}
@@ -217,7 +230,9 @@ export async function publicSuppliers(db:PrismaClient,cursor?:string){
  });
 }
 
-export type AreaProductSelection={productId:string;offerIds:string[];offerCount:number;supplierCount:number;optionCount:number};
+export type AreaOfferMeta={listingId:string;supplierName:string|null;
+ deliveryFeePaise:string|null;minimumPaise:string|null};
+export type AreaProductSelection={productId:string;offerIds:string[];offerCount:number;supplierCount:number;optionCount:number;offerMeta?:AreaOfferMeta[]};
 export type FeaturedSelection=AreaProductSelection&{placementId:string;displayOrder:number};
 // Use exactly the area-filtered offers, never the ordinary global catalog price.
 export async function areaProductCards(tx:Tx,selection:AreaProductSelection[],now:Date){
@@ -228,9 +243,14 @@ export async function areaProductCards(tx:Tx,selection:AreaProductSelection[],no
   const row=byId.get(s.productId);
   if(!row||row.listings.length===0)throw new ApiError(503,'HOME_CATALOG_UNAVAILABLE','Home catalog changed. Retry.');
   const counts=new Map<string,number>();if(row.familyId)counts.set(row.familyId,s.optionCount);
-  const summary=card({...row,_count:{listings:s.offerCount}},counts);
+  const summary=card({...row,_count:{listings:s.offerCount}},counts,true);
+  const meta=new Map((s.offerMeta??[]).map(m=>[m.listingId,m]));
   const offers=row.listings.slice(0,MAX_OFFERS).map(l=>({
-   listingId:l.id,supplierId:l.supplierId,listingVersion:l.version,unitCode:l.unitCode,packSize:l.packSize.toString(),
+   listingId:l.id,supplierId:l.supplierId,
+   supplierName:meta.get(l.id)?.supplierName??null,
+   deliveryFeePaise:meta.get(l.id)?.deliveryFeePaise??null,
+   minimumPaise:meta.get(l.id)?.minimumPaise??null,
+   listingVersion:l.version,unitCode:l.unitCode,packSize:l.packSize.toString(),
    minOrderQty:l.minOrderQty.toString(),maxOrderQty:l.maxOrderQty?.toString()??null,stepQty:l.stepQty.toString(),
    unitPrice:comparablePrice(l)?.toString()??null,taxInclusive:l.taxInclusive,taxRateBps:l.taxRateBps,
    deliveryMode:'FLAT' as const,stockStatus:'SUFFICIENT' as const

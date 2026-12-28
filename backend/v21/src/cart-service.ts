@@ -84,3 +84,60 @@ export async function clearCart(db:PrismaClient,userId:string,input:unknown){
   return dto(row);
  });
 }
+
+/** Atomic reorder: replace the whole cart with a past order's lines in one
+ * transaction. Every line is rechecked for address eligibility first; if
+ * any line cannot be added now, the cart is left completely unchanged. */
+export async function reorderFromOrder(db:PrismaClient,userId:string,
+ orderId:string,input:unknown){
+ uuid(orderId,'orderId');
+ if(!input||typeof input!=='object'||Array.isArray(input)||
+    Object.keys(input).some(k=>!['expectedVersion','addressId'].includes(k)))
+  throw new ApiError(400,'INVALID_REORDER','Only expectedVersion and addressId are accepted.');
+ const o=input as Record<string,unknown>;
+ const expectedVersion=o.expectedVersion;
+ if(!Number.isInteger(expectedVersion)||(expectedVersion as number)<0)
+  throw new ApiError(400,'INVALID_REORDER','expectedVersion is required.');
+ const addressId=uuid(o.addressId,'addressId');
+ return serializable(db,async tx=>{
+  const cart=await ownedCart(tx,userId);
+  if(cart.version!==expectedVersion)
+   throw new ApiError(409,'CART_VERSION_CONFLICT','Refresh cart before editing.');
+  const order=await tx.purchaseOrder.findFirst({where:{id:orderId,customerId:userId},
+   select:{id:true,supplierOrders:{select:{items:{select:{
+    listingId:true,quantity:true}}}}}});
+  if(!order)throw new ApiError(404,'NOT_FOUND','Order not found.');
+  const wanted=new Map<string,Prisma.Decimal>();
+  for(const child of order.supplierOrders)
+   for(const item of child.items){
+    if(!item.listingId)
+     throw new ApiError(422,'REORDER_UNAVAILABLE',
+      'This order has custom items that cannot be reordered. Cart unchanged.');
+    wanted.set(item.listingId,(wanted.get(item.listingId)??new Prisma.Decimal(0))
+     .plus(item.quantity));
+   }
+  if(!wanted.size||wanted.size>30)
+   throw new ApiError(422,'REORDER_UNAVAILABLE','This order cannot be reordered. Cart unchanged.');
+  const now=new Date();
+  for(const [listingId,quantity] of [...wanted].sort((a,b)=>a[0].localeCompare(b[0]))){
+   const listing=await tx.supplierListing.findFirst({where:{
+    id:listingId,status:'APPROVED',active:true,deletedAt:null,
+    supplier:{approval:'APPROVED',suspendedAt:null},
+    product:{active:true,category:{active:true}}},
+    select:{id:true,minOrderQty:true,maxOrderQty:true,stepQty:true}});
+   if(!listing)throw new ApiError(422,'REORDER_UNAVAILABLE',
+    'A product from this order is no longer available. Cart unchanged.');
+   checkedQuantity(listing,quantity);
+   const availability=await evaluateOfferAvailability(
+    tx,userId,listingId,addressId,quantity,now);
+   if(!availability.canAdd)throw new ApiError(422,'REORDER_UNAVAILABLE',
+    'A supplier cannot deliver to your address now. Cart unchanged.');
+  }
+  await tx.cartLine.deleteMany({where:{cartId:cart.id}});
+  await tx.cartLine.createMany({data:[...wanted].map(([listingId,quantity])=>({
+   cartId:cart.id,listingId,quantity}))});
+  const updated=await tx.cart.update({where:{id:cart.id},
+   data:{version:{increment:1}},select:itemsSelect});
+  return dto(updated);
+ });
+}

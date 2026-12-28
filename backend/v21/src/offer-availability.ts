@@ -20,7 +20,7 @@ async function coverage(tx:Tx,userId:string,addressId:string,supplierId:string,n
   CASE WHEN addr."geoPoint" IS NULL THEN NULL ELSE ST_DWithin(sa."geoCenter",addr."geoPoint",sa."radiusKm"::double precision*1000) END
  WHEN sa."geoBoundary" IS NULL AND sa."geoCenter" IS NULL AND sa."radiusKm" IS NULL THEN true
  ELSE NULL END AS matches,
- (rate."weightCapacityKg" IS NULL AND rate."volumeCapacityM3" IS NULL AND rate."perKmPaise"=0 AND rate."perTonneKmPaise"=0 AND rate."perCubicMetreKmPaise"=0
+ (rate."vehicleClass" IS NULL AND rate."weightCapacityKg" IS NULL AND rate."volumeCapacityM3" IS NULL AND rate."perKmPaise"=0 AND rate."perTonneKmPaise"=0 AND rate."perCubicMetreKmPaise"=0
  AND NOT EXISTS (SELECT 1 FROM "SupplierFreightBracket" b WHERE b."deliveryRateId"=rate.id AND b.active)) AS "flatSupported"
  FROM "Address" addr JOIN "City" city ON city.id=addr."cityId" AND city.active
  JOIN "ServiceArea" sa ON sa."cityId"=city.id AND sa.active

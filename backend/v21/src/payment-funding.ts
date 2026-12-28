@@ -45,3 +45,16 @@ export function verifiedFulfillmentPayment<T extends PaymentEvidence>(
   if(payments.some(p=>p.status==='CAPTURED'))return null;
   return cod;
 }
+
+/** Moment an order became funded / ready for supplier acceptance.
+ * Razorpay: verified capture time. COD: selection time (attempt createdAt).
+ * Accept deadline and supplier acceptBy anchor here, NOT at placedAt, so a
+ * customer who pays late does not eat the supplier's accept window. */
+export function fundingAnchor(
+  payments:readonly (PaymentEvidence&{createdAt?:Date})[],totalPaise:bigint
+):Date|null {
+  const funding=verifiedFulfillmentPayment(payments,totalPaise);
+  if(!funding)return null;
+  if(funding.status==='CAPTURED')return funding.verifiedAt;
+  return funding.createdAt??null;
+}

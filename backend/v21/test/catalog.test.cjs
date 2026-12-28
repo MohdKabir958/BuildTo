@@ -244,7 +244,7 @@ test('optimistic version conflict keeps an edited price public',async()=>{
  assert.equal(change.body.data.version,store.approvedVersion+2);
  const visible=await http.get('/api/v2/catalog/listings?productId='+store.productId);
  assert.equal(visible.body.data.length,1);
- assert.equal(visible.body.data[0].unitPrice,'305');
+ assert.equal(visible.body.data[0].unitPrice,null);assert.equal(visible.body.data[0].canAdd,false);
  const invalid=await send('post',url+'/submit','seller',{expectedVersion:store.approvedVersion+2});
  assert.equal(invalid.status,409);
 });

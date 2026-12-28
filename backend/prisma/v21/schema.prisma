@@ -453,6 +453,12 @@ model Address {
   postalCode    String    @db.VarChar(6)
   latitude      Decimal?  @db.Decimal(10,7)
   longitude     Decimal?  @db.Decimal(10,7)
+  // Batch 5 GPS privacy: coordinates are stored only with explicit consent,
+  // a fresh capture time and a bounded accuracy; cleared when PIN/locality/
+  // city changes without a new capture.
+  gpsAccuracyM  Decimal?  @db.Decimal(10,3)
+  gpsCapturedAt DateTime? @db.Timestamptz(3)
+  gpsConsentAt  DateTime? @db.Timestamptz(3)
   // PostGIS delivery site location derived from validated coordinates, not client WKT.
   geoPoint      Unsupported("geography(Point,4326)")?
   instructions  String?
@@ -1013,6 +1019,7 @@ model SupplierOrder {
   returnRequests   ReturnRequest[]
   reviews          Review[]
   codCollections   CodCollection[]
+  refundRequests   RefundRequest[]
   commissionReceivable SupplierCommissionReceivable?
   @@unique([purchaseOrderId, supplierId])
   @@index([supplierId, status, createdAt])
@@ -1233,6 +1240,10 @@ model RefundRequest {
   purchaseOrderId String        @db.Uuid
   paymentAttemptId String       @db.Uuid
   returnRequestId String?        @unique @db.Uuid
+  // Batch 5: funded supplier-order reject / admin child-cancel / accept-deadline
+  // expiry refunds link the cancelled child instead of a return. Exactly one of
+  // returnRequestId / supplierOrderId is set (DB guard trigger enforces it).
+  supplierOrderId String?        @unique @db.Uuid
   requestKey      String        @db.VarChar(150)
   providerRefundRef String?     @unique @db.VarChar(180)
   amountPaise     BigInt
@@ -1246,6 +1257,7 @@ model RefundRequest {
   purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict)
   paymentAttempt  PaymentAttempt @relation(fields: [paymentAttemptId], references: [id], onDelete: Restrict)
   returnRequest    ReturnRequest? @relation(fields: [returnRequestId], references: [id], onDelete: Restrict)
+  supplierOrder    SupplierOrder? @relation(fields: [supplierOrderId], references: [id], onDelete: Restrict)
   providerReferences RefundProviderReference[]
   @@unique([purchaseOrderId, requestKey])
   @@index([status, createdAt])

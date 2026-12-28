@@ -1,7 +1,7 @@
 import type {Express,Request,Response,RequestHandler} from 'express';
 import type {PrismaClient} from '../../generated/buildto-v21';
 import {ApiError} from './errors';
-import {readCart,putCartLine,removeCartLine,clearCart} from './cart-service';
+import {readCart,putCartLine,removeCartLine,clearCart,reorderFromOrder} from './cart-service';
 import {placeAcceptedRfqOrder} from './rfq-order-service';
 import {listDeliveryRequests,confirmCheckoutDelivery,revokeCheckoutDelivery} from './checkout-delivery';
 import {previewCheckout,getCheckoutQuote,placeCheckoutOrder,
@@ -64,5 +64,7 @@ export function registerProtectedCheckout(app:Express,db:PrismaClient,auth:Reque
  app.get(orders+'/:orderId',auth,result((req,res)=>getCustomerOrder(db,actor(res),req.params.orderId)));
  app.post(orders+'/:orderId/cancel',auth,result((req,res)=>
   cancelCustomerOrder(db,actor(res),req.params.orderId)));
+ app.post(orders+'/:orderId/reorder',auth,result((req,res)=>
+  reorderFromOrder(db,actor(res),req.params.orderId,req.body)));
  // PR 09 payment confirmation / PR 10 COD acceptance are intentionally disabled.
 }

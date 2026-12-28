@@ -66,7 +66,7 @@ async function eligibleRate(tx:Tx,addressId:string,supplierId:string,now:Date):P
        AND ST_DWithin(sa."geoCenter",addr."geoPoint",sa."radiusKm"::double precision*1000))
       OR (sa."geoBoundary" IS NULL AND sa."geoCenter" IS NULL AND sa."radiusKm" IS NULL)
     )
-    AND rate."weightCapacityKg" IS NULL AND rate."volumeCapacityM3" IS NULL
+    AND rate."vehicleClass" IS NULL AND rate."weightCapacityKg" IS NULL AND rate."volumeCapacityM3" IS NULL
     AND rate."perKmPaise"=0 AND rate."perTonneKmPaise"=0
     AND rate."perCubicMetreKmPaise"=0
     AND NOT EXISTS (

@@ -14,7 +14,7 @@ export async function customerWishlist(db:PrismaClient,userId:string){
  return rows.map(x=>({listingId:x.listingId,addedAt:x.createdAt.toISOString(),
   productId:x.listing.product.id,productName:x.listing.product.name,
   supplierId:x.listing.supplier.id,supplierName:x.listing.supplier.displayName,
-  sku:x.listing.sku,unitPrice:x.listing.unitPrice.toString(),unitCode:x.listing.unitCode,
+  sku:x.listing.sku,unitPrice:null,priceStatus:'ADDRESS_REQUIRED',canAdd:false,unitCode:x.listing.unitCode,
   available:x.listing.status==='APPROVED'&&x.listing.active&&!x.listing.deletedAt&&
     x.listing.product.active&&x.listing.product.category.active&&
     x.listing.supplier.approval==='APPROVED'&&!x.listing.supplier.suspendedAt}));
@@ -63,7 +63,8 @@ export async function customerNotifications(db:PrismaClient,userId:string,cursor
   select:{id:true,kind:true,title:true,body:true,deepLink:true,payload:true,readAt:true,createdAt:true},
   orderBy:[{createdAt:'desc'},{id:'desc'}],take:limit+1});
  const page=items.slice(0,limit);
- return {items:page.map(x=>({...x,createdAt:x.createdAt.toISOString(),
+ const unreadCount=await db.notification.count({where:{userId,readAt:null}});
+ return {unreadCount,items:page.map((x:any)=>({...x,createdAt:x.createdAt.toISOString(),
   readAt:x.readAt?.toISOString()??null})),
   nextCursor:items.length>limit
    ?page[page.length-1].createdAt.toISOString()+'|'+page[page.length-1].id:null};

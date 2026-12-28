@@ -1,6 +1,8 @@
 import type {PrismaClient} from '../../generated/buildto-v21';
 import {ApiError} from './errors';
 import {requireAdminPermission,isUuid} from './permissions';
+import {serializable} from './transaction';
+import {cancelSupplierChild} from './order-cancellation';
 const STATUSES=['PLACED','CONFIRMED','PARTIALLY_FULFILLED','PARTIALLY_CANCELLED','FULFILLED','CANCELLED','CLOSED'] as const;
 type Status=typeof STATUSES[number];
 
@@ -96,4 +98,37 @@ export async function adminOrderDetail(db:PrismaClient,actor:string,orderId:stri
   privacy:'Customer address and contact, provider references, OTPs, evidence and bank details intentionally omitted.',
   executionAllowed:false
  };
+}
+
+/**
+ * Admin cancel of ONE supplier child (Batch 5). Reassignment is cancel +
+ * refund + customer reorders with another supplier; supplierId is never
+ * mutated. Only PENDING_ACCEPTANCE children; captured money reserves a
+ * child refund request for independent finance approval.
+ */
+export async function adminCancelSupplierChild(db:PrismaClient,actor:string,
+ orderId:string,supplierOrderId:string,body:unknown){
+ if(!isUuid(orderId)||!isUuid(supplierOrderId))
+  throw new ApiError(404,'NOT_FOUND','Order not found.');
+ if(!body||typeof body!=='object'||Array.isArray(body)||
+    Object.keys(body).some(k=>k!=='reason'))
+  throw new ApiError(400,'INVALID_CANCEL_REQUEST','Only reason is accepted.');
+ const reason=(body as {reason?:unknown}).reason;
+ if(typeof reason!=='string'||reason.trim().length<12||reason.trim().length>200||
+    /[\x00-\x1f\x7f]/.test(reason))
+  throw new ApiError(400,'INVALID_REASON','Give a clear reason (12-200 characters).');
+ return serializable(db,async tx=>{
+  const access=await requireAdminPermission(tx,actor,'ADMIN_READ');
+  if(!['OWNER','OPERATIONS'].includes(access.role))
+   throw new ApiError(403,'ORDER_CANCEL_DENIED',
+    'Only owner or operations admin can cancel a supplier order.');
+  const child=await tx.supplierOrder.findFirst({
+   where:{id:supplierOrderId,purchaseOrderId:orderId},select:{id:true}});
+  if(!child)throw new ApiError(404,'NOT_FOUND','Supplier order not found.');
+  const result=await cancelSupplierChild(tx,{supplierOrderId,toStatus:'CANCELLED',
+   actorId:actor,actorRole:'ADMIN_OPERATIONS',reason:reason.trim(),
+   eventType:'SUPPLIER_ORDER_CANCELLED',auditAction:'ADMIN_SUPPLIER_ORDER_CANCELLED'});
+  return {...result,orderId,
+   reassign:'Cancel + refund done. Customer must place a new order with another supplier; supplier is never changed on this order.'};
+ });
 }
