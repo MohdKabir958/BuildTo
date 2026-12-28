@@ -42,11 +42,13 @@ export function registerReturnsFinance(app:Express,db:PrismaClient,auth:RequestH
    }catch(e){next(e);}
   });
  app.get('/api/v2/orders/:orderId/refunds',auth,op((req,res)=>
-  customerRefunds(db,user(res),req.params.orderId)));
+  customerRefunds(db,user(res),req.params.orderId,
+   {page:req.query.page,cursor:req.query.cursor,limit:req.query.limit})));
  app.get('/api/v2/admin/finance/refund-candidates',auth,op((req,res)=>
   refundCandidates(db,user(res),moneyListQuery(req))));
- app.get('/api/v2/admin/finance/refunds',auth,op((_req,res)=>
-  financeRefundQueue(db,user(res))));
+ app.get('/api/v2/admin/finance/refunds',auth,op((req,res)=>
+  financeRefundQueue(db,user(res),
+   {page:req.query.page,cursor:req.query.cursor,limit:req.query.limit})));
  app.post('/api/v2/admin/finance/refunds/requests/:returnId',auth,
   async(req,res,next)=>{
    try{

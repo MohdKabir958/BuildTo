@@ -25,10 +25,21 @@ export async function adminAudit(db:PrismaClient,actorId:string,query:AuditQuery
   const action=textFilter(query.action,'action',/^[A-Z][A-Z0-9_]{0,119}$/);
   // Index-friendly bounded pages; individual fields are explicitly projected.
   // No raw headers, IP hashes, request payloads, beforeState or afterState.
+  // True (createdAt,id) keyset within the same filters: a bare id cursor
+  // has no position in createdAt order and can skip/repeat same-timestamp
+  // rows, which is exactly what an audit trail must never do.
+  const where={...(entityType?{entityType}:{}),...(action?{action}:{})};
+  let anchor:{id:string;createdAt:Date}|null=null;
+  if(cursor){
+    anchor=await db.auditEvent.findFirst({where:{...where,id:cursor},
+      select:{id:true,createdAt:true}});
+    if(!anchor)throw new ApiError(400,'INVALID_CURSOR','Invalid audit cursor.');
+  }
   const rows=await db.auditEvent.findMany({
-    where:{...(entityType?{entityType}:{}),...(action?{action}:{})},
+    where:{AND:[where,...(anchor?[{OR:[{createdAt:{lt:anchor.createdAt}},
+      {createdAt:anchor.createdAt,id:{lt:anchor.id}}]}]:[])]},
     select:SELECT,orderBy:[{createdAt:'desc'},{id:'desc'}],
-    ...(cursor?{cursor:{id:cursor},skip:1}:{}),take:limit+1,
+    take:limit+1,
   });
   const more=rows.length>limit;
   const page=rows.slice(0,limit);

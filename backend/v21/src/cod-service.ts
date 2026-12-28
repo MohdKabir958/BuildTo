@@ -5,7 +5,7 @@ import {serializable} from './transaction';
 import {commitOrderItemStock} from './inventory-reservations';
 import {requireSupplierPermission,requireAdminPermission,isUuid} from './permissions';
 import {publishOutbox} from './outbox';
-import {requireMarketplaceSettings,parseSettingsSnapshot} from './marketplace-settings';
+import {requireMarketplaceSettings,requireValidSettingsSnapshot} from './marketplace-settings';
 import {publishSupplierReadyToAccept} from './supplier-notification-handlers';
 
 type Tx=Prisma.TransactionClient;
@@ -27,13 +27,15 @@ async function lockParent(tx:Tx,id:string) {
  `);
  if(!rows.length)throw new ApiError(404,'NOT_FOUND','Order not found.');
 }
-async function event(tx:Tx,aggregateId:string,actorId:string,action:string,role:string) {
+async function event(tx:Tx,aggregateId:string,actorId:string,action:string,role:string,
+ extra:Record<string,string>={}) {
  await tx.auditEvent.create({data:{
   action,entityType:'PurchaseOrder',entityId:aggregateId,
   actorUserId:actorId,actorRole:role
  }});
  await publishOutbox(tx,{eventKey:'cod:'+randomUUID(),eventType:action,
-  aggregateType:'PurchaseOrder',aggregateId,payload:{orderId:aggregateId}});
+  aggregateType:'PurchaseOrder',aggregateId,
+  payload:{orderId:aggregateId,...extra}});
 }
 
 /** Customer chooses COD once, before any gateway attempt. This is not payment evidence. */
@@ -62,8 +64,9 @@ export async function selectCod(db:PrismaClient,customerId:string,orderId:string
   // must be enabled now and in the order snapshot, and the order total must
   // fit both limits. Replay above is unaffected (already selected).
   const current=await requireMarketplaceSettings(tx);
-  const snap=parseSettingsSnapshot(order.addressSnapshot&&typeof order.addressSnapshot==='object'&&!Array.isArray(order.addressSnapshot)
-   ?(order.addressSnapshot as Record<string,unknown>).marketplaceSettings:null);
+  // Present-but-invalid snapshot fails closed; it is never ignored in
+  // favour of current terms. Absent (legacy) snapshot uses current terms.
+  const snap=requireValidSettingsSnapshot(order.addressSnapshot);
   for(const terms of [current,...(snap?[snap]:[])]) {
    if(!terms.codEnabled)throw new ApiError(409,'COD_DISABLED','Cash on Delivery is not available right now.');
    if(terms.codLimitPaise!==null&&order.totalPaise>BigInt(terms.codLimitPaise))
@@ -89,7 +92,7 @@ export async function selectCod(db:PrismaClient,customerId:string,orderId:string
   for(const hold of holds.sort((a,b)=>a.balanceId.localeCompare(b.balanceId)||a.orderItemId.localeCompare(b.orderItemId)||a.id.localeCompare(b.id)))
    await commitOrderItemStock(tx,hold.id);
   await tx.purchaseOrder.update({where:{id:orderId},data:{status:'CONFIRMED'}});
-  await event(tx,orderId,customerId,'ORDER_COD_SELECTED','CUSTOMER_COD');
+  await event(tx,orderId,customerId,'ORDER_COD_SELECTED','CUSTOMER');
   await publishSupplierReadyToAccept(tx,orderId,order.supplierOrders);
   return {orderId,method:'COD' as const,status:'COLLECTION_DUE' as const,
    amountPaise:order.totalPaise.toString(),replayed:false};
@@ -119,7 +122,7 @@ export async function recordCod(db:PrismaClient,userId:string,supplierId:string,
  const receiptNumber=requiredText(input.receiptNumber,'receipt_number',3,100,/^[A-Za-z0-9][A-Za-z0-9./_-]{2,99}$/);
  const note=input.note===undefined?null:requiredText(input.note,'note',8,300,/^[^\x00-\x1f\x7f]{8,300}$/);
  return serializable(db,async tx=>{
-  await requireSupplierPermission(tx,userId,supplierId,'ORDERS_FULFILL');
+  const access=await requireSupplierPermission(tx,userId,supplierId,'ORDERS_FULFILL');
   const lookup=await tx.supplierOrder.findFirst({where:{id:supplierOrderId,supplierId},
    select:{purchaseOrderId:true}});
   if(!lookup)throw new ApiError(404,'NOT_FOUND','Supplier order not found.');
@@ -158,7 +161,8 @@ export async function recordCod(db:PrismaClient,userId:string,supplierId:string,
    collectedByUserId:userId,collectorName:null,note,
    status:'RECORDED'
   },select:receiptSelect});
-  await event(tx,lookup.purchaseOrderId,userId,'SUPPLIER_COD_RECORDED_UNVERIFIED','SUPPLIER_FULFILLMENT');
+  await event(tx,lookup.purchaseOrderId,userId,'SUPPLIER_COD_RECORDED_UNVERIFIED',
+   'SUPPLIER_'+access.role,{supplierOrderId,supplierId,receiptId:receipt.id});
   return {receipt:receiptDTO(receipt),replayed:false};
  });
 }
@@ -166,8 +170,21 @@ export async function listSupplierCod(db:PrismaClient,userId:string,supplierId:s
  await requireSupplierPermission(db,userId,supplierId,'FINANCE_READ');
  const so=await db.supplierOrder.findFirst({where:{id:supplierOrderId,supplierId},select:{id:true}});
  if(!so)throw new ApiError(404,'NOT_FOUND','Supplier order not found.');
- const entries=await db.codCollection.findMany({where:{supplierOrderId,supplierId},
-  select:receiptSelect,orderBy:{receivedAt:'desc'},take:50});
+ // Keyset through every receipt for this child; a take:50 cap silently
+ // dropped older receipts from the supplier's finance view.
+ const entries=[];let cursor:{receivedAt:Date;id:string}|null=null;
+ for(;;){
+  const batch:any[]=await db.codCollection.findMany({
+   where:{supplierOrderId,supplierId,
+    ...(cursor?{OR:[{receivedAt:{lt:cursor.receivedAt}},
+     {receivedAt:cursor.receivedAt,id:{lt:cursor.id}}]}:{})},
+   select:{...receiptSelect,id:true,receivedAt:true},
+   orderBy:[{receivedAt:'desc'},{id:'desc'}],take:50});
+  entries.push(...batch);
+  if(batch.length<50)break;
+  const last=batch[batch.length-1];
+  cursor={receivedAt:last.receivedAt,id:last.id};
+ }
  return entries.map(receiptDTO);
 }
 /** Independent finance approval posts a balanced supplier-held-cash memorandum.
@@ -188,7 +205,7 @@ export async function reviewCod(db:PrismaClient,adminId:string,receiptId:string,
  if(decision==='DISPUTE'&&input.resolutionReason!==undefined)throw new ApiError(400,'INVALID_COD_REQUEST','Dispute cannot contain a resolution.');
  const resolutionReason=input.resolutionReason===undefined?null:requiredText(input.resolutionReason,'resolution_reason',12,300,/^[^\x00-\x1f\x7f]{12,300}$/);
  return serializable(db,async tx=>{
-  await requireAdminPermission(tx,adminId,'FINANCE_MANAGE');
+  const access=await requireAdminPermission(tx,adminId,'FINANCE_MANAGE');
   const lookup=await tx.codCollection.findUnique({where:{id:receiptId},
    select:{supplierOrder:{select:{purchaseOrderId:true}}}});
   if(!lookup)throw new ApiError(404,'NOT_FOUND','COD receipt not found.');
@@ -213,9 +230,10 @@ export async function reviewCod(db:PrismaClient,adminId:string,receiptId:string,
    const updated=await tx.codCollection.update({where:{id:r.id},data:{
     status:'DISPUTED'
    },select:receiptSelect});
-   await tx.auditEvent.create({data:{actorUserId:adminId,actorRole:'ADMIN_FINANCE',action:'COD_DISPUTE_CONTEXT',entityType:'CodCollection',entityId:r.id,afterState:{reason}}});
+   await tx.auditEvent.create({data:{actorUserId:adminId,actorRole:'ADMIN_'+access.role,action:'COD_DISPUTE_CONTEXT',entityType:'CodCollection',entityId:r.id,afterState:{reason}}});
    await event(tx,lookup.supplierOrder.purchaseOrderId,adminId,
-    'COD_COLLECTION_DISPUTED','ADMIN_FINANCE');
+    'COD_COLLECTION_DISPUTED','ADMIN_'+access.role,
+    {supplierOrderId:r.supplierOrderId,supplierId:r.supplierId,receiptId:r.id});
    return {receipt:receiptDTO(updated),replayed:false};
   }
   if(r.supplierOrder.codRecordedPaise!==r.supplierOrder.totalPaise||
@@ -249,9 +267,10 @@ export async function reviewCod(db:PrismaClient,adminId:string,receiptId:string,
    status:'VERIFIED',verifiedByUserId:adminId,verifiedAt:new Date(),
    journalReference:referenceKey
   },select:receiptSelect});
-  if(r.status==='DISPUTED')await tx.auditEvent.create({data:{actorUserId:adminId,actorRole:'ADMIN_FINANCE',action:'COD_DISPUTE_RESOLVED',entityType:'CodCollection',entityId:r.id,beforeState:{status:'DISPUTED'},afterState:{status:'VERIFIED',resolutionReason}}});
+  if(r.status==='DISPUTED')await tx.auditEvent.create({data:{actorUserId:adminId,actorRole:'ADMIN_'+access.role,action:'COD_DISPUTE_RESOLVED',entityType:'CodCollection',entityId:r.id,beforeState:{status:'DISPUTED'},afterState:{status:'VERIFIED',resolutionReason}}});
   await event(tx,lookup.supplierOrder.purchaseOrderId,adminId,
-   'COD_COLLECTION_INDEPENDENTLY_VERIFIED','ADMIN_FINANCE');
+   'COD_COLLECTION_INDEPENDENTLY_VERIFIED','ADMIN_'+access.role,
+   {supplierOrderId:r.supplierOrderId,supplierId:r.supplierId,receiptId:r.id});
   return {receipt:receiptDTO(updated),replayed:false};
  });
 }

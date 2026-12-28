@@ -7,7 +7,7 @@ import {executeIdempotently} from './idempotency';
 import {publishOutbox} from './outbox';
 import {verifiedFulfillmentPayment} from './payment-funding';
 import {isUuid,requireAdminPermission,requireSupplierPermission} from './permissions';
-import {parseSettingsSnapshot,readMarketplaceSettings} from './marketplace-settings';
+import {resolveSettingsSnapshot,readMarketplaceSettings} from './marketplace-settings';
 import {cancelSupplierChild,acceptByFor} from './order-cancellation';
 import {fundingAnchor} from './payment-funding';
 
@@ -21,8 +21,8 @@ const shipSelect={
  handoverMethod:true,otpVerifiedAt:true,exceptionApprovedAt:true,
  items:{select:{id:true,supplierOrderItemId:true,quantity:true,deliveredQty:true,rejectedQty:true},
   orderBy:{supplierOrderItemId:'asc' as const}},
- events:{select:{fromStatus:true,toStatus:true,createdAt:true,detail:true},orderBy:{createdAt:'asc' as const},take:100}
-} as const;
+ events:{select:{id:true,fromStatus:true,toStatus:true,createdAt:true,detail:true},orderBy:[{createdAt:'asc' as const},{id:'asc' as const}]}
+};
 function eventDetail(events:readonly {detail:unknown}[],kind:string){
  return events.map(e=>e.detail as Record<string,any>|null).find(d=>d?.kind===kind);
 }
@@ -180,23 +180,43 @@ async function shipmentEvent(tx:Tx,id:string,from:string|null,to:
  await tx.shipmentEvent.create({data:{shipmentId:id,fromStatus:from as any,
   toStatus:to,actorId:actor,...(detail?{detail}:{})}});
 }
-export async function supplierOrders(db:PrismaClient,userId:string,supplierId:string){
+export async function supplierOrders(db:PrismaClient,userId:string,supplierId:string,
+ q?:{page?:unknown;cursor?:unknown;limit?:unknown}){
  const access=await requireSupplierPermission(db,userId,supplierId,'SUPPLIER_READ');
  // Customer contact is role-gated: only team members who act on orders.
  const canSeeContact=['OWNER','MANAGER','FULFILLMENT'].includes(access.role);
- const rows=await db.supplierOrder.findMany({where:{supplierId},
+ if(q?.page!==undefined&&q.page!=='true')
+  throw new ApiError(400,'INVALID_QUERY','Use page=true.');
+ if(q?.cursor!==undefined&&q?.page!=='true')
+  throw new ApiError(400,'INVALID_QUERY','Pagination requires page=true.');
+ const limit=q?.limit===undefined?100:Number(q.limit);
+ if(!Number.isSafeInteger(limit)||limit<1||limit>100)
+  throw new ApiError(400,'INVALID_LIMIT','Supplier order page size must be 1-100.');
+ let pageAnchor:{id:string;createdAt:Date}|null=null;
+ if(q?.cursor!==undefined){
+  pageAnchor=await db.supplierOrder.findFirst({where:{supplierId,id:uuid(q.cursor,'cursor')},
+   select:{id:true,createdAt:true}});
+  if(!pageAnchor)throw new ApiError(404,'NOT_FOUND','Supplier order cursor not found.');
+ }
+ const rows=await db.supplierOrder.findMany({
+  where:{supplierId,...(pageAnchor?{OR:[{createdAt:{lt:pageAnchor.createdAt}},
+   {createdAt:pageAnchor.createdAt,id:{lt:pageAnchor.id}}]}:{})},
   select:{id:true,purchaseOrderId:true,status:true,totalPaise:true,createdAt:true,
    deliveryConfirmation:{select:{deliveryFrom:true,deliveryUntil:true}},
    purchaseOrder:{select:{status:true,currency:true,totalPaise:true,placedAt:true,addressSnapshot:true,payments:{select:{provider:true,paymentMethod:true,status:true,amountPaise:true,capturedPaise:true,verifiedAt:true,providerPayRef:true,createdAt:true}}}},
    items:{select:{id:true,skuSnapshot:true,nameSnapshot:true,listingId:true,quantity:true,unitCode:true,unitPrice:true,discountPaise:true,lineTotalPaise:true,dailyDealId:true,returnPolicyVersionId:true,returnPolicySnapshot:true,reservations:{select:{state:true,quantity:true}}}}},
-  orderBy:{createdAt:'desc'},take:100});
+  orderBy:[{createdAt:'desc'},{id:'desc'}],take:q?.page==='true'?limit+1:limit});
  const settings=await readMarketplaceSettings(db).catch(()=>null);
- return rows.map((s:any)=>{
+ const items=rows.slice(0,limit).map((s:any)=>{
   const snap=s.purchaseOrder.addressSnapshot&&typeof s.purchaseOrder.addressSnapshot==='object'&&!Array.isArray(s.purchaseOrder.addressSnapshot)?s.purchaseOrder.addressSnapshot:null;
   const funded=Boolean(verifiedFulfillmentPayment(s.purchaseOrder.payments,s.purchaseOrder.totalPaise));
   const anchor=fundingAnchor(s.purchaseOrder.payments,s.purchaseOrder.totalPaise);
-  const parsed=parseSettingsSnapshot(snap?.marketplaceSettings??null);
-  const minutes=parsed?.acceptDeadlineMinutes??(settings?.configured?settings.acceptDeadlineMinutes:null);
+  // Invalid snapshot fails closed (acceptBy null, canAccept still gated by
+  // acceptSupplierOrder's acceptByFor throw): never show a deadline
+  // computed from current settings the order was not placed under.
+  const resolved=resolveSettingsSnapshot(s.purchaseOrder.addressSnapshot);
+  const minutes=resolved.kind==='valid'?resolved.snapshot.acceptDeadlineMinutes
+   :resolved.kind==='absent'&&settings?.configured?settings.acceptDeadlineMinutes:null;
   // State-gated: contact only after funding (COD selected / paid) and while
   // the child is live; never for unpaid, rejected or cancelled orders.
   const contactVisible=canSeeContact&&funded&&
@@ -215,19 +235,24 @@ export async function supplierOrders(db:PrismaClient,userId:string,supplierId:st
    line1:text(snap?.line1),line2:text(snap?.line2),locality:text(snap?.locality),
    city:text(snap?.city),postalCode:text(snap?.postalCode),
    instructions:text(snap?.instructions)}:null,
-  siteAccessNotes:text(snap?.siteAccessNotes),
+  // Site access notes are as private as the contact itself (gate codes,
+  // entry instructions): same role + funded + live-state gate, never bulk-
+  // leaked to VIEWER/FINANCE/CATALOG/INVENTORY or unpaid/rejected orders.
+  siteAccessNotes:contactVisible?text(snap?.siteAccessNotes):null,
   canAccept:s.status==='PENDING_ACCEPTANCE'&&['CONFIRMED','PARTIALLY_CANCELLED','PARTIALLY_FULFILLED','FULFILLED'].includes(s.purchaseOrder.status)&&s.purchaseOrder.currency==='INR'&&funded&&s.items.length>0&&s.items.every((i:any)=>!!i.listingId&&i.reservations.filter((r:any)=>r.state==='COMMITTED').reduce((sum:any,r:any)=>sum.plus(r.quantity),zero()).eq(i.quantity)),
   canReject:s.status==='PENDING_ACCEPTANCE'&&(funded||!s.purchaseOrder.payments.some((p:any)=>!['FAILED','CANCELLED'].includes(p.status))),
   canRejectUnpaid:s.status==='PENDING_ACCEPTANCE'&&!s.purchaseOrder.payments.length,
   acceptanceBlockReason:s.status==='PENDING_ACCEPTANCE'&&s.items.some((i:any)=>!i.listingId)?'Custom materials need a verified warehouse-backed fulfillment plan. Contact support.':null,
   items:s.items.map((i:any)=>({id:i.id,sku:i.skuSnapshot,name:i.nameSnapshot,
    quantity:i.quantity.toString(),unitCode:i.unitCode,unitPrice:i.unitPrice.toString(),discountPaise:i.discountPaise.toString(),lineTotalPaise:i.lineTotalPaise.toString(),dailyDealId:i.dailyDealId,returnPolicyVersionId:i.returnPolicyVersionId,returnPolicySnapshot:i.returnPolicySnapshot}))};});
+ return q?.page==='true'
+  ?{items,nextCursor:rows.length>limit?rows[limit-1].id:null}:items;
 }
 export async function acceptSupplierOrder(db:PrismaClient,userId:string,
  supplierId:string,supplierOrderId:string){
  uuid(supplierId,'supplierId');uuid(supplierOrderId,'supplierOrderId');
  return serializable(db,async tx=>{
-  await requireSupplierPermission(tx,userId,supplierId,'ORDERS_FULFILL');
+  const access=await requireSupplierPermission(tx,userId,supplierId,'ORDERS_FULFILL');
   const s=await source(tx,supplierId,supplierOrderId);
   paymentReady(s);
   if(s.status==='CONFIRMED')return {id:s.id,status:s.status,replayed:true};
@@ -243,7 +268,7 @@ export async function acceptSupplierOrder(db:PrismaClient,userId:string,
    throw new ApiError(409,'ACCEPT_DEADLINE_PASSED','Accept time for this order is over. Contact support.');
   await supplierEvent(tx,s.id,s.status,'CONFIRMED',userId);
   await tx.auditEvent.create({data:{entityType:'PurchaseOrder',entityId:s.purchaseOrderId,
-   action:'SUPPLIER_ORDER_ACCEPTED',actorUserId:userId,actorRole:'SUPPLIER_FULFILLMENT'}});
+   action:'SUPPLIER_ORDER_ACCEPTED',actorUserId:userId,actorRole:'SUPPLIER_'+access.role}});
   await publishOutbox(tx,{eventKey:'supplier-order-accepted:'+s.id,
    eventType:'SUPPLIER_ORDER_ACCEPTED',aggregateType:'SupplierOrder',aggregateId:s.id,
    payload:{supplierOrderId:s.id,orderId:s.purchaseOrderId,supplierId}});
@@ -259,12 +284,12 @@ export async function rejectSupplierOrder(db:PrismaClient,userId:string,
  const input=record(body,['reason']);
  const reason=requiredText(input.reason,'reason',12,200);
  return serializable(db,async tx=>{
-  await requireSupplierPermission(tx,userId,supplierId,'ORDERS_FULFILL');
+  const access=await requireSupplierPermission(tx,userId,supplierId,'ORDERS_FULFILL');
   const s=await source(tx,supplierId,supplierOrderId);
   const funded=Boolean(verifiedFulfillmentPayment(
    s.purchaseOrder.payments,s.purchaseOrder.totalPaise));
   const result=await cancelSupplierChild(tx,{supplierOrderId,toStatus:'REJECTED',
-   actorId:userId,actorRole:'SUPPLIER_FULFILLMENT',reason,
+   actorId:userId,actorRole:'SUPPLIER_'+access.role,reason,
    eventType:'SUPPLIER_ORDER_REJECTED',
    auditAction:funded?'FUNDED_SUPPLIER_ORDER_REJECTED':'UNPAID_SUPPLIER_ORDER_REJECTED'});
   return {id:result.id,status:result.status,parentStatus:result.parentStatus,
@@ -282,7 +307,7 @@ export async function planShipment(db:PrismaClient,userId:string,supplierId:stri
   scope:'ship:'+supplierOrderId,requestKey:key,requestPayload:body,
   expiresAt:new Date(Date.now()+86400000),
   execute:async tx=>{
-   await requireSupplierPermission(tx,userId,supplierId,'ORDERS_FULFILL');
+   const access=await requireSupplierPermission(tx,userId,supplierId,'ORDERS_FULFILL');
    const order=await source(tx,supplierId,supplierOrderId);
    paymentReady(order);
    // A failed handover consumes physical stock even though the allocation trigger
@@ -329,7 +354,7 @@ export async function planShipment(db:PrismaClient,userId:string,supplierId:stri
    await shipmentEvent(tx,created.id,null,'PLANNED',userId);
    if(order.status==='CONFIRMED')
     await supplierEvent(tx,supplierOrderId,order.status,'PACKING',userId);
-   await audit(tx,order.purchaseOrderId,userId,'SHIPMENT_PLANNED','SUPPLIER_FULFILLMENT');
+   await audit(tx,order.purchaseOrderId,userId,'SHIPMENT_PLANNED','SUPPLIER_'+access.role);
    return {result:created.id,resultRef:created.id,responseCode:201};
   }});
  await requireSupplierPermission(db,userId,supplierId,'ORDERS_FULFILL');
@@ -359,7 +384,7 @@ export async function progressShipment(db:PrismaClient,userId:string,supplierId:
  } as const;
  const step=choices[action];
  return serializable(db,async tx=>{
-  await requireSupplierPermission(tx,userId,supplierId,'ORDERS_FULFILL');
+  const access=await requireSupplierPermission(tx,userId,supplierId,'ORDERS_FULFILL');
   const {order,shipment}=await shipmentSource(tx,supplierId,shipmentId);
   paymentReady(order);
   if(shipment.status===step.to)return {id:shipment.id,status:step.to,replayed:true};
@@ -373,7 +398,7 @@ export async function progressShipment(db:PrismaClient,userId:string,supplierId:
    await supplierEvent(tx,order.id,order.status,'READY',userId);
   if(step.to==='DISPATCHED'&&['READY','PACKING','CONFIRMED'].includes(order.status))
    await supplierEvent(tx,order.id,order.status,'DISPATCHED',userId);
-  await audit(tx,order.purchaseOrderId,userId,'SHIPMENT_'+step.to,'SUPPLIER_FULFILLMENT');
+  await audit(tx,order.purchaseOrderId,userId,'SHIPMENT_'+step.to,'SUPPLIER_'+access.role);
   return {id:shipment.id,status:step.to,replayed:false};
  });
 }
@@ -385,7 +410,7 @@ export async function cancelShipment(db:PrismaClient,userId:string,
  const input=record(body,['reason']);
  const reason=requiredText(input.reason,'reason',8,500);
  return serializable(db,async tx=>{
-  await requireSupplierPermission(tx,userId,supplierId,'ORDERS_FULFILL');
+  const access=await requireSupplierPermission(tx,userId,supplierId,'ORDERS_FULFILL');
   const {order,shipment}=await shipmentSource(tx,supplierId,shipmentId);
   if(shipment.status==='CANCELLED')
    return {shipmentId,status:'CANCELLED',replayed:true};
@@ -399,7 +424,7 @@ export async function cancelShipment(db:PrismaClient,userId:string,
   await tx.shipment.update({where:{id:shipmentId},data:{status:'CANCELLED'}});
   await shipmentEvent(tx,shipmentId,shipment.status,'CANCELLED',userId,{reason});
   await audit(tx,order.purchaseOrderId,userId,'SHIPMENT_CANCELLED_BEFORE_DISPATCH',
-   'SUPPLIER_FULFILLMENT');
+   'SUPPLIER_'+access.role);
   return {shipmentId,status:'CANCELLED',replayed:false};
  });
 }
@@ -475,7 +500,7 @@ function handoverLines(value:unknown):HandoverLine[]|null{
  }).sort((a,b)=>a.orderItemId.localeCompare(b.orderItemId));
 }
 async function reconcileHandover(tx:Tx,order:Awaited<ReturnType<typeof source>>,
- shipmentId:string,actor:string,method:'OTP'|'APPROVED_EXCEPTION',data:{
+ shipmentId:string,actor:string,actorRole:string,method:'OTP'|'APPROVED_EXCEPTION',data:{
  otpVerifiedAt?:Date},submitted:HandoverLine[]|null){
  const ship=await tx.shipment.findUniqueOrThrow({where:{id:shipmentId},select:{
   status:true,shipmentNumber:true,events:{select:{detail:true}},items:{select:{id:true,supplierOrderItemId:true,quantity:true,deliveredQty:true,rejectedQty:true}}
@@ -528,7 +553,7 @@ async function reconcileHandover(tx:Tx,order:Awaited<ReturnType<typeof source>>,
   },select:{id:true}});
   failureReview={caseId:support.id,caseNumber};
   await tx.auditEvent.create({data:{entityType:'SupportCase',entityId:support.id,
-   actorUserId:actor,actorRole:'SUPPLIER_FULFILLMENT',action:'SHIPMENT_REJECTION_REVIEW_OPENED',
+   actorUserId:actor,actorRole,action:'SHIPMENT_REJECTION_REVIEW_OPENED',
    afterState:{shipmentId,supplierOrderId:order.id}}});
   await publishOutbox(tx,{eventKey:'shipment-rejection-review:'+shipmentId,
    eventType:'SHIPMENT_REJECTION_REVIEW_OPENED',aggregateType:'SupportCase',
@@ -553,7 +578,7 @@ async function reconcileHandover(tx:Tx,order:Awaited<ReturnType<typeof source>>,
  if(order.status!==next)await supplierEvent(tx,order.id,order.status,next,actor);
  await audit(tx,order.purchaseOrderId,actor,
   (target==='FAILED'?'SHIPMENT_ALL_REJECTED_':target==='DELIVERED'?'SHIPMENT_DELIVERED_':'SHIPMENT_PARTIAL_DELIVERY_')+method,
-  'SUPPLIER_FULFILLMENT');
+  actorRole);
  return {id:shipmentId,status:target,supplierOrderStatus:next,
   handoverMethod:method,deliveredQty:delivered.toString(),
   rejectedQty:rejected.toString(),...(failureReview?{failureReview:publicReview(failureReview)}:{}),replayed:false};
@@ -574,7 +599,7 @@ export async function confirmShipmentHandover(db:PrismaClient,userId:string,
  if(input.method==='OTP'&&(!secret||Buffer.byteLength(secret)<32))
   throw new ApiError(503,'OTP_SERVICE_NOT_CONFIGURED','Delivery verification is unavailable.');
  const response=await serializable(db,async tx=>{
-  await requireSupplierPermission(tx,userId,supplierId,'ORDERS_FULFILL');
+  const access=await requireSupplierPermission(tx,userId,supplierId,'ORDERS_FULFILL');
   const {order,shipment}=await shipmentSource(tx,supplierId,shipmentId);
   if(shipment.status==='FAILED'){
    // An exact retry after a lost response is read-only, even after expiry.
@@ -632,17 +657,17 @@ export async function confirmShipmentHandover(db:PrismaClient,userId:string,
     await tx.shipment.update({where:{id:shipmentId},data:{
      otpAttempts:Math.min(5,attempts),otpLockedUntil:lockedUntil
     }});
-    await audit(tx,order.purchaseOrderId,userId,'SHIPMENT_OTP_ATTEMPT_FAILED','SUPPLIER_FULFILLMENT');
+    await audit(tx,order.purchaseOrderId,userId,'SHIPMENT_OTP_ATTEMPT_FAILED','SUPPLIER_'+access.role);
     return {kind:'bad' as const,locked:Boolean(lockedUntil)};
    }
-   const done=await reconcileHandover(tx,order,shipmentId,userId,'OTP',{otpVerifiedAt:now},submitted);
+   const done=await reconcileHandover(tx,order,shipmentId,userId,'SUPPLIER_'+access.role,'OTP',{otpVerifiedAt:now},submitted);
    if(mediaId)await tx.deliveryProof.create({data:{shipmentId,mediaId,
     type:'HANDOVER_PHOTO',receivedBy}});
    return {kind:'success' as const,result:done};
   }
   if(!shipment.exceptionApprovedAt||!shipment.exceptionApprovedById)
    throw new ApiError(409,'EXCEPTION_APPROVAL_REQUIRED','Independent exception approval is required.');
-  const done=await reconcileHandover(tx,order,shipmentId,userId,'APPROVED_EXCEPTION',{},submitted);
+  const done=await reconcileHandover(tx,order,shipmentId,userId,'SUPPLIER_'+access.role,'APPROVED_EXCEPTION',{},submitted);
   if(mediaId)await tx.deliveryProof.create({data:{shipmentId,mediaId,
    type:'HANDOVER_PHOTO',receivedBy}});
   return {kind:'success' as const,result:done};
@@ -659,7 +684,7 @@ export async function approveDeliveryException(db:PrismaClient,adminId:string,
  const input=record(body,['reason']);
  const reason=requiredText(input.reason,'reason',12,500);
  return serializable(db,async tx=>{
-  await requireAdminPermission(tx,adminId,'SUPPORT_MANAGE');
+  const access=await requireAdminPermission(tx,adminId,'SUPPORT_MANAGE');
   const found=await tx.shipment.findFirst({where:{id:shipmentId},
    select:{id:true,supplierId:true,supplierOrderId:true,
     supplierOrder:{select:{purchaseOrderId:true}}}});
@@ -681,9 +706,43 @@ export async function approveDeliveryException(db:PrismaClient,adminId:string,
    exceptionReason:reason,exceptionApprovedById:adminId,exceptionApprovedAt:new Date()
   }});
   await audit(tx,found.supplierOrder.purchaseOrderId,adminId,
-   'SHIPMENT_EXCEPTION_INDEPENDENTLY_APPROVED','ADMIN_SUPPORT');
+   'SHIPMENT_EXCEPTION_INDEPENDENTLY_APPROVED','ADMIN_'+access.role);
   return {shipmentId,approved:true,replayed:false};
  });
+}
+/** Every shipment matching where, keyset-fetched in batches, with every
+ * shipment event attached the same way. take:100 caps dropped shipments
+ * and events beyond 100 from tracking views. */
+async function allShipments(db:PrismaClient,where:Prisma.ShipmentWhereInput){
+ const list:any[]=[];let cursor:{createdAt:Date;id:string}|null=null;
+ for(;;){
+  const batch:any[]=await db.shipment.findMany({
+   where:{AND:[where,...(cursor?[{OR:[{createdAt:{gt:cursor.createdAt}},
+    {createdAt:cursor.createdAt,id:{gt:cursor.id}}]}]:[])]},
+   select:shipSelect,orderBy:[{createdAt:'asc'},{id:'asc'}],take:100});
+  list.push(...batch);
+  if(batch.length<100)break;
+  const last=batch[batch.length-1];
+  cursor={createdAt:last.createdAt,id:last.id};
+ }
+ if(list.length){
+  const byId=new Map(list.map(x=>[x.id,x]));
+  for(const x of list)x.events=[];
+  let eventCursor:{createdAt:Date;id:string}|null=null;
+  for(;;){
+   const batch:any[]=await db.shipmentEvent.findMany({
+    where:{shipmentId:{in:list.map(x=>x.id)},
+     ...(eventCursor?{OR:[{createdAt:{gt:eventCursor.createdAt}},
+      {createdAt:eventCursor.createdAt,id:{gt:eventCursor.id}}]}:{})},
+    select:{id:true,shipmentId:true,fromStatus:true,toStatus:true,createdAt:true,detail:true},
+    orderBy:[{createdAt:'asc'},{id:'asc'}],take:100});
+   for(const e of batch)byId.get(e.shipmentId)?.events.push(e);
+   if(batch.length<100)break;
+   const last=batch[batch.length-1];
+   eventCursor={createdAt:last.createdAt,id:last.id};
+  }
+ }
+ return list.map(dto);
 }
 export async function supplierShipments(db:PrismaClient,userId:string,supplierId:string,
  supplierOrderId:string){
@@ -692,18 +751,14 @@ export async function supplierShipments(db:PrismaClient,userId:string,supplierId
  const order=await db.supplierOrder.findFirst({where:{id:supplierOrderId,supplierId},
   select:{id:true}});
  if(!order)throw new ApiError(404,'NOT_FOUND','Supplier order not found.');
- const list=await db.shipment.findMany({where:{supplierOrderId,supplierId},
-  select:shipSelect,orderBy:{createdAt:'asc'},take:100});
- return list.map(dto);
+ return allShipments(db,{supplierOrderId,supplierId});
 }
 export async function customerShipments(db:PrismaClient,customerId:string,orderId:string){
  uuid(orderId,'orderId');
  const owner=await db.purchaseOrder.findFirst({where:{id:orderId,customerId},
   select:{id:true}});
  if(!owner)throw new ApiError(404,'NOT_FOUND','Order not found.');
- const list=await db.shipment.findMany({where:{supplierOrder:{purchaseOrderId:orderId}},
-  select:shipSelect,orderBy:{createdAt:'asc'},take:100});
- return list.map(dto);
+ return allShipments(db,{supplierOrder:{purchaseOrderId:orderId}});
 }
 
 /** Deterministic support number is only a locator; the immutable handover event
@@ -746,7 +801,8 @@ export async function legacyDispositionMessage(db:PrismaClient,c:{
  if(matching.length!==1||!matching[0].actorId)return null;
  const {actorId,createdAt}=matching[0];
  const audit=await db.auditEvent.findMany({where:{entityType:'Shipment',entityId:ship.id,
-  action:'REJECTED_SHIPMENT_DISPOSITION',actorRole:'ADMIN_SUPPORT',actorUserId:actorId},
+  action:'REJECTED_SHIPMENT_DISPOSITION',
+  actorRole:{in:['ADMIN_SUPPORT','ADMIN_OWNER','ADMIN_OPERATIONS']},actorUserId:actorId},
   select:{afterState:true,createdAt:true}});
  if(audit.length!==1)return null;
  const a=audit[0].afterState as Record<string,any>|null;
@@ -833,7 +889,7 @@ export async function disposeRejectedShipment(db:PrismaClient,adminId:string,cas
  const note=requiredText(input.note,'note',12,500);
  const custody=requiredText(input.custody,'custody',12,500);
  return serializable(db,async tx=>{
-  await requireAdminPermission(tx,adminId,'SUPPORT_MANAGE');
+  const access=await requireAdminPermission(tx,adminId,'SUPPORT_MANAGE');
   const c=await tx.supportCase.findUnique({where:{id:caseId}});
   if(!c?.purchaseOrderId)throw new ApiError(404,'NOT_FOUND','Rejected shipment case not found.');
   await lockParent(tx,c.purchaseOrderId);
@@ -895,7 +951,7 @@ export async function disposeRejectedShipment(db:PrismaClient,adminId:string,cas
   await shipmentEvent(tx,ship.id,status,status,adminId,{kind:'REJECTION_DISPOSITION',
    disposition:decision,note,custody,caseId,replacementShipmentId,quantities});
   await tx.auditEvent.create({data:{entityType:'Shipment',entityId:ship.id,actorUserId:adminId,
-   actorRole:'ADMIN_SUPPORT',action:'REJECTED_SHIPMENT_DISPOSITION',
+   actorRole:'ADMIN_'+access.role,action:'REJECTED_SHIPMENT_DISPOSITION',
    afterState:{caseId,disposition:decision,replacementShipmentId,quantities,note,custody}}});
   // An explicit disposition may reopen a closed conversation so the customer
   // can ask about the actual next action; generic closure never authorizes it.
@@ -933,7 +989,7 @@ export async function cancelReviewedReplacement(db:PrismaClient,adminId:string,c
   return {orderItemId,sellableQty:new Prisma.Decimal(row.sellableQty)};
  }).sort((a,b)=>a.orderItemId.localeCompare(b.orderItemId));
  return serializable(db,async tx=>{
-  await requireAdminPermission(tx,adminId,'SUPPORT_MANAGE');
+  const access=await requireAdminPermission(tx,adminId,'SUPPORT_MANAGE');
   const c=await tx.supportCase.findUnique({where:{id:caseId}});
   if(!c?.purchaseOrderId)throw new ApiError(404,'NOT_FOUND','Rejected shipment case not found.');
   await lockParent(tx,c.purchaseOrderId);
@@ -1010,7 +1066,7 @@ export async function cancelReviewedReplacement(db:PrismaClient,adminId:string,c
    warehouseId,note,custody,lines:evidence};
   await shipmentEvent(tx,shipmentId,replacement.status,'CANCELLED',adminId,detail);
   await tx.auditEvent.create({data:{entityType:'Shipment',entityId:shipmentId,actorUserId:adminId,
-   actorRole:'ADMIN_SUPPORT',action:'REPLACEMENT_CUSTODY_CANCELLED',afterState:detail}});
+   actorRole:'ADMIN_'+access.role,action:'REPLACEMENT_CUSTODY_CANCELLED',afterState:detail}});
   await tx.supportCase.update({where:{id:caseId},data:{status:'IN_PROGRESS',assigneeId:adminId,resolvedAt:null}});
   await tx.supportMessage.create({data:{caseId,authorId:adminId,internal:true,
    body:'Replacement custody: '+custody+'. Decision: '+note}});

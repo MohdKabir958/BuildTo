@@ -111,7 +111,7 @@ export function DeliveryAdminPanel(){
   void save(()=>api.write('PATCH',path+encodeURIComponent(c.id),{active:!c.active}),c.name+' status updated.');
  }
  return <div className="space-y-5 v21-surface rounded-[24px] border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-  <div className="flex gap-3"><MapPin size={22} className="text-[#174C86]"/><div><h2 className="text-xl font-extrabold tracking-tight text-[#173251]">Delivery areas and promotions</h2><p className="text-sm text-slate-500">Only configured active cities and PIN zones are eligible for supplier delivery. Supplier-specific fees stay with suppliers.</p></div></div>
+  <div className="flex gap-3"><MapPin size={22} className="text-[#174C86]"/><div><h2 className="text-xl font-extrabold tracking-tight text-[#173251]">Delivery areas and promotions</h2><p className="text-sm text-slate-500">Only configured active cities and PIN zones are eligible for supplier delivery. Supplier-specific fees and freight tariffs stay with suppliers.</p></div></div>
   <div className="flex flex-wrap gap-2" role="tablist" aria-label="Delivery configuration">
    {(['cities','zones','promotions','availability','merchandising','bestSelling','returnPolicies'] as const).filter(t=>(t!=='availability'||availabilitySupported)&&(t!=='merchandising'||merchandisingSupported)&&(t!=='bestSelling'||rankingSupported)&&(t!=='returnPolicies'||policySupported)).map(t=><button type="button" role="tab" aria-selected={tab===t} key={t} onClick={()=>{setTab(t);setName('');setCode('');setError('');}} className={'rounded-lg px-4 py-2 text-sm font-bold '+(tab===t?'bg-[#174C86] text-white':'border')}>{t==='cities'?'Cities':t==='zones'?'PIN zones':t==='availability'?'Supplier availability':t==='merchandising'?'Featured and deals':t==='bestSelling'?'Best selling':t==='returnPolicies'?'Return policies':'Promotions'}</button>)}
   </div>
@@ -138,6 +138,9 @@ export function DeliveryAdminPanel(){
     {areas.map(a=><div key={a.id} className="flex flex-wrap items-center justify-between gap-3 border-b py-4 text-sm"><div><b>{a.name}</b><p className="text-xs text-slate-500">PIN {a.postalCodes.join(', ')}{a.radiusKm?' · Radius '+a.radiusKm+' km':''}</p></div><div>{a.active?'Active':'Inactive'} <button type="button" className="ml-3 rounded-lg border px-3 py-2 font-semibold" onClick={()=>setConfirm({type:'area',id:a.id,active:a.active,name:a.name})}>{a.active?'Deactivate':'Activate'}</button></div></div>)}
     {areasLoading&&<p role="status">Loading delivery zones…</p>}{readErrors.zones&&<p role="alert">{readErrors.zones} <button type="button" disabled={busy||areasLoading} onClick={()=>void loadAreas(selectedCity)} className="underline">Retry zones</button></p>}{selectedCity&&!areasLoading&&!readErrors.zones&&areas.length===0&&<p className="text-sm text-slate-500">No configured zones for this city yet.</p>}
    </>}
+   {tab==='zones'&&<div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+     <button type="button" disabled aria-describedby="freight-admin-why" className="rounded-lg border px-3 py-2 text-xs font-bold opacity-50">Edit supplier freight tariff</button>
+     <p id="freight-admin-why" className="mt-2">Not available in admin: there is no admin freight endpoint. Freight tariffs are set by the supplier in the supplier app (PUT /api/v2/suppliers/&#123;supplierId&#125;/delivery/areas/&#123;areaId&#125;/freight-rate, supplier DELIVERY_MANAGE permission only), so admin cannot change a supplier's freight price here.</p></div>}
    {tab==='availability'&&availabilitySupported&&<AvailabilityReviewPanel/>}
    {tab==='merchandising'&&merchandisingSupported&&<MerchandisingPanel/>}
    {tab==='bestSelling'&&rankingSupported&&<BestSellingPanel/>}

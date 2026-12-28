@@ -41,7 +41,7 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
-        <!-- Push notifications (docs/18): channel and small icon used when FCM shows a message itself. -->
+        <!-- FCM meta-data prepared for future push; not wired yet. In-app inbox alerts only. -->
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
             android:value="order_updates"/>

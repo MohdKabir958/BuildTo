@@ -22,7 +22,8 @@ const handle=(fn:(req:Request,res:Response)=>Promise<unknown>,created=false):Req
  }catch(error){next(error);}};
 export function registerFulfillment(app:Express,db:PrismaClient,auth:RequestHandler,otpSecret?:string){
  const base='/api/v2/suppliers/:supplierId';
- app.get(base+'/orders',auth,handle((req,res)=>supplierOrders(db,actor(res),req.params.supplierId)));
+ app.get(base+'/orders',auth,handle((req,res)=>supplierOrders(db,actor(res),req.params.supplierId,
+  {page:req.query.page,cursor:req.query.cursor,limit:req.query.limit})));
  app.post(base+'/orders/:supplierOrderId/accept',auth,handle((req,res)=>
   acceptSupplierOrder(db,actor(res),req.params.supplierId,req.params.supplierOrderId)));
  app.post(base+'/orders/:supplierOrderId/reject',auth,handle((req,res)=>

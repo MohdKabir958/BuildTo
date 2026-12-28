@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:splyzo_ui/splyzo_ui.dart';
 
@@ -541,3 +543,123 @@ Widget totals(Data d) => Column(
         AmountRow('Total', d['totalPaise'], total: true),
       ],
     );
+
+/// Quote countdown chip. Restarts cleanly when [deadline] changes (a fresh
+/// quote after expiry) and localises its units; digits stay Latin.
+class CustomerCountdown extends StatefulWidget {
+  const CustomerCountdown({
+    super.key,
+    required this.deadline,
+    required this.label,
+    this.onExpired,
+  });
+  final DateTime deadline;
+  final String label;
+  final VoidCallback? onExpired;
+  @override
+  State<CustomerCountdown> createState() => _CustomerCountdownState();
+}
+
+class _CustomerCountdownState extends State<CustomerCountdown> {
+  Timer? _timer;
+  bool _expiredNotified = false;
+
+  void _start() {
+    _timer?.cancel();
+    _expiredNotified = false;
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      setState(() {});
+      if (!_expiredNotified && !widget.deadline.isAfter(DateTime.now())) {
+        _expiredNotified = true;
+        _timer?.cancel();
+        widget.onExpired?.call();
+      }
+    });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _start();
+  }
+
+  @override
+  void didUpdateWidget(CustomerCountdown old) {
+    super.didUpdateWidget(old);
+    // New deadline (re-checked price): restart ticking even if the old
+    // countdown had already expired and cancelled its timer.
+    if (old.deadline != widget.deadline) _start();
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  String _durationText(BuildContext context, Duration left) {
+    final language = SplyzoLanguageScope.languageOf(context);
+    final (hour, minute, second) = switch (language) {
+      SplyzoLanguage.hindi => ('घंटा', 'मिनट', 'सेकंड'),
+      SplyzoLanguage.hinglish => ('ghanta', 'minute', 'second'),
+      SplyzoLanguage.english => ('hr', 'min', 'sec'),
+    };
+    if (left.inMinutes < 1) return '${left.inSeconds} $second';
+    if (left.inMinutes < 60) return '${left.inMinutes} $minute';
+    final minutes = left.inMinutes % 60;
+    return minutes == 0
+        ? '${left.inHours} $hour'
+        : '${left.inHours} $hour $minutes $minute';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = SplyzoLanguageScope.of(context);
+    final left = widget.deadline.difference(DateTime.now());
+    final over = left.isNegative || left == Duration.zero;
+    final urgent = !over && left.inMinutes < 15;
+    final text = over
+        ? strings.timeOver
+        : '${widget.label}: ${_durationText(context, left)}';
+    return Semantics(
+      label: text,
+      child: ExcludeSemantics(
+        child: Container(
+          key: const Key('customer-countdown'),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: over || urgent
+                ? SplyzoColors.dangerTint
+                : SplyzoColors.warningTint,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+                color: over || urgent
+                    ? SplyzoColors.danger
+                    : SplyzoColors.warning),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.timer_outlined,
+                  size: 16,
+                  color: over || urgent
+                      ? SplyzoColors.danger
+                      : SplyzoColors.warning),
+              const SizedBox(width: 5),
+              Flexible(
+                child: Text(text,
+                    style: TextStyle(
+                        color: over || urgent
+                            ? SplyzoColors.danger
+                            : SplyzoColors.warning,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 12)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

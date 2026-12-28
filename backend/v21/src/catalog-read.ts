@@ -150,7 +150,10 @@ export async function publicProducts(db:PrismaClient,params:ProductQuery){
  const search=params.search?.trim();
  const weight=search?.match(/^(?:(.*?)\s+)?(\d{1,10}(?:\.\d{1,3})?)\s*(?:kg|kilograms?)$/i);
  const label=weight?.[1]?.trim();
- const searchable=(term:string)=>[{name:{contains:term,mode:'insensitive' as const}},{code:{contains:term,mode:'insensitive' as const}},{optionLabel:{contains:term,mode:'insensitive' as const}},{optionKey:{contains:term,mode:'insensitive' as const}},{brand:{name:{contains:term,mode:'insensitive' as const}}}];
+ // Prisma contains becomes LIKE '%term%': escape LIKE wildcards so a search
+ // for "100%" or "a_b" matches literally, never as a pattern.
+ const searchable=(term:string)=>{const literal=term.replace(/[\\%_]/g,'\\$&');
+  return [{name:{contains:literal,mode:'insensitive' as const}},{code:{contains:literal,mode:'insensitive' as const}},{optionLabel:{contains:literal,mode:'insensitive' as const}},{optionKey:{contains:literal,mode:'insensitive' as const}},{brand:{name:{contains:literal,mode:'insensitive' as const}}}];};
  return serializable(db,async tx=>{
   const ids=await activeCategoryIds(tx,params.categoryId);
   const now=new Date();
@@ -231,7 +234,7 @@ export async function publicSuppliers(db:PrismaClient,cursor?:string){
 }
 
 export type AreaOfferMeta={listingId:string;supplierName:string|null;
- deliveryFeePaise:string|null;minimumPaise:string|null};
+ deliveryFeePaise:string|null;minimumPaise:string|null;freeAbovePaise?:string|null};
 export type AreaProductSelection={productId:string;offerIds:string[];offerCount:number;supplierCount:number;optionCount:number;offerMeta?:AreaOfferMeta[]};
 export type FeaturedSelection=AreaProductSelection&{placementId:string;displayOrder:number};
 // Use exactly the area-filtered offers, never the ordinary global catalog price.
@@ -250,6 +253,7 @@ export async function areaProductCards(tx:Tx,selection:AreaProductSelection[],no
    supplierName:meta.get(l.id)?.supplierName??null,
    deliveryFeePaise:meta.get(l.id)?.deliveryFeePaise??null,
    minimumPaise:meta.get(l.id)?.minimumPaise??null,
+   freeAbovePaise:meta.get(l.id)?.freeAbovePaise??null,
    listingVersion:l.version,unitCode:l.unitCode,packSize:l.packSize.toString(),
    minOrderQty:l.minOrderQty.toString(),maxOrderQty:l.maxOrderQty?.toString()??null,stepQty:l.stepQty.toString(),
    unitPrice:comparablePrice(l)?.toString()??null,taxInclusive:l.taxInclusive,taxRateBps:l.taxRateBps,
@@ -260,6 +264,39 @@ export async function areaProductCards(tx:Tx,selection:AreaProductSelection[],no
    requiresOfferSelection:s.optionCount>1||s.offerCount>1,
    canAdd:s.optionCount===1&&s.offerCount===1&&offers[0].unitPrice!==null,
    storeStatus:'OPEN' as const,serviceability:'SERVICEABLE' as const,eta:null,requiresDeliveryConfirmation:true};
+ });
+}
+
+export type AddressOfferSelection={listingId:string;supplierName:string|null;
+ deliveryFeePaise:string;minimumPaise:string;freeAbovePaise:string|null;areaId:string};
+// Address-scoped product offers: eligibility (service area, cheapest flat
+// rate, open hours, stock >= minimum, approved listing) is already proven by
+// the caller's orderableAddressCtes query; this only shapes the allowlisted
+// DTO. unitPrice is the comparable tier price at minOrderQty, identical to
+// eligibleOffers on address catalog cards. Strict allowlist: no supplier
+// contact phone, legal name, or stock quantity ever leaves here.
+export async function addressOfferDTOs(tx:Tx,selection:AddressOfferSelection[],now:Date){
+ if(!selection.length)return [];
+ const rows=await tx.supplierListing.findMany({where:{id:{in:selection.map(x=>x.listingId)}},select:listingSelect(now)});
+ const byId=new Map(rows.map(row=>[row.id,row]));
+ return selection.map(s=>{
+  const l=byId.get(s.listingId);
+  if(!l)throw new ApiError(503,'HOME_CATALOG_UNAVAILABLE','Catalog changed. Retry.');
+  const price=comparablePrice(l);
+  return {id:l.id,listingId:l.id,productId:l.productId,supplierId:l.supplierId,
+   supplierName:s.supplierName,unitPrice:price?.toString()??null,
+   mrpPaise:l.mrpPaise?.toString()??null,priceTiers:listingDTO(l).priceTiers,
+   taxRateBps:l.taxRateBps,taxInclusive:l.taxInclusive,
+   unitCode:l.unitCode,packSize:l.packSize.toString(),
+   minOrderQty:l.minOrderQty.toString(),stepQty:l.stepQty.toString(),
+   maxOrderQty:l.maxOrderQty?.toString()??null,
+   deliveryFeePaise:s.deliveryFeePaise,minimumPaise:s.minimumPaise,
+   freeAbovePaise:s.freeAbovePaise,
+   deliveryMode:'FLAT' as const,areaId:s.areaId,
+   stockStatus:'SUFFICIENT' as const,storeStatus:'OPEN' as const,
+   serviceability:'SERVICEABLE' as const,availabilityScope:'DELIVERY_AREA' as const,
+   canAdd:price!==null,eta:null,requiresDeliveryConfirmation:true,
+   version:l.version,listingVersion:l.version};
  });
 }
 

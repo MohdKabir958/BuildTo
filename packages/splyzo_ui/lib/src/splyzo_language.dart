@@ -285,6 +285,187 @@ class SplyzoStrings {
   String get newOrderAlert => _pick('New order! Please accept soon.',
       'नया ऑर्डर! जल्दी स्वीकार करें।', 'Naya order! Jaldi accept karo.');
 
+  // Batch 6: vendor welcome / sign-in / access stages / supplier picker.
+  String get loading => _pick('Loading', 'रुकें', 'Rukein');
+  String get supplierAppTitle =>
+      _pick('Splyzo Supplier', 'Splyzo दुकानदार', 'Splyzo Dukaan-daar');
+  String get brandTagline => _pick(
+      'Splyzo — Your building needs, just nearby.',
+      'Splyzo — building का सामान, आपके पास।',
+      'Splyzo — building ka samaan, aapke paas.');
+  String get checkingAccountAccess => _pick('Checking account access…',
+      'खाता जांच रहे हैं…', 'Account check kar rahe hain…');
+  String get retryConnection =>
+      _pick('Retry connection', 'फिर कोशिश करें', 'Phir try karo');
+  String get secureSetupTitle => _pick(
+      'Secure setup required', 'सुरक्षित सेटअप चाहिए', 'Safe setup chahiye');
+  String get secureSetupBody => _pick(
+      'Sign-in is not ready on this phone. Please ask Splyzo support for help.',
+      'इस फोन पर साइन इन तैयार नहीं है। Splyzo सपोर्ट से मदद लें।',
+      'Is phone par sign in taiyaar nahi hai. Splyzo support se madad lo.');
+  String get retrySetup =>
+      _pick('Retry setup', 'फिर कोशिश करें', 'Phir try karo');
+  String get verifyingAccountTitle => _pick(
+      'Verifying your supplier account',
+      'आपका दुकानदार खाता जांच रहे हैं',
+      'Aapka dukaan-daar account check kar rahe hain');
+  String get verifyingAccountBody => _pick(
+      'Checking your account. Please wait.',
+      'खाता जांच रहे हैं। थोड़ा रुकें।',
+      'Account check kar rahe hain. Thoda ruko.');
+  String get cancelReturnWelcome => _pick('Cancel and return to welcome',
+      'रद्द करें, वापस जाएं', 'Cancel karo, wapas jao');
+  String get welcomeSupplierTitle => _pick('Welcome to Splyzo Supplier',
+      'Splyzo दुकानदार में स्वागत है', 'Splyzo Dukaan-daar mein swagat hai');
+  String get welcomeSupplierBody => _pick(
+      'Already have an account? Sign in. New here? Create an account and register your shop.',
+      'खाता है तो साइन इन करें। नए हैं तो खाता बनाएं और दुकान जोड़ें।',
+      'Account hai to sign in karo. Naye ho to account banao aur dukaan jodo.');
+  String get accountReadyTitle => _pick('Your account is ready',
+      'आपका खाता तैयार है', 'Aapka account taiyaar hai');
+  String get accountReadyBody => _pick(
+      'Register your shop, or check an application you already sent.',
+      'अपनी दुकान जोड़ें, या भेजी हुई अर्ज़ी देखें।',
+      'Apni dukaan jodo, ya bheji hui arzi dekho.');
+  String get accessDeniedTitle => _pick('Supplier access unavailable',
+      'दुकान का खाता नहीं खुला', 'Dukaan ka account nahi khula');
+  String get accessDeniedBody => _pick(
+      'You cannot open this shop now. Ask Splyzo support, or sign in with another account.',
+      'आप यह दुकान अभी नहीं खोल सकते। Splyzo सपोर्ट से पूछें, या दूसरे खाते से साइन इन करें।',
+      'Aap ye dukaan abhi nahi khol sakte. Splyzo support se poochho, ya dusre account se sign in karo.');
+  String get sessionExpiredTitle =>
+      _pick('Session expired', 'समय खत्म हो गया', 'Samay khatam ho gaya');
+  String get sessionExpiredBody => _pick('Please sign in again.',
+      'कृपया फिर साइन इन करें।', 'Phir se sign in karo.');
+  String get cannotVerifyTitle => _pick('Cannot verify your access',
+      'खाता जांच नहीं हुआ', 'Account check nahi hua');
+  String get cannotVerifyBody => _pick(
+      'Check your internet and try again. Your shop details are safe.',
+      'इंटरनेट देखें और फिर कोशिश करें। दुकान की जानकारी सुरक्षित है।',
+      'Internet dekho aur phir try karo. Dukaan ki jaankari safe hai.');
+  String get connectionSetupTitle => _pick('Connection setup needs attention',
+      'कनेक्शन में दिक्कत है', 'Connection mein dikkat hai');
+  String get connectionSetupBody => _pick(
+      'Your account is safe. Try again, or go back to sign in.',
+      'आपका खाता सुरक्षित है। फिर कोशिश करें, या साइन इन पर वापस जाएं।',
+      'Aapka account safe hai. Phir try karo, ya sign in par wapas jao.');
+  String get accessUnavailableTitle =>
+      _pick('Access unavailable', 'खाता नहीं खुला', 'Account nahi khula');
+  String get accessUnavailableBody => _pick(
+      'We must check your shop account first.',
+      'पहले आपका दुकान खाता जांचना होगा।',
+      'Pehle aapka dukaan account check karna hoga.');
+  String get signInMyAccount => _pick('Sign in to my account',
+      'मेरे खाते में साइन इन करें', 'Mere account mein sign in karo');
+  String get createNewAccount =>
+      _pick('Create a new account', 'नया खाता बनाएं', 'Naya account banao');
+  String get openSupplierApplications => _pick('Open supplier applications',
+      'दुकान की अर्ज़ी खोलें', 'Dukaan ki arzi kholo');
+  String get recheckApproval => _pick('Recheck admin approval',
+      'मंज़ूरी फिर जांचें', 'Manzoori phir check karo');
+  String get signOutChangeAccount => _pick('Sign out / change account',
+      'बाहर निकलें / खाता बदलें', 'Baher niklo / account badlo');
+  String get retryVerification =>
+      _pick('Retry secure verification', 'फिर जांच करें', 'Phir check karo');
+  String get signOutBackWelcome => _pick('Sign out / Back to welcome',
+      'बाहर निकलें / वापस जाएं', 'Baher niklo / wapas jao');
+  String get signedInAs =>
+      _pick('Signed in as', 'इस ईमेल से साइन इन', 'Is email se sign in');
+  String get connectingSecurely => _pick(
+      'Connecting. If it fails, try again.',
+      'जोड़ रहे हैं। न हो तो फिर कोशिश करें।',
+      'Jod rahe hain. Na ho to phir try karo.');
+  String get secureSupplierWorkspace => _pick(
+      'Splyzo • Secure supplier workspace',
+      'Splyzo • दुकानदार का सुरक्षित खाता',
+      'Splyzo • Dukaan-daar ka safe account');
+  String get chooseSupplierTitle =>
+      _pick('Choose your supplier', 'अपनी दुकान चुनें', 'Apni dukaan chuno');
+  String get chooseSupplierBody => _pick(
+      'Pick one shop. We will check it before opening.',
+      'एक दुकान चुनें। खोलने से पहले हम जांच करेंगे।',
+      'Ek dukaan chuno. Kholne se pehle hum check karenge.');
+  String get supplierLabel => _pick('Supplier', 'दुकान', 'Dukaan');
+  String get roleLabel => _pick('Role', 'आपका काम', 'Aapka kaam');
+  String get supplierNamesNote => _pick(
+      'Shop name is not here yet, so we show the shop number.',
+      'दुकान का नाम अभी यहाँ नहीं है, इसलिए दुकान नंबर दिखा रहे हैं।',
+      'Dukaan ka naam abhi yahan nahi hai, isliye dukaan number dikha rahe hain.');
+
+  // Batch 6: customer notification wording for known server events.
+  String get loadEarlierUpdates => _pick(
+      'Load earlier updates', 'पुरानी सूचनाएं देखें', 'Purani suchnaein dekho');
+  String get payPendingTitle => _pick(
+      'Pay to confirm order',
+      'ऑर्डर पक्का करने के लिए पेमेंट करें',
+      'Order pakka karne ke liye payment karo');
+  String get payPendingBody => _pick(
+      'Please pay. Then your order is confirmed.',
+      'पेमेंट करें। फिर ऑर्डर पक्का होगा।',
+      'Payment karo. Phir order pakka hoga.');
+  String get orderCancelledTitle =>
+      _pick('Order cancelled', 'ऑर्डर रद्द हो गया', 'Order cancel ho gaya');
+  String get orderCancelledBody => _pick('Your material order was cancelled.',
+      'आपका सामान ऑर्डर रद्द हो गया।', 'Aapka samaan order cancel ho gaya.');
+  String get orderExpiredTitle =>
+      _pick('Order time over', 'ऑर्डर का समय खत्म', 'Order ka samay khatam');
+  String get orderExpiredBody => _pick(
+      'This order ended. Please order again.',
+      'यह ऑर्डर खत्म हो गया। फिर ऑर्डर करें।',
+      'Ye order khatam ho gaya. Phir order karo.');
+  String get paymentDoneTitle => _pick('Payment done, order confirmed',
+      'पेमेंट हो गया, ऑर्डर पक्का', 'Payment ho gaya, order pakka');
+  String get paymentDoneBody => _pick(
+      'We got your payment. Your order is confirmed.',
+      'पेमेंट मिल गया। ऑर्डर पक्का है।',
+      'Payment mil gaya. Order pakka hai.');
+  String get codSelectedBody => _pick(
+      'Your order is confirmed. Pay cash when material arrives.',
+      'ऑर्डर पक्का है। सामान आने पर कैश दें।',
+      'Order pakka hai. Samaan aane par cash do.');
+  String get supplierAcceptedTitle => _pick('Supplier accepted your order',
+      'दुकानदार ने ऑर्डर मान लिया', 'Dukaan-daar ne order maan liya');
+  String get supplierAcceptedBody => _pick(
+      'The shop will get your material ready for delivery.',
+      'दुकान डिलीवरी के लिए सामान तैयार करेगी।',
+      'Dukaan delivery ke liye samaan taiyaar karegi.');
+  String get supplierRejectedTitle => _pick('Supplier cannot supply this order',
+      'दुकानदार यह ऑर्डर नहीं दे सकता', 'Dukaan-daar ye order nahi de sakta');
+  String get supplierRejectedBody => _pick(
+      'This order was refused. If you paid online, money will come back.',
+      'यह ऑर्डर मना हो गया। ऑनलाइन पेमेंट किया था तो पैसे वापस आएंगे।',
+      'Ye order mana ho gaya. Online payment kiya tha to paise wapas aayenge.');
+  String get deliveryConfirmedTitle => _pick('Delivery time confirmed',
+      'डिलीवरी समय पक्का है', 'Delivery samay pakka hai');
+  String get deliveryConfirmedBody => _pick(
+      'The shop confirmed delivery time. Check it and place your order.',
+      'दुकान ने डिलीवरी समय पक्का किया। देखें और ऑर्डर भेजें।',
+      'Dukaan ne delivery samay pakka kiya. Dekho aur order bhejo.');
+  String get deliveryCancelledTitle => _pick('Delivery time cancelled',
+      'डिलीवरी समय रद्द हो गया', 'Delivery samay cancel ho gaya');
+  String get deliveryCancelledBody => _pick(
+      'The shop cancelled this delivery time. Please ask for a new time.',
+      'दुकान ने यह डिलीवरी समय रद्द किया। नया समय मांगें।',
+      'Dukaan ne ye delivery samay cancel kiya. Naya samay maango.');
+  String get supplierOrderCancelledTitle => _pick('Supplier order cancelled',
+      'दुकान का ऑर्डर रद्द हो गया', 'Dukaan ka order cancel ho gaya');
+  String get supplierOrderCancelledBody => _pick(
+      'One shop order was cancelled. If you paid online, money will come back.',
+      'एक दुकान ऑर्डर रद्द हो गया। ऑनलाइन पेमेंट किया था तो पैसे वापस आएंगे।',
+      'Ek dukaan order cancel ho gaya. Online payment kiya tha to paise wapas aayenge.');
+  String get cannotReorderTitle => _pick('Cannot reorder everything',
+      'सब कुछ फिर ऑर्डर नहीं होगा', 'Sab kuch phir order nahi hoga');
+  String get ok => _pick('OK', 'ठीक है', 'Theek hai');
+  String get addMaterialsTitle => _pick('Add these materials to your cart?',
+      'यह सामान कार्ट में डालें?', 'Ye samaan cart mein daalein?');
+  String get goBack => _pick('Go back', 'वापस जाएं', 'Wapas jao');
+  String get addAll => _pick('Add all', 'सब डालें', 'Sab daalo');
+  String get keepGps => _pick('Keep GPS', 'GPS रखें', 'GPS rakho');
+  String get gpsRemovedAddressChanged => _pick(
+      'Saved GPS location will be removed because the address changed.',
+      'पता बदल गया, इसलिए सेव GPS लोकेशन हट जाएगी।',
+      'Address badal gaya, isliye saved GPS location hat jayegi.');
+
   /// Every user-facing string, for missing-translation CI checks.
   List<String> get allValues => [
         home,
@@ -418,6 +599,73 @@ class SplyzoStrings {
         placeOrder,
         orderHelp,
         newOrderAlert,
+        loading,
+        supplierAppTitle,
+        brandTagline,
+        checkingAccountAccess,
+        retryConnection,
+        secureSetupTitle,
+        secureSetupBody,
+        retrySetup,
+        verifyingAccountTitle,
+        verifyingAccountBody,
+        cancelReturnWelcome,
+        welcomeSupplierTitle,
+        welcomeSupplierBody,
+        accountReadyTitle,
+        accountReadyBody,
+        accessDeniedTitle,
+        accessDeniedBody,
+        sessionExpiredTitle,
+        sessionExpiredBody,
+        cannotVerifyTitle,
+        cannotVerifyBody,
+        connectionSetupTitle,
+        connectionSetupBody,
+        accessUnavailableTitle,
+        accessUnavailableBody,
+        signInMyAccount,
+        createNewAccount,
+        openSupplierApplications,
+        recheckApproval,
+        signOutChangeAccount,
+        retryVerification,
+        signOutBackWelcome,
+        signedInAs,
+        connectingSecurely,
+        secureSupplierWorkspace,
+        chooseSupplierTitle,
+        chooseSupplierBody,
+        supplierLabel,
+        roleLabel,
+        supplierNamesNote,
+        loadEarlierUpdates,
+        payPendingTitle,
+        payPendingBody,
+        orderCancelledTitle,
+        orderCancelledBody,
+        orderExpiredTitle,
+        orderExpiredBody,
+        paymentDoneTitle,
+        paymentDoneBody,
+        codSelectedBody,
+        supplierAcceptedTitle,
+        supplierAcceptedBody,
+        supplierRejectedTitle,
+        supplierRejectedBody,
+        deliveryConfirmedTitle,
+        deliveryConfirmedBody,
+        deliveryCancelledTitle,
+        deliveryCancelledBody,
+        supplierOrderCancelledTitle,
+        supplierOrderCancelledBody,
+        cannotReorderTitle,
+        ok,
+        addMaterialsTitle,
+        goBack,
+        addAll,
+        keepGps,
+        gpsRemovedAddressChanged,
       ];
 
   String get documentChecklist => _pick(

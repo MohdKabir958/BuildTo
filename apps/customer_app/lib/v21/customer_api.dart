@@ -370,6 +370,23 @@ class CustomerApi {
         ),
       );
 
+  /// Priced offers eligible at [addressId] right now. Authenticated: the
+  /// backend checks the address belongs to the signed-in customer.
+  Future<Data> addressProductOfferPage(
+    String productId,
+    String addressId, {
+    String? cursor,
+  }) async =>
+      object(
+        await call(
+          '/api/v2/me/catalog/products/$productId/offers',
+          query: {
+            'addressId': addressId,
+            if (cursor != null) 'cursor': cursor,
+          },
+        ),
+      );
+
   Future<Data> nearbySuppliers(
     String addressId, {
     String? category,

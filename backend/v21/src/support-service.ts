@@ -29,11 +29,12 @@ function text(v:unknown,min:number,max:number){
   throw new ApiError(400,'INVALID_SUPPORT_TEXT','Support text has an invalid format.');
  return v.trim();
 }
-async function event(tx:Tx,id:string,actorId:string,action:string,role:string){
+async function event(tx:Tx,id:string,actorId:string,action:string,role:string,
+ extra:Record<string,string|boolean>={}){
  await tx.auditEvent.create({data:{entityType:'SupportCase',entityId:id,
   actorUserId:actorId,actorRole:role,action}});
  await publishOutbox(tx,{eventKey:'support:'+randomUUID(),eventType:action,
-  aggregateType:'SupportCase',aggregateId:id,payload:{caseId:id}});
+  aggregateType:'SupportCase',aggregateId:id,payload:{caseId:id,...extra}});
 }
 async function lock(tx:Tx,id:string){
  const rows=await tx.$queryRaw<{id:string}[]>(Prisma.sql`
@@ -63,11 +64,26 @@ export async function createSupportCase(db:PrismaClient,userId:string,key:string
  if(!c)throw new ApiError(404,'NOT_FOUND','Support case not found.');
  return {value:summary(c),replayed:result.kind==='replayed'};
 }
-export async function customerCases(db:PrismaClient,userId:string,order?:unknown){
+export async function customerCases(db:PrismaClient,userId:string,order?:unknown,
+ page?:unknown,cursor?:unknown){
  const orderId=order===undefined?undefined:uuid(order);
- const rows=await db.supportCase.findMany({where:{customerId:userId,...(orderId?{purchaseOrderId:orderId}:{})},
-  select:summarySelect,orderBy:{createdAt:'desc'},take:100});
- return rows.map(summary);
+ if(page!==undefined&&page!=='true')throw new ApiError(400,'INVALID_QUERY','Use page=true.');
+ if(cursor!==undefined&&page!=='true')
+  throw new ApiError(400,'INVALID_QUERY','Pagination requires page=true.');
+ const where={customerId:userId,...(orderId?{purchaseOrderId:orderId}:{})};
+ let anchor:{id:string;createdAt:Date}|null=null;
+ if(cursor!==undefined){
+  anchor=await db.supportCase.findFirst({where:{...where,id:uuid(cursor)},
+   select:{id:true,createdAt:true}});
+  if(!anchor)throw new ApiError(404,'NOT_FOUND','Support cursor not found.');
+ }
+ const rows=await db.supportCase.findMany({
+  where:{AND:[where,...(anchor?[{OR:[{createdAt:{lt:anchor.createdAt}},
+   {createdAt:anchor.createdAt,id:{lt:anchor.id}}]}]:[])]},
+  select:summarySelect,orderBy:[{createdAt:'desc'},{id:'desc'}],
+  take:page==='true'?101:100});
+ const items=rows.slice(0,100).map(summary);
+ return page==='true'?{items,nextCursor:rows.length>100?rows[99].id:null}:items;
 }
 export async function getSupportCase(db:PrismaClient,userId:string,id:string,admin=false,before?:unknown){
  uuid(id);
@@ -91,8 +107,11 @@ export async function postSupportMessage(db:PrismaClient,userId:string,id:string
  const content=text(input.message,2,3000);
  if(admin&&input.internal!==undefined&&typeof input.internal!=='boolean')
   throw new ApiError(400,'INVALID_SUPPORT_VISIBILITY','Internal visibility must be boolean.');
- if(admin)await requireAdminPermission(db,userId,'SUPPORT_MANAGE');
+ const access=admin?await requireAdminPermission(db,userId,'SUPPORT_MANAGE'):null;
  return serializable(db,async tx=>{
+  // Re-check inside the transaction: role used for audit must be the role
+  // actually held when the write commits, not a stale pre-check.
+  const txAccess=admin?await requireAdminPermission(tx,userId,'SUPPORT_MANAGE'):access;
   await lock(tx,id);
   const c=await tx.supportCase.findUniqueOrThrow({where:{id}});
   if(!admin&&c.customerId!==userId)throw new ApiError(404,'NOT_FOUND','Support case not found.');
@@ -103,7 +122,8 @@ export async function postSupportMessage(db:PrismaClient,userId:string,id:string
    caseId:id,authorId:userId,body:content,internal:admin&&input.internal===true
   },select:messageSelect});
   await event(tx,id,userId,admin?'ADMIN_SUPPORT_MESSAGE':'CUSTOMER_SUPPORT_MESSAGE',
-   admin?'ADMIN_SUPPORT':'CUSTOMER');
+   admin?'ADMIN_'+txAccess!.role:'CUSTOMER',
+   {messageId:entry.id,internal:entry.internal});
   return message(entry);
  });
 }
@@ -129,8 +149,8 @@ export async function adminUpdateCase(db:PrismaClient,adminId:string,id:string,b
  const note=input.note===undefined?null:text(input.note,8,3000);
  if((status==='RESOLVED'||status==='CLOSED')&&!note)
   throw new ApiError(400,'SUPPORT_RESOLUTION_NOTE_REQUIRED','A customer-visible resolution note is required.');
- await requireAdminPermission(db,adminId,'SUPPORT_MANAGE');
  return serializable(db,async tx=>{
+  const access=await requireAdminPermission(tx,adminId,'SUPPORT_MANAGE');
   await lock(tx,id);
   const c=await tx.supportCase.findUniqueOrThrow({where:{id}});
   if(c.status==='CLOSED')throw new ApiError(409,'SUPPORT_CASE_CLOSED','Closed cases are terminal.');
@@ -145,7 +165,7 @@ export async function adminUpdateCase(db:PrismaClient,adminId:string,id:string,b
   },select:summarySelect});
   if(note)await tx.supportMessage.create({data:{caseId:id,
    authorId:adminId,body:note,internal:false}});
-  await event(tx,id,adminId,'ADMIN_SUPPORT_'+next,'ADMIN_SUPPORT');
+  await event(tx,id,adminId,'ADMIN_SUPPORT_'+next,'ADMIN_'+access.role,{status:next});
   return summary(updated);
  });
 }

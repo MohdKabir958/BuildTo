@@ -22,7 +22,7 @@ class HomeFeedSection extends StatelessWidget {
           action: () => push(context, const AddressesPage()));
     }
     return _HomeFeed(
-      key: ValueKey('${session.epoch}|$address|$kind|${session.homeAreaId}'),
+      key: ValueKey('${session.addressScope}|$kind|${session.homeAreaId}'),
       kind: kind,
       title: title,
       address: address,
@@ -114,8 +114,7 @@ class _HomeFeedState extends State<_HomeFeed> {
     return FutureBuilder<Data>(
       future: request,
       builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done &&
-            !snapshot.hasData) {
+        if (snapshot.connectionState != ConnectionState.done) {
           return Padding(
             padding: const EdgeInsets.all(12),
             child: Text('Loading ${widget.title.toLowerCase()}…'),
@@ -245,7 +244,7 @@ class _HomeFeedPageState extends State<HomeFeedPage> {
     }
     return RemotePage<Data>(
       title: widget.title,
-      key: ValueKey('${session.epoch}|$cursor'),
+      key: ValueKey('${session.addressScope}|${widget.area}|$cursor'),
       load: () => homeFeed(
         session.api,
         widget.kind,

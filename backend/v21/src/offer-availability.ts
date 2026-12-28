@@ -8,12 +8,15 @@ import {activeCategoryIds,visibleProductWhere} from './catalog-visibility';
 
 type Tx=Prisma.TransactionClient;
 const HORIZON=31*86400000;
-type Coverage={areaId:string;rateId:string;matches:boolean|null;flatSupported:boolean};
+type Coverage={areaId:string;rateId:string;matches:boolean|null;flatSupported:boolean;
+ minimumPaise:bigint;deliveryFeePaise:bigint;freeAbovePaise:bigint|null};
 async function coverage(tx:Tx,userId:string,addressId:string,supplierId:string,now:Date,areaId?:string){
  // Same PIN + PostGIS coverage and valid-rate criteria as checkout. Complex
  // freight is recognized but never represented as a confirmed flat quote.
  const rows=await tx.$queryRaw<Coverage[]>`
- SELECT sa.id AS "areaId",rate.id AS "rateId",
+ SELECT sa.id AS "areaId",rate.id AS "rateId",ssa."minimumPaise",
+ (rate."baseFeePaise"+rate."handlingFeePaise") AS "deliveryFeePaise",
+ rate."freeAbovePaise",
  CASE WHEN sa."geoBoundary" IS NOT NULL THEN
   CASE WHEN addr."geoPoint" IS NULL THEN NULL ELSE ST_Covers(sa."geoBoundary"::geometry,addr."geoPoint"::geometry) END
  WHEN sa."geoCenter" IS NOT NULL AND sa."radiusKm" IS NOT NULL THEN
@@ -31,8 +34,14 @@ async function coverage(tx:Tx,userId:string,addressId:string,supplierId:string,n
  AND (${areaId??null}::uuid IS NULL OR sa.id=${areaId??null}::uuid)
  ORDER BY "flatSupported" DESC,rate."baseFeePaise"+rate."handlingFeePaise",sa.id,rate.id`;
  const matched=rows.find(r=>r.matches===true);
- if(matched)return {status:'SERVICEABLE' as const,rateMode:matched.flatSupported?'FLAT' as const:'FREIGHT_QUOTE' as const,rateId:matched.rateId,areaId:matched.areaId};
- return {status:rows.some(r=>r.matches===null)?'UNVERIFIED' as const:'NOT_SERVICEABLE' as const,rateMode:'NONE' as const,rateId:null,areaId:null};
+ // Minimum/fee/free-above come from the same chosen flat rate checkout
+ // prices with; freight-quote and non-serviceable never quote them.
+ if(matched)return {status:'SERVICEABLE' as const,rateMode:matched.flatSupported?'FLAT' as const:'FREIGHT_QUOTE' as const,rateId:matched.rateId,areaId:matched.areaId,
+  minimumPaise:matched.flatSupported?matched.minimumPaise.toString():null,
+  deliveryFeePaise:matched.flatSupported?matched.deliveryFeePaise.toString():null,
+  freeAbovePaise:matched.flatSupported?matched.freeAbovePaise?.toString()??null:null};
+ return {status:rows.some(r=>r.matches===null)?'UNVERIFIED' as const:'NOT_SERVICEABLE' as const,rateMode:'NONE' as const,rateId:null,areaId:null,
+  minimumPaise:null,deliveryFeePaise:null,freeAbovePaise:null};
 }
 export async function supplierOperatingHours(tx:Tx,supplierId:string,now:Date){
  const where={supplierId,reviewStatus:'APPROVED'};
@@ -88,6 +97,7 @@ export async function evaluateOfferAvailability(tx:Tx,userId:string,listingId:st
  return {listingId:listing.id,productId:listing.productId,supplierId:listing.supplierId,listingVersion:listing.version,
   saleUnitCode:listing.unitCode,packSize:listing.packSize.toString(),quantity:qty.toString(),
   status:primaryStatus,reasons,serviceability:serviceability.status,deliveryMode:serviceability.rateMode,areaId:serviceability.areaId,rateId:serviceability.rateId,
+  minimumPaise:serviceability.minimumPaise,deliveryFeePaise:serviceability.deliveryFeePaise,freeAbovePaise:serviceability.freeAbovePaise,
   stockStatus,storeStatus:store.status,nextOpening:store.nextOpening,timezone:'Asia/Kolkata',eta:null,etaReason,
   canAdd:checksPass&&serviceability.rateMode==='FLAT',requiresDeliveryConfirmation:checksPass,
   checkedAt:now.toISOString()};

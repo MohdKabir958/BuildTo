@@ -4,7 +4,7 @@ import {serializable} from './transaction';
 import {publishOutbox} from './outbox';
 import {releaseOrderItemStock,restoreCommittedOrderItemStock} from './inventory-reservations';
 import {verifiedCapturedPayment,verifiedFulfillmentPayment,fundingAnchor} from './payment-funding';
-import {parseSettingsSnapshot,requireMarketplaceSettings} from './marketplace-settings';
+import {requireValidSettingsSnapshot,requireMarketplaceSettings} from './marketplace-settings';
 
 type Tx=Prisma.TransactionClient;
 
@@ -37,6 +37,12 @@ export interface ChildCancelCommand{
 export interface ChildCancelResult{
  id:string;status:string;parentStatus:string;
  refundRequestId:string|null;refundAmountPaise:string|null;replayed:boolean;
+ /** COD-funded child: amount that must NOT be collected for this child.
+  * No cash was captured, so no RefundRequest can exist (the DB refund
+  * budget guard caps refunds at capturedPaise=0); the obligation is the
+  * audit + outbox record finance is notified from. */
+ codObligationAmountPaise:string|null;
+ codCollectionDuePaise:string|null;
 }
 
 async function lockParent(tx:Tx,id:string){
@@ -61,18 +67,24 @@ export async function cancelSupplierChild(tx:Tx,cmd:ChildCancelCommand):Promise<
  }});
  const parentStatus=async()=>(await tx.purchaseOrder.findUniqueOrThrow({
   where:{id:child.purchaseOrderId},select:{status:true}})).status;
+ const fundedPayment=verifiedFulfillmentPayment(
+  child.purchaseOrder.payments,child.purchaseOrder.totalPaise);
+ const codPayment:any=fundedPayment&&fundedPayment.provider==='MANUAL'&&
+  fundedPayment.paymentMethod==='COD'?fundedPayment:null;
  if(child.status===cmd.toStatus){
   const refund=child.refundRequests[0];
   return {id:child.id,status:child.status,parentStatus:await parentStatus(),
    refundRequestId:refund?.id??null,
-   refundAmountPaise:refund?refund.amountPaise.toString():null,replayed:true};
+   refundAmountPaise:refund?refund.amountPaise.toString():null,replayed:true,
+   codObligationAmountPaise:codPayment?child.totalPaise.toString():null,
+   codCollectionDuePaise:codPayment?'0':null};
  }
  if(child.status!=='PENDING_ACCEPTANCE'||child.shipments.length)
   throw new ApiError(409,'ORDER_STATE_CONFLICT',
    'Only a supplier order waiting for acceptance can be cancelled this way.');
  const payments=child.purchaseOrder.payments;
  const captured=verifiedCapturedPayment(payments,child.purchaseOrder.totalPaise);
- const funded=verifiedFulfillmentPayment(payments,child.purchaseOrder.totalPaise);
+ const funded=fundedPayment;
  const activePayments=payments.filter((p:any)=>!['FAILED','CANCELLED'].includes(p.status));
  if(activePayments.length&&!funded)
   throw new ApiError(409,'FINANCIAL_ADJUSTMENT_REQUIRED',
@@ -109,39 +121,63 @@ export async function cancelSupplierChild(tx:Tx,cmd:ChildCancelCommand):Promise<
    aggregateId:refund.id,payload:{refundId:refund.id,supplierOrderId:child.id,
     orderId:child.purchaseOrderId}});
  }
+ let codObligationAmountPaise:string|null=null;
+ if(codPayment&&!captured){
+  // COD child cancelled/rejected/expired: customer owes nothing for this
+  // child and supplier must not collect it. Record the obligation where
+  // finance can see it (audit + outbox fan-out); a RefundRequest would be
+  // rejected by the captured-amount budget guard and would falsely imply
+  // captured money is being returned.
+  codObligationAmountPaise=child.totalPaise.toString();
+  await tx.auditEvent.create({data:{entityType:'SupplierOrder',entityId:child.id,
+   actorUserId:cmd.actorId,actorRole:cmd.actorRole,
+   action:'COD_CHILD_CANCELLATION_OBLIGATION',
+   afterState:{supplierOrderId:child.id,orderId:child.purchaseOrderId,
+    supplierId:child.supplierId,amountPaise:codObligationAmountPaise,
+    collectionDuePaise:'0',cashCapturedPaise:'0',
+    refundRequestCreated:false,paymentAttemptId:codPayment.id}}});
+  await publishOutbox(tx,{eventKey:'cod-child-cancellation-obligation:'+child.id,
+   eventType:'COD_CHILD_CANCELLATION_OBLIGATION',aggregateType:'SupplierOrder',
+   aggregateId:child.id,payload:{supplierOrderId:child.id,
+    orderId:child.purchaseOrderId,supplierId:child.supplierId,
+    amountPaise:codObligationAmountPaise}});
+ }
  await tx.auditEvent.create({data:{entityType:'PurchaseOrder',entityId:child.purchaseOrderId,
   actorUserId:cmd.actorId,actorRole:cmd.actorRole,action:cmd.auditAction,
   afterState:{supplierOrderId:child.id,supplierId:child.supplierId,
-   refundRequestId,refundAmountPaise}}});
+   refundRequestId,refundAmountPaise,codObligationAmountPaise}}});
  await publishOutbox(tx,{eventKey:cmd.eventType.toLowerCase().replaceAll('_','-')+':'+child.id,
   eventType:cmd.eventType,aggregateType:'SupplierOrder',aggregateId:child.id,
   payload:{supplierOrderId:child.id,orderId:child.purchaseOrderId,supplierId:child.supplierId}});
  const status=await parentStatus();
- if(status==='CANCELLED')
+ if(status==='CANCELLED'){
   await tx.purchaseOrder.update({where:{id:child.purchaseOrderId},
    data:{cancelledAt:new Date()}});
+  // Whole order cancelled: the COD selection itself is void, so nothing
+  // remains COLLECTION_DUE. (Partial cancel keeps the attempt: remaining
+  // children still fund against the parent total; the per-child
+  // obligation above records the amount excluded from collection.)
+  if(codPayment)await tx.paymentAttempt.updateMany({
+   where:{id:codPayment.id,status:'PENDING'},data:{status:'CANCELLED'}});
+ }
  return {id:child.id,status:cmd.toStatus,parentStatus:status,
-  refundRequestId,refundAmountPaise,replayed:false};
+  refundRequestId,refundAmountPaise,replayed:false,
+  codObligationAmountPaise,
+  codCollectionDuePaise:codPayment?'0':null};
 }
 
 /** Accept deadline for one order: funding anchor + snapshot minutes.
  * Legacy orders without a settings snapshot use current admin settings and
  * fail closed (null) when settings are not configured. */
-export async function acceptByFor(tx:Tx,order:{
+export async function acceptByFor(tx:Tx|PrismaClient,order:{
  addressSnapshot:unknown;totalPaise:bigint;
  payments:readonly any[];
 }):Promise<Date|null>{
  const anchor=fundingAnchor(order.payments,order.totalPaise);
  if(!anchor)return null;
- const rawSnapshot=order.addressSnapshot&&
-  typeof order.addressSnapshot==='object'&&!Array.isArray(order.addressSnapshot)
-  ?(order.addressSnapshot as Record<string,unknown>).marketplaceSettings:undefined;
- const snap=parseSettingsSnapshot(rawSnapshot??null);
  // A present-but-invalid snapshot fails closed: never silently fall back to
  // current settings for accept or expiry-cancel decisions.
- if(rawSnapshot!==undefined&&rawSnapshot!==null&&!snap)
-  throw new ApiError(409,'MARKETPLACE_SETTINGS_SNAPSHOT_INVALID',
-   'Order settings snapshot is invalid. Contact support.');
+ const snap=requireValidSettingsSnapshot(order.addressSnapshot);
  let minutes=snap?.acceptDeadlineMinutes;
  if(minutes===undefined){
   try{minutes=(await requireMarketplaceSettings(tx)).acceptDeadlineMinutes;}
@@ -158,36 +194,57 @@ export async function acceptByFor(tx:Tx,order:{
  */
 export async function recoverExpiredAcceptance(db:PrismaClient,limit=10){
  if(!Number.isInteger(limit)||limit<1||limit>25)throw new Error('INVALID_RECOVERY_LIMIT');
- const candidates=await db.supplierOrder.findMany({
-  where:{status:'PENDING_ACCEPTANCE',
-   purchaseOrder:{status:{in:['CONFIRMED','PARTIALLY_CANCELLED','PARTIALLY_FULFILLED']}}},
-  select:{id:true},orderBy:{createdAt:'asc'},take:200});
- let cancelled=0,skipped=0;
- for(const candidate of candidates){
-  if(cancelled>=limit)break;
-  try{
-   const done=await serializable(db,async tx=>{
-    const child=await tx.supplierOrder.findUnique({where:{id:candidate.id},select:{
-     id:true,status:true,purchaseOrder:{select:{addressSnapshot:true,totalPaise:true,
-      payments:{select:{provider:true,paymentMethod:true,status:true,amountPaise:true,
-       capturedPaise:true,verifiedAt:true,providerPayRef:true,createdAt:true}}}}}});
-    if(!child||child.status!=='PENDING_ACCEPTANCE')return false;
-    const acceptBy=await acceptByFor(tx,child.purchaseOrder);
-    if(!acceptBy||acceptBy.getTime()>Date.now())return false;
-    await cancelSupplierChild(tx,{supplierOrderId:child.id,toStatus:'CANCELLED',
-     actorId:null,actorRole:'SYSTEM_ACCEPT_DEADLINE',
-     reason:'Supplier did not accept before the accept deadline.',
-     eventType:'SUPPLIER_ORDER_CANCELLED',auditAction:'SUPPLIER_ORDER_ACCEPT_DEADLINE_EXPIRED'});
-    return true;
-   });
-   if(done)cancelled++;else skipped++;
-  }catch(err){
-   if(err instanceof ApiError&&['ORDER_STATE_CONFLICT','FINANCIAL_ADJUSTMENT_REQUIRED',
-      'MARKETPLACE_SETTINGS_SNAPSHOT_INVALID'].includes(err.code)){
-    skipped++;continue;
+ let cancelled=0,skipped=0,scanned=0;
+ // Keyset-scan ALL pending children in (createdAt,id) batches. A fixed
+ // take:200 window starved expired children queued behind >200 fresh
+ // pending orders: they were never reached, run after run.
+ let cursor:{createdAt:Date;id:string}|null=null;
+ while(cancelled<limit){
+  const candidates:any[]=await db.supplierOrder.findMany({
+   where:{status:'PENDING_ACCEPTANCE',
+    purchaseOrder:{status:{in:['CONFIRMED','PARTIALLY_CANCELLED','PARTIALLY_FULFILLED']}},
+    ...(cursor?{OR:[{createdAt:{gt:cursor.createdAt}},
+     {createdAt:cursor.createdAt,id:{gt:cursor.id}}]}:{})},
+   select:{id:true,createdAt:true,
+    purchaseOrder:{select:{addressSnapshot:true,totalPaise:true,
+     payments:{select:{provider:true,paymentMethod:true,status:true,amountPaise:true,
+      capturedPaise:true,verifiedAt:true,providerPayRef:true,createdAt:true}}}}},
+   orderBy:[{createdAt:'asc'},{id:'asc'}],take:50});
+  if(!candidates.length)break;
+  cursor={createdAt:candidates[candidates.length-1].createdAt,
+   id:candidates[candidates.length-1].id};
+  for(const candidate of candidates){
+   if(cancelled>=limit)break;
+   scanned++;
+   try{
+    // Cheap pre-check outside a transaction; the cancel transaction
+    // re-reads and re-validates state under the parent lock.
+    const acceptBy=await acceptByFor(db,candidate.purchaseOrder);
+    if(!acceptBy||acceptBy.getTime()>Date.now()){skipped++;continue;}
+    const done=await serializable(db,async tx=>{
+     const child=await tx.supplierOrder.findUnique({where:{id:candidate.id},select:{
+      id:true,status:true,purchaseOrder:{select:{addressSnapshot:true,totalPaise:true,
+       payments:{select:{provider:true,paymentMethod:true,status:true,amountPaise:true,
+        capturedPaise:true,verifiedAt:true,providerPayRef:true,createdAt:true}}}}}});
+     if(!child||child.status!=='PENDING_ACCEPTANCE')return false;
+     const deadline=await acceptByFor(tx,child.purchaseOrder);
+     if(!deadline||deadline.getTime()>Date.now())return false;
+     await cancelSupplierChild(tx,{supplierOrderId:child.id,toStatus:'CANCELLED',
+      actorId:null,actorRole:'SYSTEM_ACCEPT_DEADLINE',
+      reason:'Supplier did not accept before the accept deadline.',
+      eventType:'SUPPLIER_ORDER_CANCELLED',auditAction:'SUPPLIER_ORDER_ACCEPT_DEADLINE_EXPIRED'});
+     return true;
+    });
+    if(done)cancelled++;else skipped++;
+   }catch(err){
+    if(err instanceof ApiError&&['ORDER_STATE_CONFLICT','FINANCIAL_ADJUSTMENT_REQUIRED',
+       'MARKETPLACE_SETTINGS_SNAPSHOT_INVALID'].includes(err.code)){
+     skipped++;continue;
+    }
+    throw err;
    }
-   throw err;
   }
+  if(candidates.length<50)break;
  }
- return {cancelled,skipped};
+ return {cancelled,skipped,scanned};
 }
