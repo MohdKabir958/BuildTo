@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 import '../api/supplier_v21_api.dart';
 import '../catalog/supplier_catalog_models.dart';
 import '../catalog/supplier_catalog_repository.dart';
@@ -384,7 +385,7 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
               ),
               IconButton(
                 onPressed: () => unawaited(refresh()),
-                tooltip: 'Refresh inventory',
+                tooltip: context.splyzo.refresh,
                 icon: const Icon(Icons.refresh_rounded),
               ),
             ],

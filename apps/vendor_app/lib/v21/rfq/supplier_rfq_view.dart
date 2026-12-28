@@ -165,7 +165,7 @@ class _SupplierRfqViewState extends State<SupplierRfqView> {
                 child: Text(context.splyzo.quotes,
                     style: Theme.of(context).textTheme.headlineMedium)),
             IconButton(
-              tooltip: 'Refresh RFQs',
+              tooltip: context.splyzo.refresh,
               onPressed: () => unawaited(refresh()),
               icon: const Icon(Icons.refresh_rounded),
             ),

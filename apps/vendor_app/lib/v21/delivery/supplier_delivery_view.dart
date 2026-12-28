@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 import '../api/supplier_v21_api.dart';
 import '../catalog/supplier_catalog_models.dart';
 import '../design/buildto_components.dart';
@@ -484,7 +485,7 @@ class _SupplierDeliveryViewState extends State<SupplierDeliveryView> {
                 child: Text('Delivery coverage',
                     style: Theme.of(context).textTheme.headlineMedium)),
             IconButton(
-                tooltip: 'Refresh delivery coverage',
+                tooltip: context.splyzo.refresh,
                 onPressed: () => unawaited(refresh()),
                 icon: const Icon(Icons.refresh_rounded)),
           ]),

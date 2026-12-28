@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 import '../api/supplier_v21_api.dart';
 import '../catalog/supplier_catalog_models.dart';
 import '../catalog/catalog_search_sheet.dart';
@@ -487,7 +488,7 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
               child: Text('Availability and delivery promises',
                   style: Theme.of(context).textTheme.titleLarge)),
           IconButton(
-              tooltip: 'Close availability',
+              tooltip: context.splyzo.close,
               onPressed: busy ? null : () => unawaited(closeView()),
               icon: const Icon(Icons.close))
         ]),

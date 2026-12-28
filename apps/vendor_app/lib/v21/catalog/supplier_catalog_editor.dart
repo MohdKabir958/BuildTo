@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import '../api/supplier_v21_api.dart';
 
 import 'package:flutter/material.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../design/buildto_components.dart';
@@ -731,7 +732,7 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                   child: Row(
                     children: [
                       IconButton(
-                        tooltip: 'Close product form',
+                        tooltip: context.splyzo.close,
                         onPressed: busy ? null : () => unawaited(_close()),
                         icon: const Icon(Icons.arrow_back_rounded),
                       ),

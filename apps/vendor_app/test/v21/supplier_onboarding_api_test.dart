@@ -69,6 +69,25 @@ void main() {
         throwsFormatException);
   });
 
+  test('detail parses contact and billing address for full edit', () {
+    final detail = SupplierApplicationDetail.fromJson({
+      ...application(status: 'CHANGES_REQUESTED'),
+      'documents': <Object>[],
+      'canResubmit': true,
+      'canEdit': true,
+      'contactPhone': '+919876543210',
+      'billingAddress': {
+        'line1': 'Main Road 1',
+        'city': 'Prayagraj',
+        'state': 'Uttar Pradesh',
+        'pinCode': '211001',
+      },
+    });
+    expect(detail.contactPhone, '+919876543210');
+    expect(detail.billingAddress['city'], 'Prayagraj');
+    expect(detail.canEdit, isTrue);
+  });
+
   test('GST, slug, phone, address and PIN validation match backend shape', () {
     expect(
         SupplierRegistrationDraft.slugFromName('MK Suppliers'), 'mk-suppliers');

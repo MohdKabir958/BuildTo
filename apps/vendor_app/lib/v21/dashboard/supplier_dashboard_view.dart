@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 import '../api/supplier_v21_api.dart';
 import '../api/supplier_v21_models.dart';
 import '../design/buildto_components.dart';
@@ -196,7 +197,7 @@ class _SupplierDashboardViewState extends State<SupplierDashboardView> {
                   style: Theme.of(context).textTheme.titleLarge),
             ),
             IconButton(
-              tooltip: 'Refresh',
+              tooltip: context.splyzo.refresh,
               onPressed: () => unawaited(refresh()),
               icon: const Icon(Icons.refresh_rounded),
             ),

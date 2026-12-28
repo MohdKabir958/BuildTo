@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 import '../catalog/supplier_catalog_models.dart';
 import 'supplier_delivery_repository.dart';
 
@@ -131,7 +132,7 @@ class _SupplierCheckoutRequestsViewState
   Widget build(BuildContext context) => Scaffold(
       appBar: AppBar(title: const Text('Customer delivery requests'), actions: [
         IconButton(
-            tooltip: 'Refresh requests',
+            tooltip: context.splyzo.refresh,
             onPressed: busy ? null : () => reload(reset: true),
             icon: const Icon(Icons.refresh))
       ]),

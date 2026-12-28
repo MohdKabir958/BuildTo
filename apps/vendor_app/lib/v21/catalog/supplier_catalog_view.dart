@@ -207,7 +207,7 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
                       style: Theme.of(context).textTheme.bodyMedium),
                 ])),
             IconButton(
-                tooltip: 'Refresh supplier listings',
+                tooltip: context.splyzo.refresh,
                 onPressed: () => unawaited(refresh()),
                 icon: const Icon(Icons.refresh_rounded)),
           ]),
