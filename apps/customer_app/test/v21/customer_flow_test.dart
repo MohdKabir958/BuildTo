@@ -125,7 +125,7 @@ void main() {
   testWidgets('existing offer quantity is never silently replaced', (t) async {
     final f = CustomerFixture();
     addTearDown(f.dispose);
-    await f.api.setLine(id(12), '25', 3);
+    await f.api.setLine(id(12), '25', 3, addressId: id(99));
     await page(
         t,
         f,
@@ -328,7 +328,7 @@ void main() {
     (t) async {
       final f = CustomerFixture();
       addTearDown(f.dispose);
-      await f.api.setLine(id(12), '10', 3);
+      await f.api.setLine(id(12), '10', 3, addressId: id(99));
       await page(
         t,
         f,
@@ -445,7 +445,7 @@ void main() {
     (t) async {
       final f = CustomerFixture();
       addTearDown(f.dispose);
-      await f.api.setLine(id(12), '10', 3);
+      await f.api.setLine(id(12), '10', 3, addressId: id(99));
       await page(t, f, const CartPage());
       await t.tap(find.text('Review checkout'));
       await t.pumpAndSettle();
@@ -571,7 +571,7 @@ void main() {
     (t) async {
       final f = CustomerFixture();
       addTearDown(f.dispose);
-      await f.api.setLine(id(12), '10', 3);
+      await f.api.setLine(id(12), '10', 3, addressId: id(99));
       for (final child in [
         const Scaffold(body: SafeArea(child: CustomerHome())),
         const CartPage(),
@@ -685,7 +685,7 @@ void main() {
   ) async {
     final f = CustomerFixture();
     addTearDown(f.dispose);
-    await f.api.setLine(id(12), '10', 3);
+    await f.api.setLine(id(12), '10', 3, addressId: id(99));
     for (final entry in <String, Widget>{
       'customer-home': const CustomerShell(),
       'customer-cart': const CartPage(),

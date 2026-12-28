@@ -156,6 +156,14 @@ class SplyzoStrings {
   String get nextPhoto => _pick('Next photo', 'अगली फोटो', 'Agli photo');
   String get removeItem => _pick('Remove item', 'सामान हटाएं', 'Samaan hatao');
 
+  String get categories => _pick('Categories', 'सामान के प्रकार', 'Samaan ke type');
+  String get cart => _pick('Cart', 'टोकरी', 'Tokri');
+  String get customerProfile => _pick('Profile', 'मेरा खाता', 'Mera account');
+  String get add => _pick('ADD', 'जोड़ें', 'Jodein');
+  String get chooseSupplier => _pick('Choose nearby supplier', 'पास का दुकानदार चुनें', 'Paas ka dukaan-daar chunein');
+  String get cashOnDelivery => _pick('Cash when material arrives', 'सामान आने पर कैश दें', 'Samaan aane par cash dein');
+  String get viewOffers => _pick('See suppliers', 'दुकानदार देखें', 'Dukaan-daar dekhein');
+
   /// Every user-facing string, for missing-translation CI checks.
   List<String> get allValues => [
         home,
@@ -223,6 +231,13 @@ class SplyzoStrings {
         previousPhoto,
         nextPhoto,
         removeItem,
+        categories,
+        cart,
+        customerProfile,
+        add,
+        chooseSupplier,
+        cashOnDelivery,
+        viewOffers,
       ];
 
   String get documentChecklist => _pick(

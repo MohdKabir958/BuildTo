@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 
 import 'customer_api.dart';
 import 'customer_design.dart';
@@ -11,12 +12,12 @@ import 'customer_merchandising.dart';
 /// Navy / orange design language taken from the approved customer mockups.
 /// Keep labels and prices dynamic: screenshot examples are not live suppliers.
 abstract final class SplyzoReferenceColors {
-  static const navy = Color(0xFF071B4C);
-  static const deepBlue = Color(0xFF07336F);
-  static const orange = Color(0xFFFF7000);
-  static const field = Color(0xFFECF3FD);
-  static const border = Color(0xFFD7E2F4);
-  static const secondary = Color(0xFF455472);
+  static const navy = SplyzoColors.primaryDark;
+  static const deepBlue = SplyzoColors.primaryDark;
+  static const orange = SplyzoColors.orangeDark;
+  static const field = SplyzoColors.mintSoft;
+  static const border = SplyzoColors.mintSoft;
+  static const secondary = SplyzoColors.primaryDark;
 }
 
 class SplyzoReferenceLogo extends StatelessWidget {
@@ -99,10 +100,10 @@ class SplyzoReferenceBanner extends StatelessWidget {
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       colors: [
-                        Color(0xFF061C4C),
-                        Color(0xFF072B65),
-                        Color(0xFF074B91),
-                        Color(0x00084B91),
+                        SplyzoColors.primaryDark,
+                        SplyzoColors.primaryDark,
+                        SplyzoColors.primaryDark,
+                        SplyzoColors.shadow,
                       ],
                       stops: [0, .40, .65, 1],
                     ),
@@ -115,7 +116,7 @@ class SplyzoReferenceBanner extends StatelessWidget {
                   child: Container(
                     width: 5,
                     decoration: const BoxDecoration(
-                      color: Color(0xFFFFAD00),
+                      color: SplyzoColors.primaryText,
                       borderRadius: BorderRadius.all(Radius.circular(14)),
                     ),
                     transform: Matrix4.skewX(-.24),
@@ -139,7 +140,8 @@ class SplyzoReferenceBanner extends StatelessWidget {
                                   TextSpan(text: 'India’s Trusted\n'),
                                   TextSpan(
                                     text: 'Building Materials\n',
-                                    style: TextStyle(color: Color(0xFFFFB01A)),
+                                    style: TextStyle(
+                                        color: SplyzoColors.primaryText),
                                   ),
                                   TextSpan(text: 'Marketplace'),
                                 ]
@@ -147,7 +149,8 @@ class SplyzoReferenceBanner extends StatelessWidget {
                                   TextSpan(text: 'Building Materials\nFrom '),
                                   TextSpan(
                                     text: 'Trusted Suppliers',
-                                    style: TextStyle(color: Color(0xFFFFAD13)),
+                                    style: TextStyle(
+                                        color: SplyzoColors.primaryText),
                                   ),
                                 ],
                         ),
@@ -170,7 +173,7 @@ class SplyzoReferenceBanner extends StatelessWidget {
                             Icon(
                               Icons.verified_user_outlined,
                               size: compact ? 12 : 15,
-                              color: const Color(0xFFFFB01A),
+                              color: SplyzoColors.primaryText,
                             ),
                             const SizedBox(width: 3),
                             Text(
@@ -185,7 +188,7 @@ class SplyzoReferenceBanner extends StatelessWidget {
                             Icon(
                               Icons.local_shipping_outlined,
                               size: compact ? 14 : 17,
-                              color: const Color(0xFFFFB01A),
+                              color: SplyzoColors.primaryText,
                             ),
                             const SizedBox(width: 3),
                             Text(
@@ -689,7 +692,7 @@ class _SectionTitle extends StatelessWidget {
               onPressed: onTap,
               style: TextButton.styleFrom(
                 minimumSize: const Size(48, 48),
-                foregroundColor: const Color(0xFFAA4300),
+                foregroundColor: SplyzoColors.danger,
                 padding: const EdgeInsets.only(left: 4),
               ),
               child: Row(

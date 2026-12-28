@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 import 'customer_api.dart';
 import 'customer_design.dart';
 import 'customer_return_terms.dart';
@@ -73,7 +74,8 @@ class _CartContentsState extends State<_CartContents> {
     try {
       final result = quantity == null
           ? await api.removeLine(id, version)
-          : await api.setLine(id, quantity, version);
+          : await api.setLine(id, quantity, version,
+              addressId: session.address?['id']?.toString() ?? '');
       if (mounted) {
         if (quantity == null) session.selectedDeals.remove(id);
         setState(() => updated = result);
@@ -141,7 +143,7 @@ class _CartContentsState extends State<_CartContents> {
                 ),
                 const SizedBox(height: 16),
                 Panel(
-                  color: const Color(0xFFEAF2EE),
+                  color: SplyzoColors.mintSoft,
                   padding: 14,
                   child: Row(
                     children: [

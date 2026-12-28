@@ -792,7 +792,7 @@ packages:
     source: hosted
     version: "2.2.0"
   shared_preferences:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: shared_preferences
       sha256: c3025c5534b01739267eb7d76959bbc25a6d10f6988e1c2a3036940133dd10bf
@@ -860,6 +860,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.10.2"
+  splyzo_ui:
+    dependency: "direct main"
+    description:
+      path: "../../packages/splyzo_ui"
+      relative: true
+    source: path
+    version: "1.0.0"
   stack_trace:
     dependency: transitive
     description:

@@ -1,18 +1,19 @@
 import 'package:flutter/material.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 
 import 'customer_api.dart';
 import 'customer_session.dart';
 import 'customer_reference_auth.dart';
 
-const ink = Color(0xFF071B4C),
-    accent = Color(0xFFFF7000),
+const ink = SplyzoColors.textDark,
+    accent = SplyzoColors.orangeDark,
     paper = Colors.white,
-    muted = Color(0xFF455472),
-    line = Color(0xFFD7E2F4),
-    green = Color(0xFF079D62);
+    muted = SplyzoColors.textGrey,
+    line = SplyzoColors.border,
+    green = SplyzoColors.primaryText;
 ThemeData customerTheme() {
   final scheme = ColorScheme.fromSeed(
-    seedColor: ink,
+    seedColor: SplyzoColors.primary,
     primary: ink,
     secondary: accent,
     surface: Colors.white,
@@ -57,7 +58,7 @@ ThemeData customerTheme() {
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: const Color(0xFFECF3FD),
+      fillColor: SplyzoColors.mintSoft,
       contentPadding: const EdgeInsets.all(17),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(16),
@@ -269,7 +270,7 @@ class StatusPill extends StatelessWidget {
   const StatusPill(this.status, {super.key});
   final String status;
   Color get tone => ['CANCELLED', 'REJECTED', 'FAILED'].contains(status)
-      ? const Color(0xFFAB382C)
+      ? SplyzoColors.danger
       : [
           'APPROVED',
           'DELIVERED',
@@ -282,7 +283,7 @@ class StatusPill extends StatelessWidget {
           'ACCEPTED',
         ].contains(status)
           ? green
-          : const Color(0xFF8A5B14);
+          : SplyzoColors.primaryDark;
   @override
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),

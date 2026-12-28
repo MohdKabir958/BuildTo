@@ -24,7 +24,7 @@ function send(method,url,token,body,k){
  if(k)req=req.set('Idempotency-Key',k);
  return body===undefined?req:req.send(body);
 }
-const qty=(quantity,expectedVersion)=>({quantity,expectedVersion});
+const qty=(quantity,expectedVersion,addressId)=>({quantity,expectedVersion,addressId:addressId??state.address.id});
 const accepted=new Map();
 const previewOnly=async(token,version,promo=null,addressId=state.address.id,dailyDealIds=[])=>{
  const data={addressId,expectedCartVersion:version,...(promo?{promotionCode:promo}:{}),...(dailyDealIds.length?{dailyDealIds}:{})};
@@ -43,7 +43,7 @@ async function schedule(supplier,closed=false){
 }
 const cart=async(token)=> (await send('get','/api/v2/cart',token)).body.data;
 const add=async(token,listingId,value)=>
- send('put','/api/v2/cart/lines/'+listingId,token,qty(value,(await cart(token)).version));
+ send('put','/api/v2/cart/lines/'+listingId,token,qty(value,(await cart(token)).version,token==='otherCustomer'?state.otherAddress.id:state.address.id));
 
 test('fixture: two suppliers, delivery zones, customer address, priced listings and warehouse stock',async()=>{
  await db.appSetting.upsert({where:{key:'marketplace.commission.v1'},
@@ -472,7 +472,7 @@ test('checkout snapshots the reviewed return terms and invalidates a quote when 
   const currentCart=await h(api.get('/api/v2/cart'));
   assert.equal((await h(api.post('/api/v2/cart/clear')).send({expectedVersion:currentCart.body.data.version})).status,200);
   const freshCart=await h(api.get('/api/v2/cart'));
-  const addLine=()=>h(api.get('/api/v2/cart')).then(c=>h(api.put('/api/v2/cart/lines/'+state.listingB.id)).send({quantity:'1',expectedVersion:c.body.data.version}));
+  const addLine=()=>h(api.get('/api/v2/cart')).then(c=>h(api.put('/api/v2/cart/lines/'+state.listingB.id)).send({quantity:'1',expectedVersion:c.body.data.version,addressId:state.address.id}));
   assert.equal((await addLine()).status,200);
   const preview=async()=>{const c=await h(api.get('/api/v2/cart'));return h(api.post('/api/v2/checkouts')).set('Idempotency-Key',key()).send({addressId:state.address.id,expectedCartVersion:c.body.data.version});};
   const order=async q=>{const response=await api.post(deliveryPath(state.supplierB.id,q.body.data.id)+'/confirm').set('Authorization','Bearer deliveryB').send(deliveryWindow());assert.equal(response.status,201,JSON.stringify(response.body));return h(api.post('/api/v2/checkouts/'+q.body.data.id+'/place')).set('Idempotency-Key',key()).send({clientRequestId:key(),deliveryConfirmationIds:[response.body.data.id]});};

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 
 import 'customer_api.dart';
 import 'customer_design.dart';
@@ -19,6 +20,31 @@ class ProfilePage extends StatelessWidget {
       children: [
         Text('Built around you.', style: Theme.of(c).textTheme.headlineLarge),
         const SizedBox(height: 22),
+        Panel(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(SplyzoLanguageScope.of(c).chooseLanguage,
+                  style: const TextStyle(
+                      fontSize: 18, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                children: [
+                  for (final lang in SplyzoLanguage.values)
+                    ChoiceChip(
+                      label: Text(lang.label),
+                      selected: SplyzoLanguageScope.languageOf(c) == lang,
+                      onSelected: (_) =>
+                          SplyzoLanguageScope.onLanguageChangedOf(c)
+                              ?.call(lang),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 15),
         Panel(
           child: Row(
             children: [
@@ -485,6 +511,19 @@ class _AddressEditorState extends State<AddressEditor> {
                       e.key: e.value.text.trim(),
                   'phoneE164':
                       '+91${indianMobileDigits(controls['phoneE164']!.text)}',
+                  if ((widget.initialLocation?['latitude'] != null &&
+                          controls['postalCode']!.text.trim() ==
+                              field(widget.initialLocation!, 'postalCode') &&
+                          controls['locality']!.text.trim() ==
+                              field(widget.initialLocation!, 'locality')) ||
+                      (widget.address?['latitude'] != null &&
+                          controls['postalCode']!.text.trim() ==
+                              field(widget.address!, 'postalCode'))) ...{
+                    'latitude':
+                        (widget.initialLocation ?? widget.address)!['latitude'],
+                    'longitude': (widget.initialLocation ??
+                        widget.address)!['longitude'],
+                  },
                 };
                 final id = widget.address?['id'];
                 final requestedEpoch = s.epoch;
@@ -933,7 +972,7 @@ class _ConversationPageState extends State<ConversationPage> {
               padding: const EdgeInsets.only(bottom: 12),
               child: Panel(
                 color: m['authorId'] == s.user?['id']
-                    ? const Color(0xFFEAF1EC)
+                    ? SplyzoColors.mintSoft
                     : Colors.white,
                 child: Text(field(m, 'body')),
               ),
@@ -1146,7 +1185,7 @@ class ProjectsPage extends StatelessWidget {
                   key: ValueKey('workspace-site-${site['id']}'),
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                      color: const Color(0xFFF6F8FC),
+                      color: SplyzoColors.mintSoft,
                       borderRadius: BorderRadius.circular(12)),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1219,7 +1258,7 @@ class ProjectsPage extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Icon(Icons.apartment_rounded,
-                          color: Color(0xFFFFBB91), size: 30),
+                          color: SplyzoColors.accentSoft, size: 30),
                       const SizedBox(height: 12),
                       Text('Every site, organised.',
                           style: Theme.of(c).textTheme.headlineSmall?.copyWith(

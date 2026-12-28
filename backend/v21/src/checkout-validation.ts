@@ -4,8 +4,8 @@ import {record,uuid,integer,quantity,requiredString} from './catalog-validation'
 
 export {record,uuid,integer,quantity};
 export function cartChange(input:unknown){
- const o=record(input,['quantity','expectedVersion']);
- return {quantity:quantity(o.quantity),expectedVersion:integer(o.expectedVersion,'expectedVersion',0,2147483646)};
+ const o=record(input,['quantity','expectedVersion','addressId']);
+ return {quantity:quantity(o.quantity),expectedVersion:integer(o.expectedVersion,'expectedVersion',0,2147483646),addressId:uuid(o.addressId,'addressId')};
 }
 export function cartVersion(input:unknown){
  const o=record(input,['expectedVersion']);

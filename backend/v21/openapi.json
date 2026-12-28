@@ -15295,6 +15295,27 @@
           }
         }
       }
+    },
+    "/api/v2/me/catalog/products": {
+      "get": {
+        "summary": "Address-scoped catalog products",
+        "parameters": [
+          {
+            "name": "addressId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Eligible products"
+          }
+        }
+      }
     }
   },
   "components": {

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 import 'customer_api.dart';
 import 'customer_design.dart';
 import 'customer_return_terms.dart';
@@ -153,7 +154,10 @@ class _CustomerHomeState extends State<CustomerHome> {
                 load: () async {
                   final results = await Future.wait<dynamic>([
                     s.api.categories(),
-                    s.api.products(category: category, search: search),
+                    s.api.products(
+                        category: category,
+                        search: search,
+                        addressId: s.address?['id']?.toString()),
                   ]);
                   return {'categories': results[0], 'page': results[1]};
                 },
@@ -206,7 +210,7 @@ class _CustomerHomeState extends State<CustomerHome> {
                                       const Text(
                                         'BUILT FOR YOUR NEXT BIG THING',
                                         style: TextStyle(
-                                          color: Color(0xFFFFBB91),
+                                          color: SplyzoColors.accentSoft,
                                           fontSize: 9,
                                           fontWeight: FontWeight.w800,
                                           letterSpacing: 1.2,
@@ -228,7 +232,7 @@ class _CustomerHomeState extends State<CustomerHome> {
                                       const Text(
                                         'Source materials. Build with confidence.',
                                         style: TextStyle(
-                                          color: Color(0xFFD9E1E5),
+                                          color: SplyzoColors.accentSoft,
                                           fontSize: 11,
                                           height: 1.7,
                                         ),
@@ -328,7 +332,7 @@ class _CustomerHomeState extends State<CustomerHome> {
                         ),
                       const SizedBox(height: 24),
                       Panel(
-                        color: const Color(0xFFF0ECE2),
+                        color: SplyzoColors.mintSoft,
                         child: Row(
                           children: [
                             const Icon(
@@ -808,7 +812,7 @@ class _CategoryModeSelector extends StatelessWidget {
     }
 
     return Material(
-      color: const Color(0xFFEAF0F8),
+      color: SplyzoColors.mintSoft,
       borderRadius: BorderRadius.circular(32),
       child: Padding(
         padding: const EdgeInsets.all(4),
@@ -1041,7 +1045,7 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                   selected: selected,
                   button: true,
                   child: Material(
-                    color: selected ? const Color(0xFFFFF3EA) : paper,
+                    color: selected ? SplyzoColors.mintSoft : paper,
                     shape: Border(
                         left: BorderSide(
                             color: selected ? accent : Colors.transparent,
@@ -1101,7 +1105,7 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                                     padding: const EdgeInsets.symmetric(
                                         vertical: 10, horizontal: 2),
                                     backgroundColor: active == root
-                                        ? const Color(0xFFFFF3EA)
+                                        ? SplyzoColors.mintSoft
                                         : null,
                                   ),
                                   onPressed: () => setState(() {
@@ -1125,6 +1129,7 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                           load: () => api.products(
                             category: active,
                             search: search,
+                            addressId: scope.address?['id']?.toString(),
                           ),
                           retainDuringRefresh: true,
                           refreshAlongside: reload,
@@ -1514,7 +1519,7 @@ class CategoryGrid extends StatelessWidget {
           button: true,
           selected: active,
           child: Material(
-            color: active ? const Color(0xFFFFF3EA) : Colors.white,
+            color: active ? SplyzoColors.mintSoft : Colors.white,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
               side: BorderSide(color: active ? accent : line),
@@ -1670,7 +1675,7 @@ class ProductPhoto extends StatelessWidget {
       height: height,
       width: double.infinity,
       decoration: BoxDecoration(
-        color: const Color(0xFFF1F3EE),
+        color: SplyzoColors.mintSoft,
         borderRadius: BorderRadius.circular(16),
       ),
       child: uri == null
@@ -1763,19 +1768,20 @@ class ProductCard extends StatelessWidget {
                     style: TextStyle(color: muted, fontSize: 11),
                   ),
                 const SizedBox(height: 8),
-                const Row(
+                Row(
                   children: [
                     Expanded(
                       child: Text(
-                        'View offers',
-                        style: TextStyle(
+                        SplyzoLanguageScope.of(context).add,
+                        style: const TextStyle(
                           fontSize: 10,
                           color: green,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
                     ),
-                    Icon(Icons.arrow_forward_rounded, size: 17, color: green),
+                    const Icon(Icons.arrow_forward_rounded,
+                        size: 17, color: green),
                   ],
                 ),
               ],
@@ -1848,6 +1854,7 @@ class _CatalogPageState extends State<CatalogPage> {
         supplier: widget.supplier,
         search: search,
         cursor: requestedCursor,
+        addressId: scope.address?['id']?.toString(),
       );
       if (!mounted || request != generation || scope.epoch != epoch) return;
       setState(() {
@@ -2415,7 +2422,7 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
                   indicatorSize: TabBarIndicatorSize.tab,
                   indicator: BoxDecoration(
                     borderRadius: BorderRadius.circular(12),
-                    color: const Color(0xFFEAF0F8),
+                    color: SplyzoColors.mintSoft,
                   ),
                   labelColor: ink,
                   unselectedLabelColor: muted,
@@ -2816,6 +2823,7 @@ Future<void> _addOfferToCart(
     listingId,
     selectedQuantity,
     cart['version'] as int,
+    addressId: selectedAddress,
   );
   if (context.mounted) {
     notice(
