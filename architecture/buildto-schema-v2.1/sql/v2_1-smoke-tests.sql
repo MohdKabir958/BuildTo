@@ -136,9 +136,9 @@ DO $$ BEGIN
  EXCEPTION WHEN exclusion_violation THEN RAISE NOTICE 'PASS: overlapping freight brackets rejected'; END;
 END $$;
 -- Verify geocoded delivery address synchronizes its PostGIS point.
-INSERT INTO "Address"("id","userId","cityId","label","recipientName","phoneE164","line1","locality","postalCode","latitude","longitude","updatedAt") VALUES
+INSERT INTO "Address"("id","userId","cityId","label","recipientName","phoneE164","line1","locality","postalCode","latitude","longitude","gpsAccuracyM","gpsCapturedAt","gpsConsentAt","updatedAt") VALUES
  ('c4000000-0000-4000-8000-000000000001','80000000-0000-4000-8000-000000000001','c0000000-0000-4000-8000-000000000001',
-  'SMOKE site','Tester','+919900000000','12 Test Road','HYD','500001',17.385,78.4867,now());
+  'SMOKE site','Tester','+919900000000','12 Test Road','HYD','500001',17.385,78.4867,20,now(),now(),now());
 DO $$ BEGIN
  IF NOT EXISTS(SELECT 1 FROM "Address" WHERE id='c4000000-0000-4000-8000-000000000001'
    AND ST_DWithin("geoPoint",ST_SetSRID(ST_MakePoint(78.4867,17.385),4326)::geography,10)) THEN
