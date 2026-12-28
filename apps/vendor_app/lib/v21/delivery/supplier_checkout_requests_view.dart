@@ -208,8 +208,7 @@ class _SupplierCheckoutRequestsViewState
                 Align(
                   alignment: Alignment.centerLeft,
                   child: SplyzoCountdown(
-                      deadline: expires,
-                      label: context.splyzo.quoteTimeLeft),
+                      deadline: expires, label: context.splyzo.quoteTimeLeft),
                 ),
                 const SizedBox(height: 6),
               ],
