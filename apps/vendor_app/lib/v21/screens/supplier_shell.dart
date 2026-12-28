@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:splyzo_ui/splyzo_ui.dart';
 import '../design/buildto_components.dart';
 import '../design/buildto_theme.dart';
@@ -81,6 +82,49 @@ class BuildToSupplierShell extends StatefulWidget {
 
 class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
   BuildToSupplierTab selected = BuildToSupplierTab.home;
+  SplyzoLanguage language = SplyzoLanguage.english;
+  static const _storage = FlutterSecureStorage();
+  static const _languageKey = 'splyzo_supplier_language';
+
+  @override
+  void initState() {
+    super.initState();
+    _storage.read(key: _languageKey).then((code) {
+      if (mounted && code != null) {
+        setState(() => language = SplyzoLanguage.fromCode(code));
+      }
+    }).catchError((_) {});
+  }
+
+  Future<void> _chooseLanguage() async {
+    final strings = SplyzoStrings(language);
+    final picked = await showModalBottomSheet<SplyzoLanguage>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text(strings.chooseLanguage, style: Theme.of(sheet).textTheme.titleLarge),
+            const SizedBox(height: 12),
+            for (final option in SplyzoLanguage.values)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(56)),
+                  onPressed: () => Navigator.pop(sheet, option),
+                  icon: Icon(option == language ? Icons.check_circle_rounded : Icons.language_rounded),
+                  label: Text(option.label, style: const TextStyle(fontSize: 18)),
+                ),
+              ),
+          ]),
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    setState(() => language = picked);
+    try { await _storage.write(key: _languageKey, value: picked.code); } catch (_) {}
+  }
 
   Future<void> _openShipments(SupplierOrder order) async {
     final member = widget.verifiedSupplier;
@@ -116,7 +160,10 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
   @override
   Widget build(BuildContext context) {
     final narrow = MediaQuery.sizeOf(context).width < 350;
-    return Scaffold(
+    final strings = SplyzoStrings(language);
+    return SplyzoLanguageScope(
+      language: language,
+      child: Scaffold(
       body: SafeArea(
         child: BuildToPageWidth(
           child: Column(
@@ -165,6 +212,7 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
                           PopupMenuButton<String>(
                             tooltip: 'Supplier account actions',
                             onSelected: (value) {
+                              if (value == 'language') _chooseLanguage();
                               if (value == 'refresh') widget.onRefresh?.call();
                               if (value == 'switch') {
                                 widget.onSwitchSupplier?.call();
@@ -175,10 +223,14 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
                               }
                             },
                             itemBuilder: (context) => [
+                              PopupMenuItem(
+                                value: 'language',
+                                child: Text('${strings.language}: ${language.label}'),
+                              ),
                               if (widget.onRefresh != null)
                                 const PopupMenuItem(
                                   value: 'refresh',
-                                  child: Text('Refresh permissions'),
+                                  child: Text(strings.refresh),
                                 ),
                               if (widget.canSwitchSupplier &&
                                   widget.onSwitchSupplier != null)
@@ -189,12 +241,12 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
                               if (widget.onOpenApplications != null)
                                 const PopupMenuItem(
                                   value: 'applications',
-                                  child: Text('Supplier applications'),
+                                  child: Text(strings.applications),
                                 ),
                               if (widget.onSignOut != null)
                                 const PopupMenuItem(
                                   value: 'signout',
-                                  child: Text('Sign out'),
+                                  child: Text(strings.signOut),
                                 ),
                             ],
                             icon: const Icon(Icons.more_vert_rounded),
@@ -264,9 +316,8 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
                     else
                       _RestrictedTab(
                         verifiedSupplier: widget.verifiedSupplier,
-                        title: 'Supplier orders',
-                        subtitle:
-                            'Review committed orders, prepare shipments and track handover.',
+                        title: strings.orders,
+                        subtitle: strings.ordersHelp,
                         icon: Icons.receipt_long_outlined,
                       ),
                     if (widget.verifiedSupplier != null &&
@@ -286,9 +337,8 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
                     else
                       _RestrictedTab(
                         verifiedSupplier: widget.verifiedSupplier,
-                        title: 'Material catalog',
-                        subtitle:
-                            'Manage construction material listings, price tiers and approvals.',
+                        title: strings.products,
+                        subtitle: strings.productsHelp,
                         icon: Icons.category_outlined,
                       ),
                     if (widget.verifiedSupplier != null &&
@@ -342,9 +392,8 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
                       _RestrictedTab(
                         verifiedSupplier: widget.verifiedSupplier,
                         onOpenApplications: widget.onOpenApplications,
-                        title: 'Business workspace',
-                        subtitle:
-                            'RFQs, delivery areas, returns, finance and account settings.',
+                        title: strings.profile,
+                        subtitle: strings.profileHelp,
                         icon: Icons.business_center_outlined,
                       ),
                   ],
@@ -360,33 +409,34 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
           selected = BuildToSupplierTab.values[index];
         }),
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-        destinations: const [
+        destinations: [
           NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home_rounded),
-            label: 'Home',
+            icon: const Icon(Icons.home_outlined),
+            selectedIcon: const Icon(Icons.home_rounded),
+            label: strings.home,
           ),
           NavigationDestination(
-            icon: Icon(Icons.receipt_long_outlined),
-            selectedIcon: Icon(Icons.receipt_long_rounded),
-            label: 'Orders',
+            icon: const Icon(Icons.receipt_long_outlined),
+            selectedIcon: const Icon(Icons.receipt_long_rounded),
+            label: strings.orders,
           ),
           NavigationDestination(
-            icon: Icon(Icons.grid_view_outlined),
-            selectedIcon: Icon(Icons.grid_view_rounded),
-            label: 'Catalog',
+            icon: const Icon(Icons.grid_view_outlined),
+            selectedIcon: const Icon(Icons.grid_view_rounded),
+            label: strings.products,
           ),
           NavigationDestination(
-            icon: Icon(Icons.warehouse_outlined),
-            selectedIcon: Icon(Icons.warehouse_rounded),
-            label: 'Stock',
+            icon: const Icon(Icons.warehouse_outlined),
+            selectedIcon: const Icon(Icons.warehouse_rounded),
+            label: strings.stock,
           ),
           NavigationDestination(
-            icon: Icon(Icons.menu_rounded),
-            selectedIcon: Icon(Icons.menu_open_rounded),
-            label: 'More',
+            icon: const Icon(Icons.menu_rounded),
+            selectedIcon: const Icon(Icons.menu_open_rounded),
+            label: strings.more,
           ),
         ],
+      ),
       ),
     );
   }

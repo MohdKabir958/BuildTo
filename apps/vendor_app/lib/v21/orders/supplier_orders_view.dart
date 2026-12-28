@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 import '../api/supplier_v21_api.dart';
 import '../catalog/supplier_catalog_models.dart';
 import '../dashboard/supplier_dashboard_models.dart';
@@ -286,7 +287,7 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
         children: [
           Row(children: [
             Expanded(
-                child: Text('Supplier orders',
+                child: Text(context.splyzo.orders,
                     style: Theme.of(context).textTheme.headlineMedium)),
             IconButton(
                 onPressed: () => unawaited(refresh()),
@@ -306,7 +307,7 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('${pending == 100 ? '100+' : pending} new orders',
+                      Text('${pending == 100 ? '100+' : pending} ${context.splyzo.newOrders}',
                           style: Theme.of(context).textTheme.titleMedium),
                       const SizedBox(height: 4),
                       Text(
