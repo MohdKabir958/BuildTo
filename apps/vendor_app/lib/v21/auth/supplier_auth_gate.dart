@@ -123,8 +123,7 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
         if (mounted) {
           setState(() {
             _languageReady = true;
-            _languageError =
-                SplyzoStrings(_language).languageSaveFailed;
+            _languageError = SplyzoStrings(_language).languageSaveFailed;
           });
         }
       }
@@ -181,8 +180,8 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
     } catch (error) {
       debugPrint('Splyzo language save failed: $error');
       if (mounted) {
-        setState(() =>
-            _languageError = SplyzoStrings(language).languageSaveFailed);
+        setState(
+            () => _languageError = SplyzoStrings(language).languageSaveFailed);
       }
     }
   }
@@ -196,175 +195,175 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
       );
     }
     return SplyzoLanguageScope(
-        language: _language,
-        onLanguageChanged: _setLanguage,
-        child: MaterialApp(
-          navigatorKey: _navigatorKey,
-          title: 'Splyzo Supplier',
-          debugShowCheckedModeBanner: false,
-          theme: SplyzoTheme.light(),
-          builder: (context, child) {
-            final controller = _controller;
-            Widget frame(bool blocked) => Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    ExcludeSemantics(
+      language: _language,
+      onLanguageChanged: _setLanguage,
+      child: MaterialApp(
+        navigatorKey: _navigatorKey,
+        title: 'Splyzo Supplier',
+        debugShowCheckedModeBanner: false,
+        theme: SplyzoTheme.light(),
+        builder: (context, child) {
+          final controller = _controller;
+          Widget frame(bool blocked) => Stack(
+                fit: StackFit.expand,
+                children: [
+                  ExcludeSemantics(
+                    excluding: blocked || _showLaunchArtwork,
+                    child: ExcludeFocus(
                       excluding: blocked || _showLaunchArtwork,
-                      child: ExcludeFocus(
-                        excluding: blocked || _showLaunchArtwork,
-                        child: AbsorbPointer(
-                          absorbing: blocked || _showLaunchArtwork,
-                          child: child ?? const SizedBox.shrink(),
+                      child: AbsorbPointer(
+                        absorbing: blocked || _showLaunchArtwork,
+                        child: child ?? const SizedBox.shrink(),
+                      ),
+                    ),
+                  ),
+                  if (blocked && controller != null)
+                    Material(
+                      color: Colors.white,
+                      child: Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (controller.resumeChecking)
+                                const CircularProgressIndicator(),
+                              const SizedBox(height: 16),
+                              Text(
+                                controller.resumeFailure ??
+                                    'Checking account access…',
+                                textAlign: TextAlign.center,
+                              ),
+                              if (!controller.resumeChecking) ...[
+                                const SizedBox(height: 12),
+                                FilledButton(
+                                  onPressed: controller.revalidateOnResume,
+                                  child: const Text('Retry connection'),
+                                ),
+                                TextButton(
+                                  onPressed: controller.signOut,
+                                  child: const Text('Sign out'),
+                                ),
+                              ],
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                    if (blocked && controller != null)
-                      Material(
-                        color: Colors.white,
-                        child: Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(24),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (controller.resumeChecking)
-                                  const CircularProgressIndicator(),
-                                const SizedBox(height: 16),
-                                Text(
-                                  controller.resumeFailure ??
-                                      'Checking account access…',
-                                  textAlign: TextAlign.center,
-                                ),
-                                if (!controller.resumeChecking) ...[
-                                  const SizedBox(height: 12),
-                                  FilledButton(
-                                    onPressed: controller.revalidateOnResume,
-                                    child: const Text('Retry connection'),
-                                  ),
-                                  TextButton(
-                                    onPressed: controller.signOut,
-                                    child: const Text('Sign out'),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    if (_showLaunchArtwork)
-                      Material(
-                        color: SplyzoColors.background,
-                        child: Image.asset(
-                          'assets/images/splyzo_launch.webp',
-                          key: const Key('splyzo-launch-artwork'),
-                          fit: BoxFit.contain,
-                          frameBuilder: (context, child, frame, synchronous) {
-                            if (synchronous || frame != null) {
-                              _launchArtworkPainted();
-                            }
-                            return child;
-                          },
-                          errorBuilder: (context, error, stackTrace) {
+                  if (_showLaunchArtwork)
+                    Material(
+                      color: SplyzoColors.background,
+                      child: Image.asset(
+                        'assets/images/splyzo_launch.webp',
+                        key: const Key('splyzo-launch-artwork'),
+                        fit: BoxFit.contain,
+                        frameBuilder: (context, child, frame, synchronous) {
+                          if (synchronous || frame != null) {
                             _launchArtworkPainted();
-                            return const Center(child: Text('Splyzo'));
-                          },
-                          semanticLabel:
-                              'Splyzo — Your building needs, just nearby.',
+                          }
+                          return child;
+                        },
+                        errorBuilder: (context, error, stackTrace) {
+                          _launchArtworkPainted();
+                          return const Center(child: Text('Splyzo'));
+                        },
+                        semanticLabel:
+                            'Splyzo — Your building needs, just nearby.',
+                      ),
+                    ),
+                  if (_languageError != null)
+                    Positioned(
+                      left: 16,
+                      right: 16,
+                      bottom: 16,
+                      child: Material(
+                        color: SplyzoColors.warningTint,
+                        borderRadius: BorderRadius.circular(14),
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Row(children: [
+                            const Icon(Icons.language_rounded,
+                                color: SplyzoColors.warning),
+                            const SizedBox(width: 10),
+                            Expanded(child: Text(_languageError!)),
+                            IconButton(
+                              tooltip: 'Band karo',
+                              onPressed: () =>
+                                  setState(() => _languageError = null),
+                              icon: const Icon(Icons.close_rounded),
+                            ),
+                          ]),
                         ),
                       ),
-                    if (_languageError != null)
-                      Positioned(
-                        left: 16, right: 16, bottom: 16,
-                        child: Material(
-                          color: SplyzoColors.warningTint,
-                          borderRadius: BorderRadius.circular(14),
-                          child: Padding(
-                            padding: const EdgeInsets.all(14),
-                            child: Row(children: [
-                              const Icon(Icons.language_rounded,
-                                  color: SplyzoColors.warning),
-                              const SizedBox(width: 10),
-                              Expanded(child: Text(_languageError!)),
-                              IconButton(
-                                tooltip: 'Band karo',
-                                onPressed: () =>
-                                    setState(() => _languageError = null),
-                                icon: const Icon(Icons.close_rounded),
-                              ),
-                            ]),
-                          ),
-                        ),
-                      ),
-                  ],
+                    ),
+                ],
+              );
+          return controller == null
+              ? frame(false)
+              : AnimatedBuilder(
+                  animation: controller,
+                  builder: (_, __) => frame(controller.resumeBlocked),
                 );
-            return controller == null
-                ? frame(false)
-                : AnimatedBuilder(
-                    animation: controller,
-                    builder: (_, __) => frame(controller.resumeBlocked),
-                  );
-          },
-          home: _setupFailure == null
-              ? AnimatedBuilder(
-                  animation: _controller!,
-                  builder: (context, _) {
-                    final controller = _controller!;
-                    final canView = controller.sessionKey != null &&
-                        (controller.stage == SupplierAccessStage.authorized ||
-                            controller.stage == SupplierAccessStage.noSupplier);
-                    final homeReady =
-                        controller.stage == SupplierAccessStage.authorized &&
-                            controller.activeSupplier != null;
-                    if (_applicationsOpen &&
-                        _returnHomeOnApproval &&
-                        homeReady) {
-                      _applicationsOpen = false;
-                      _returnHomeOnApproval = false;
-                    }
-                    if (_applicationsOpen && canView) {
-                      return SupplierOnboardingFlow(
-                        key: ValueKey(controller.sessionKey),
-                        controller: controller,
-                        api: controller.applications,
-                        registrationProgress: _registrationProgress,
-                        leaveWhenApproved: _returnHomeOnApproval,
-                        onApproved: _departAfterApproval,
-                        onClose: () => setState(() {
-                          _applicationsOpen = false;
-                          _returnHomeOnApproval = false;
-                          _approvalDepartureStarted = false;
-                          _registrationProgress.clear();
-                        }),
-                      );
-                    }
-                    return _SupplierAccessView(
+        },
+        home: _setupFailure == null
+            ? AnimatedBuilder(
+                animation: _controller!,
+                builder: (context, _) {
+                  final controller = _controller!;
+                  final canView = controller.sessionKey != null &&
+                      (controller.stage == SupplierAccessStage.authorized ||
+                          controller.stage == SupplierAccessStage.noSupplier);
+                  final homeReady =
+                      controller.stage == SupplierAccessStage.authorized &&
+                          controller.activeSupplier != null;
+                  if (_applicationsOpen && _returnHomeOnApproval && homeReady) {
+                    _applicationsOpen = false;
+                    _returnHomeOnApproval = false;
+                  }
+                  if (_applicationsOpen && canView) {
+                    return SupplierOnboardingFlow(
+                      key: ValueKey(controller.sessionKey),
                       controller: controller,
-                      openApplications: () => setState(() {
-                        _returnHomeOnApproval =
-                            controller.stage != SupplierAccessStage.authorized;
+                      api: controller.applications,
+                      registrationProgress: _registrationProgress,
+                      leaveWhenApproved: _returnHomeOnApproval,
+                      onApproved: _departAfterApproval,
+                      onClose: () => setState(() {
+                        _applicationsOpen = false;
+                        _returnHomeOnApproval = false;
                         _approvalDepartureStarted = false;
-                        _applicationsOpen = true;
+                        _registrationProgress.clear();
                       }),
                     );
-                  },
-                )
-              : _AccessScaffold(
-                  title: 'Secure setup required',
-                  subtitle: _setupFailure!,
-                  icon: Icons.admin_panel_settings_outlined,
-                  actions: [
-                    _AccessAction(
-                      'Retry setup',
-                      Icons.refresh_rounded,
-                      () => setState(() {
-                        _setupFailure = null;
-                        _initController();
-                      }),
-                    ),
-                  ],
-                ),
-        ),
-      );
+                  }
+                  return _SupplierAccessView(
+                    controller: controller,
+                    openApplications: () => setState(() {
+                      _returnHomeOnApproval =
+                          controller.stage != SupplierAccessStage.authorized;
+                      _approvalDepartureStarted = false;
+                      _applicationsOpen = true;
+                    }),
+                  );
+                },
+              )
+            : _AccessScaffold(
+                title: 'Secure setup required',
+                subtitle: _setupFailure!,
+                icon: Icons.admin_panel_settings_outlined,
+                actions: [
+                  _AccessAction(
+                    'Retry setup',
+                    Icons.refresh_rounded,
+                    () => setState(() {
+                      _setupFailure = null;
+                      _initController();
+                    }),
+                  ),
+                ],
+              ),
+      ),
+    );
   }
 }
 

@@ -195,7 +195,9 @@ class SupplierEvidenceReview {
 
 class SupplierApplicationDetail {
   const SupplierApplicationDetail(this.summary, this.documents,
-      {this.supplierFeedback, this.canResubmit = false, this.canEdit = false,
+      {this.supplierFeedback,
+      this.canResubmit = false,
+      this.canEdit = false,
       this.requiredDocuments = const []});
   final SupplierApplicationSummary summary;
   final List<SupplierEvidenceReview> documents;

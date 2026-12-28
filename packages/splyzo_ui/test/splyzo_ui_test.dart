@@ -94,18 +94,31 @@ void main() {
     expect(ratio(SplyzoColors.primaryText, SplyzoColors.mintSoft),
         greaterThanOrEqualTo(4.5));
     // Full matrix: text on every surface, white on every fill/gradient end.
-    for (final bg in [Colors.white, SplyzoColors.background, SplyzoColors.mintSoft]) {
-      for (final fg in [SplyzoColors.primaryText, SplyzoColors.orangeDark,
-          SplyzoColors.textDark, SplyzoColors.textGrey, SplyzoColors.danger,
-          SplyzoColors.warning]) {
+    for (final bg in [
+      Colors.white,
+      SplyzoColors.background,
+      SplyzoColors.mintSoft
+    ]) {
+      for (final fg in [
+        SplyzoColors.primaryText,
+        SplyzoColors.orangeDark,
+        SplyzoColors.textDark,
+        SplyzoColors.textGrey,
+        SplyzoColors.danger,
+        SplyzoColors.warning
+      ]) {
         expect(ratio(fg, bg), greaterThanOrEqualTo(4.5), reason: '$fg on $bg');
       }
       // UI boundaries (border/focus) need >=3:1, not decoration-light.
       expect(ratio(SplyzoColors.border, bg), greaterThanOrEqualTo(3),
           reason: 'border on $bg');
     }
-    for (final fill in [SplyzoColors.primaryText, SplyzoColors.orangeDark,
-        SplyzoColors.danger, const Color(0xFF1B7A3D)]) {
+    for (final fill in [
+      SplyzoColors.primaryText,
+      SplyzoColors.orangeDark,
+      SplyzoColors.danger,
+      const Color(0xFF1B7A3D)
+    ]) {
       expect(ratio(Colors.white, fill), greaterThanOrEqualTo(4.5),
           reason: 'white on $fill');
     }
@@ -123,8 +136,9 @@ void main() {
       (tester) async {
     await tester.pumpWidget(MaterialApp(
       theme: SplyzoTheme.light(),
-      home: const Scaffold(body: ChoiceChip(
-        label: Text('Cement'), selected: true, onSelected: _noopBool)),
+      home: const Scaffold(
+          body: ChoiceChip(
+              label: Text('Cement'), selected: true, onSelected: _noopBool)),
     ));
     final chip = SplyzoTheme.light().chipTheme;
     expect(chip.selectedColor, SplyzoColors.primaryText);

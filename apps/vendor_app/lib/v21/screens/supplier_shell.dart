@@ -162,288 +162,287 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
     final language = _localLanguage ?? SplyzoLanguageScope.languageOf(context);
     final strings = SplyzoStrings(language);
     final content = Scaffold(
-        body: SafeArea(
-          child: BuildToPageWidth(
-            child: Column(
-              children: [
-                Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    narrow ? 8 : 12,
-                    8,
-                    narrow ? 4 : 8,
-                    8,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: ConstrainedBox(
-                                constraints:
-                                    const BoxConstraints(maxWidth: 180),
-                                child: Image.asset(
-                                  'assets/images/splyzo_appbar_logo.webp',
-                                  key: const Key('splyzo-supplier-appbar-logo'),
-                                  height: 42,
-                                  fit: BoxFit.contain,
-                                  alignment: Alignment.centerLeft,
-                                  filterQuality: FilterQuality.high,
-                                  semanticLabel: 'Splyzo',
-                                ),
+      body: SafeArea(
+        child: BuildToPageWidth(
+          child: Column(
+            children: [
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  narrow ? 8 : 12,
+                  8,
+                  narrow ? 4 : 8,
+                  8,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 180),
+                              child: Image.asset(
+                                'assets/images/splyzo_appbar_logo.webp',
+                                key: const Key('splyzo-supplier-appbar-logo'),
+                                height: 42,
+                                fit: BoxFit.contain,
+                                alignment: Alignment.centerLeft,
+                                filterQuality: FilterQuality.high,
+                                semanticLabel: 'Splyzo',
                               ),
                             ),
                           ),
-                          const SizedBox(width: 8),
-                          Flexible(
-                            child: BuildToStatusChip(
-                              label: widget.verifiedSupplier == null
-                                  ? 'Staging'
-                                  : strings.verified,
-                              status: widget.verifiedSupplier == null
-                                  ? BuildToStatus.pending
-                                  : BuildToStatus.success,
-                            ),
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: BuildToStatusChip(
+                            label: widget.verifiedSupplier == null
+                                ? 'Staging'
+                                : strings.verified,
+                            status: widget.verifiedSupplier == null
+                                ? BuildToStatus.pending
+                                : BuildToStatus.success,
                           ),
-                          if (widget.verifiedSupplier != null)
-                            PopupMenuButton<String>(
-                              tooltip: 'Supplier account actions',
-                              onSelected: (value) {
-                                if (value == 'language') {
-                                  _chooseLanguage(language);
-                                }
-                                if (value == 'refresh') {
-                                  widget.onRefresh?.call();
-                                }
-                                if (value == 'switch') {
-                                  widget.onSwitchSupplier?.call();
-                                }
-                                if (value == 'signout') {
-                                  widget.onSignOut?.call();
-                                }
-                                if (value == 'applications') {
-                                  widget.onOpenApplications?.call();
-                                }
-                              },
-                              itemBuilder: (context) => [
+                        ),
+                        if (widget.verifiedSupplier != null)
+                          PopupMenuButton<String>(
+                            tooltip: 'Supplier account actions',
+                            onSelected: (value) {
+                              if (value == 'language') {
+                                _chooseLanguage(language);
+                              }
+                              if (value == 'refresh') {
+                                widget.onRefresh?.call();
+                              }
+                              if (value == 'switch') {
+                                widget.onSwitchSupplier?.call();
+                              }
+                              if (value == 'signout') {
+                                widget.onSignOut?.call();
+                              }
+                              if (value == 'applications') {
+                                widget.onOpenApplications?.call();
+                              }
+                            },
+                            itemBuilder: (context) => [
+                              PopupMenuItem(
+                                value: 'language',
+                                child: Text(
+                                    '${strings.languageLabel}: ${language.label}'),
+                              ),
+                              if (widget.onRefresh != null)
                                 PopupMenuItem(
-                                  value: 'language',
-                                  child: Text(
-                                      '${strings.languageLabel}: ${language.label}'),
+                                  value: 'refresh',
+                                  child: Text(strings.refresh),
                                 ),
-                                if (widget.onRefresh != null)
-                                  PopupMenuItem(
-                                    value: 'refresh',
-                                    child: Text(strings.refresh),
-                                  ),
-                                if (widget.canSwitchSupplier &&
-                                    widget.onSwitchSupplier != null)
-                                  const PopupMenuItem(
-                                    value: 'switch',
-                                    child: Text('Switch supplier'),
-                                  ),
-                                if (widget.onOpenApplications != null)
-                                  PopupMenuItem(
-                                    value: 'applications',
-                                    child: Text(strings.applications),
-                                  ),
-                                if (widget.onSignOut != null)
-                                  PopupMenuItem(
-                                    value: 'signout',
-                                    child: Text(strings.signOut),
-                                  ),
-                              ],
-                              icon: const Icon(Icons.more_vert_rounded),
-                            ),
-                        ],
-                      ),
-                      if (widget.verifiedSupplier != null) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          widget.displayName ?? 'Supplier workspace',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        Text(
-                          'Supplier • ${widget.verifiedSupplier!.role.name.toUpperCase()}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
+                              if (widget.canSwitchSupplier &&
+                                  widget.onSwitchSupplier != null)
+                                const PopupMenuItem(
+                                  value: 'switch',
+                                  child: Text('Switch supplier'),
+                                ),
+                              if (widget.onOpenApplications != null)
+                                PopupMenuItem(
+                                  value: 'applications',
+                                  child: Text(strings.applications),
+                                ),
+                              if (widget.onSignOut != null)
+                                PopupMenuItem(
+                                  value: 'signout',
+                                  child: Text(strings.signOut),
+                                ),
+                            ],
+                            icon: const Icon(Icons.more_vert_rounded),
+                          ),
                       ],
+                    ),
+                    if (widget.verifiedSupplier != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        widget.displayName ?? 'Supplier workspace',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      Text(
+                        'Supplier • ${widget.verifiedSupplier!.role.name.toUpperCase()}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
                     ],
-                  ),
+                  ],
                 ),
-                Expanded(
-                  child: IndexedStack(
-                    index: selected.index,
-                    children: [
-                      if (widget.verifiedSupplier != null &&
-                          widget.dashboardRepository != null)
-                        SupplierDashboardView(
-                          supplierId: widget.verifiedSupplier!.supplierId,
-                          role: widget.verifiedSupplier!.role,
-                          repository: widget.dashboardRepository!,
-                          onRecheckAccess: widget.onRefresh,
-                          onNavigate: (destination) => setState(() {
-                            selected = switch (destination) {
-                              DashboardDestination.orders =>
-                                BuildToSupplierTab.orders,
-                              DashboardDestination.catalog =>
-                                BuildToSupplierTab.catalog,
-                              DashboardDestination.stock =>
-                                BuildToSupplierTab.stock,
-                              DashboardDestination.more =>
-                                BuildToSupplierTab.more,
-                            };
-                          }),
-                        )
-                      else
-                        _HomeTab(verifiedSupplier: widget.verifiedSupplier),
-                      if (widget.verifiedSupplier != null &&
-                          widget.ordersRepository != null)
-                        SupplierOrdersView(
-                          key: ValueKey(
-                              'orders-${widget.verifiedSupplier!.supplierId}'),
-                          supplierId: widget.verifiedSupplier!.supplierId,
-                          repository: widget.ordersRepository!,
-                          canFulfill: const {
-                            SupplierV21Role.owner,
-                            SupplierV21Role.manager,
-                            SupplierV21Role.fulfillment,
-                          }.contains(widget.verifiedSupplier!.role),
-                          onRecheckAccess: widget.onRefresh,
-                          onOpenShipments: (order) =>
-                              unawaited(_openShipments(order)),
-                        )
-                      else
-                        _RestrictedTab(
-                          verifiedSupplier: widget.verifiedSupplier,
-                          title: strings.orders,
-                          subtitle: strings.ordersHelp,
-                          icon: Icons.receipt_long_outlined,
-                        ),
-                      if (widget.verifiedSupplier != null &&
-                          widget.catalogRepository != null)
-                        SupplierCatalogView(
-                          key: ValueKey(
-                              'catalog-${widget.verifiedSupplier!.supplierId}'),
-                          supplierId: widget.verifiedSupplier!.supplierId,
-                          repository: widget.catalogRepository!,
-                          canWrite: const {
-                            SupplierV21Role.owner,
-                            SupplierV21Role.manager,
-                            SupplierV21Role.catalog,
-                          }.contains(widget.verifiedSupplier!.role),
-                          onRecheckAccess: widget.onRefresh,
-                        )
-                      else
-                        _RestrictedTab(
-                          verifiedSupplier: widget.verifiedSupplier,
-                          title: strings.products,
-                          subtitle: strings.productsHelp,
-                          icon: Icons.category_outlined,
-                        ),
-                      if (widget.verifiedSupplier != null &&
-                          widget.inventoryRepository != null &&
-                          widget.catalogRepository != null)
-                        SupplierInventoryView(
-                          key: ValueKey(
-                              'stock-${widget.verifiedSupplier!.supplierId}'),
-                          supplierId: widget.verifiedSupplier!.supplierId,
-                          repository: widget.inventoryRepository!,
-                          catalog: widget.catalogRepository!,
-                          canWrite: const {
-                            SupplierV21Role.owner,
-                            SupplierV21Role.manager,
-                            SupplierV21Role.inventory,
-                          }.contains(widget.verifiedSupplier!.role),
-                          onRecheckAccess: widget.onRefresh,
-                        )
-                      else
-                        _RestrictedTab(
-                          verifiedSupplier: widget.verifiedSupplier,
-                          title: 'Warehouse stock',
-                          subtitle:
-                              'See warehouse balances, movements and controlled stock changes.',
-                          icon: Icons.warehouse_outlined,
-                        ),
-                      if (widget.verifiedSupplier != null &&
-                          widget.deliveryRepository != null &&
-                          widget.rfqRepository != null &&
-                          widget.ordersRepository != null &&
-                          widget.careRepository != null &&
-                          widget.financeRepository != null &&
-                          widget.shipmentsRepository != null)
-                        SupplierBusinessView(
-                          key: ValueKey(
-                              'more-${widget.verifiedSupplier!.supplierId}'),
-                          supplierId: widget.verifiedSupplier!.supplierId,
-                          role: widget.verifiedSupplier!.role,
-                          delivery: widget.deliveryRepository!,
-                          rfqs: widget.rfqRepository!,
-                          orders: widget.ordersRepository!,
-                          care: widget.careRepository!,
-                          finance: widget.financeRepository!,
-                          shipments: widget.shipmentsRepository!,
-                          onRecheckAccess: widget.onRefresh,
-                          onOpenApplications: widget.onOpenApplications,
-                          onSignOut: widget.onSignOut,
-                          isVisible: selected == BuildToSupplierTab.more,
-                        )
-                      else
-                        _RestrictedTab(
-                          verifiedSupplier: widget.verifiedSupplier,
-                          onOpenApplications: widget.onOpenApplications,
-                          title: strings.profile,
-                          subtitle: strings.profileHelp,
-                          icon: Icons.business_center_outlined,
-                        ),
-                    ],
-                  ),
+              ),
+              Expanded(
+                child: IndexedStack(
+                  index: selected.index,
+                  children: [
+                    if (widget.verifiedSupplier != null &&
+                        widget.dashboardRepository != null)
+                      SupplierDashboardView(
+                        supplierId: widget.verifiedSupplier!.supplierId,
+                        role: widget.verifiedSupplier!.role,
+                        repository: widget.dashboardRepository!,
+                        onRecheckAccess: widget.onRefresh,
+                        onNavigate: (destination) => setState(() {
+                          selected = switch (destination) {
+                            DashboardDestination.orders =>
+                              BuildToSupplierTab.orders,
+                            DashboardDestination.catalog =>
+                              BuildToSupplierTab.catalog,
+                            DashboardDestination.stock =>
+                              BuildToSupplierTab.stock,
+                            DashboardDestination.more =>
+                              BuildToSupplierTab.more,
+                          };
+                        }),
+                      )
+                    else
+                      _HomeTab(verifiedSupplier: widget.verifiedSupplier),
+                    if (widget.verifiedSupplier != null &&
+                        widget.ordersRepository != null)
+                      SupplierOrdersView(
+                        key: ValueKey(
+                            'orders-${widget.verifiedSupplier!.supplierId}'),
+                        supplierId: widget.verifiedSupplier!.supplierId,
+                        repository: widget.ordersRepository!,
+                        canFulfill: const {
+                          SupplierV21Role.owner,
+                          SupplierV21Role.manager,
+                          SupplierV21Role.fulfillment,
+                        }.contains(widget.verifiedSupplier!.role),
+                        onRecheckAccess: widget.onRefresh,
+                        onOpenShipments: (order) =>
+                            unawaited(_openShipments(order)),
+                      )
+                    else
+                      _RestrictedTab(
+                        verifiedSupplier: widget.verifiedSupplier,
+                        title: strings.orders,
+                        subtitle: strings.ordersHelp,
+                        icon: Icons.receipt_long_outlined,
+                      ),
+                    if (widget.verifiedSupplier != null &&
+                        widget.catalogRepository != null)
+                      SupplierCatalogView(
+                        key: ValueKey(
+                            'catalog-${widget.verifiedSupplier!.supplierId}'),
+                        supplierId: widget.verifiedSupplier!.supplierId,
+                        repository: widget.catalogRepository!,
+                        canWrite: const {
+                          SupplierV21Role.owner,
+                          SupplierV21Role.manager,
+                          SupplierV21Role.catalog,
+                        }.contains(widget.verifiedSupplier!.role),
+                        onRecheckAccess: widget.onRefresh,
+                      )
+                    else
+                      _RestrictedTab(
+                        verifiedSupplier: widget.verifiedSupplier,
+                        title: strings.products,
+                        subtitle: strings.productsHelp,
+                        icon: Icons.category_outlined,
+                      ),
+                    if (widget.verifiedSupplier != null &&
+                        widget.inventoryRepository != null &&
+                        widget.catalogRepository != null)
+                      SupplierInventoryView(
+                        key: ValueKey(
+                            'stock-${widget.verifiedSupplier!.supplierId}'),
+                        supplierId: widget.verifiedSupplier!.supplierId,
+                        repository: widget.inventoryRepository!,
+                        catalog: widget.catalogRepository!,
+                        canWrite: const {
+                          SupplierV21Role.owner,
+                          SupplierV21Role.manager,
+                          SupplierV21Role.inventory,
+                        }.contains(widget.verifiedSupplier!.role),
+                        onRecheckAccess: widget.onRefresh,
+                      )
+                    else
+                      _RestrictedTab(
+                        verifiedSupplier: widget.verifiedSupplier,
+                        title: 'Warehouse stock',
+                        subtitle:
+                            'See warehouse balances, movements and controlled stock changes.',
+                        icon: Icons.warehouse_outlined,
+                      ),
+                    if (widget.verifiedSupplier != null &&
+                        widget.deliveryRepository != null &&
+                        widget.rfqRepository != null &&
+                        widget.ordersRepository != null &&
+                        widget.careRepository != null &&
+                        widget.financeRepository != null &&
+                        widget.shipmentsRepository != null)
+                      SupplierBusinessView(
+                        key: ValueKey(
+                            'more-${widget.verifiedSupplier!.supplierId}'),
+                        supplierId: widget.verifiedSupplier!.supplierId,
+                        role: widget.verifiedSupplier!.role,
+                        delivery: widget.deliveryRepository!,
+                        rfqs: widget.rfqRepository!,
+                        orders: widget.ordersRepository!,
+                        care: widget.careRepository!,
+                        finance: widget.financeRepository!,
+                        shipments: widget.shipmentsRepository!,
+                        onRecheckAccess: widget.onRefresh,
+                        onOpenApplications: widget.onOpenApplications,
+                        onSignOut: widget.onSignOut,
+                        isVisible: selected == BuildToSupplierTab.more,
+                      )
+                    else
+                      _RestrictedTab(
+                        verifiedSupplier: widget.verifiedSupplier,
+                        onOpenApplications: widget.onOpenApplications,
+                        title: strings.profile,
+                        subtitle: strings.profileHelp,
+                        icon: Icons.business_center_outlined,
+                      ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: selected.index,
-          onDestinationSelected: (index) => setState(() {
-            selected = BuildToSupplierTab.values[index];
-          }),
-          labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-          destinations: [
-            NavigationDestination(
-              icon: const Icon(Icons.home_outlined),
-              selectedIcon: const Icon(Icons.home_rounded),
-              label: strings.home,
-            ),
-            NavigationDestination(
-              icon: const Icon(Icons.receipt_long_outlined),
-              selectedIcon: const Icon(Icons.receipt_long_rounded),
-              label: strings.orders,
-            ),
-            NavigationDestination(
-              icon: const Icon(Icons.grid_view_outlined),
-              selectedIcon: const Icon(Icons.grid_view_rounded),
-              label: strings.products,
-            ),
-            NavigationDestination(
-              icon: const Icon(Icons.warehouse_outlined),
-              selectedIcon: const Icon(Icons.warehouse_rounded),
-              label: strings.stock,
-            ),
-            NavigationDestination(
-              icon: const Icon(Icons.menu_rounded),
-              selectedIcon: const Icon(Icons.menu_open_rounded),
-              label: strings.more,
-            ),
-          ],
-        ),
-      );
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: selected.index,
+        onDestinationSelected: (index) => setState(() {
+          selected = BuildToSupplierTab.values[index];
+        }),
+        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+        destinations: [
+          NavigationDestination(
+            icon: const Icon(Icons.home_outlined),
+            selectedIcon: const Icon(Icons.home_rounded),
+            label: strings.home,
+          ),
+          NavigationDestination(
+            icon: const Icon(Icons.receipt_long_outlined),
+            selectedIcon: const Icon(Icons.receipt_long_rounded),
+            label: strings.orders,
+          ),
+          NavigationDestination(
+            icon: const Icon(Icons.grid_view_outlined),
+            selectedIcon: const Icon(Icons.grid_view_rounded),
+            label: strings.products,
+          ),
+          NavigationDestination(
+            icon: const Icon(Icons.warehouse_outlined),
+            selectedIcon: const Icon(Icons.warehouse_rounded),
+            label: strings.stock,
+          ),
+          NavigationDestination(
+            icon: const Icon(Icons.menu_rounded),
+            selectedIcon: const Icon(Icons.menu_open_rounded),
+            label: strings.more,
+          ),
+        ],
+      ),
+    );
     // One app-level scope (auth gate). Local scope only for standalone tests.
     if (SplyzoLanguageScope.maybeOf(context) != null) return content;
     return SplyzoLanguageScope(

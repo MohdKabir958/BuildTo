@@ -20,7 +20,9 @@ class BuildToBrandMark extends StatelessWidget {
 
 class BuildToCard extends StatelessWidget {
   const BuildToCard(
-      {super.key, required this.child, this.padding = const EdgeInsets.all(16)});
+      {super.key,
+      required this.child,
+      this.padding = const EdgeInsets.all(16)});
   final Widget child;
   final EdgeInsetsGeometry padding;
   @override
@@ -30,7 +32,11 @@ class BuildToCard extends StatelessWidget {
 
 class BuildToPrimaryButton extends StatelessWidget {
   const BuildToPrimaryButton(
-      {super.key, required this.label, this.icon, this.onPressed, this.busy = false});
+      {super.key,
+      required this.label,
+      this.icon,
+      this.onPressed,
+      this.busy = false});
   final String label;
   final IconData? icon;
   final VoidCallback? onPressed;
@@ -43,7 +49,8 @@ class BuildToPrimaryButton extends StatelessWidget {
 enum BuildToStatus { success, pending, warning, danger, neutral }
 
 class BuildToStatusChip extends StatelessWidget {
-  const BuildToStatusChip({super.key, required this.label, required this.status});
+  const BuildToStatusChip(
+      {super.key, required this.label, required this.status});
   final String label;
   final BuildToStatus status;
   @override

@@ -209,13 +209,13 @@ class _SupplierOnboardingFlowState extends State<SupplierOnboardingFlow> {
                 onChanged: (value) => gstin = value,
               ),
             TextField(
-            maxLength: 400,
-            maxLines: 4,
-            decoration: const InputDecoration(
-              labelText: 'Kya theek kiya?',
-              helperText: 'Kam se kam 8 akshar likho.',
-            ),
-            onChanged: (value) => setDialogState(() => note = value),
+              maxLength: 400,
+              maxLines: 4,
+              decoration: const InputDecoration(
+                labelText: 'Kya theek kiya?',
+                helperText: 'Kam se kam 8 akshar likho.',
+              ),
+              onChanged: (value) => setDialogState(() => note = value),
             ),
           ])),
           actions: [

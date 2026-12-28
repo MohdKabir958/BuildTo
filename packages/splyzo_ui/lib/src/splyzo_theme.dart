@@ -26,7 +26,10 @@ abstract final class SplyzoColors {
   static const pendingTint = warningTint;
 
   static const freshGradient = LinearGradient(
-    colors: <Color>[primaryDark, Color(0xFF1B7A3D)], // white text AA at both ends
+    colors: <Color>[
+      primaryDark,
+      Color(0xFF1B7A3D)
+    ], // white text AA at both ends
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
@@ -173,8 +176,7 @@ abstract final class SplyzoTheme {
         selectedColor: SplyzoColors.primaryText,
         labelStyle:
             const TextStyle(color: SplyzoColors.primaryText, fontSize: 13),
-        secondaryLabelStyle:
-            const TextStyle(color: Colors.white, fontSize: 13),
+        secondaryLabelStyle: const TextStyle(color: Colors.white, fontSize: 13),
         checkmarkColor: Colors.white,
         side: const BorderSide(color: SplyzoColors.border),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
