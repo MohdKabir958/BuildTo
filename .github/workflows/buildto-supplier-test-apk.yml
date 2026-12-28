@@ -73,12 +73,15 @@ jobs:
           cp build/app/outputs/flutter-apk/app-arm64-v8a-profile.apk \
             ../../build/splyzo-supplier-test/Splyzo-Supplier-Staging-ARM64.apk
           mkdir -p ../../build/splyzo-supplier-test/symbols-${GITHUB_SHA}
+          test -n "$(find build/symbols -type f -print -quit)" || { echo 'symbols must not be empty'; exit 1; }
           cp -r build/symbols/. ../../build/splyzo-supplier-test/symbols-${GITHUB_SHA}/
       - name: SHA256 checksum, provenance and installation instructions
         run: |
           set -euo pipefail
           cd build/splyzo-supplier-test
           sha256sum *.apk > SHA256SUMS.txt
+          find symbols-${GITHUB_SHA} -type f -exec sha256sum {} + >> SHA256SUMS.txt
+          test -s SHA256SUMS.txt
           SIZE_BYTES=$(stat -c%s Splyzo-Supplier-Staging-ARM64.apk)
           SIZE_MB=$((SIZE_BYTES / 1048576))
           echo "APK size: ${SIZE_MB} MB (${SIZE_BYTES} bytes)"

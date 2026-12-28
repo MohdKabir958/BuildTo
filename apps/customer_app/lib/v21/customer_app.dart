@@ -100,6 +100,13 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
   bool _languageChosen = false;
   int _languageGeneration = 0;
   SplyzoLanguage? _failedLanguage;
+  late final SerializedLanguageSaver _languageSaver =
+      SerializedLanguageSaver((next) async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved =
+        await prefs.setString('splyzo_customer_language', next.code);
+    if (!saved) throw StateError('language save returned false');
+  });
   bool get _pickerEnabled =>
       widget.promptForLanguage ?? (widget.session == null);
 
@@ -153,10 +160,8 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
       needsLanguagePicker = false;
     });
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final saved =
-          await prefs.setString('splyzo_customer_language', next.code);
-      if (!saved) throw StateError('language save returned false');
+      // Serialized: a slow earlier save cannot overwrite this choice.
+      await _languageSaver.save(next);
     } catch (_) {
       // A newer choice wins: never revert over it.
       if (mounted && generation == _languageGeneration) {

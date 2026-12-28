@@ -2740,7 +2740,7 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
                         ),
                 ),
               ],
-              const Section('Choose a supplier offer'),
+              Section(SplyzoLanguageScope.of(context).chooseSupplierOffer),
               if (offersLoading) const LinearProgressIndicator(),
               if (offersFailed)
                 ActionButton('Could not load offers. Try again', moreOffers,
@@ -2758,8 +2758,8 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
                 const Text(
                     'Your saved supplier offer is unavailable. Choose another offer explicitly.'),
               if (offers.isEmpty && !offersFailed && !offersLoading && started)
-                const EmptyState(
-                  'No offers available',
+                EmptyState(
+                  SplyzoLanguageScope.of(context).noOffersAvailable,
                   'Try another size or request a bulk quotation.',
                 ),
               if (offers.length > 1 ||
@@ -2787,7 +2787,7 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
                     ),
                   ),
               if (offerCursor != null)
-                ActionButton('More suppliers', moreOffers, tonal: true),
+                ActionButton(SplyzoLanguageScope.of(context).moreSuppliers, moreOffers, tonal: true),
               if (chosen.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 OfferCard(
@@ -2814,7 +2814,7 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
                 ),
               const SizedBox(height: 12),
               ActionButton(
-                'Request a bulk quote',
+                SplyzoLanguageScope.of(context).requestBulkQuote,
                 () async => push(context, NewRfqPage(product: product)),
                 tonal: true,
               ),
@@ -2878,7 +2878,7 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
                                         padding: const EdgeInsets.fromLTRB(
                                             16, 0, 16, 16),
                                         children: [
-                                          Text('Choose a supplier',
+                                          Text(SplyzoLanguageScope.of(sheet).chooseSupplierShort,
                                               style: Theme.of(sheet)
                                                   .textTheme
                                                   .titleLarge),
@@ -2909,8 +2909,8 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
                                 }
                               },
                         child: Text(offersLoading
-                            ? 'Loading offers…'
-                            : 'Choose supplier'))
+                            ? SplyzoLanguageScope.of(context).loadingOffers
+                            : SplyzoLanguageScope.of(context).chooseSupplierShort))
                     : ActionButton(SplyzoLanguageScope.of(context).addToCart,
                         () async {
                         setState(() => _cartError = null);

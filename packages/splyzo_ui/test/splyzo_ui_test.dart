@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -390,6 +391,44 @@ void main() {
       expect(ratio(SplyzoColors.primaryText, SplyzoColors.primaryDark),
           lessThan(1.1));
     }
+  });
+  test('language saves serialize in pick order, last choice wins', () async {
+    final written = <String>[];
+    final gates = <String, Completer<void>>{};
+    final saver = SerializedLanguageSaver((language) async {
+      final gate = Completer<void>();
+      gates[language.code] = gate;
+      await gate.future;
+      written.add(language.code);
+    });
+    final first = saver.save(SplyzoLanguage.hindi);
+    final second = saver.save(SplyzoLanguage.english);
+    final third = saver.save(SplyzoLanguage.hinglish);
+    await Future<void>.delayed(Duration.zero);
+    // Only the first save has started; later picks queue behind it.
+    expect(gates.keys, ['hi']);
+    gates['hi']!.complete();
+    await Future<void>.delayed(Duration.zero);
+    expect(gates.keys, ['hi', 'en']);
+    gates['en']!.complete();
+    await Future<void>.delayed(Duration.zero);
+    gates['hinglish']!.complete();
+    expect(await first, isFalse);
+    expect(await second, isFalse);
+    expect(await third, isTrue);
+    expect(written, ['hi', 'en', 'hinglish']);
+  });
+
+  test('a failed language save does not block the next pick', () async {
+    var calls = 0;
+    final saver = SerializedLanguageSaver((language) async {
+      calls++;
+      if (calls == 1) throw StateError('disk full');
+    });
+    await expectLater(
+        saver.save(SplyzoLanguage.hindi), throwsA(isA<StateError>()));
+    expect(await saver.save(SplyzoLanguage.english), isTrue);
+    expect(calls, 2);
   });
 }
 

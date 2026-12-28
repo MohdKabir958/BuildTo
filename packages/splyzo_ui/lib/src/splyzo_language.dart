@@ -33,7 +33,7 @@ class SplyzoStrings {
   String get products => _pick('Products', 'प्रोडक्ट', 'Product');
   String get stock => _pick('Stock', 'स्टॉक', 'Stock');
   String get more => _pick('More', 'और', 'Aur');
-  String get quotes => _pick('Price requests', 'रेट मांग', 'Rate maang');
+  String get quotes => _pick('Price requests', 'रेट की मांग', 'Rate ki maang');
   String get profile => _pick('My shop', 'मेरी दुकान', 'Meri dukaan');
   String get languageLabel => _pick('Language', 'भाषा', 'Bhasha');
   String get chooseLanguage =>
@@ -58,10 +58,10 @@ class SplyzoStrings {
       );
   String get profileHelp => _pick(
         'Shop details, delivery area, timing and payment.',
-        'दुकान की जानकारी, डिलीवरी इलाका, समय और पेमेंट।',
+        'दुकान की जानकारी, डिलीवरी के इलाके, समय और पेमेंट।',
         'Dukaan ki jaankari, delivery ilaaka, samay aur payment.',
       );
-  String get signOut => _pick('Sign out', 'बाहर निकलें', 'Baher niklein');
+  String get signOut => _pick('Sign out', 'लॉग आउट करें', 'Log out karein');
   String get refresh => _pick('Refresh', 'फिर देखें', 'Phir dekhein');
   String get applications =>
       _pick('My applications', 'मेरी अर्ज़ी', 'Meri arzi');
@@ -77,7 +77,7 @@ class SplyzoStrings {
   String get decreaseQuantity =>
       _pick('Decrease quantity', 'मात्रा घटाएं', 'Matra ghatayein');
   String get deliveryAreas =>
-      _pick('Delivery areas', 'डिलीवरी इलाका', 'Delivery ilaaka');
+      _pick('Delivery areas', 'डिलीवरी के इलाके', 'Delivery ke ilaake');
   String get returnsReviews =>
       _pick('Returns and reviews', 'वापसी और राय', 'Wapsi aur raay');
   String get finance =>
@@ -183,11 +183,11 @@ class SplyzoStrings {
   String get updatesHere => _pick('Order updates will come here.',
       'ऑर्डर की सूचना यहाँ आएगी।', 'Order ki suchna yahan aayegi.');
   String get markRead =>
-      _pick('Mark as read', 'पढ़ा हुआ मानें', 'Padha hua maano');
+      _pick('Mark as read', 'पढ़ लिया', 'Padh liya');
   String get readDone => _pick('Read', 'पढ़ा', 'Padha');
   String get viewOrder => _pick('View order', 'ऑर्डर देखें', 'Order dekho');
   String get viewRequest =>
-      _pick('View request', 'रेट मांग देखें', 'Request dekho');
+      _pick('View request', 'रेट की मांग देखें', 'Request dekho');
   String get openUpdate => _pick('Open', 'खोलें', 'Kholo');
   String get timeLeft => _pick('Time left', 'बचा समय', 'Bacha samay');
   String get acceptTimeLeft =>
@@ -213,6 +213,18 @@ class SplyzoStrings {
       _pick('Minimum order', 'कम से कम ऑर्डर', 'Kam se kam order');
   String get addToCart =>
       _pick('Add to cart', 'टोकरी में डालें', 'Tokri mein daalo');
+  String get chooseSupplierShort =>
+      _pick('Choose supplier', 'दुकानदार चुनें', 'Dukaan-daar chuno');
+  String get loadingOffers => _pick(
+      'Loading offers…', 'रेट आ रहे हैं…', 'Rate aa rahe hain…');
+  String get noOffersAvailable => _pick(
+      'No offers available', 'अभी कोई रेट नहीं', 'Abhi koi rate nahi');
+  String get moreSuppliers =>
+      _pick('More suppliers', 'और दुकानदार', 'Aur dukaan-daar');
+  String get requestBulkQuote => _pick('Request a bulk quote',
+      'ज्यादा सामान का रेट मांगें', 'Zyada samaan ka rate maango');
+  String get chooseSupplierOffer => _pick('Choose a supplier offer',
+      'दुकानदार का रेट चुनें', 'Dukaan-daar ka rate chuno');
   String get noNearbySupplier => _pick(
       'No nearby supplier for this address',
       'इस पते के पास कोई दुकानदार नहीं',
@@ -834,6 +846,12 @@ class SplyzoStrings {
         deliveryFee,
         minimumOrder,
         addToCart,
+        chooseSupplierShort,
+        loadingOffers,
+        noOffersAvailable,
+        moreSuppliers,
+        requestBulkQuote,
+        chooseSupplierOffer,
         noNearbySupplier,
         gpsTitle,
         gpsBody,
@@ -1040,4 +1058,26 @@ class SplyzoLanguageScope extends InheritedWidget {
 
 extension SplyzoStringsContext on BuildContext {
   SplyzoStrings get splyzo => SplyzoLanguageScope.of(this);
+}
+
+/// Serializes language persistence: rapid picks (Hindi -> English -> Roman)
+/// must write in pick order so a slow first save can never overwrite the
+/// user's last choice on disk. A failure is reported only to the caller of
+/// that pick; later picks still run.
+class SerializedLanguageSaver {
+  SerializedLanguageSaver(this._save);
+  final Future<void> Function(SplyzoLanguage language) _save;
+  Future<void> _queue = Future<void>.value();
+  int _generation = 0;
+
+  /// Returns true when this pick is still the latest after its save lands.
+  Future<bool> save(SplyzoLanguage language) {
+    final generation = ++_generation;
+    final run = _queue.catchError((Object _) {}).then((_) => _save(language));
+    _queue = run;
+    return run.then((_) => generation == _generation);
+  }
+
+  bool isLatest(int generation) => generation == _generation;
+  int get generation => _generation;
 }

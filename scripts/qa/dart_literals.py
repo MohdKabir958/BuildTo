@@ -31,7 +31,7 @@ def literals(s):
 # --- Batch7 CLI: count hard-coded UI string literals (ratchet) ---
 import sys
 UI_CALLS=re.compile(r"\b(?:Text|SelectableText|ActionButton|Section|EmptyState|CustomerProblem|BuildToPrimaryButton|SplyzoPrimaryButton)\s*\(\s*(?:text\s*:\s*)?(r?['\"])")
-UI_NAMED=re.compile(r"\b(?:label|labelText|hintText|tooltip|semanticsLabel|title|subtitle|message|actionLabel|helperText|errorText)\s*:\s*(r?['\"])")
+UI_NAMED=re.compile(r"\b(?:label|labelText|hintText|hint|tooltip|semanticsLabel|title|subtitle|message|actionLabel|helperText|helper|errorText|text|caption|heading|buttonText|emptyText|placeholder)\s*:\s*(r?[\'\"])")
 ALLOW=re.compile(r"^[\s\d\W_]*$|^[A-Z0-9_]+$|^Splyzo$")
 def ui_literal_count(root):
  total=0;hits=[]
@@ -51,8 +51,8 @@ if __name__=="__main__":
  if "--self-test" in sys.argv:
   import tempfile,os
   with tempfile.TemporaryDirectory() as d:
-   Path(d,"a.dart").write_text("Text(\n 'Hello user')\nText(\"World\")\nlabel: 'Name'\ntooltip: 'Help'\nText(strings.ok)\nlabel: 'OK_CODE'\n")
-   n,h=ui_literal_count(d);assert n==4,(n,h);print("self-test ok",n)
+   Path(d,"a.dart").write_text("Text(\n 'Hello user')\nText(\"World\")\nlabel: 'Name'\ntooltip: 'Help'\nText(strings.ok)\nlabel: 'OK_CODE'\nTextSpan(text: 'Span words')\nhint: 'Type here'\n// Text('commented out')\n")
+   n,h=ui_literal_count(d);assert n==6,(n,h);print("self-test ok",n)
   sys.exit(0)
  ceilings={}
  for a in sys.argv[1:]:
