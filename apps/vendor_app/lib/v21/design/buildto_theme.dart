@@ -7,7 +7,7 @@ import 'package:flutter/material.dart';
 abstract final class BuildToPalette {
   static const navy = Color(0xFF147A38); // Fresh Green primaryDark
   static const navyDeep = Color(0xFF1B3320); // Fresh Green textDark
-  static const blue = Color(0xFF1E9E4A); // Fresh Green primary
+  static const blue = Color(0xFF147A38); // Fresh Green dark, readable text
   static const sky = Color(0xFFE3F5E5); // Fresh Green mintSoft
   static const orange = Color(0xFFFF7A00); // Fresh Green orange
   static const canvas = Color(0xFFF6FBF3); // Fresh Green background
