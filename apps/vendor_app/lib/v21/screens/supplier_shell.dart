@@ -159,7 +159,9 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
   @override
   Widget build(BuildContext context) {
     final narrow = MediaQuery.sizeOf(context).width < 350;
-    final language = _localLanguage ?? SplyzoLanguageScope.languageOf(context);
+    final language = SplyzoLanguageScope.maybeOf(context)?.language ??
+        _localLanguage ??
+        SplyzoLanguage.english;
     final strings = SplyzoStrings(language);
     final content = Scaffold(
       body: SafeArea(

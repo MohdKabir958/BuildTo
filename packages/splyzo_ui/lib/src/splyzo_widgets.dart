@@ -160,6 +160,7 @@ class SplyzoStatusChip extends StatelessWidget {
     };
     return Semantics(
       label: '$label status',
+      excludeSemantics: true,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
         decoration: BoxDecoration(

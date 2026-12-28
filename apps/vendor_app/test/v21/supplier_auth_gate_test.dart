@@ -392,7 +392,7 @@ void main() {
       expect(find.text('Welcome to Splyzo Supplier'), findsOneWidget);
       await tester.tap(find.text('Sign in to my account'));
       await tester.pumpAndSettle();
-      expect(find.text('Verified'), findsOneWidget);
+      expect(find.text('Approved'), findsOneWidget);
       expect(find.text('Splyzo Verified'), findsOneWidget);
       expect(find.textContaining('Supplier • '), findsOneWidget);
       expect(find.text('Orders'), findsWidgets);
@@ -422,7 +422,7 @@ void main() {
     expect(find.text('Role: VIEWER'), findsOneWidget);
     await tester.tap(find.text('Role: VIEWER'));
     await tester.pumpAndSettle();
-    expect(find.text('Verified'), findsOneWidget);
+    expect(find.text('Approved'), findsOneWidget);
     expect(find.textContaining('VIEWER'), findsWidgets);
     await tester.tap(find.byTooltip('Supplier account actions'));
     await tester.pumpAndSettle();

@@ -99,6 +99,13 @@ class SplyzoStrings {
         'Bhasha ki pasand save nahi hui.',
       );
 
+  String get languageLoadFailed => _pick(
+        'Language choice could not be loaded.',
+        'भाषा की पसंद लोड नहीं हुई।',
+        'Bhasha ki pasand load nahi hui.',
+      );
+  String get close => _pick('Close', 'बंद करें', 'Band karo');
+
   /// Every user-facing string, for missing-translation CI checks.
   List<String> get allValues => [
         home,
@@ -133,6 +140,8 @@ class SplyzoStrings {
         searchProducts,
         acceptOrder,
         languageSaveFailed,
+        languageLoadFailed,
+        close,
       ];
 
   String get documentChecklist => _pick(

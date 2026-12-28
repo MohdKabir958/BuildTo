@@ -123,7 +123,7 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
         if (mounted) {
           setState(() {
             _languageReady = true;
-            _languageError = SplyzoStrings(_language).languageSaveFailed;
+            _languageError = SplyzoStrings(_language).languageLoadFailed;
           });
         }
       }
@@ -175,7 +175,9 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
     setState(() => _language = language);
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_languageKey, language.code);
+      if (!await prefs.setString(_languageKey, language.code)) {
+        throw StateError('language save returned false');
+      }
       if (mounted) setState(() => _languageError = null);
     } catch (error) {
       debugPrint('Splyzo language save failed: $error');
@@ -191,7 +193,11 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
     if (!_languageReady) {
       return const MaterialApp(
         debugShowCheckedModeBanner: false,
-        home: Scaffold(body: Center(child: CircularProgressIndicator())),
+        home: Scaffold(
+            body: Center(
+                child: Semantics(
+                    label: 'Loading',
+                    child: const CircularProgressIndicator()))),
       );
     }
     return SplyzoLanguageScope(
@@ -287,7 +293,7 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
                             const SizedBox(width: 10),
                             Expanded(child: Text(_languageError!)),
                             IconButton(
-                              tooltip: 'Band karo',
+                              tooltip: SplyzoStrings(_language).close,
                               onPressed: () =>
                                   setState(() => _languageError = null),
                               icon: const Icon(Icons.close_rounded),

@@ -280,7 +280,7 @@ void main() {
     expect(find.text('Supplier registration'), findsNothing);
     expect(find.text('Home'), findsOneWidget);
     expect(find.text('Products'), findsOneWidget);
-    expect(find.text('Verified'), findsOneWidget);
+    expect(find.text('Approved'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

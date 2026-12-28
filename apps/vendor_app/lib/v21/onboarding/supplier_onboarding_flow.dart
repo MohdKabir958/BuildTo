@@ -551,7 +551,8 @@ class _ReviewDetail extends StatelessWidget {
         if ((application.approval == SupplierApplicationStatus.pending ||
                 application.approval ==
                     SupplierApplicationStatus.underReview) &&
-            detail.documents.isEmpty) ...[
+            detail.requiredDocuments.any((t) => !detail.documents.any((d) =>
+                d.type.apiValue == t && d.status.name != 'rejected'))) ...[
           const SizedBox(height: 12),
           BuildToStatePanel(
             title: context.splyzo.documentsNext,
