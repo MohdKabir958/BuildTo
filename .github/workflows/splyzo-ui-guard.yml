@@ -9,7 +9,7 @@ on:
 permissions:
   contents: read
 jobs:
-  guard:
+  brand-colours:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -19,12 +19,16 @@ jobs:
             echo 'Use packages/splyzo_ui tokens, do not hard-code brand colours.'
             exit 1
           fi
+  package-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.44.9'
           channel: stable
           cache: true
-      - name: splyzo_ui analyze and tests (contrast, translation, accessibility)
+      - name: splyzo_ui tests (contrast, translation, accessibility)
         working-directory: packages/splyzo_ui
         run: |
           flutter pub get
