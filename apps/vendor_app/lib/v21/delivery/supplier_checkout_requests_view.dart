@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:splyzo_ui/splyzo_ui.dart';
 import '../catalog/supplier_catalog_models.dart';
 import 'supplier_delivery_repository.dart';
+import '../design/buildto_components.dart';
 
 class SupplierCheckoutRequestsView extends StatefulWidget {
   const SupplierCheckoutRequestsView(
@@ -141,7 +142,7 @@ class _SupplierCheckoutRequestsViewState
               future: request,
               builder: (context, snapshot) {
                 if (snapshot.connectionState != ConnectionState.done) {
-                  return const Center(child: CircularProgressIndicator());
+                  return const Center(child: BuildToLoadingIndicator());
                 }
                 if (snapshot.hasError) {
                   return Center(

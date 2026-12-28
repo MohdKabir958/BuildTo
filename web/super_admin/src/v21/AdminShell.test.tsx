@@ -17,7 +17,8 @@ describe('Splyzo A01 admin shell',()=>{
     expect(screen.queryByText(/restaurant|rider|₹[0-9]/i)).toBeNull();
     expect(fetch).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button',{name:'Catalog'}));
-    expect(screen.getByText(/This module is not connected yet/)).toBeTruthy();
+    expect(screen.getByText(/Sign in with an approved administrator account to open this module/)).toBeTruthy();
+    expect(screen.getByText('Sign-in required')).toBeTruthy();
     expect(fetch).not.toHaveBeenCalled();
   });
 

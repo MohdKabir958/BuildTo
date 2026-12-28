@@ -3,6 +3,7 @@ import type {FormEvent} from 'react';
 import {MapPin,TicketPercent} from 'lucide-react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
+import {asPage,TruncationBanner} from '../../lib/pagination';
 import {AvailabilityReviewPanel} from './AvailabilityReviewPanel';
 import {MerchandisingPanel} from './MerchandisingPanel';
 import {BestSellingPanel,ReturnPolicyPanel} from './BestSellingReturnPolicyPanel';
@@ -32,6 +33,7 @@ export function DeliveryAdminPanel(){
  const [cities,setCities]=useState<City[]>([]);
  const [areas,setAreas]=useState<Zone[]>([]);
  const [promos,setPromos]=useState<Promo[]>([]);
+ const [promosTruncated,setPromosTruncated]=useState(false);
  const [selectedCity,setSelectedCity]=useState('');
  const [loading,setLoading]=useState(true);
  const [pending,setPending]=useState<string[]>(['cities','promotions','system']);
@@ -57,7 +59,7 @@ export function DeliveryAdminPanel(){
   };
   await Promise.all([
    run('cities',async()=>{const c=await api.get<City[]>('/api/v2/admin/delivery/cities',signal);if(!Array.isArray(c.data))throw new Error('Invalid city response');if(!signal?.aborted)setCities(c.data);}),
-   run('promotions',async()=>{const p=await api.get<Promo[]>('/api/v2/admin/promotions',signal);if(!Array.isArray(p.data))throw new Error('Invalid promotion response');if(!signal?.aborted)setPromos(p.data);}),
+   run('promotions',async()=>{const p=await api.get<unknown>('/api/v2/admin/promotions',signal);const page=asPage<Promo>(p.data);if(!signal?.aborted){setPromos(page.items);setPromosTruncated(page.nextCursor!==null);}}),
    run('system',async()=>{const system=await api.get<{apiVersion?:unknown;capabilities?:unknown}>('/api/v2/system',signal);if(!signal?.aborted){const caps=system.data?.apiVersion==='v2'&&Array.isArray(system.data.capabilities)?system.data.capabilities:[];setAvailabilitySupported(caps.includes('availability.admin-review'));setMerchandisingSupported(caps.includes('home.merchandising-admin'));setRankingSupported(caps.includes('home.best-selling-admin'));setPolicySupported(caps.includes('returns.policy-admin'));}})
   ]);
   if(!signal?.aborted)setLoading(false);
@@ -156,6 +158,7 @@ export function DeliveryAdminPanel(){
      <label className="text-xs font-bold">End (local time)<input required type="datetime-local" value={end} onChange={e=>setEnd(e.target.value)} className={cls+' mt-1'}/></label>
      <button disabled={busy} className="self-end rounded-lg bg-[#174C86] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Create inactive promotion</button>
     </form>
+    {promosTruncated&&<TruncationBanner shown={promos.length} label="promotions"/>}
     <ul className="divide-y">{promos.map(p=><li key={p.id} className="flex flex-wrap items-center justify-between gap-3 py-4 text-sm"><div><b>{p.title}</b> · {p.code}<p className="text-xs text-slate-500">{p.type} · {p.startsAt.slice(0,10)} – {p.endsAt.slice(0,10)} · {p.active?'Active':'Inactive'}</p></div><button type="button" className="rounded-lg border px-3 py-2 font-semibold" onClick={()=>setConfirm({type:'promo',id:p.id,active:p.active,name:p.title})}>{p.active?'Deactivate':'Activate'}</button></li>)}</ul>
    </>}
   </>}

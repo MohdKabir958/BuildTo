@@ -183,7 +183,7 @@ class _SupplierDeliveryViewState extends State<SupplierDeliveryView> {
                       return const Text('Could not verify active areas.');
                     }
                     if (!snapshot.hasData) {
-                      return const LinearProgressIndicator();
+                      return const BuildToLoadingBar();
                     }
                     final areas = snapshot.data!;
                     if (areas.isEmpty) {

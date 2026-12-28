@@ -267,7 +267,7 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
                   );
                 }
                 if (!snapshot.hasData) {
-                  return const Center(child: CircularProgressIndicator());
+                  return const Center(child: BuildToLoadingIndicator());
                 }
                 return Column(
                   children: [

@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'supplier_catalog_models.dart';
 import 'supplier_catalog_repository.dart';
 import 'supplier_photo_picker_activity.dart';
+import '../design/buildto_components.dart';
 
 class SupplierPhotoReviewView extends StatefulWidget {
   const SupplierPhotoReviewView(
@@ -155,7 +156,7 @@ class _SupplierPhotoReviewViewState extends State<SupplierPhotoReviewView> {
         OutlinedButton(
             onPressed: busy || loading ? null : () => unawaited(load()),
             child: const Text('Refresh photo status')),
-        if (loading || busy) const LinearProgressIndicator(),
+        if (loading || busy) const BuildToLoadingBar(),
         if (error != null)
           Text(error!,
               style: TextStyle(color: Theme.of(context).colorScheme.error)),

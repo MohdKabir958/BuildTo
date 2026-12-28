@@ -18,8 +18,13 @@ class SupplierOrdersView extends StatefulWidget {
     required this.canFulfill,
     this.onRecheckAccess,
     this.onOpenShipments,
+    this.highlightOrderId,
   });
   final String supplierId;
+
+  /// Deep-linked order: list opens unfiltered, pages until found (bounded),
+  /// and the card is highlighted.
+  final String? highlightOrderId;
   final SupplierOrdersRepository repository;
   final bool canFulfill;
   final VoidCallback? onRecheckAccess;
@@ -31,6 +36,8 @@ class SupplierOrdersView extends StatefulWidget {
 
 class _SupplierOrdersViewState extends State<SupplierOrdersView> {
   List<SupplierOrder> orders = const [];
+  String? cursor;
+  bool loadingMore = false;
   bool loading = true;
   bool deciding = false;
   String? error;
@@ -59,7 +66,9 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
     super.didUpdateWidget(old);
     if (old.supplierId != widget.supplierId ||
         old.repository != widget.repository ||
-        old.canFulfill != widget.canFulfill) {
+        old.canFulfill != widget.canFulfill ||
+        old.highlightOrderId != widget.highlightOrderId) {
+      if (widget.highlightOrderId != null) filter = 'ALL';
       unawaited(refresh());
     }
   }
@@ -76,12 +85,30 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
       loading = true;
       error = null;
       orders = const [];
+      cursor = null;
     });
     try {
-      final data = await widget.repository.orders(widget.supplierId);
+      var page = await widget.repository.ordersPage(widget.supplierId);
+      var items = page.items;
+      var next = page.nextCursor;
+      // Deep link: page (bounded, repeat-guarded) until the order is found.
+      var hops = 0;
+      while (widget.highlightOrderId != null &&
+          next != null &&
+          hops < 20 &&
+          !items.any((o) => o.id == widget.highlightOrderId)) {
+        final requested = next;
+        page = await widget.repository
+            .ordersPage(widget.supplierId, cursor: requested);
+        final seen = items.map((o) => o.id).toSet();
+        items = [...items, ...page.items.where((o) => seen.add(o.id))];
+        next = page.nextCursor == requested ? null : page.nextCursor;
+        hops++;
+      }
       if (!mounted || ticket != generation) return;
       setState(() {
-        orders = data;
+        orders = items;
+        cursor = next;
         loading = false;
       });
     } catch (exception) {
@@ -97,6 +124,30 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
           _ => 'Order queue unavailable. Previous order details were cleared.',
         };
       });
+    }
+  }
+
+  Future<void> loadMore() async {
+    final requested = cursor;
+    if (requested == null || loadingMore || loading) return;
+    final ticket = generation;
+    setState(() => loadingMore = true);
+    try {
+      final page = await widget.repository
+          .ordersPage(widget.supplierId, cursor: requested);
+      if (!mounted || ticket != generation) return;
+      setState(() {
+        final seen = orders.map((o) => o.id).toSet();
+        orders = [...orders, ...page.items.where((o) => seen.add(o.id))];
+        cursor = page.nextCursor == requested ? null : page.nextCursor;
+      });
+    } catch (e) {
+      if (mounted && ticket == generation) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(failure(e))));
+      }
+    } finally {
+      if (mounted) setState(() => loadingMore = false);
     }
   }
 
@@ -319,7 +370,7 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                          '${pending == 100 ? '100+' : pending} ${context.splyzo.newOrders}',
+                          '${cursor != null ? '$pending+' : pending} ${context.splyzo.newOrders}',
                           style: Theme.of(context).textTheme.titleMedium),
                       const SizedBox(height: 4),
                       Text(
@@ -351,7 +402,19 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
               message: 'Pull to refresh your order list.',
               icon: Icons.receipt_long_outlined,
             ),
-          ...visible.map((order) => BuildToCard(
+          ...visible.map((order) => Container(
+                key: ValueKey('supplier-order-${order.id}'),
+                margin: const EdgeInsets.only(bottom: 12),
+                decoration: order.id == widget.highlightOrderId
+                    ? BoxDecoration(
+                        border: Border.all(
+                            color: SplyzoColors.orangeDark, width: 2),
+                        borderRadius: BorderRadius.circular(16),
+                      )
+                    : null,
+                child: Semantics(
+                  selected: order.id == widget.highlightOrderId,
+                  child: BuildToCard(
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -462,12 +525,23 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
                           (order.status.fulfillmentInProgress ||
                               order.status == DashboardOrderStatus.delivered))
                         OutlinedButton.icon(
-                          onPressed: () => widget.onOpenShipments!(order),
+                          onPressed: deciding
+                              ? null
+                              : () => widget.onOpenShipments!(order),
                           icon: const Icon(Icons.local_shipping_outlined),
                           label: const Text('Shipments'),
                         ),
                     ]),
+                  ),
+                ),
               )),
+          if (cursor != null)
+            OutlinedButton(
+              onPressed: loadingMore ? null : () => unawaited(loadMore()),
+              child: loadingMore
+                  ? const BuildToLoadingIndicator()
+                  : const Text('Load more orders'),
+            ),
           if (support?.phone != null || support?.whatsapp != null) ...[
             const SizedBox(height: 14),
             Text(context.splyzo.helpSupport,
@@ -476,9 +550,9 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
             SplyzoContactActions(
                 phone: support?.phone, whatsapp: support?.whatsapp),
           ],
-          if (orders.length == 100)
+          if (cursor != null)
             const Text(
-                'Showing at most 100 recent supplier orders. Counts are bounded.'),
+                'More orders are available. Counts above are a lower bound until every page is loaded.'),
         ],
       ),
     );

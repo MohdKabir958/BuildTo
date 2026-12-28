@@ -5,7 +5,7 @@ import {
   LogOut, Menu, RefreshCw, ShieldCheck, X,
 } from 'lucide-react';
 import type {Section,SectionId} from './navigation';
-import {FEATURE_ORDER,SECTIONS} from './navigation';
+import {SECTIONS} from './navigation';
 import {fetchPublicRelease,validateApiOrigin} from './publicRelease';
 import type {PublicRelease} from './publicRelease';
 import {canViewSection} from './auth/roles';
@@ -20,6 +20,8 @@ import {FinanceWorkspace} from './features/finance/FinanceWorkspace';
 import {AuditPanel} from './features/audit/AuditPanel';
 import {SettingsPanel} from './features/settings/SettingsPanel';
 import type {VerifiedAdminSession} from './auth/adminSession';
+import {AdminInbox} from './features/notifications/AdminInbox';
+import type {AdminDeepLink} from './features/notifications/AdminInbox';
 
 type Connection={state:'unconfigured'|'checking'|'connected'|'failed';release?:PublicRelease};
 type Props={apiBaseUrl?:string;administrator?:VerifiedAdminSession;onSignOut?:()=>void};
@@ -28,6 +30,7 @@ const byId=(id:SectionId):Section=>SECTIONS.find(s=>s.id===id)!;
 
 export function AdminShell({apiBaseUrl,administrator,onSignOut}:Props) {
   const [active,setActive]=useState<SectionId>('overview');
+  const [initial,setInitial]=useState<AdminDeepLink|null>(null);
   const [mobileOpen,setMobileOpen]=useState(false);
   const [quickOpen,setQuickOpen]=useState(false);
   const [query,setQuery]=useState('');
@@ -66,7 +69,12 @@ export function AdminShell({apiBaseUrl,administrator,onSignOut}:Props) {
   },[]);
   const navigate=(section:SectionId)=>{
     if(!visibleSections.some(item=>item.id===section))return;
+    setInitial(null);
     setActive(section);setMobileOpen(false);setQuickOpen(false);setQuery('');
+  };
+  const openDeepLink=(link:AdminDeepLink)=>{
+    if(!visibleSections.some(item=>item.id===link.section))return;
+    setInitial(link);setActive(link.section);setMobileOpen(false);
   };
   const statusText={
     unconfigured:'API origin not configured',
@@ -146,6 +154,7 @@ export function AdminShell({apiBaseUrl,administrator,onSignOut}:Props) {
           </div>
           <div className="flex items-center gap-2">
             <button type="button" aria-label="Find workspace module" onClick={()=>{setMobileOpen(false);setQuery('');setQuickOpen(true);}} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 px-3 text-xs font-semibold"><Command size={16}/><span className="hidden sm:inline">Find module</span></button>
+            {administrator&&<AdminInbox role={administrator.role} onOpen={openDeepLink}/>}
             {administrator&&<span className="hidden rounded-full border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 sm:inline-flex">{administrator.role}</span>}
             <span className="flex items-center gap-2 rounded-full border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800" title="Production is disabled"><span className="h-2 w-2 rounded-full bg-amber-500" aria-hidden="true"/>Staging</span>
             {administrator&&onSignOut&&<button type="button" onClick={onSignOut} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"><LogOut size={15}/>Sign out</button>}
@@ -162,24 +171,24 @@ export function AdminShell({apiBaseUrl,administrator,onSignOut}:Props) {
           {active==='overview'
             ? administrator ? <DashboardPanel/> : <Overview onNavigate={navigate} connection={connection} administrator={administrator} />
             : active==='suppliers'&&administrator&&['OWNER','OPERATIONS'].includes(administrator.role)
-            ? <SupplierPanel currentAdminId={administrator.id}/>
+            ? <SupplierPanel key={initial?.id??'list'} currentAdminId={administrator.id} initialId={initial?.section==='suppliers'?initial.id:undefined}/>
             : active==='catalog'&&administrator&&['OWNER','CATALOG'].includes(administrator.role)
             ? <CatalogAdminPanel/>
             : active==='delivery'&&administrator&&['OWNER','OPERATIONS'].includes(administrator.role)
             ? <DeliveryAdminPanel/>
             : active==='orders'&&administrator&&['OWNER','OPERATIONS','SUPPORT','FINANCE'].includes(administrator.role)
-            ? <AdminOrdersPanel/>
+            ? <AdminOrdersPanel key={initial?.id??'list'} initialId={initial?.section==='orders'?initial.id:undefined}/>
             : active==='support'&&administrator&&['OWNER','OPERATIONS','SUPPORT'].includes(administrator.role)
-            ? <SupportAdminPanel/>
+            ? <SupportAdminPanel key={initial?.id??'list'} initialId={initial?.section==='support'?initial.id:undefined}/>
             : active==='finance'&&administrator&&['OWNER','FINANCE'].includes(administrator.role)
-            ? <FinanceWorkspace/>
+            ? <FinanceWorkspace key={initial?.id??'list'} initialId={initial?.section==='finance'?initial.id:undefined} initialKind={initial?.section==='finance'?initial.kind:undefined}/>
             : active==='audit'&&administrator&&['OWNER','AUDITOR'].includes(administrator.role)
             ? <AuditPanel/>
             : active==='settings'&&administrator&&['OWNER','FINANCE'].includes(administrator.role)
             ? <SettingsPanel canEditCommission={['OWNER','FINANCE'].includes(administrator.role)} canEditSettings={administrator.role==='OWNER'}/>
             : active==='team'&&administrator?.role==='OWNER'
             ? <TeamPanel currentAdminId={administrator.id}/>
-            : <ModulePlaceholder section={current} />}
+            : <ModulePlaceholder section={current} administrator={administrator} />}
         </main>
         <footer className="mx-auto flex max-w-[1480px] flex-wrap justify-between gap-3 px-4 pb-8 text-xs text-slate-500 sm:px-8">
           <span>Splyzo V2.1 · Administrator workspace</span>
@@ -190,6 +199,7 @@ export function AdminShell({apiBaseUrl,administrator,onSignOut}:Props) {
   </div>;
 }
 
+
 function Overview({onNavigate,connection,administrator}:{onNavigate:(id:SectionId)=>void;connection:Connection;administrator?:VerifiedAdminSession}){
   return <>
     <section className="relative overflow-hidden rounded-[26px] bg-[#102B4D] px-6 py-9 text-white shadow-lg sm:px-10 sm:py-11">
@@ -197,23 +207,25 @@ function Overview({onNavigate,connection,administrator}:{onNavigate:(id:SectionI
       <div className="relative max-w-2xl">
         <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-xs font-bold text-amber-200"><ShieldCheck size={15}/> Splyzo V2.1</div>
         <h2 className="mt-5 text-3xl font-extrabold tracking-tight sm:text-4xl">Built for better marketplace operations.</h2>
-        <p className="mt-4 max-w-xl text-sm leading-7 text-slate-200">{administrator?'Your Clerk session and admin role are verified by the V2.1 API. Modules will appear as they pass business-workflow tests—without mock totals or unauthorized actions.':'Your construction-materials operations workspace is being connected to the V2.1 backend. Modules appear as they pass role and integration testing—without mock transactions or invented totals.'}</p>
+        <p className="mt-4 max-w-xl text-sm leading-7 text-slate-200">{administrator
+          ?'Your Clerk session and admin role are verified by the V2.1 API. Open a module below; the server enforces your role on every request.'
+          :'Sign in with an approved administrator account to open these modules. This preview loads no administrator data and shows no invented totals.'}</p>
       </div>
     </section>
     <section aria-labelledby="setup-title" className="mt-8">
       <div className="mb-4 flex items-center justify-between gap-2">
         <h3 id="setup-title" className="text-lg font-extrabold">Workspace modules</h3>
-        <span className="text-xs font-medium text-slate-500">Implementation in progress</span>
+        <span className="text-xs font-medium text-slate-500">{administrator?'Available to your role':'Sign-in required'}</span>
       </div>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {FEATURE_ORDER.filter(id=>!administrator||canViewSection(administrator.role,id)).map(id=>{
-          const section=byId(id),Icon=section.icon;
-          return <button type="button" key={id} onClick={()=>onNavigate(id)} className="group rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-[#95AAC2] hover:shadow-md">
+        {SECTIONS.filter(section=>section.id!=='overview'&&(!administrator||canViewSection(administrator.role,section.id))).map(section=>{
+          const Icon=section.icon;
+          return <button type="button" key={section.id} onClick={()=>onNavigate(section.id)} className="group rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-[#95AAC2] hover:shadow-md">
             <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-[#EAF1FA] text-[#174C86]"><Icon size={20}/></span>
             <h4 className="mt-6 text-base font-bold">{section.label}</h4>
             <p className="mt-2 min-h-[48px] text-xs leading-5 text-slate-500">{section.caption}</p>
             <span className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-xs font-bold text-[#174C86]">
-              Integration {section.plannedPr}<ArrowRight size={16} className="transition group-hover:translate-x-0.5"/>
+              {administrator?'Open module':'Sign in to open'}<ArrowRight size={16} className="transition group-hover:translate-x-0.5"/>
             </span>
           </button>;
         })}
@@ -227,20 +239,24 @@ function Overview({onNavigate,connection,administrator}:{onNavigate:(id:SectionI
           : <p className="mt-4 text-sm leading-6 text-slate-500">No verified backend metadata loaded. Configure the exact public staging API origin to check its release flags; this panel never guesses readiness.</p>}
       </div>
       <div className="rounded-2xl border border-slate-200 bg-white p-6">
-        <div className="flex items-center gap-3"><CircleHelp size={20} className="text-[#174C86]"/><h3 className="font-bold">{administrator?'Next milestone: typed API integration':'Next milestone: secure admin sign-in'}</h3></div>
-        <p className="mt-4 text-sm leading-6 text-slate-500">{administrator?'A03 introduces the typed V2.1 request client and conflict handling. Business modules are not activated until their API permissions and tests are complete.':<>A02 connects Clerk to the database-backed <code className="rounded bg-slate-100 px-1 py-0.5 text-xs">/api/v2/admin/access</code> endpoint. Until then, this preview intentionally exposes no admin data, management buttons or financial actions.</>}</p>
+        <div className="flex items-center gap-3"><CircleHelp size={20} className="text-[#174C86]"/><h3 className="font-bold">{administrator?'Your permissions':'Secure admin sign-in'}</h3></div>
+        <p className="mt-4 text-sm leading-6 text-slate-500">{administrator
+          ?'You are signed in as '+administrator.displayName+' ('+administrator.role+'). Modules outside your role stay hidden, and the server rejects actions your role cannot perform.'
+          :'Clerk sign-in is checked against the database-backed admin membership before any module opens. Until then, this preview intentionally exposes no admin data, management buttons or financial actions.'}</p>
       </div>
     </section>
   </>;
 }
 
-function ModulePlaceholder({section}:{section:Section}){
+function ModulePlaceholder({section,administrator}:{section:Section;administrator?:VerifiedAdminSession}){
   const Icon=section.icon;
   return <section className="rounded-[24px] border border-slate-200 bg-white px-6 py-14 text-center shadow-sm sm:px-10">
     <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-[#EAF1FA] text-[#174C86]"><Icon size={29}/></div>
     <h2 className="mt-5 text-xl font-extrabold">{section.label}</h2>
-    <p className="mx-auto mt-3 max-w-lg text-sm leading-7 text-slate-600">{section.caption}. This module is not connected yet; no fabricated data or unauthorized API calls are shown.</p>
-    <span className="mt-6 inline-flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-4 py-2 text-xs font-bold text-slate-600"><Building2 size={15}/> Scheduled for {section.plannedPr}</span>
+    <p className="mx-auto mt-3 max-w-lg text-sm leading-7 text-slate-600">{section.caption}. {administrator
+      ?'Your '+administrator.role+' role does not have permission for this module. Ask an owner to grant access if you need it; no data was loaded.'
+      :'Sign in with an approved administrator account to open this module. No administrator data is loaded in this preview.'}</p>
+    <span className="mt-6 inline-flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-4 py-2 text-xs font-bold text-slate-600"><Building2 size={15}/> {administrator?'Permission required':'Sign-in required'}</span>
     <a href="https://buildto-v21-staging.onrender.com/ready" target="_blank" rel="noreferrer" className="mx-auto mt-7 flex w-fit items-center gap-1 text-sm font-semibold text-[#174C86] underline-offset-4 hover:underline">Staging API readiness <ExternalLink size={14}/></a>
   </section>;
 }

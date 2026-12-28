@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:splyzo_ui/splyzo_ui.dart';
 import '../design/buildto_components.dart';
 import '../design/buildto_theme.dart';
@@ -86,6 +87,8 @@ class BuildToSupplierShell extends StatefulWidget {
 class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
   BuildToSupplierTab selected = BuildToSupplierTab.home;
   SplyzoLanguage? _localLanguage;
+  String? _highlightOrderId;
+  int _languageGeneration = 0;
   final _bellKey = GlobalKey<SupplierNotificationBellState>();
 
   Future<void> _openNotifications() async {
@@ -95,10 +98,15 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
       builder: (_) => SupplierNotificationsView(
         repository: repo,
         onUnreadChanged: (count) => _bellKey.currentState?.setUnread(count),
-        onOpenTarget: (target) {
+        onOpenTarget: (target, id) {
           if (!mounted) return;
           if (target == SupplierDeepLinkTarget.orders) {
-            setState(() => selected = BuildToSupplierTab.orders);
+            setState(() {
+              selected = BuildToSupplierTab.orders;
+              _highlightOrderId = id;
+            });
+          } else if (target == SupplierDeepLinkTarget.applications) {
+            widget.onOpenApplications?.call();
           } else if (target == SupplierDeepLinkTarget.checkoutRequests &&
               widget.deliveryRepository != null &&
               widget.verifiedSupplier != null) {
@@ -152,8 +160,23 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
     final onChanged = SplyzoLanguageScope.onLanguageChangedOf(context);
     if (onChanged != null) {
       onChanged(picked);
-    } else {
-      setState(() => _localLanguage = picked);
+      return;
+    }
+    // Standalone shell (no app scope): persist with the same key and
+    // revert-on-failure rule as the auth gate, never local-only.
+    final previous = _localLanguage;
+    final generation = ++_languageGeneration;
+    setState(() => _localLanguage = picked);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!await prefs.setString('splyzo_supplier_language', picked.code)) {
+        throw StateError('language save returned false');
+      }
+    } catch (_) {
+      if (!mounted || generation != _languageGeneration) return;
+      setState(() => _localLanguage = previous);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(SplyzoStrings(picked).languageSaveFailed)));
     }
   }
 
@@ -347,7 +370,8 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
                         widget.ordersRepository != null)
                       SupplierOrdersView(
                         key: ValueKey(
-                            'orders-${widget.verifiedSupplier!.supplierId}'),
+                            'orders-${widget.verifiedSupplier!.supplierId}-${_highlightOrderId ?? ''}'),
+                        highlightOrderId: _highlightOrderId,
                         supplierId: widget.verifiedSupplier!.supplierId,
                         repository: widget.ordersRepository!,
                         canFulfill: const {

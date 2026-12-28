@@ -17,6 +17,7 @@ const detail={...base,subtotalPaise:'24000',discountPaise:'0',taxPaise:'0',deliv
 function setup(){
  const get=vi.fn(async(path:string)=>path.includes('/orders/'+id)?{data:detail,requestId:'detail'}:{data:{asOf:'2026-11-04T10:02:00Z',items:[base],nextCursor:null,note:'Live'},requestId:'list'});
  const write=vi.fn(async()=>({data:{status:'CANCELLED',parentStatus:'CANCELLED',refundRequestId:null,refundAmountPaise:null,
+  codCollectionVoided:true,codVoidedAmountPaise:'25000',codCollectionStatus:'VOIDED',
   reassign:'Cancel + refund done. Customer must place a new order with another supplier; supplier is never changed on this order.'},requestId:'cancel'}));
  const api={get,write};
  render(<V21ApiProvider client={api as unknown as V21ApiClient}><AdminOrdersPanel/></V21ApiProvider>);
@@ -26,8 +27,16 @@ describe('A10 global read-only order oversight',()=>{
  it('reads exact order number, supplier split and pending payment status',async()=>{
   const api=setup();
   await screen.findByText('BT-123');
+  // Headline amount is exact: totalPaise 25000 -> ₹250.00, 1 supplier group.
+  expect(screen.getByText('₹250.00')).toBeTruthy();
+  expect(screen.getByText('1 supplier group(s) shown')).toBeTruthy();
+  expect(screen.getAllByText('PLACED')).toHaveLength(2); // status filter option + order cell
   fireEvent.click(screen.getByRole('button',{name:'Inspect'}));
   await screen.findByText('Cement House');
+  expect(screen.getByText(/Quoted total:/).textContent).toContain('₹250.00');
+  expect(screen.getByText(/Supplier order amount: ₹250\.00/)).toBeTruthy();
+  expect(screen.getByText(/Attempted ₹250\.00 · Captured ₹0\.00/)).toBeTruthy();
+  expect(screen.getByText(/5\.000 BAG · ₹240\.00/)).toBeTruthy();
   expect(screen.getByText('Cement Bag')).toBeTruthy();
   expect(screen.getByText(/UPI · PENDING/)).toBeTruthy();
   expect(screen.getByText(/only order change here is cancelling/)).toBeTruthy();
@@ -51,6 +60,8 @@ describe('A10 global read-only order oversight',()=>{
   await waitFor(()=>expect(api.write).toHaveBeenCalledWith('POST',
    '/api/v2/admin/orders/'+id+'/supplier-orders/22222222-2222-4222-a222-222222222222/cancel',
    {reason:'Supplier cannot fulfil this order'}));
-  expect(await screen.findByText(/Supplier order cancelled/)).toBeTruthy();
+  const notice=await screen.findByText(/Supplier order cancelled/);
+  expect(notice.textContent).toContain('COD collection voided (₹250.00): do not collect cash for this order.');
+  expect(notice.textContent).toContain('No captured payment, so no refund request was created.');
  });
 });

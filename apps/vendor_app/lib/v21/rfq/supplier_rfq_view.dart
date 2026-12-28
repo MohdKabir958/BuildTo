@@ -327,7 +327,7 @@ class _RfqDetailsState extends State<_RfqDetails> {
               );
             }
             if (!snapshot.hasData) {
-              return const Center(child: CircularProgressIndicator());
+              return const Center(child: BuildToLoadingIndicator());
             }
             final previous = snapshot.data!;
             final latest = previous.isEmpty ? null : previous.first;
@@ -658,7 +658,7 @@ class _QuoteEditorState extends State<_QuoteEditor> {
           const Divider(height: 24),
           Expanded(
               child: ListView(children: [
-            if (offersLoading) const LinearProgressIndicator(),
+            if (offersLoading) const BuildToLoadingBar(),
             if (offersError != null)
               TextButton(
                   onPressed: saving ? null : () => unawaited(loadOffers()),
