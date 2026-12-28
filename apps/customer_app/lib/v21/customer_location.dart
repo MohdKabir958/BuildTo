@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 
@@ -41,7 +42,11 @@ Future<Data> lookupCurrentDeliveryLocation() async {
     throw const CustomerProblem(
         'Could not find an Indian delivery address. Search manually.');
   }
-  return result;
+  return {
+    ...result,
+    'latitude': position.latitude.toStringAsFixed(6),
+    'longitude': position.longitude.toStringAsFixed(6)
+  };
 }
 
 class DeliveryLocationDialog extends StatefulWidget {
@@ -65,7 +70,7 @@ class _DeliveryLocationDialogState extends State<DeliveryLocationDialog> {
   final form = GlobalKey<FormState>();
   Future<List<Data>>? cities;
   Future<List<Data>>? areas;
-  String? cityId, error;
+  String? cityId, error, latitude, longitude, gpsPin, gpsLocality;
   bool searching = false, locating = false;
 
   Future<List<Data>> loadCities() async => rows(
@@ -106,8 +111,12 @@ class _DeliveryLocationDialogState extends State<DeliveryLocationDialog> {
         cityId = matches.length == 1 ? field(matches.single, 'id') : null;
         areas = cityId == null ? null : loadAreas(cityId!);
         locality.text = field(found, 'locality');
+        latitude = field(found, 'latitude');
+        longitude = field(found, 'longitude');
+        gpsLocality = locality.text;
         final code = field(found, 'postalCode');
         pin.text = RegExp(r'^[1-9]\d{5}$').hasMatch(code) ? code : '';
+        gpsPin = pin.text;
         error = cityId == null
             ? 'Confirm your delivery city and PIN code.'
             : 'Location found. Check the details before continuing.';
@@ -142,6 +151,15 @@ class _DeliveryLocationDialogState extends State<DeliveryLocationDialog> {
           'cityId': cityId,
           'locality': locality.text.trim(),
           'postalCode': pin.text.trim(),
+          if (latitude != null &&
+              latitude!.isNotEmpty &&
+              longitude != null &&
+              longitude!.isNotEmpty &&
+              pin.text.trim() == gpsPin &&
+              locality.text.trim() == gpsLocality) ...{
+            'latitude': latitude,
+            'longitude': longitude,
+          },
         }));
   }
 
@@ -172,7 +190,7 @@ class _DeliveryLocationDialogState extends State<DeliveryLocationDialog> {
                   const Align(
                     child: CircleAvatar(
                       radius: 33,
-                      backgroundColor: Color(0xFFFFF1E3),
+                      backgroundColor: SplyzoColors.mintSoft,
                       child: Icon(Icons.location_on_rounded,
                           size: 38, color: accent),
                     ),

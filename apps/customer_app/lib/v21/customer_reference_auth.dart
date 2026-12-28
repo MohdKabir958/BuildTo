@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 
 import 'customer_api.dart';
 import 'customer_design.dart';
@@ -78,7 +79,7 @@ class _SplyzoReferenceAuthScreenState extends State<SplyzoReferenceAuthScreen> {
         label:
             '$label. Opens secure ${widget.signUp ? 'registration' : 'sign-in'}',
         child: Material(
-          color: const Color(0xFFEFF5FF),
+          color: SplyzoColors.mintSoft,
           borderRadius: BorderRadius.circular(18),
           child: InkWell(
             key: Key('auth-field-$label'),
@@ -93,7 +94,7 @@ class _SplyzoReferenceAuthScreenState extends State<SplyzoReferenceAuthScreen> {
                 gradient: const LinearGradient(
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
-                  colors: [Color(0xFFF6FAFF), Color(0xFFE8F0FC)],
+                  colors: [SplyzoColors.mintSoft, SplyzoColors.mintSoft],
                 ),
               ),
               child: Row(
@@ -380,7 +381,7 @@ class _SplyzoReferenceAuthScreenState extends State<SplyzoReferenceAuthScreen> {
                   const SizedBox(height: 26),
                   const Row(
                     children: [
-                      Expanded(child: Divider(color: Color(0xFFAAB9D5))),
+                      Expanded(child: Divider(color: SplyzoColors.accentSoft)),
                       Padding(
                         padding: EdgeInsets.symmetric(horizontal: 9),
                         child: Text(
@@ -391,7 +392,7 @@ class _SplyzoReferenceAuthScreenState extends State<SplyzoReferenceAuthScreen> {
                           ),
                         ),
                       ),
-                      Expanded(child: Divider(color: Color(0xFFAAB9D5))),
+                      Expanded(child: Divider(color: SplyzoColors.accentSoft)),
                     ],
                   ),
                   const SizedBox(height: 18),
@@ -403,7 +404,7 @@ class _SplyzoReferenceAuthScreenState extends State<SplyzoReferenceAuthScreen> {
                           'G',
                           style: TextStyle(
                             fontSize: 26,
-                            color: Color(0xFF4285F4),
+                            color: SplyzoColors.primaryText,
                             fontWeight: FontWeight.w800,
                           ),
                         ),

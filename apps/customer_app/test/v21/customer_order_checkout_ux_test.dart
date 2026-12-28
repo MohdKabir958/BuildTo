@@ -196,7 +196,7 @@ void main() {
       (tester) async {
     final f = CustomerFixture()..freightUnavailable = true;
     addTearDown(f.dispose);
-    await f.api.setLine(id(12), '10', 3);
+    await f.api.setLine(id(12), '10', 3, addressId: id(99));
     await showPage(tester, f, const CheckoutPage(cartVersion: 4));
     await reveal(tester, find.text('New home site'));
     await tester.tap(find.text('New home site'));

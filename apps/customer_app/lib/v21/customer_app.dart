@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:kraveo_ui/kraveo_ui.dart' show GrozoAuthConfig;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'customer_api.dart';
 import 'customer_session.dart';
@@ -23,7 +25,7 @@ class SplyzoLaunchArtwork extends StatelessWidget {
   static const asset = 'assets/images/splyzo_launch.webp';
   @override
   Widget build(BuildContext context) => Material(
-        color: const Color(0xFFEAF3FC),
+        color: SplyzoColors.mintSoft,
         child: Stack(
           fit: StackFit.expand,
           children: [
@@ -86,10 +88,47 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
   bool initialLocationRequested = false;
   bool locationFlowActive = false;
   GlobalKey<NavigatorState> nav = GlobalKey<NavigatorState>();
+  SplyzoLanguage language = SplyzoLanguage.english;
+  String? languageError;
+  Future<void> loadLanguage() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString('splyzo_customer_language');
+      if (mounted && saved != null) {
+        setState(() => language = SplyzoLanguage.fromCode(saved));
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => languageError =
+            const SplyzoStrings(SplyzoLanguage.english).languageLoadFailed);
+      }
+    }
+  }
+
+  Future<void> setLanguage(SplyzoLanguage next) async {
+    final previous = language;
+    setState(() {
+      language = next;
+      languageError = null;
+    });
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('splyzo_customer_language', next.code);
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          language = previous;
+          languageError = SplyzoStrings(next).languageSaveFailed;
+        });
+      }
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    unawaited(loadLanguage());
     showLaunchArtwork = widget.showLaunchArtwork ?? widget.session == null;
     try {
       if (widget.session != null) {
@@ -328,7 +367,32 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
               onChooseLocation: enabled ? chooseDeliveryLocation : null,
             ),
     );
-    return session == null ? app : CustomerScope(session: session!, child: app);
+    final scoped = SplyzoLanguageScope(
+      language: language,
+      onLanguageChanged: setLanguage,
+      child: languageError == null
+          ? app
+          : Stack(children: [
+              app,
+              Positioned(
+                left: 16,
+                right: 16,
+                bottom: 84,
+                child: Material(
+                  color: SplyzoColors.dangerTint,
+                  borderRadius: BorderRadius.circular(12),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Text(languageError!,
+                        style: const TextStyle(color: SplyzoColors.danger)),
+                  ),
+                ),
+              ),
+            ]),
+    );
+    return session == null
+        ? scoped
+        : CustomerScope(session: session!, child: scoped);
   }
 }
 
@@ -372,10 +436,10 @@ class _CustomerShellState extends State<CustomerShell> {
               padding: const EdgeInsets.only(top: 7, bottom: 2),
               decoration: const BoxDecoration(
                 color: Colors.white,
-                border: Border(top: BorderSide(color: Color(0xFFE9EDF5))),
+                border: Border(top: BorderSide(color: SplyzoColors.mintSoft)),
                 boxShadow: [
                   BoxShadow(
-                    color: Color(0x100B214E),
+                    color: SplyzoColors.shadow,
                     blurRadius: 9,
                     offset: Offset(0, -3),
                   ),
@@ -383,31 +447,31 @@ class _CustomerShellState extends State<CustomerShell> {
               ),
               child: Row(
                 children: [
-                  _referenceTab(
-                      0, Icons.home_outlined, Icons.home_rounded, 'Home'),
+                  _referenceTab(0, Icons.home_outlined, Icons.home_rounded,
+                      SplyzoLanguageScope.of(c).home),
                   _referenceTab(
                     1,
                     Icons.grid_view_outlined,
                     Icons.grid_view_rounded,
-                    'Categories',
+                    SplyzoLanguageScope.of(c).categories,
                   ),
                   _referenceTab(
                     2,
                     Icons.shopping_cart_outlined,
                     Icons.shopping_cart_rounded,
-                    'Cart',
+                    SplyzoLanguageScope.of(c).cart,
                   ),
                   _referenceTab(
                     3,
                     Icons.storefront_outlined,
                     Icons.storefront_rounded,
-                    'Orders',
+                    SplyzoLanguageScope.of(c).orders,
                   ),
                   _referenceTab(
                     4,
                     Icons.person_outline_rounded,
                     Icons.person_rounded,
-                    'Profile',
+                    SplyzoLanguageScope.of(c).customerProfile,
                   ),
                 ],
               ),

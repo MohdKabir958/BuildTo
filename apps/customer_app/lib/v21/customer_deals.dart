@@ -101,8 +101,9 @@ class DailyDealCard extends StatelessWidget {
                           throw const CustomerProblem(
                               'This deal is no longer available for your address. Refresh deals.');
                         }
-                        await session.api
-                            .setLine(listing, quantity, cart['version'] as int);
+                        await session.api.setLine(
+                            listing, quantity, cart['version'] as int,
+                            addressId: address);
                         if (!context.mounted ||
                             session.epoch != epoch ||
                             session.address?['id'] != address) {

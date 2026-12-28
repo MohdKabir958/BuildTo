@@ -2,6 +2,7 @@ import {Prisma,PrismaClient} from '../../generated/buildto-v21';
 import {ApiError} from './errors';
 import {serializable} from './transaction';
 import {uuid,cartChange,cartVersion,checkedQuantity} from './checkout-validation';
+import {evaluateOfferAvailability} from './offer-availability';
 
 type Tx=Prisma.TransactionClient;
 const itemsSelect={id:true,version:true,updatedAt:true,lines:{
@@ -48,6 +49,8 @@ export async function putCartLine(db:PrismaClient,userId:string,listingId:string
   },select:{id:true,minOrderQty:true,maxOrderQty:true,stepQty:true}});
   if(!listing)throw new ApiError(422,'LISTING_UNAVAILABLE','Product is not currently available.');
   checkedQuantity(listing,command.quantity);
+  const availability=await evaluateOfferAvailability(tx,userId,listingId,command.addressId,command.quantity,new Date());
+  if(!availability.canAdd)throw new ApiError(422,'LISTING_UNAVAILABLE','Supplier cannot deliver this to your address now.');
   if(cart.lines.length>=30&&!cart.lines.some((x:any)=>x.listingId===listingId))
    throw new ApiError(422,'CART_LIMIT','Maximum 30 products per checkout.');
   await tx.cartLine.upsert({where:{cartId_listingId:{cartId:cart.id,listingId}},

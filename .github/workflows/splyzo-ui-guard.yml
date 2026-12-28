@@ -31,12 +31,9 @@ jobs:
             echo 'Use packages/splyzo_ui tokens, do not hard-code brand colours.'
             exit 1
           fi
-          # Customer skin migration is next: existing colours may only shrink.
-          # Baseline 47 on main a5729a6 (PR130 merged); lower this number as skin lands, never raise.
-          count=$(grep -RInE 'Color\(0x[0-9A-Fa-f]{6,8}\)' apps/customer_app/lib | wc -l)
-          echo "customer hard-coded colours: $count (baseline max 47)"
-          if [ "$count" -gt 47 ]; then
-            echo 'New hard-coded customer colours are not allowed; use splyzo_ui tokens.'
+          # Customer skin migrated in Batch 4: zero hard-coded colours.
+          if grep -RInE 'Color\(0x[0-9A-Fa-f]{6,8}\)' apps/customer_app/lib; then
+            echo 'Use packages/splyzo_ui tokens, do not hard-code brand colours.'
             exit 1
           fi
       - name: No hard-coded vendor tooltip/semantics labels

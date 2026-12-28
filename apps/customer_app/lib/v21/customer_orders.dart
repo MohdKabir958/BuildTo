@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:file_selector/file_selector.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:razorpay_flutter/razorpay_flutter.dart';
 import 'customer_api.dart';
@@ -186,7 +187,7 @@ class OrderPage extends StatefulWidget {
 class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
   String paymentKey = requestKey(), codKey = requestKey();
   VoidCallback? reload;
-  String method = 'UPI';
+  String method = 'COD';
   @override
   void initState() {
     super.initState();
@@ -550,6 +551,7 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                         field(item, 'listingId'),
                         field(item, 'quantity'),
                         cart['version'] as int,
+                        addressId: s.address?['id']?.toString() ?? '',
                       );
                       added++;
                     } on CustomerProblem {
@@ -883,7 +885,7 @@ class ShipmentsPage extends StatelessWidget {
                                   ? Icons.error_outline
                                   : Icons.check_circle_outline_rounded,
                               color: e['toStatus'] == 'FAILED'
-                                  ? const Color(0xFFAB382C)
+                                  ? SplyzoColors.danger
                                   : green,
                               size: 19,
                             ),

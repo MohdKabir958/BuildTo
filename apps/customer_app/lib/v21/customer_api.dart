@@ -311,14 +311,18 @@ class CustomerApi {
     String? search,
     String? cursor,
     String? supplier,
+    String? addressId,
   }) async =>
       object(
         await call(
-          '/api/v2/catalog/products',
-          authenticated: false,
+          addressId == null
+              ? '/api/v2/catalog/products'
+              : '/api/v2/me/catalog/products',
+          authenticated: addressId != null,
           query: {
+            if (addressId != null) 'addressId': addressId,
             if (category != null) 'categoryId': category,
-            if (supplier != null) 'supplierId': supplier,
+            if (supplier != null && addressId == null) 'supplierId': supplier,
             if (search != null && search.isNotEmpty) 'search': search,
             if (cursor != null) 'cursor': cursor,
           },
@@ -398,11 +402,17 @@ class CustomerApi {
         },
       ));
   Future<Data> cart() async => object(await call('/api/v2/cart'));
-  Future<Data> setLine(String id, String quantity, int version) async => object(
+  Future<Data> setLine(String id, String quantity, int version,
+          {required String addressId}) async =>
+      object(
         await call(
           '/api/v2/cart/lines/$id',
           method: 'PUT',
-          body: {'quantity': quantity, 'expectedVersion': version},
+          body: {
+            'quantity': quantity,
+            'expectedVersion': version,
+            'addressId': addressId
+          },
         ),
       );
   Future<Data> removeLine(String id, int version) async => object(

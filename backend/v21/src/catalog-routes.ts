@@ -2,6 +2,7 @@ import express, {type Express,type Request,type Response,type NextFunction,type 
 import type {PrismaClient} from '../../generated/buildto-v21';
 import {ApiError} from './errors';
 import {publicCategories,publicBrands,publicProducts,publicUnits,publicListings,publicSuppliers,publicCategoryPage,publicProductDetail,publicProductOptions,publicOfferPage,publicSimilarProducts} from './catalog-read';
+import {addressProducts} from './address-catalog';
 import {createCategory,updateCategory,createBrand,createProduct,updateProduct,addProductConversion} from './catalog-admin';
 import {adminCategories,adminBrands,adminProducts} from './catalog-admin-read';
 import {families,createFamily,updateFamily,productSetupDetail} from './product-setup';
@@ -59,6 +60,7 @@ export function registerPublicCatalog(app:Express,db:PrismaClient) {
  }));
 }
 export function registerProtectedCatalog(app:Express,db:PrismaClient,auth:RequestHandler) {
+ app.get('/api/v2/me/catalog/products',auth,handlers((req,res)=>addressProducts(db,owned(res),req.query.addressId,queryString(req.query.search,'search'),queryString(req.query.categoryId,'categoryId'),queryString(req.query.cursor,'cursor'))));
  const a='/api/v2/admin/catalog';
  const listQuery=(req:Request)=>{
   const cursor=queryString(req.query.cursor,'cursor');

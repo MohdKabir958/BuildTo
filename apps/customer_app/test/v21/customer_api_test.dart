@@ -47,15 +47,16 @@ void main() {
       addTearDown(f.dispose);
       await f.api.categories();
       expect(f.requests.last.headers['authorization'], isNull);
-      await f.api.setLine(id(12), '10.125', 3);
+      await f.api.setLine(id(12), '10.125', 3, addressId: id(99));
       expect(f.requests.last.headers['authorization'], 'Bearer fixture-token');
       expect(jsonDecode(f.requests.last.body), {
         'quantity': '10.125',
         'expectedVersion': 3,
+        'addressId': id(99),
       });
       expect(f.version, 4);
       await expectLater(
-        f.api.setLine(id(12), '10', 3),
+        f.api.setLine(id(12), '10', 3, addressId: id(99)),
         throwsA(
           isA<CustomerProblem>().having(
             (e) => e.code,
@@ -177,7 +178,8 @@ void main() {
       }),
     )..onUnauthorized = () => fail('A recovered session must stay signed in');
     addTearDown(api.close);
-    expect((await api.setLine(id(12), '10', 3))['version'], 4);
+    expect(
+        (await api.setLine(id(12), '10', 3, addressId: id(99)))['version'], 4);
     expect(requests, hasLength(2));
     expect(requests.last.body, requests.first.body);
     expect(requests.last.url, requests.first.url);
