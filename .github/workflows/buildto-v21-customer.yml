@@ -43,7 +43,7 @@ jobs:
           tail -80 /tmp/flutter-test.log
           if [ $code -ne 0 ]; then
             { echo 'Batch7 customer flutter failure:'; grep -E '\[E\]|Some tests failed' /tmp/flutter-test.log | head -60; echo ---TAIL---; tail -80 /tmp/flutter-test.log; } > /tmp/fail.txt
-            gh pr comment ${{ github.event.pull_request.number }} --body-file /tmp/fail.txt || true
+            python3 -c "import json,os,urllib.request; body=open('/tmp/fail.txt').read(); req=urllib.request.Request('https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/issues/${{ github.event.pull_request.number }}/comments',data=json.dumps({'body':body}).encode(),headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json'}); urllib.request.urlopen(req)" || true
           fi
           exit $code
       - run: flutter build bundle --debug --no-pub --dart-define=BUILDTO_CUSTOMER_V21=true --dart-define=AUTH_MODE=clerk-test --dart-define=BUILDTO_V21_API_BASE_URL=https://buildto-v21-staging.onrender.com
