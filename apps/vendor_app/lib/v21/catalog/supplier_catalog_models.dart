@@ -345,17 +345,20 @@ class CatalogProduct {
 }
 
 class CatalogProductPage {
-  const CatalogProductPage(this.items, this.nextCursor);
+  const CatalogProductPage(this.items, this.nextCursor,
+      {this.truncated = false});
   final List<CatalogProduct> items;
   final String? nextCursor;
+  final bool truncated;
   factory CatalogProductPage.fromJson(Object? input) {
-    final data = catalogObject(input);
-    final next = data['nextCursor'];
+    final page = catalogPageList(
+        input, CatalogProduct.fromJson, (CatalogProduct x) => x.id,
+        max: 25);
     return CatalogProductPage(
-        catalogList(
-            data['items'], CatalogProduct.fromJson, (CatalogProduct x) => x.id,
-            max: 25),
-        next == null ? null : catalogId(next));
+      page.items,
+      page.nextCursor == null ? null : catalogId(page.nextCursor),
+      truncated: page.truncated,
+    );
   }
 }
 
@@ -480,15 +483,94 @@ class CatalogListing {
   }
 }
 
-List<T> catalogList<T>(
+/// One list page: parsed items plus whether more rows exist beyond it.
+/// `truncated` covers cursor pages and capped lists (truncated with a
+/// null cursor) alike; it is never silently dropped where a list is shown.
+typedef SupplierListPage<T> = ({
+  List<T> items,
+  bool truncated,
+  String? nextCursor
+});
+
+/// Strict Batch 8 page unwrap: `{items, nextCursor, hasMore, truncated}`,
+/// older `{items, nextCursor}`, or a legacy bare array (one exhausted
+/// page). Non-boolean flags, a missing/empty cursor, or a flag that
+/// contradicts a present cursor are contract breaks, not empty data.
+({List<dynamic> items, bool truncated, String? nextCursor}) supplierPageItems(
+    Object? value) {
+  if (value is List<dynamic>) {
+    return (items: value, truncated: false, nextCursor: null);
+  }
+  if (value is! Map<String, dynamic> ||
+      value['items'] is! List<dynamic> ||
+      !value.containsKey('nextCursor')) {
+    throw const FormatException('Invalid paginated response');
+  }
+  final next = value['nextCursor'];
+  if (next != null && (next is! String || next.isEmpty)) {
+    throw const FormatException('Invalid paginated response');
+  }
+  for (final key in ['hasMore', 'truncated']) {
+    if (value.containsKey(key) && value[key] is! bool) {
+      throw const FormatException('Invalid paginated response');
+    }
+  }
+  final truncated =
+      value['truncated'] == true || value['hasMore'] == true || next != null;
+  return (
+    items: value['items'] as List<dynamic>,
+    truncated: truncated,
+    nextCursor: next as String?,
+  );
+}
+
+SupplierListPage<T> catalogPageList<T>(
     Object? value, T Function(Object?) parse, String Function(T) id,
     {int max = 100}) {
-  if (value is! List<dynamic> || value.length > max) {
+  final page = supplierPageItems(value);
+  if (page.items.length > max) {
     throw const FormatException('Invalid bounded catalog data');
   }
-  final items = value.map(parse).toList(growable: false);
+  final items = page.items.map(parse).toList(growable: false);
   if (items.map(id).toSet().length != items.length) {
     throw const FormatException('Duplicate catalog identity');
   }
-  return List.unmodifiable(items);
+  return (
+    items: List.unmodifiable(items),
+    truncated: page.truncated,
+    nextCursor: page.nextCursor,
+  );
+}
+
+List<T> catalogList<T>(
+        Object? value, T Function(Object?) parse, String Function(T) id,
+        {int max = 100}) =>
+    catalogPageList(value, parse, id, max: max).items;
+
+/// Every row of a cursor-paged list, following nextCursor to the end.
+/// For picker/master lists where a silently truncated first page would
+/// hide choices. A capped page (truncated, no cursor), a repeated
+/// cursor, or an absurd total fails loudly instead of pretending the
+/// partial list is complete.
+Future<List<T>> supplierAllPages<T>(
+  Future<Object?> Function(String? cursor) fetch,
+  SupplierListPage<T> Function(Object? data) parse, {
+  int maxItems = 2000,
+}) async {
+  final items = <T>[];
+  final seen = <String>{};
+  String? cursor;
+  for (var pageNo = 0; pageNo < 20; pageNo++) {
+    final page = parse(await fetch(cursor));
+    items.addAll(page.items);
+    if (items.length > maxItems) {
+      throw const FormatException('List too large to load completely');
+    }
+    if (!page.truncated) return List.unmodifiable(items);
+    cursor = page.nextCursor;
+    if (cursor == null || !seen.add(cursor)) {
+      throw const FormatException('List too large to load completely');
+    }
+  }
+  throw const FormatException('List too large to load completely');
 }

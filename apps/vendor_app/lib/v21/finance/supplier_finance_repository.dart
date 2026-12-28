@@ -146,15 +146,49 @@ class SupplierReceivable {
 }
 
 class SupplierFinanceStatement {
-  const SupplierFinanceStatement(this.settlements, this.receivables);
+  const SupplierFinanceStatement(
+    this.settlements,
+    this.receivables, {
+    this.settlementsTruncated = false,
+    this.receivablesTruncated = false,
+  });
   final List<SupplierSettlement> settlements;
   final List<SupplierReceivable> receivables;
+  final bool settlementsTruncated;
+  final bool receivablesTruncated;
+  bool get truncated => settlementsTruncated || receivablesTruncated;
   factory SupplierFinanceStatement.parse(Object? raw, String supplierId) {
     final j = catalogObject(raw);
     if (j['bankingReconciled'] != false ||
         j['payoutExecutionEnabled'] != false) {
       throw const FormatException('Unsupported bank status semantics');
     }
+    bool flag(String key) {
+      final value = j[key];
+      if (value == null) return false;
+      if (value is! bool) {
+        throw const FormatException('Invalid finance truncation flag');
+      }
+      return value;
+    }
+
+    bool cursorFlag(String key) {
+      final value = j[key];
+      if (value == null) return false;
+      if (value is! String || value.isEmpty) {
+        throw const FormatException('Invalid finance truncation flag');
+      }
+      return true;
+    }
+
+    final settlementsTruncated = flag('settlementsTruncated') ||
+        cursorFlag('settlementsNextCursor') ||
+        flag('truncated') ||
+        flag('hasMore');
+    final receivablesTruncated = flag('codCommissionReceivablesTruncated') ||
+        cursorFlag('codCommissionReceivablesNextCursor') ||
+        flag('truncated') ||
+        flag('hasMore');
     return SupplierFinanceStatement(
       deliveryRows(
           j['settlements'],
@@ -162,6 +196,8 @@ class SupplierFinanceStatement {
           (SupplierSettlement s) => s.id),
       deliveryRows(j['codCommissionReceivables'], SupplierReceivable.parse,
           (SupplierReceivable r) => r.id),
+      settlementsTruncated: settlementsTruncated,
+      receivablesTruncated: receivablesTruncated,
     );
   }
 }
@@ -373,28 +409,47 @@ class SupplierFinanceRepository {
           (await client.get('${_base(supplierId)}/finance/statement')).data,
           supplierId);
 
-  Future<List<SupplierBeneficiary>> beneficiaries(String supplierId) async =>
-      deliveryRows(
-          (await client.get('${_base(supplierId)}/finance/beneficiaries')).data,
+  Future<List<SupplierBeneficiary>> beneficiaries(String supplierId) async {
+    final path = '${_base(supplierId)}/finance/beneficiaries';
+    return supplierAllPages(
+      (cursor) async => (await client.get(path,
+              query: cursor == null ? null : {'cursor': cursor}))
+          .data,
+      (data) => deliveryPageRows(
+          data,
           (value) => SupplierBeneficiary.parse(value, supplierId),
           (SupplierBeneficiary x) => x.id,
-          max: 20);
+          max: 20),
+    );
+  }
 
-  Future<List<SupplierPayout>> payouts(String supplierId) async => deliveryRows(
-      (await client.get('${_base(supplierId)}/finance/payouts')).data,
-      (value) => SupplierPayout.parse(value, supplierId),
-      (SupplierPayout x) => x.id);
+  Future<SupplierListPage<SupplierPayout>> payoutsPage(
+          String supplierId) async =>
+      deliveryPageRows(
+          (await client.get('${_base(supplierId)}/finance/payouts')).data,
+          (value) => SupplierPayout.parse(value, supplierId),
+          (SupplierPayout x) => x.id);
+
+  Future<List<SupplierPayout>> payouts(String supplierId) async =>
+      (await payoutsPage(supplierId)).items;
 
   String _order(String supplierId, String orderId) =>
       '${_base(supplierId)}/orders/${catalogId(orderId)}';
 
   Future<List<SupplierInvoice>> invoices(
-          String supplierId, String orderId) async =>
-      deliveryRows(
-          (await client.get('${_order(supplierId, orderId)}/invoices')).data,
+      String supplierId, String orderId) async {
+    final path = '${_order(supplierId, orderId)}/invoices';
+    return supplierAllPages(
+      (cursor) async => (await client.get(path,
+              query: cursor == null ? null : {'cursor': cursor}))
+          .data,
+      (data) => deliveryPageRows(
+          data,
           (value) => SupplierInvoice.parse(value, supplierId, orderId),
           (SupplierInvoice x) => x.id,
-          max: 20);
+          max: 20),
+    );
+  }
 
   Future<SupplierInvoice> issueInvoice(
           String supplierId, String orderId) async =>

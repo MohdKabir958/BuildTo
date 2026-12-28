@@ -66,10 +66,12 @@ class SupplierNotificationPage {
     required this.items,
     required this.unreadCount,
     this.nextCursor,
+    this.truncated = false,
   });
   final List<SupplierNotification> items;
   final int unreadCount;
   final String? nextCursor;
+  final bool truncated;
 }
 
 class SupplierNotificationsRepository {
@@ -81,16 +83,13 @@ class SupplierNotificationsRepository {
             query: {if (cursor != null) 'cursor': cursor, 'limit': '50'}))
         .data;
     final page = catalogObject(data);
-    final rawItems = page['items'];
-    if (rawItems is! List) {
-      throw const FormatException('Invalid notification page');
-    }
+    final parsed = supplierPageItems(data);
     final unread = page['unreadCount'];
     return SupplierNotificationPage(
-      items: rawItems.map(SupplierNotification.parse).toList(),
+      items: parsed.items.map(SupplierNotification.parse).toList(),
       unreadCount: unread is int && unread >= 0 ? unread : 0,
-      nextCursor:
-          page['nextCursor'] is String ? page['nextCursor'] as String : null,
+      nextCursor: parsed.nextCursor,
+      truncated: parsed.truncated,
     );
   }
 
@@ -228,6 +227,7 @@ class SupplierNotificationsView extends StatefulWidget {
 class _SupplierNotificationsViewState extends State<SupplierNotificationsView> {
   List<SupplierNotification> items = const [];
   String? cursor;
+  bool truncated = false;
   bool loading = true;
   String? error;
   int generation = 0;
@@ -253,6 +253,7 @@ class _SupplierNotificationsViewState extends State<SupplierNotificationsView> {
       if (!more) {
         items = const [];
         cursor = null;
+        truncated = false;
       }
     });
     final requestedCursor = more ? cursor : null;
@@ -266,6 +267,7 @@ class _SupplierNotificationsViewState extends State<SupplierNotificationsView> {
             ? [...items, ...page.items.where((n) => seen.add(n.id))]
             : page.items;
         cursor = page.nextCursor == requestedCursor ? null : page.nextCursor;
+        truncated = page.truncated;
         serverUnread = page.unreadCount;
         loading = false;
       });
@@ -384,7 +386,9 @@ class _SupplierNotificationsViewState extends State<SupplierNotificationsView> {
                   child: loading
                       ? const BuildToLoadingIndicator()
                       : Text(strings.loadEarlierUpdates),
-                ),
+                )
+              else if (truncated)
+                Text(strings.moreListItemsExist),
             ],
           ),
         ),

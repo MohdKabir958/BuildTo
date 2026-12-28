@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:splyzo_ui/splyzo_ui.dart';
 import '../api/supplier_v21_api.dart';
 import '../care/supplier_care_repository.dart';
+import '../catalog/supplier_catalog_models.dart';
 import '../dashboard/supplier_dashboard_models.dart';
 import '../design/buildto_components.dart';
 import '../design/buildto_theme.dart';
@@ -41,6 +42,8 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
   SupplierFinanceStatement? statement;
   List<SupplierBeneficiary> beneficiaries = const [];
   List<SupplierPayout> payouts = const [];
+  bool payoutsTruncated = false;
+  bool ordersTruncated = false;
   List<SupplierOrder> orders = const [];
   List<SupplierInvoice> invoices = const [];
   List<SupplierCodReceipt> cod = const [];
@@ -93,25 +96,33 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
       statement = null;
       beneficiaries = const [];
       payouts = const [];
+      payoutsTruncated = false;
+      ordersTruncated = false;
     });
     try {
       final read = widget.canRead;
       final data = await Future.wait<Object>([
-        widget.orders.orders(widget.supplierId),
+        widget.orders.ordersPage(widget.supplierId),
         if (read) widget.finance.statement(widget.supplierId),
         if (read) widget.finance.beneficiaries(widget.supplierId),
-        if (read) widget.finance.payouts(widget.supplierId),
+        if (read) widget.finance.payoutsPage(widget.supplierId),
       ]);
       if (!mounted || ticket != generation) return;
-      final nextOrders = data[0] as List<SupplierOrder>;
+      final orderPage = data[0]
+          as ({List<SupplierOrder> items, String? nextCursor, bool truncated});
+      final nextOrders = orderPage.items;
+      final payoutPage =
+          read ? data[3] as SupplierListPage<SupplierPayout> : null;
       final id = nextOrders.any((order) => order.id == chosenOrder)
           ? chosenOrder
           : nextOrders.firstOrNull?.id;
       setState(() {
         orders = nextOrders;
+        ordersTruncated = orderPage.truncated;
         statement = read ? data[1] as SupplierFinanceStatement : null;
         beneficiaries = read ? data[2] as List<SupplierBeneficiary> : const [];
-        payouts = read ? data[3] as List<SupplierPayout> : const [];
+        payouts = payoutPage?.items ?? const [];
+        payoutsTruncated = payoutPage?.truncated ?? false;
         chosenOrder = id;
         loading = false;
       });
@@ -124,6 +135,8 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
         orders = const [];
         beneficiaries = const [];
         payouts = const [];
+        payoutsTruncated = false;
+        ordersTruncated = false;
         error = switch (e) {
           SupplierV21Exception(problem: SupplierV21Problem.authentication) =>
             'Clerk session expired. Sign in to continue.',
@@ -564,11 +577,8 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
                         style: TextStyle(color: BuildToPalette.warning)),
                   ],
                 ))),
-            if (statement!.settlements.length == 100 ||
-                statement!.receivables.length == 100 ||
-                payouts.length == 100)
-              const Text(
-                  'Records are bounded to 100; no account-wide totals inferred.'),
+            if (statement!.truncated || payoutsTruncated)
+              Text(context.splyzo.moreListItemsExist),
           ],
           if ((!widget.canRead || tab == 1 || tab == 2)) ...[
             const BuildToSectionHeading(
@@ -600,6 +610,7 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
                         if (id != null) unawaited(loadOrder(id));
                       },
               ),
+            if (ordersTruncated) Text(context.splyzo.moreListItemsExist),
             const SizedBox(height: 14),
             if (orderLoading) const BuildToSkeleton(height: 130),
             for (final entry in orderErrors.entries)

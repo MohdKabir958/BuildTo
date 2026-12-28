@@ -42,8 +42,10 @@ describe('admin deepLink parser',()=>{
 
 describe('shared pagination helpers',()=>{
  it('asPage accepts {items,nextCursor} and legacy arrays, rejects junk',()=>{
-  expect(asPage({items:[1],nextCursor:'c'})).toEqual({items:[1],nextCursor:'c'});
-  expect(asPage([1,2])).toEqual({items:[1,2],nextCursor:null});
+  expect(asPage({items:[1],nextCursor:'c'})).toEqual(
+   {items:[1],nextCursor:'c',hasMore:true,truncated:true});
+  expect(asPage([1,2])).toEqual(
+   {items:[1,2],nextCursor:null,hasMore:false,truncated:false});
   expect(()=>asPage({nope:true})).toThrow();
  });
  it('mergePage dedupes and stops on repeated cursor',()=>{
@@ -56,6 +58,22 @@ describe('shared pagination helpers',()=>{
   expect(cappedPage([1],2).truncated).toBe(false);
   expect(cappedPage({items:[1],nextCursor:'c'},100).truncated).toBe(true);
   expect(cappedPage({items:[1],nextCursor:null},100).truncated).toBe(false);
+ });
+ it('Batch8 page shape: capped choices truncated without a cursor',()=>{
+  // Typeahead cap: nextCursor is null yet more matches exist.
+  const capped=asPage({items:[1],nextCursor:null,hasMore:true,truncated:true});
+  expect(capped.truncated).toBe(true);expect(capped.hasMore).toBe(true);
+  expect(cappedPage({items:[1],nextCursor:null,hasMore:true,truncated:true},50))
+   .toMatchObject({truncated:true,maybe:false});
+  expect(cappedPage([1,2],2).maybe).toBe(true);
+  expect(asPage({items:[],nextCursor:null,hasMore:false,truncated:false}))
+   .toMatchObject({truncated:false,hasMore:false});
+  // Non-boolean flags and empty cursors are contract breaks, not pages.
+  expect(()=>asPage({items:[],nextCursor:null,truncated:'yes'})).toThrow();
+  expect(()=>asPage({items:[],nextCursor:''})).toThrow();
+  const merged=mergePage([{id:'a'}],
+   {items:[{id:'b'}],nextCursor:null,truncated:true},'c1');
+  expect(merged.truncated).toBe(true);
  });
  it('badge cap 0/99/100',()=>{
   expect(badgeLabel(0)).toBe('');

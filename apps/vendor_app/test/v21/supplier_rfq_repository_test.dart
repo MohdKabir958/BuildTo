@@ -66,6 +66,16 @@ Map<String, Object?> quote() => {
 
 http.Response ok(Object? data, {int status = 200}) =>
     http.Response(jsonEncode({'data': data}), status);
+/// Batch 8 cursor-page envelope for list endpoints.
+Map<String, Object?> paged(Object? items,
+        {String? nextCursor, bool truncated = false}) =>
+    {
+      'items': items,
+      'nextCursor': nextCursor,
+      'hasMore': truncated,
+      'truncated': truncated,
+    };
+
 
 SupplierRfqRepository repository(http.Client client) =>
     SupplierRfqRepository(SupplierV21Api(
@@ -79,8 +89,8 @@ void main() {
       () async {
     final service = repository(MockClient((req) async {
       expect(req.headers['Authorization'], 'Bearer verified-clerk-token');
-      if (req.url.path.endsWith('/quotes')) return ok([quote()]);
-      return ok([request()]);
+      if (req.url.path.endsWith('/quotes')) return ok(paged([quote()]));
+      return ok(paged([request()]));
     }));
     expect(
         (await service.invitations(supplier)).single.publicNumber, 'RFQ-123');

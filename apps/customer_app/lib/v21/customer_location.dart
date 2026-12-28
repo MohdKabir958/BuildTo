@@ -77,12 +77,14 @@ class _DeliveryLocationDialogState extends State<DeliveryLocationDialog> {
   bool gpsConsent = false;
   bool searching = false, locating = false;
 
-  Future<List<Data>> loadCities() async => rows(
-      await widget.api.call('/api/v2/delivery/cities', authenticated: false));
+  Future<List<Data>> loadCities() async =>
+      widget.api.allPages('/api/v2/delivery/cities', authenticated: false);
 
-  Future<List<Data>> loadAreas(String id) async =>
-      rows(await widget.api.call('/api/v2/delivery/areas',
-          authenticated: false, query: {'cityId': id}));
+  Future<List<Data>> loadAreas(String id) async => widget.api.allPages(
+        '/api/v2/delivery/areas',
+        authenticated: false,
+        query: {'cityId': id},
+      );
 
   void manual() {
     setState(() {

@@ -17,8 +17,8 @@ function setup(capability:unknown=['catalog.category-setup']){
   if(path.includes('/categories'))return {data:{items:[category],nextCursor:null},requestId:'cats'};
   if(path.includes('/brands'))return {data:{items:[],nextCursor:null},requestId:'brands'};
   if(path.includes('/products'))return {data:{items:[],nextCursor:null},requestId:'products'};
-  if(path.includes('/listings/pending'))return {data:[listing],requestId:'listings'};
-  if(path.includes('/catalog/units'))return {data:[{code:'BAG',name:'Bag'}],requestId:'units'};
+  if(path.includes('/listings/pending'))return {data:{items:[listing],nextCursor:null,hasMore:false,truncated:false},requestId:'listings'};
+  if(path.includes('/catalog/units'))return {data:{items:[{code:'BAG',name:'Bag'}],nextCursor:null,hasMore:false,truncated:false},requestId:'units'};
   throw new Error(path);
  });
  const write=vi.fn(async()=>({data:{},requestId:'saved'}));

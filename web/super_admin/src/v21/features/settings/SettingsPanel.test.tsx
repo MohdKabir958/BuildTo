@@ -93,4 +93,44 @@ describe('Batch3 settings',()=>{
   expect((screen.getByLabelText(/COD limit/) as HTMLInputElement).disabled).toBe(true);
   expect((screen.getByRole('button',{name:'Settings save karo'}) as HTMLButtonElement).disabled).toBe(true);
  });
+ it('corrupt view is repairable: fresh values PUT with expectedVersion',async()=>{
+  const api={
+   get:vi.fn(async(path:string)=>path.includes('commission')
+    ?{data:{configured:true,corrupt:true,rateBps:null,version:7,basis:'NET_MATERIALS'},requestId:'c'}
+    :{data:{configured:true,corrupt:true,version:9,codEnabled:null,codLimitPaise:null,
+      supportPhone:null,supportWhatsapp:null,acceptDeadlineMinutes:null},requestId:'s'}),
+   write:vi.fn(async(_m:string,path:string)=>path.includes('commission')
+    ?{data:{configured:true,corrupt:false,rateBps:250,version:8,basis:'NET_MATERIALS'},requestId:'wc'}
+    :{data:{configured:true,corrupt:false,version:10,codEnabled:true,codLimitPaise:null,
+      supportPhone:null,supportWhatsapp:null,acceptDeadlineMinutes:60},requestId:'ws'}),
+  };
+  render(<V21ApiProvider client={api as unknown as V21ApiClient}><SettingsPanel canEditCommission canEditSettings/></V21ApiProvider>);
+  expect(await screen.findAllByText(/repair.*ho jayega/)).toHaveLength(2);
+  // Nothing corrupt is echoed; repair inputs start blank and enabled.
+  expect((screen.getByLabelText(/Naya commission/) as HTMLInputElement).value).toBe('');
+  expect((screen.getByLabelText(/accept time/) as HTMLInputElement).value).toBe('');
+  expect((screen.getByRole('button',{name:'Commission save karo'}) as HTMLButtonElement).disabled).toBe(false);
+  expect((screen.getByRole('button',{name:'Settings save karo'}) as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.change(screen.getByLabelText(/Naya commission/),{target:{value:'2.5'}});
+  fireEvent.change(screen.getByLabelText(/accept time/),{target:{value:'60'}});
+  fireEvent.click(screen.getByLabelText(/Cash on Delivery/));
+  fireEvent.change(screen.getByLabelText(/Wajah likho/),{target:{value:'Corrupt record repair launch'}});
+  fireEvent.click(screen.getByRole('button',{name:'Commission save karo'}));
+  await waitFor(()=>expect(api.write).toHaveBeenCalledWith('PUT','/api/v2/admin/finance/commission-policy',
+   {rateBps:250,expectedVersion:7,reason:'Corrupt record repair launch'}));
+  fireEvent.click(screen.getByRole('button',{name:'Settings save karo'}));
+  await waitFor(()=>expect(api.write).toHaveBeenCalledWith('PUT','/api/v2/admin/marketplace-settings',
+   {codEnabled:true,codLimitPaise:null,supportPhone:null,supportWhatsapp:null,
+    acceptDeadlineMinutes:60,expectedVersion:9,reason:'Corrupt record repair launch'}));
+  await screen.findByText(/Settings save ho gayi/);
+ });
+ it('corrupt flag with echoed values is not repairable',()=>{
+  expect(parseCommission({configured:true,corrupt:true,rateBps:250,version:7}))
+   .toEqual({state:'corrupt',commission:null});
+  expect(parseSettings({configured:true,corrupt:true,version:9,codEnabled:true,
+   codLimitPaise:null,supportPhone:null,supportWhatsapp:null,acceptDeadlineMinutes:60}))
+   .toEqual({state:'corrupt',settings:null});
+  expect(parseCommission({configured:true,corrupt:false,rateBps:250,version:7}).state)
+   .toBe('configured');
+ });
 });

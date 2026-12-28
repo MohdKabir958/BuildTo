@@ -13,16 +13,22 @@ class SupplierInventoryRepository {
       '/api/v2/suppliers/${catalogId(supplierId)}/inventory';
 
   Future<List<SupplierWarehouse>> warehouses(String supplierId) async {
-    final data = (await client.get('${_scope(supplierId)}/warehouses')).data;
-    return inventoryRecords(
-      data,
-      (row) => SupplierWarehouse.parse(row, supplierId),
-      (SupplierWarehouse row) => row.id,
-      limit: 100,
+    final path = '${_scope(supplierId)}/warehouses';
+    return supplierAllPages(
+      (cursor) async => (await client.get(path,
+              query: cursor == null ? null : {'cursor': cursor}))
+          .data,
+      (data) => inventoryPageRecords(
+        data,
+        (row) => SupplierWarehouse.parse(row, supplierId),
+        (SupplierWarehouse row) => row.id,
+        limit: 100,
+      ),
+      maxItems: 1000,
     );
   }
 
-  Future<List<SupplierStockBalance>> balances(
+  Future<SupplierListPage<SupplierStockBalance>> balancesPage(
     String supplierId, {
     String? listingId,
   }) async {
@@ -31,14 +37,21 @@ class SupplierInventoryRepository {
       query: listingId == null ? null : {'listingId': catalogId(listingId)},
     ))
         .data;
-    return inventoryRecords(
+    return inventoryPageRecords(
       data,
       SupplierStockBalance.parse,
       (SupplierStockBalance row) => row.id,
+      limit: 100,
     );
   }
 
-  Future<List<SupplierStockMovement>> movements(
+  Future<List<SupplierStockBalance>> balances(
+    String supplierId, {
+    String? listingId,
+  }) async =>
+      (await balancesPage(supplierId, listingId: listingId)).items;
+
+  Future<SupplierListPage<SupplierStockMovement>> movementsPage(
     String supplierId,
     String warehouseId, {
     String? listingId,
@@ -48,13 +61,21 @@ class SupplierInventoryRepository {
       query: listingId == null ? null : {'listingId': catalogId(listingId)},
     ))
         .data;
-    return inventoryRecords(
+    return inventoryPageRecords(
       data,
       SupplierStockMovement.parse,
       (SupplierStockMovement row) => row.id,
       limit: 100,
     );
   }
+
+  Future<List<SupplierStockMovement>> movements(
+    String supplierId,
+    String warehouseId, {
+    String? listingId,
+  }) async =>
+      (await movementsPage(supplierId, warehouseId, listingId: listingId))
+          .items;
 
   Future<SupplierWarehouse> createWarehouse(
     String supplierId, {

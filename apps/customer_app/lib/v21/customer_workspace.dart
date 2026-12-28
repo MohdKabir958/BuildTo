@@ -470,9 +470,8 @@ class _AddressEditorState extends State<AddressEditor> {
     final s = CustomerScope.of(c);
     return RemotePage<List<Data>>(
       title: widget.address == null ? 'New delivery address' : 'Edit address',
-      load: () async => rows(
-        await s.api.call('/api/v2/delivery/cities', authenticated: false),
-      ),
+      load: () =>
+          s.api.allPages('/api/v2/delivery/cities', authenticated: false),
       builder: (cities, reload) => Form(
         key: form,
         autovalidateMode: AutovalidateMode.onUserInteraction,
@@ -710,79 +709,82 @@ class _AddressEditorState extends State<AddressEditor> {
   }
 }
 
-class WishlistPage extends StatelessWidget {
+class WishlistPage extends StatefulWidget {
   const WishlistPage({super.key});
+  @override
+  State<WishlistPage> createState() => _WishlistPageState();
+}
+
+class _WishlistPageState extends State<WishlistPage> {
+  int _generation = 0;
   @override
   Widget build(BuildContext c) {
     final s = CustomerScope.of(c);
     return Scaffold(
       appBar: AppBar(title: const Text('Saved supplier offers')),
       body: SignedIn(
-        child: RemotePage<List<Data>>(
-          load: () async => rows(await s.api.call('/api/v2/me/wishlist')),
-          builder: (list, reload) => ListView(
-            padding: const EdgeInsets.all(22),
-            children: [
-              if (list.isEmpty)
-                const EmptyState(
-                  'Save a little inspiration',
-                  'Tap the heart on a supplier offer to find it here.',
-                ),
-              ...list.map(
-                (p) => Padding(
-                  padding: const EdgeInsets.only(bottom: 14),
-                  child: Panel(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          field(p, 'productName'),
-                          style: const TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        Text(
-                          field(p, 'supplierName'),
-                          style: const TextStyle(color: muted),
-                        ),
-                        const SizedBox(height: 10),
-                        Text('${price(p['unitPrice'])} / ${p['unitCode']}'),
-                        const SizedBox(height: 14),
-                        ActionButton(
-                          p['available'] == true
-                              ? 'Review latest supplier offers'
-                              : 'Check availability',
-                          () async => push(
-                            c,
-                            ProductPage({
-                              'id': p['productId'],
-                              'name': p['productName'],
-                            }, initialOfferId: p['listingId']?.toString()),
-                          ),
-                        ),
-                        TextButton(
-                          onPressed: () async {
-                            try {
-                              await s.api.call(
-                                '/api/v2/me/wishlist/${p['listingId']}',
-                                method: 'DELETE',
-                              );
-                              reload();
-                            } catch (e) {
-                              if (c.mounted) {
-                                notice(c, 'Unable to remove saved offer.');
-                              }
-                            }
-                          },
-                          child: const Text('Remove saved offer'),
-                        ),
-                      ],
+        child: CustomerPagedList(
+          key: ValueKey(_generation),
+          loadPage: (cursor) =>
+              s.api.pageOf('/api/v2/me/wishlist', cursor: cursor),
+          empty: const EmptyState(
+            'Save a little inspiration',
+            'Tap the heart on a supplier offer to find it here.',
+          ),
+          itemBuilder: (p) => Padding(
+            padding: const EdgeInsets.only(bottom: 14),
+            child: Panel(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    field(p, 'productName'),
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
-                ),
+                  Text(
+                    field(p, 'supplierName'),
+                    style: const TextStyle(color: muted),
+                  ),
+                  const SizedBox(height: 10),
+                  Text('${price(p['unitPrice'])} / ${p['unitCode']}'),
+                  const SizedBox(height: 14),
+                  ActionButton(
+                    p['available'] == true
+                        ? 'Review latest supplier offers'
+                        : 'Check availability',
+                    () async => push(
+                      c,
+                      ProductPage(
+                        {
+                          'id': p['productId'],
+                          'name': p['productName'],
+                        },
+                        initialOfferId: p['listingId']?.toString(),
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () async {
+                      try {
+                        await s.api.call(
+                          '/api/v2/me/wishlist/${p['listingId']}',
+                          method: 'DELETE',
+                        );
+                        if (mounted) setState(() => _generation++);
+                      } catch (e) {
+                        if (c.mounted) {
+                          notice(c, 'Unable to remove saved offer.');
+                        }
+                      }
+                    },
+                    child: const Text('Remove saved offer'),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),

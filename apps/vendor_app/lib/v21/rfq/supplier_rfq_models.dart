@@ -13,18 +13,28 @@ DateTime rfqTimestamp(Object? input) {
 String rfqMoney(String amount) =>
     '₹${catalogRupeesFromPaise(deliveryPaise(amount))}';
 
-List<T> rfqRecords<T>(
+SupplierListPage<T> rfqPageRecords<T>(
     Object? raw, T Function(Object?) parse, String Function(T) identity,
     {int max = 100}) {
-  if (raw is! List<dynamic> || raw.length > max) {
+  final page = supplierPageItems(raw);
+  if (page.items.length > max) {
     throw const FormatException('Invalid bounded RFQ data');
   }
-  final rows = raw.map(parse).toList(growable: false);
+  final rows = page.items.map(parse).toList(growable: false);
   if (rows.map(identity).toSet().length != rows.length) {
     throw const FormatException('Duplicate RFQ identity');
   }
-  return List.unmodifiable(rows);
+  return (
+    items: List.unmodifiable(rows),
+    truncated: page.truncated,
+    nextCursor: page.nextCursor,
+  );
 }
+
+List<T> rfqRecords<T>(
+        Object? raw, T Function(Object?) parse, String Function(T) identity,
+        {int max = 100}) =>
+    rfqPageRecords(raw, parse, identity, max: max).items;
 
 class SupplierRfqItem {
   const SupplierRfqItem({

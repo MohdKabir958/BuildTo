@@ -53,6 +53,16 @@ const input = CatalogListingInput(
 );
 http.Response ok(Object object, {int code = 200}) =>
     http.Response(jsonEncode({'data': object}), code);
+/// Batch 8 cursor-page envelope for list endpoints.
+Map<String, Object?> paged(Object? items,
+        {String? nextCursor, bool truncated = false}) =>
+    {
+      'items': items,
+      'nextCursor': nextCursor,
+      'hasMore': truncated,
+      'truncated': truncated,
+    };
+
 SupplierCatalogRepository repository(http.Client client) =>
     SupplierCatalogRepository(SupplierV21Api(
         origin: Uri.parse('https://buildto-v21-staging.onrender.com'),
@@ -166,17 +176,17 @@ void main() {
       paths.add(request.url.path);
       if (request.url.path.endsWith('/listings')) {
         expect(request.headers['Authorization'], 'Bearer s05-clerk-token');
-        return ok([row()]);
+        return ok(paged([row()]));
       }
       if (request.url.path.endsWith('/categories')) {
-        return ok([
+        return ok(paged([
           {'id': category, 'name': 'Cement'}
-        ]);
+        ]));
       }
       if (request.url.path.endsWith('/units')) {
-        return ok([
+        return ok(paged([
           {'code': 'BAG', 'name': 'Bags'}
-        ]);
+        ]));
       }
       expect(request.url.queryParameters, {
         'search': 'Portland cement',
@@ -193,7 +203,9 @@ void main() {
             'description': null
           },
         ],
-        'nextCursor': null
+        'nextCursor': null,
+        'hasMore': false,
+        'truncated': false
       });
     }));
     expect((await service.listings(supplier)).single.sku, 'CEMENT-43');
@@ -266,7 +278,7 @@ void main() {
     expect(() => CatalogListing.fromJson(row(status: 'UNKNOWN'), supplier),
         throwsFormatException);
     final service =
-        repository(MockClient((request) async => ok([row(), row()])));
+        repository(MockClient((request) async => ok(paged([row(), row()]))));
     await expectLater(service.listings(supplier), throwsFormatException);
   });
 

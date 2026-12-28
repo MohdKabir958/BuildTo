@@ -15,6 +15,16 @@ const orderId = '123e4567-e89b-12d3-a456-426614174013';
 
 http.Response data(Object value, {int status = 200}) =>
     http.Response(jsonEncode({'data': value}), status);
+/// Batch 8 cursor-page envelope for list endpoints.
+Map<String, Object?> paged(Object? items,
+        {String? nextCursor, bool truncated = false}) =>
+    {
+      'items': items,
+      'nextCursor': nextCursor,
+      'hasMore': truncated,
+      'truncated': truncated,
+    };
+
 
 class TestDashboard {
   TestDashboard({this.denied = false});
@@ -30,7 +40,7 @@ class TestDashboard {
         return http.Response('{"error":{"code":"ACCESS_DENIED"}}', 403);
       }
       if (request.url.path.endsWith('/orders')) {
-        return data([
+        return data(paged([
           {
             'id': orderId,
             'status': 'PENDING_ACCEPTANCE',
@@ -39,28 +49,28 @@ class TestDashboard {
               {'id': orderId}
             ],
           }
-        ]);
+        ]));
       }
       if (request.url.path.endsWith('/listings')) {
-        return data([
+        return data(paged([
           {
             'id': orderId,
             'supplierId': supplier,
             'status': 'APPROVED',
             'active': true,
           }
-        ]);
+        ]));
       }
       if (request.url.path.endsWith('/warehouses')) {
-        return data([
+        return data(paged([
           {
             'id': orderId,
             'supplierId': supplier,
             'active': true,
           }
-        ]);
+        ]));
       }
-      if (request.url.path.endsWith('/rfqs')) return data([]);
+      if (request.url.path.endsWith('/rfqs')) return data(paged([]);
       return http.Response('{"error":{"code":"NOT_FOUND"}}', 404);
     }),
   );

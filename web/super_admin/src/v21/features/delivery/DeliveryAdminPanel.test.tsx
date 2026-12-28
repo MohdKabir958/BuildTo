@@ -9,8 +9,8 @@ afterEach(()=>{cleanup();vi.restoreAllMocks();});
 const city={id:'11111111-1111-4111-a111-111111111111',code:'HYD',name:'Hyderabad',stateCode:'TG',active:false};
 const area={id:'22222222-2222-4222-a222-222222222222',cityId:city.id,name:'Old town',postalCodes:['500001'],active:false,centerLat:null,centerLng:null,radiusKm:null};
 function setup(){
- const get=vi.fn(async(path:string)=>path.includes('/promotions')?{data:[],requestId:'promo'}:
-  path.includes('/areas?')?{data:[area],requestId:'area'}:{data:[city],requestId:'city'});
+ const get=vi.fn(async(path:string)=>path.includes('/promotions')?{data:{items:[],nextCursor:null,hasMore:false,truncated:false},requestId:'promo'}:
+  path.includes('/areas?')?{data:{items:[area],nextCursor:null,hasMore:false,truncated:false},requestId:'area'}:{data:{items:[city],nextCursor:null,hasMore:false,truncated:false},requestId:'city'});
  const write=vi.fn(async()=>({data:{},requestId:'changed'}));
  render(<V21ApiProvider client={{get,write} as unknown as V21ApiClient}><DeliveryAdminPanel/></V21ApiProvider>);
  return {get,write};

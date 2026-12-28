@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 import '../api/supplier_v21_api.dart';
+import '../catalog/supplier_catalog_models.dart';
 import 'supplier_application_models.dart';
 
 /// Client for existing owner-only application APIs plus the S03 read-only
@@ -31,12 +32,21 @@ class SupplierApplicationsApi {
   }
 
   Future<List<SupplierApplicationSummary>> list() async {
-    final response = await client.get('/api/v2/me/supplier-applications');
-    final value = response.data;
-    if (value is! List<dynamic> || value.length > 50) {
+    final applications = await supplierAllPages(
+      (cursor) async => (await client.get('/api/v2/me/supplier-applications',
+              query: cursor == null ? null : {'cursor': cursor}))
+          .data,
+      (data) => catalogPageList(
+          data,
+          SupplierApplicationSummary.fromJson,
+          (SupplierApplicationSummary item) => item.id,
+          max: 50),
+    );
+    if (applications.map((item) => item.id).toSet().length !=
+        applications.length) {
       throw const FormatException('Invalid supplier application list');
     }
-    return List.unmodifiable(value.map(SupplierApplicationSummary.fromJson));
+    return applications;
   }
 
   Future<SupplierApplicationDetail> detail(String supplierId) async {

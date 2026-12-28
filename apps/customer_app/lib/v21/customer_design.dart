@@ -579,6 +579,7 @@ class _CustomerPagedListState extends State<CustomerPagedList> {
   bool _loadingMore = false;
   String? _error;
   bool _moreError = false;
+  bool _truncated = false;
   int _generation = 0;
 
   @override
@@ -616,6 +617,7 @@ class _CustomerPagedListState extends State<CustomerPagedList> {
             items.add(item);
           }
         }
+        _truncated = result.truncated;
         final next = result.nextCursor;
         if (next != null && (next == requested || !_seenCursors.add(next))) {
           // Repeated cursor: stop instead of fetching the same page forever.
@@ -688,6 +690,12 @@ class _CustomerPagedListState extends State<CustomerPagedList> {
                 onPressed: _loadingMore ? null : () => _load(),
                 child: Text(_loadingMore ? strings.loading : strings.loadMore),
               ),
+            )
+          else if (_truncated)
+            // Capped list: more exist but there is no cursor to reach them.
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text(strings.moreListItemsExist),
             ),
         ],
       ),

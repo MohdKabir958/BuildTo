@@ -503,7 +503,7 @@ class _SupplierDeliveryViewState extends State<SupplierDeliveryView> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                          '${activeCount == 100 ? '100+' : activeCount} active areas',
+                          '$activeCount active areas',
                           style: Theme.of(context).textTheme.titleMedium),
                       const SizedBox(height: 4),
                       Text(
@@ -673,8 +673,6 @@ class _SupplierDeliveryViewState extends State<SupplierDeliveryView> {
                   ],
                 ),
               )),
-          if (coverage.length == 100)
-            const Text('Showing up to 100 supplier delivery areas.'),
         ],
       ),
     );

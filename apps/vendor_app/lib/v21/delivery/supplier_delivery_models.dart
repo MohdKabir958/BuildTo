@@ -20,18 +20,28 @@ String deliveryRupeesToPaise(String rupees) {
 String deliveryMoney(String paise) =>
     '₹${catalogRupeesFromPaise(deliveryPaise(paise))}';
 
-List<T> deliveryRows<T>(
+SupplierListPage<T> deliveryPageRows<T>(
     Object? raw, T Function(Object?) parse, String Function(T) identity,
     {int max = 100}) {
-  if (raw is! List<dynamic> || raw.length > max) {
+  final page = supplierPageItems(raw);
+  if (page.items.length > max) {
     throw const FormatException('Invalid bounded delivery data');
   }
-  final rows = raw.map(parse).toList(growable: false);
+  final rows = page.items.map(parse).toList(growable: false);
   if (rows.map(identity).toSet().length != rows.length) {
     throw const FormatException('Duplicate delivery identity');
   }
-  return List.unmodifiable(rows);
+  return (
+    items: List.unmodifiable(rows),
+    truncated: page.truncated,
+    nextCursor: page.nextCursor,
+  );
 }
+
+List<T> deliveryRows<T>(
+        Object? raw, T Function(Object?) parse, String Function(T) identity,
+        {int max = 100}) =>
+    deliveryPageRows(raw, parse, identity, max: max).items;
 
 class SupplierCity {
   const SupplierCity(this.id, this.name, this.stateCode);

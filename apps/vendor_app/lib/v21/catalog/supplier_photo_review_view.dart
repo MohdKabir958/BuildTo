@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 import 'supplier_catalog_models.dart';
 import 'supplier_catalog_repository.dart';
 import 'supplier_photo_picker_activity.dart';
@@ -23,6 +24,7 @@ class _SupplierPhotoReviewViewState extends State<SupplierPhotoReviewView> {
   String? error;
   Uint8List? preview;
   String? nextCursor;
+  bool truncated = false;
   int? remainingSlots;
   String get supplier => widget.listing.supplierId;
   @override
@@ -40,6 +42,7 @@ class _SupplierPhotoReviewViewState extends State<SupplierPhotoReviewView> {
       if (!more) {
         rows = [];
         nextCursor = null;
+        truncated = false;
         remainingSlots = null;
         preview = null;
       }
@@ -54,6 +57,7 @@ class _SupplierPhotoReviewViewState extends State<SupplierPhotoReviewView> {
             ...page.items.where((x) => !rows.any((r) => r.id == x.id))
           ];
           nextCursor = page.nextCursor;
+          truncated = page.truncated;
           remainingSlots = page.remainingSlots;
         });
       }
@@ -171,7 +175,9 @@ class _SupplierPhotoReviewViewState extends State<SupplierPhotoReviewView> {
           OutlinedButton(
               onPressed:
                   busy || loading ? null : () => unawaited(load(more: true)),
-              child: const Text('Load more photo submissions')),
+              child: const Text('Load more photo submissions'))
+        else if (truncated)
+          Text(context.splyzo.moreListItemsExist),
         for (final row in rows)
           Card(
               child: Padding(

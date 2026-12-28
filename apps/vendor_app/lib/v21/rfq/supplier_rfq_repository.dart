@@ -13,40 +13,74 @@ class SupplierRfqRepository {
   String _scope(String supplierId) =>
       '/api/v2/suppliers/${catalogId(supplierId)}/rfqs';
 
-  Future<List<SupplierRfq>> invitations(String supplierId) async {
+  Future<SupplierListPage<SupplierRfq>> invitationsPage(
+      String supplierId) async {
     final response = await client.get(_scope(supplierId));
-    return rfqRecords(
+    return rfqPageRecords(
         response.data, SupplierRfq.parse, (SupplierRfq rfq) => rfq.id);
   }
 
+  Future<List<SupplierRfq>> invitations(String supplierId) async =>
+      (await invitationsPage(supplierId)).items;
+
   Future<List<SupplierQuote>> quotes(String supplierId, String rfqId) async {
     final id = catalogId(rfqId);
-    final response = await client.get('${_scope(supplierId)}/$id/quotes');
-    return rfqRecords(
-        response.data,
-        (raw) => SupplierQuote.parse(raw, supplierId, id),
-        (SupplierQuote quote) => quote.id,
-        max: 50);
+    final path = '${_scope(supplierId)}/$id/quotes';
+    return supplierAllPages(
+      (cursor) async => (await client.get(path,
+              query: cursor == null ? null : {'cursor': cursor}))
+          .data,
+      (data) => rfqPageRecords(
+          data,
+          (raw) => SupplierQuote.parse(raw, supplierId, id),
+          (SupplierQuote quote) => quote.id,
+          max: 50),
+    );
   }
 
   Future<List<({String id, String label})>> freightRates(
       String supplierId) async {
-    final data = (await client
-            .get('/api/v2/suppliers/${catalogId(supplierId)}/delivery'))
-        .data;
-    if (data is! List<dynamic>) {
-      throw const FormatException('Invalid freight rates');
+    final path = '/api/v2/suppliers/${catalogId(supplierId)}/delivery';
+    final areas = await supplierAllPages(
+      (cursor) async => (await client.get(path,
+              query: cursor == null ? null : {'cursor': cursor}))
+          .data,
+      (data) {
+        final page = supplierPageItems(data);
+        if (page.items.length > 100) {
+          throw const FormatException('Invalid freight rates');
+        }
+        final rows = page.items.map(catalogObject).toList(growable: false);
+        if (rows.map((row) => catalogId(row['areaId'])).toSet().length !=
+            rows.length) {
+          throw const FormatException('Invalid freight rates');
+        }
+        return (
+          items: List.unmodifiable(rows),
+          truncated: page.truncated,
+          nextCursor: page.nextCursor,
+        );
+      },
+      maxItems: 1000,
+    );
+    final rates = <({String id, String label})>[];
+    for (final area in areas) {
+      final rawRates = area['rates'];
+      if (rawRates is! List<dynamic> || rawRates.length > 100) {
+        throw const FormatException('Invalid freight rates');
+      }
+      for (final rawRate in rawRates) {
+        final rate = catalogObject(rawRate);
+        if (rate['quoteRequired'] == true) {
+          rates.add((
+            id: catalogId(rate['id']),
+            label: '${area['areaName']} • '
+                '${rate['vehicleClass'] ?? 'Freight tariff'}',
+          ));
+        }
+      }
     }
-    return [
-      for (final area in data)
-        for (final rate in (catalogObject(area)['rates'] as List<dynamic>))
-          if (catalogObject(rate)['quoteRequired'] == true)
-            (
-              id: catalogId(catalogObject(rate)['id']),
-              label:
-                  '${catalogObject(area)['areaName']} • ${catalogObject(rate)['vehicleClass'] ?? 'Freight tariff'}'
-            )
-    ];
+    return rates;
   }
 
   Future<SupplierQuote> submit({

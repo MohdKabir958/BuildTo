@@ -33,6 +33,7 @@ class SupplierInventoryView extends StatefulWidget {
 class _SupplierInventoryViewState extends State<SupplierInventoryView> {
   List<SupplierWarehouse> warehouses = const [];
   List<SupplierStockBalance> balances = const [];
+  bool balancesTruncated = false;
   List<CatalogListing> listings = const [];
   bool loading = true;
   String? error;
@@ -67,23 +68,27 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
       error = null;
       warehouses = const [];
       balances = const [];
+      balancesTruncated = false;
       listings = const [];
     });
     try {
       final rows = await Future.wait<Object>([
         widget.repository.warehouses(widget.supplierId),
-        widget.repository.balances(widget.supplierId),
+        widget.repository.balancesPage(widget.supplierId),
         widget.catalog.listings(widget.supplierId),
       ]);
       if (!mounted || ticket != generation) return;
       final fetchedWarehouses = rows[0] as List<SupplierWarehouse>;
-      final fetchedBalances = rows[1] as List<SupplierStockBalance>;
+      final balancePage =
+          rows[1] as SupplierListPage<SupplierStockBalance>;
+      final fetchedBalances = balancePage.items;
       final fetchedListings = rows[2] as List<CatalogListing>;
       // Supplier-scoped endpoints are independently bounded; a stock row
       // may refer to a listing outside the latest catalog page.
       setState(() {
         warehouses = fetchedWarehouses;
         balances = fetchedBalances;
+        balancesTruncated = balancePage.truncated;
         listings = fetchedListings;
         loading = false;
       });
@@ -254,8 +259,8 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
           heightFactor: .76,
           child: Padding(
             padding: const EdgeInsets.all(20),
-            child: FutureBuilder<List<SupplierStockMovement>>(
-              future: widget.repository.movements(
+            child: FutureBuilder<SupplierListPage<SupplierStockMovement>>(
+              future: widget.repository.movementsPage(
                 widget.supplierId,
                 warehouse.id,
               ),
@@ -278,7 +283,7 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
                     const SizedBox(height: 12),
                     Expanded(
                       child: ListView(
-                        children: snapshot.data!
+                        children: snapshot.data!.items
                             .map(
                               (movement) => BuildToCard(
                                 child: ListTile(
@@ -296,8 +301,8 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
                             .toList(),
                       ),
                     ),
-                    if (snapshot.data!.length == 100)
-                      const Text('Showing the latest 100 movements'),
+                    if (snapshot.data!.truncated)
+                      Text(context.splyzo.moreListItemsExist),
                   ],
                 );
               },
@@ -404,7 +409,7 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                          '${warehouses.length == 100 ? '100+' : warehouses.length} warehouses',
+                          '${warehouses.length} warehouses',
                           style: Theme.of(context).textTheme.titleMedium),
                       const SizedBox(height: 4),
                       Text('Stock held for customer orders cannot be moved.',
@@ -561,8 +566,7 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
               ),
             ),
           ),
-          if (balances.length == 200)
-            const Text('Showing the first 200 supplier balances.'),
+          if (balancesTruncated) Text(context.splyzo.moreListItemsExist),
         ],
       ),
     );

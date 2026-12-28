@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 import 'supplier_catalog_models.dart';
 import 'supplier_catalog_repository.dart';
 import '../design/buildto_components.dart';
@@ -22,6 +23,7 @@ class _SupplierExactProductPickerState
   List<CatalogProduct> rows = [];
   String? cursor, error;
   bool loading = true;
+  bool truncated = false;
   @override
   void initState() {
     super.initState();
@@ -46,6 +48,7 @@ class _SupplierExactProductPickerState
       if (!more) {
         rows = [];
         cursor = null;
+        truncated = false;
       }
     });
     try {
@@ -61,6 +64,7 @@ class _SupplierExactProductPickerState
           ...result.items.where((x) => !rows.any((r) => r.id == x.id))
         ];
         cursor = result.nextCursor;
+        truncated = result.truncated;
       });
     } catch (_) {
       if (mounted && ticket == generation) {
@@ -91,6 +95,7 @@ class _SupplierExactProductPickerState
                   setState(() {
                     rows = [];
                     cursor = null;
+                    truncated = false;
                     loading = true;
                     error = null;
                   });
@@ -119,6 +124,8 @@ class _SupplierExactProductPickerState
             if (cursor != null)
               OutlinedButton(
                   onPressed: loading ? null : () => unawaited(load(more: true)),
-                  child: const Text('Load more products')),
+                  child: const Text('Load more products'))
+            else if (truncated)
+              Text(context.splyzo.moreListItemsExist),
           ])));
 }

@@ -1211,66 +1211,61 @@ class InvoicesPage extends StatelessWidget {
   @override
   Widget build(BuildContext c) {
     final api = CustomerScope.of(c).api;
-    return RemotePage<List<Data>>(
-      title: 'Invoices & credit notes',
-      load: () async => rows(await api.call('/api/v2/orders/$id/invoices')),
-      builder: (list, reload) => ListView(
-        padding: const EdgeInsets.all(22),
-        children: [
-          if (list.isEmpty)
-            const EmptyState(
-              'No invoices issued yet',
-              'Your supplier-issued invoices and credit notes will appear here.',
-            ),
-          ...list.map(
-            (p) => Padding(
-              padding: const EdgeInsets.only(bottom: 16),
-              child: Panel(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SelectableText(
-                      field(p, 'invoiceNumber'),
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 19,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    StatusPill(field(p, 'kind')),
-                    const SizedBox(height: 16),
-                    Text(field(object(p['seller']), 'legalName')),
-                    Text(addressText(object(object(p['seller'])['address']))),
-                    AmountRow('Taxable amount', p['taxablePaise']),
-                    AmountRow('Tax', p['taxPaise']),
-                    AmountRow('Total', p['totalPaise'], total: true),
-                    for (final l in rows(p['lines'] is List
-                        ? p['lines']
-                        : object(p['lines'])['items'])) ...[
-                      const Divider(),
-                      Text(
-                          '${l['name'] ?? l['description'] ?? ''} · ${l['quantity'] ?? ''} ${l['unitCode'] ?? ''}'),
-                      if (l['unitPrice'] != null)
-                        Text('Unit price: ₹${l['unitPrice']}'),
-                      if (l['discountPaise'] != null)
-                        AmountRow('Discount', l['discountPaise']),
-                      if (l['taxPaise'] != null)
-                        AmountRow('Tax', l['taxPaise']),
-                      if (l['lineTotalPaise'] != null)
-                        AmountRow('Line total', l['lineTotalPaise']),
-                    ],
-                    if (object(object(p['lines'])['delivery'])['amountPaise'] !=
-                        null)
-                      AmountRow(
-                          'Delivery charge',
-                          object(
-                              object(p['lines'])['delivery'])['amountPaise']),
-                  ],
+    return Scaffold(
+      appBar: AppBar(title: const Text('Invoices & credit notes')),
+      body: CustomerPagedList(
+        loadPage: (cursor) =>
+            api.pageOf('/api/v2/orders/$id/invoices', cursor: cursor),
+        empty: const EmptyState(
+          'No invoices issued yet',
+          'Your supplier-issued invoices and credit notes will appear here.',
+        ),
+        itemBuilder: (p) => Padding(
+          padding: const EdgeInsets.only(bottom: 16),
+          child: Panel(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SelectableText(
+                  field(p, 'invoiceNumber'),
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 19,
+                  ),
                 ),
-              ),
+                const SizedBox(height: 10),
+                StatusPill(field(p, 'kind')),
+                const SizedBox(height: 16),
+                Text(field(object(p['seller']), 'legalName')),
+                Text(addressText(object(object(p['seller'])['address']))),
+                AmountRow('Taxable amount', p['taxablePaise']),
+                AmountRow('Tax', p['taxPaise']),
+                AmountRow('Total', p['totalPaise'], total: true),
+                for (final l in rows(p['lines'] is List
+                    ? p['lines']
+                    : object(p['lines'])['items'])) ...[
+                  const Divider(),
+                  Text(
+                      '${l['name'] ?? l['description'] ?? ''} · ${l['quantity'] ?? ''} ${l['unitCode'] ?? ''}'),
+                  if (l['unitPrice'] != null)
+                    Text('Unit price: ₹${l['unitPrice']}'),
+                  if (l['discountPaise'] != null)
+                    AmountRow('Discount', l['discountPaise']),
+                  if (l['taxPaise'] != null)
+                    AmountRow('Tax', l['taxPaise']),
+                  if (l['lineTotalPaise'] != null)
+                    AmountRow('Line total', l['lineTotalPaise']),
+                ],
+                if (object(object(p['lines'])['delivery'])['amountPaise'] !=
+                    null)
+                  AmountRow(
+                      'Delivery charge',
+                      object(
+                          object(p['lines'])['delivery'])['amountPaise']),
+              ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
@@ -1282,40 +1277,35 @@ class ReturnsPage extends StatelessWidget {
   @override
   Widget build(BuildContext c) {
     final api = CustomerScope.of(c).api;
-    return RemotePage<List<Data>>(
-      title: 'Return requests',
-      load: () async => rows(await api.call('/api/v2/orders/$id/returns')),
-      builder: (list, reload) => ListView(
-        padding: const EdgeInsets.all(22),
-        children: [
-          if (list.isEmpty)
-            const EmptyState(
-              'No returns requested',
-              'Eligible delivered materials can be selected from your order details.',
-            ),
-          ...list.map(
-            (r) => Padding(
-              padding: const EdgeInsets.only(bottom: 14),
-              child: Panel(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    StatusPill(field(r, 'status')),
-                    const SizedBox(height: 12),
-                    Text(field(r, 'reason')),
-                    if (r['resolutionNote'] != null)
-                      Text(field(r, 'resolutionNote')),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Return approval and refund processing are separate. Contact support for payment reconciliation.',
-                      style: TextStyle(color: muted, fontSize: 12),
-                    ),
-                  ],
+    return Scaffold(
+      appBar: AppBar(title: const Text('Return requests')),
+      body: CustomerPagedList(
+        loadPage: (cursor) =>
+            api.pageOf('/api/v2/orders/$id/returns', cursor: cursor),
+        empty: const EmptyState(
+          'No returns requested',
+          'Eligible delivered materials can be selected from your order details.',
+        ),
+        itemBuilder: (r) => Padding(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: Panel(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                StatusPill(field(r, 'status')),
+                const SizedBox(height: 12),
+                Text(field(r, 'reason')),
+                if (r['resolutionNote'] != null)
+                  Text(field(r, 'resolutionNote')),
+                const SizedBox(height: 8),
+                const Text(
+                  'Return approval and refund processing are separate. Contact support for payment reconciliation.',
+                  style: TextStyle(color: muted, fontSize: 12),
                 ),
-              ),
+              ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
@@ -1566,9 +1556,8 @@ class _ReviewPageState extends State<ReviewPage> {
             .where((s) => s['status'] == 'DELIVERED')
             .toList();
         if (delivered.any((s) => !s.containsKey('reviewStatus'))) {
-          final reviews = rows(
-            await api.call('/api/v2/orders/${widget.orderId}/reviews'),
-          );
+          final reviews =
+              await api.allPages('/api/v2/orders/${widget.orderId}/reviews');
           final statuses = {
             for (final review in reviews)
               field(review, 'supplierOrderId'): field(review, 'status'),

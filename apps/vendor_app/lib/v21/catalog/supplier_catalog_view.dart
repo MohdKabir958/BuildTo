@@ -28,6 +28,7 @@ class SupplierCatalogView extends StatefulWidget {
 class _SupplierCatalogViewState extends State<SupplierCatalogView> {
   final search = TextEditingController();
   List<CatalogListing> listings = const [];
+  bool listingsTruncated = false;
   CatalogMasters? masters;
   CatalogListingStatus? filter;
   bool loading = true;
@@ -66,15 +67,18 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
       error = null;
       masters = null;
       listings = const [];
+      listingsTruncated = false;
     });
     try {
       final result = await Future.wait<Object>([
-        widget.repository.listings(widget.supplierId),
+        widget.repository.listingsPage(widget.supplierId),
         if (widget.canWrite) widget.repository.masters(),
       ]);
       if (!mounted || current != generation) return;
+      final page = result[0] as SupplierListPage<CatalogListing>;
       setState(() {
-        listings = result[0] as List<CatalogListing>;
+        listings = page.items;
+        listingsTruncated = page.truncated;
         masters = widget.canWrite ? result[1] as CatalogMasters : null;
         loading = false;
       });
@@ -97,7 +101,7 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
     }
   }
 
-  bool get bounded => listings.length == 100;
+  bool get bounded => listingsTruncated;
   int count(CatalogListingStatus state) =>
       listings.where((listing) => listing.status == state).length;
 
@@ -326,7 +330,7 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
           const SizedBox(height: 15),
           Text(
               bounded
-                  ? 'At most 100 recent listings. Counts are lower bounds, not lifetime totals.'
+                  ? context.splyzo.moreListItemsExist
                   : 'Listings become public after approval.',
               style: Theme.of(context).textTheme.bodySmall),
         ],

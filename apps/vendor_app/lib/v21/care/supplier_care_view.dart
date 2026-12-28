@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 import '../api/supplier_v21_api.dart';
+import '../catalog/supplier_catalog_models.dart';
 import '../design/buildto_components.dart';
 import '../design/buildto_theme.dart';
 import '../orders/supplier_orders_repository.dart';
@@ -31,6 +33,8 @@ class _SupplierCareViewState extends State<SupplierCareView> {
   List<SupplierOrder> orders = const [];
   List<SupplierReturn> returns = const [];
   List<SupplierCustomerReview> reviews = const [];
+  bool ordersTruncated = false;
+  bool reviewsTruncated = false;
   String? selectedOrder;
   String? error;
   bool loading = true;
@@ -69,15 +73,21 @@ class _SupplierCareViewState extends State<SupplierCareView> {
       orders = const [];
       returns = const [];
       reviews = const [];
+      ordersTruncated = false;
+      reviewsTruncated = false;
     });
     try {
       final base = await Future.wait<Object>([
-        widget.ordersRepository.orders(widget.supplierId),
-        widget.repository.reviews(widget.supplierId),
+        widget.ordersRepository.ordersPage(widget.supplierId),
+        widget.repository.reviewsPage(widget.supplierId),
       ]);
       if (!mounted || ticket != generation) return;
-      final recent = base[0] as List<SupplierOrder>;
-      final feedback = base[1] as List<SupplierCustomerReview>;
+      final orderPage = base[0]
+          as ({List<SupplierOrder> items, String? nextCursor, bool truncated});
+      final reviewPage =
+          base[1] as SupplierListPage<SupplierCustomerReview>;
+      final recent = orderPage.items;
+      final feedback = reviewPage.items;
       final preferred = orderId ?? selectedOrder;
       final next = recent.any((o) => o.id == preferred)
           ? preferred
@@ -88,7 +98,9 @@ class _SupplierCareViewState extends State<SupplierCareView> {
       if (!mounted || ticket != generation) return;
       setState(() {
         orders = recent;
+        ordersTruncated = orderPage.truncated;
         reviews = feedback;
+        reviewsTruncated = reviewPage.truncated;
         returns = claims;
         selectedOrder = next;
         loading = false;
@@ -331,8 +343,7 @@ class _SupplierCareViewState extends State<SupplierCareView> {
                     ],
                   ),
                 )),
-            if (orders.length == 100 || returns.length == 100)
-              const Text('List is bounded to the latest 100 orders/claims.'),
+            if (ordersTruncated) Text(context.splyzo.moreListItemsExist),
           ] else ...[
             const BuildToSectionHeading(
                 title: 'Customer feedback',
@@ -367,8 +378,7 @@ class _SupplierCareViewState extends State<SupplierCareView> {
                     ],
                   ),
                 )),
-            if (reviews.length == 100)
-              const Text('Showing the latest 100 supplier reviews.'),
+            if (reviewsTruncated) Text(context.splyzo.moreListItemsExist),
           ],
         ],
       ),

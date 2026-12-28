@@ -776,6 +776,13 @@ class _SupplierPicker extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
               ],
+              if (controller.account!.suppliersTruncated) ...[
+                Text(
+                  strings.moreListItemsExist,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 12),
+              ],
               Text(
                 strings.supplierNamesNote,
                 style: Theme.of(context).textTheme.bodySmall,

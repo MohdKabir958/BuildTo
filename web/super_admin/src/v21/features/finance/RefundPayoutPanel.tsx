@@ -13,10 +13,11 @@ type Beneficiary={id:string;supplierId:string;maskedBankAccount:string|null;acti
 type Payout={id:string;settlementId:string;supplierId:string;amountPaise:string;status:string;providerPayoutId:string|null;
  externalReferenceId:string;maskedBankAccount:string|null;settlementStatus:string;payoutStatusMeaning:string};
 type Report={payouts:{id:string;supplierId:string;status:string;amountPaise:string;providerPayoutId:string|null;bankStatementAttested:boolean}[];
+ nextCursor?:string|null;hasMore?:boolean;truncated?:boolean;
  missingBankAttestation:number;bankStatementAPIReconciled:false;payoutExecutionEnabledByApi:false};
 type Supplier={id:string;displayName:string;approval:string;suspended:boolean};
 type Settlement={id:string;settlementKey:string;status:string;payablePaise:string};
-type SupplierFinance={orders:unknown[];settlements:Settlement[]};
+type SupplierFinance={orders:unknown[];settlements:Settlement[];ordersTruncated?:boolean;settlementsTruncated?:boolean;truncated?:boolean};
 type Action={type:'refundRequest'|'refundApprove'|'refundReconcile'|'bankRegister'|'bankApprove'|'payoutIntent'|'payoutReconcile'|'bankAttest';
  id:string;label:string;providerRef:string;secondRef:string;selectedBank:string;manualReview?:boolean;replacementOf?:string};
 const errors=(e:unknown)=>e instanceof V21ApiError?
@@ -35,7 +36,7 @@ export function RefundPayoutPanel({initialRefundId}:{initialRefundId?:string}={}
  const [tab,setTab]=useState<'refunds'|'payouts'|'beneficiaries'>('refunds');
  const [refunds,setRefunds]=useState<Refund[]>([]);
  const [refundCursor,setRefundCursor]=useState<string|null>(null);
- const [payoutsTruncated,setPayoutsTruncated]=useState(false);
+ const [payoutsTruncated,setPayoutsTruncated]=useState<{truncated:boolean;maybe:boolean}>({truncated:false,maybe:false});
  const [supplierCursor,setSupplierCursor]=useState<string|null>(null);
  const [supplierSearch,setSupplierSearch]=useState('');
  const [candidates,setCandidates]=useState<Candidate[]>([]);
@@ -45,6 +46,8 @@ export function RefundPayoutPanel({initialRefundId}:{initialRefundId?:string}={}
  const [suppliers,setSuppliers]=useState<Supplier[]>([]);
  const [supplier,setSupplier]=useState('');
  const [banks,setBanks]=useState<Beneficiary[]>([]);
+ const [bankCursor,setBankCursor]=useState<string|null>(null);
+ const [financeTruncated,setFinanceTruncated]=useState(false);
  const [settlements,setSettlements]=useState<Settlement[]>([]);
  const [loading,setLoading]=useState(true);
  const [busy,setBusy]=useState(false);
@@ -69,7 +72,7 @@ export function RefundPayoutPanel({initialRefundId}:{initialRefundId?:string}={}
    if(!signal?.aborted){
     setRefunds(refundPage.items);setRefundCursor(refundPage.nextCursor);
     setCandidates(c.data.items);setCandidateCursor(c.data.nextCursor);
-    setPayouts(payoutPage.items);setPayoutsTruncated(payoutPage.truncated);
+    setPayouts(payoutPage.items);setPayoutsTruncated(payoutPage);
     setReport(reportResponse.data);setSuppliers(s.data.items);setSupplierCursor(s.data.nextCursor);
    }
   }catch(e){if(!signal?.aborted)setError(errors(e));}
@@ -99,18 +102,28 @@ export function RefundPayoutPanel({initialRefundId}:{initialRefundId?:string}={}
   try{const r=await api.get<{items:Candidate[];nextCursor:string|null}>('/api/v2/admin/finance/refund-candidates?limit=25&cursor='+encodeURIComponent(candidateCursor));if(!Array.isArray(r.data.items)||r.data.nextCursor===candidateCursor)throw new Error('Invalid candidate page');setCandidates(old=>{const merged=mergePage(old,r.data,candidateCursor);setCandidateCursor(merged.nextCursor);return merged.items;});}catch(e){setError(errors(e));}finally{setBusy(false);}
  }
  const loadSupplier=useCallback(async(id:string,signal?:AbortSignal)=>{
-  if(!id){setBanks([]);setSettlements([]);return;}
+  if(!id){setBanks([]);setBankCursor(null);setSettlements([]);setFinanceTruncated(false);return;}
   try{
    const [b,f]=await Promise.all([
-    api.get<Beneficiary[]>('/api/v2/admin/finance/suppliers/'+encodeURIComponent(id)+'/beneficiaries',signal),
+    api.get<unknown>('/api/v2/admin/finance/suppliers/'+encodeURIComponent(id)+'/beneficiaries',signal),
     api.get<SupplierFinance>('/api/v2/admin/finance/suppliers/'+encodeURIComponent(id),signal)
    ]);
-   if(!Array.isArray(b.data)||!Array.isArray(f.data.settlements))throw new Error('Invalid supplier finance response');
-   if(!signal?.aborted){setBanks(b.data);setSettlements(f.data.settlements);}
+   const bankPage=asPage<Beneficiary>(b.data);
+   if(!Array.isArray(f.data.settlements))throw new Error('Invalid supplier finance response');
+   if(!signal?.aborted){setBanks(bankPage.items);setBankCursor(bankPage.nextCursor);setSettlements(f.data.settlements);
+    setFinanceTruncated(f.data.truncated===true||f.data.settlementsTruncated===true||f.data.ordersTruncated===true);}
   }catch(e){if(!signal?.aborted)setError(errors(e));}
  },[api]);
  useEffect(()=>{const c=new AbortController();void load(c.signal);return ()=>c.abort();},[load]);
  useEffect(()=>{const c=new AbortController();void loadSupplier(supplier,c.signal);return ()=>c.abort();},[supplier,loadSupplier]);
+ async function moreBanks(){
+  if(!supplier||!bankCursor||busy||loading)return;
+  const requested=bankCursor;setBusy(true);setError('');
+  try{const r=await api.get<unknown>('/api/v2/admin/finance/suppliers/'+encodeURIComponent(supplier)+'/beneficiaries?cursor='+encodeURIComponent(requested));
+   const page=asPage<Beneficiary>(r.data);
+   setBanks(old=>{const merged=mergePage(old,page,requested);setBankCursor(merged.nextCursor);return merged.items;});
+  }catch(e){setError(errors(e));}finally{setBusy(false);}
+ }
  async function perform(event:FormEvent<HTMLFormElement>){
   event.preventDefault();if(!action||busy)return;
   const a=action;const ref=a.providerRef.trim(),secondary=a.secondRef.trim();
@@ -195,6 +208,7 @@ export function RefundPayoutPanel({initialRefundId}:{initialRefundId?:string}={}
      <div className="mt-5 rounded-xl bg-slate-50 p-4 text-sm">
       <b>{report?.missingBankAttestation??0}</b> provider-processed payouts in the latest report lack independent manual bank attestation.
       <p className="mt-1 text-xs text-slate-500">Bank statement API reconciliation: disabled. Automatic payout execution: disabled.</p>
+      {report?.truncated&&<p role="status" className="mt-1 text-xs font-semibold text-amber-900">This report shows the first {report.payouts.length} payouts; more exist, so the count above is not a total.</p>}
      </div>
      <div className="mt-4 space-y-3">{payouts.map(p=><article key={p.id} className="rounded-xl border p-4 text-sm"><div className="flex flex-wrap justify-between gap-3"><div>
       <b>{p.status} · {money(p.amountPaise)}</b><p className="mt-1 text-xs text-slate-500">Supplier {p.supplierId.slice(0,8)}… · {p.maskedBankAccount||'No masked destination'} · {p.payoutStatusMeaning}</p>
@@ -202,7 +216,7 @@ export function RefundPayoutPanel({initialRefundId}:{initialRefundId?:string}={}
       <div className="flex flex-wrap gap-2">{['PENDING','PROCESSING'].includes(p.status)&&<button type="button" onClick={()=>setAction({type:'payoutReconcile',id:p.id,label:'Payout '+p.id,providerRef:p.providerPayoutId||'',secondRef:'',selectedBank:''})} className="rounded-lg border px-3 py-2 text-xs font-bold">GET provider status</button>}
        {p.status==='SUCCEEDED'&&!report?.payouts.find(x=>x.id===p.id)?.bankStatementAttested&&<button type="button" onClick={()=>setAction({type:'bankAttest',id:p.id,label:'Payout '+p.id,providerRef:'',secondRef:'',selectedBank:''})} className="rounded-lg border px-3 py-2 text-xs font-bold">Independent bank attestation</button>}</div></div>
      </article>)}{payouts.length===0&&<p className="text-sm text-slate-500">No payout intents in the current review queue.</p>}</div>
-     {payoutsTruncated&&<TruncationBanner maybe shown={payouts.length} label="payouts"/>}
+     {payoutsTruncated.truncated&&<TruncationBanner maybe={payoutsTruncated.maybe} shown={payouts.length} label="payouts"/>}
      <p className="mt-3 text-xs text-slate-500">Provider SUCCEEDED records may appear only in the reconciliation report.</p>
     </>}
     {tab==='beneficiaries'&&<>
@@ -224,6 +238,8 @@ export function RefundPayoutPanel({initialRefundId}:{initialRefundId?:string}={}
        <p className="mt-1 text-xs text-slate-500">{b.active?'Active':'Inactive'} · provider validated: {b.validated?'yes':'no'} · separate reviewer approved: {b.independentlyApproved?'yes':'no'}</p></div>
        {!b.active&&<button type="button" onClick={()=>setAction({type:'bankApprove',id:b.id,label:'Beneficiary '+b.id,providerRef:'',secondRef:'',selectedBank:''})} className="rounded-lg border px-3 py-2 text-xs font-bold">Second reviewer approve</button>}
       </article>)}{banks.length===0&&<p className="text-sm text-slate-500">No approved provider fund account on record.</p>}</div>
+      {bankCursor&&<button type="button" disabled={busy||loading} className="v21-outline-button mt-3" onClick={()=>void moreBanks()}>Load more beneficiary records</button>}
+      {financeTruncated&&<TruncationBanner shown={settlements.length} label="settlements for this supplier"/>}
       <h3 className="mt-6 font-bold">Create payout intent (not a transfer)</h3>
       <label className="mt-2 block text-sm font-semibold">Independently approved destination<select className={cls+' mt-1'} value={selectedBank} onChange={e=>setSelectedBank(e.target.value)}>
        <option value="">Select approved bank</option>{banks.filter(x=>x.active&&x.validated&&x.independentlyApproved).map(x=><option key={x.id} value={x.id}>{x.maskedBankAccount}</option>)}</select></label>

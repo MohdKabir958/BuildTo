@@ -21,26 +21,40 @@ String label(Object? value) => (value ?? '')
     .map((s) => s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}')
     .join(' ');
 
-/// One cursor page: `{items, nextCursor}`. Fails loudly when the server
-/// omits `nextCursor` — silently treating that as "no more" would hide
-/// records (Batch 7 pagination contract).
+/// One cursor page: `{items, nextCursor, hasMore, truncated}` (Batch 8).
+/// Fails loudly when the server omits `nextCursor` — silently treating
+/// that as "no more" would hide records (Batch 7 pagination contract).
+/// `truncated` is true when more rows exist, including capped lists that
+/// report truncated with a null cursor and cannot page further.
 class CustomerPage {
-  const CustomerPage(this.items, this.nextCursor);
+  const CustomerPage(this.items, this.nextCursor, {this.truncated = false});
   final List<Data> items;
   final String? nextCursor;
+  final bool truncated;
 }
+
+const _unexpectedResponse = 'Unexpected service response. Please retry.';
+const _listTooLong = 'This list is too long to load completely. Please retry.';
 
 CustomerPage page(Object? value) {
   if (value is! Map ||
       value['items'] is! List ||
       !value.containsKey('nextCursor')) {
-    throw const CustomerProblem('Unexpected service response. Please retry.');
+    throw const CustomerProblem(_unexpectedResponse);
   }
   final next = value['nextCursor'];
   if (next != null && (next is! String || next.isEmpty)) {
-    throw const CustomerProblem('Unexpected service response. Please retry.');
+    throw const CustomerProblem(_unexpectedResponse);
   }
-  return CustomerPage(rows(value['items']), next as String?);
+  for (final key in ['hasMore', 'truncated']) {
+    if (value.containsKey(key) && value[key] is! bool) {
+      throw const CustomerProblem(_unexpectedResponse);
+    }
+  }
+  final truncated =
+      value['truncated'] == true || value['hasMore'] == true || next != null;
+  return CustomerPage(rows(value['items']), next as String?,
+      truncated: truncated);
 }
 
 String requestKey() =>
@@ -327,8 +341,57 @@ class CustomerApi {
 
   Future<Data> me() async =>
       object(await call('/api/v2/me', clearSessionOnUnauthorized: false));
+
+  /// Every row of a cursor-paged list, following nextCursor to the end.
+  /// For picker/master lists where a silently truncated first page would
+  /// hide choices. A capped page (truncated, no cursor), a repeated
+  /// cursor, or an absurd page count fails loudly instead of pretending
+  /// the partial list is complete. Legacy bare arrays are one page.
+  Future<List<Data>> allPages(
+    String path, {
+    Map<String, String>? query,
+    bool authenticated = true,
+  }) async {
+    final items = <Data>[];
+    final seen = <String>{};
+    String? cursor;
+    for (var pageNo = 0; pageNo < 20; pageNo++) {
+      final raw = await call(path, authenticated: authenticated, query: {
+        ...?query,
+        if (cursor != null) 'cursor': cursor,
+      });
+      if (raw is List) {
+        if (cursor != null) {
+          throw const CustomerProblem(
+              'Unexpected service response. Please retry.');
+        }
+        return rows(raw);
+      }
+      final result = page(raw);
+      items.addAll(result.items);
+      if (!result.truncated) return items;
+      cursor = result.nextCursor;
+      if (cursor == null || !seen.add(cursor)) {
+        throw const CustomerProblem(_listTooLong);
+      }
+    }
+    throw const CustomerProblem(_listTooLong);
+  }
+
+  /// One page of a cursor-paged list endpoint for CustomerPagedList.
+  Future<CustomerPage> pageOf(
+    String path, {
+    String? cursor,
+    Map<String, String>? query,
+    bool authenticated = true,
+  }) async =>
+      page(await call(path, authenticated: authenticated, query: {
+        ...?query,
+        if (cursor != null) 'cursor': cursor,
+      }));
+
   Future<List<Data>> categories() async =>
-      rows(await call('/api/v2/catalog/categories', authenticated: false));
+      allPages('/api/v2/catalog/categories', authenticated: false);
   Future<Data> products({
     String? category,
     String? search,
@@ -351,12 +414,10 @@ class CustomerApi {
           },
         ),
       );
-  Future<List<Data>> offers(String id) async => rows(
-        await call(
-          '/api/v2/catalog/listings',
-          authenticated: false,
-          query: {'productId': id},
-        ),
+  Future<List<Data>> offers(String id) async => allPages(
+        '/api/v2/catalog/listings',
+        authenticated: false,
+        query: {'productId': id},
       );
   Future<bool> supports(String capability) async {
     final system = object(await call('/api/v2/system', authenticated: false));
@@ -463,8 +524,7 @@ class CustomerApi {
         ),
       );
 
-  Future<List<Data>> addresses() async =>
-      rows(await call('/api/v2/me/addresses'));
+  Future<List<Data>> addresses() async => allPages('/api/v2/me/addresses');
   Future<CustomerPage> ordersPage({String? cursor}) async => page(
         await call('/api/v2/orders',
             query: {if (cursor != null) 'cursor': cursor}),

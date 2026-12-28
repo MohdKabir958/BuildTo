@@ -35,7 +35,7 @@ export function CatalogAdminPanel(){
  const [sourcingSupported,setSourcingSupported]=useState(false);
  const [brands,setBrands]=useState<Brand[]>([]);
  const [products,setProducts]=useState<Product[]>([]);
- const [listingsTruncated,setListingsTruncated]=useState(false);
+ const [listingsTruncated,setListingsTruncated]=useState<{truncated:boolean;maybe:boolean}>({truncated:false,maybe:false});
  const [listings,setListings]=useState<Listing[]>([]);
  const [units,setUnits]=useState<Unit[]>([]);
  const [page,setPage]=useState<Record<'categories'|'brands'|'products',string|null>>({categories:null,brands:null,products:null});
@@ -76,9 +76,9 @@ export function CatalogAdminPanel(){
    run('categories',()=>pageRead<Category>('categories',setCategories)),
    run('brands',()=>pageRead<Brand>('brands',setBrands)),
    run('products',()=>pageRead<Product>('products',setProducts)),
-   // Pending listings is a bare array capped at 100 server-side (no cursor).
-   run('listings',async()=>{const r=await api.get<unknown>('/api/v2/admin/catalog/listings/pending',signal);const page=cappedPage<Listing>(r.data,100);if(!signal?.aborted){setListings(page.items);setListingsTruncated(page.truncated);}}),
-   run('units',async()=>{const r=await api.get<Unit[]>('/api/v2/catalog/units',signal);if(!Array.isArray(r.data))throw new Error('Invalid units');if(!signal?.aborted)setUnits(r.data);}),
+   // Pending listings is a cursor page (legacy bare cap still tolerated).
+   run('listings',async()=>{const r=await api.get<unknown>('/api/v2/admin/catalog/listings/pending',signal);const page=cappedPage<Listing>(r.data,100);if(!signal?.aborted){setListings(page.items);setListingsTruncated(page);}}),
+   run('units',async()=>{const all:Unit[]=[];let cursor:string|null=null;const seen=new Set<string>();do{const r:{data:unknown}=await api.get<unknown>('/api/v2/catalog/units'+(cursor?'?cursor='+encodeURIComponent(cursor):''),signal);const page=asPage<Unit>(r.data);if(page.items.some((u:Unit)=>!u||typeof u.code!=='string'||typeof u.name!=='string'))throw new Error('Invalid units');all.push(...page.items);cursor=page.nextCursor;if(cursor&&seen.has(cursor))throw new Error('Invalid units pagination');if(cursor)seen.add(cursor);if(all.length>10000)throw new Error('Units list too large');}while(cursor);if(!signal?.aborted)setUnits(all);}),
    run('system',async()=>{const r=await api.get<{apiVersion?:unknown;capabilities?:unknown}>('/api/v2/system',signal);if(!signal?.aborted){
     const caps=r.data?.apiVersion==='v2'&&Array.isArray(r.data.capabilities)?r.data.capabilities:[];
     setSetupSupported(caps.includes('catalog.category-setup'));setProductSetupSupported(caps.includes('catalog.product-setup'));setGallerySupported(caps.includes('catalog.gallery-admin'));setOfferModerationSupported(caps.includes('catalog.offer-moderation'));setSourcingSupported(caps.includes('catalog.sourcing-admin'));
@@ -168,7 +168,7 @@ export function CatalogAdminPanel(){
      {tab==='products'&&<table className={table}><thead><tr className="border-b text-xs uppercase text-slate-500"><th className="pb-2">Product</th><th>Category / brand</th><th>Status</th><th className="text-right">Action</th></tr></thead><tbody>
       {products.map(p=><tr key={p.id} className="border-b border-slate-100"><td className="py-3"><b>{p.name}</b><span className="block text-xs text-slate-500">{p.code} · HSN {p.hsnCode||'not set'}</span></td><td>{p.categoryName} / {p.brandName||'Unbranded'}</td><td>{p.active?'Published':'Inactive'}</td><td className="text-right"><button type="button" onClick={()=>setConfirm({kind:'product',id:p.id,name:p.name,active:p.active})} className="rounded-lg border px-3 py-2 text-xs font-semibold">{p.active?'Deactivate':'Publish'}</button></td></tr>)}</tbody></table>}
      {tab==='listings'&&offerModerationSupported&&<OfferModerationPanel/>}
-     {tab==='listings'&&!offerModerationSupported&&listingsTruncated&&<TruncationBanner maybe shown={listings.length} label="pending listings"/>}
+     {tab==='listings'&&!offerModerationSupported&&listingsTruncated.truncated&&<TruncationBanner maybe={listingsTruncated.maybe} shown={listings.length} label="pending listings"/>}
      {tab==='listings'&&!offerModerationSupported&&<table className={table}><thead><tr className="border-b text-xs uppercase text-slate-500"><th className="pb-2">Listing</th><th>Exact unit price</th><th>Version</th><th className="text-right">Moderation</th></tr></thead><tbody>
       {listings.map(l=><tr key={l.id} className="border-b border-slate-100"><td className="py-3"><b>{l.sku}</b><span className="block text-xs text-slate-500">Supplier {l.supplierId.slice(0,8)}… · {l.unitCode}</span></td><td>INR {l.unitPrice} / {l.unitCode}</td><td>{l.version}</td><td className="space-x-2 text-right">{(['APPROVE','REJECT'] as const).map(decision=><button type="button" key={decision} className="rounded-lg border px-3 py-2 text-xs font-bold" onClick={()=>setConfirm({kind:'listing',id:l.id,name:l.sku,version:l.version,decision})}>{decision==='APPROVE'?'Approve':'Reject'}</button>)}</td></tr>)}</tbody></table>}
      {((tab==='brands'&&brands.length===0)||(tab==='products'&&products.length===0)||(tab==='listings'&&!offerModerationSupported&&listings.length===0))&&

@@ -55,6 +55,16 @@ SupplierDashboardRepository repo(http.Client client) =>
 
 http.Response response(Object data, {int status = 200}) => http.Response(
     jsonEncode({'data': data, 'requestId': 'dashboard-request'}), status);
+/// Batch 8 cursor-page envelope for list endpoints.
+Map<String, Object?> paged(Object? items,
+        {String? nextCursor, bool truncated = false}) =>
+    {
+      'items': items,
+      'nextCursor': nextCursor,
+      'hasMore': truncated,
+      'truncated': truncated,
+    };
+
 
 void main() {
   test('owner dashboard uses scoped GETs and honest per-section counts',
@@ -67,16 +77,16 @@ void main() {
           'Bearer supplier-dashboard-fixture');
       switch (request.url.path) {
         case '/api/v2/suppliers/$supplierA/orders':
-          return response([
+          return response(paged([
             order(orderA, 'PENDING_ACCEPTANCE'),
             order(orderB, 'CONFIRMED'),
-          ]);
+          ]));
         case '/api/v2/suppliers/$supplierA/listings':
-          return response([listing(supplierA, true)]);
+          return response(paged([listing(supplierA, true)]));
         case '/api/v2/suppliers/$supplierA/inventory/warehouses':
-          return response([warehouse(supplierA, true)]);
+          return response(paged([warehouse(supplierA, true)]));
         case '/api/v2/suppliers/$supplierA/rfqs':
-          return response([rfq()]);
+          return response(paged([rfq()]));
       }
       fail('Unexpected endpoint: ${request.url.path}');
     }));
@@ -101,7 +111,7 @@ void main() {
     final paths = <String>[];
     final dashboard = repo(MockClient((request) async {
       paths.add(request.url.path);
-      return response([]);
+      return response(paged([]));
     }));
     final data = await dashboard.load(
         supplierId: supplierA, role: SupplierV21Role.viewer);
@@ -116,14 +126,17 @@ void main() {
       () async {
     final dashboard = repo(MockClient((request) async {
       if (request.url.path.endsWith('/orders')) {
-        return response(List.generate(
-            100,
-            (index) => order(
-                  '123e4567-e89b-12d3-a456-${(100000000000 + index).toString()}',
-                  index.isEven ? 'PENDING_ACCEPTANCE' : 'DELIVERED',
-                )));
+        return response(paged(
+            List.generate(
+                100,
+                (index) => order(
+                      '123e4567-e89b-12d3-a456-${(100000000000 + index).toString()}',
+                      index.isEven ? 'PENDING_ACCEPTANCE' : 'DELIVERED',
+                    )),
+            nextCursor: 'more-orders',
+            truncated: true));
       }
-      return response([]);
+      return response(paged([]));
     }));
     final data = await dashboard.load(
         supplierId: supplierA, role: SupplierV21Role.viewer);
@@ -137,9 +150,9 @@ void main() {
       () async {
     final dashboard = repo(MockClient((request) async {
       if (request.url.path.endsWith('/listings')) {
-        return response([listing(supplierB, true)]);
+        return response(paged([listing(supplierB, true)]));
       }
-      return response([]);
+      return response(paged([]));
     }));
     await expectLater(
       dashboard.load(supplierId: supplierA, role: SupplierV21Role.viewer),
@@ -156,8 +169,11 @@ void main() {
       {'not': 'a bounded order list'},
     ]) {
       final dashboard = repo(MockClient((request) async {
-        if (request.url.path.endsWith('/orders')) return response(badOrders);
-        return response([]);
+        if (request.url.path.endsWith('/orders')) {
+          return response(
+              badOrders is List ? paged(badOrders) : badOrders);
+        }
+        return response(paged([]));
       }));
       await expectLater(
         dashboard.load(supplierId: supplierA, role: SupplierV21Role.viewer),
@@ -195,7 +211,7 @@ void main() {
     final paths = <String>[];
     final dashboard = repo(MockClient((request) async {
       paths.add(request.url.path);
-      return response([]);
+      return response(paged([]));
     }));
     await dashboard.load(supplierId: supplierA, role: SupplierV21Role.finance);
     expect(paths, hasLength(3));
@@ -207,12 +223,12 @@ void main() {
       () async {
     final dashboard = repo(MockClient((request) async {
       if (request.url.path.endsWith('/listings')) {
-        return response([listing(supplierA, false, status: 'DRAFT')]);
+        return response(paged([listing(supplierA, false, status: 'DRAFT')]));
       }
       if (request.url.path.endsWith('/warehouses')) {
-        return response([warehouse(supplierA, false)]);
+        return response(paged([warehouse(supplierA, false)]));
       }
-      return response([]);
+      return response(paged([]));
     }));
     final data = await dashboard.load(
         supplierId: supplierA, role: SupplierV21Role.viewer);

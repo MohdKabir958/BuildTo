@@ -5,18 +5,25 @@ import 'customer_catalog.dart';
 import 'customer_checkout.dart';
 import 'customer_orders.dart';
 
-class RfqsPage extends StatelessWidget {
+class RfqsPage extends StatefulWidget {
   const RfqsPage({super.key});
+  @override
+  State<RfqsPage> createState() => _RfqsPageState();
+}
+
+class _RfqsPageState extends State<RfqsPage> {
+  int _generation = 0;
   @override
   Widget build(BuildContext c) {
     final s = CustomerScope.of(c);
     return Scaffold(
       appBar: AppBar(title: const Text('Bulk quotations')),
       body: SignedIn(
-        child: RemotePage<List<Data>>(
-          load: () async => rows(await s.api.call('/api/v2/rfqs')),
-          builder: (list, reload) => ListView(
-            padding: const EdgeInsets.all(22),
+        child: CustomerPagedList(
+          key: ValueKey(_generation),
+          loadPage: (cursor) => s.api.pageOf('/api/v2/rfqs', cursor: cursor),
+          header: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
                 'Big plans.\nBetter sourcing.',
@@ -33,31 +40,28 @@ class RfqsPage extends StatelessWidget {
                   c,
                   MaterialPageRoute(builder: (_) => const NewRfqPage()),
                 );
-                reload();
+                if (mounted) setState(() => _generation++);
               }, icon: Icons.add),
               const Section('Your requests'),
-              if (list.isEmpty)
-                const EmptyState(
-                  'Your next project starts here',
-                  'Create a material request and invite suppliers.',
-                ),
-              ...list.map(
-                (r) => Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Panel(
-                    padding: 6,
-                    child: ListTile(
-                      title: Text(field(r, 'publicNumber')),
-                      subtitle: Text(
-                        '${rows(r['items']).length} materials · ${label(r['status'])}',
-                      ),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => push(c, RfqDetailPage(field(r, 'id'))),
-                    ),
-                  ),
-                ),
-              ),
             ],
+          ),
+          empty: const EmptyState(
+            'Your next project starts here',
+            'Create a material request and invite suppliers.',
+          ),
+          itemBuilder: (r) => Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Panel(
+              padding: 6,
+              child: ListTile(
+                title: Text(field(r, 'publicNumber')),
+                subtitle: Text(
+                  '${rows(r['items']).length} materials · ${label(r['status'])}',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => push(c, RfqDetailPage(field(r, 'id'))),
+              ),
+            ),
           ),
         ),
       ),
@@ -458,7 +462,7 @@ class RfqDetailPage extends StatelessWidget {
       title: 'Quotation request',
       load: () async => {
         'rfq': await api.call('/api/v2/rfqs/$id'),
-        'quotes': await api.call('/api/v2/rfqs/$id/quotes'),
+        'quotes': await api.allPages('/api/v2/rfqs/$id/quotes'),
       },
       builder: (data, reload) {
         final rfq = object(data['rfq']);

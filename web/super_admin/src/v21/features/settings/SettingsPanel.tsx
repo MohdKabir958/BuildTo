@@ -26,8 +26,11 @@ export function parsePercentToBps(text:string):number|undefined{
 
 // Server payloads are parsed strictly before anything is echoed into an
 // input. Three distinct states: unconfigured (admin must set it first),
-// configured (valid values), corrupt (stored/response data is invalid —
-// never shown in inputs, saving disabled, support must fix the record).
+// configured (valid values), corrupt (stored data is invalid — raw values
+// are never shown; the backend corrupt view {corrupt:true, fields null,
+// version} lets an authorized admin repair by PUTting fresh values with
+// expectedVersion, while a corrupt-shaped payload without that exact view
+// stays support-only with saving disabled).
 export type SettingsState='unconfigured'|'configured'|'corrupt';
 const isRecord=(v:unknown):v is Record<string,unknown>=>
  typeof v==='object'&&v!==null&&!Array.isArray(v);
@@ -38,8 +41,14 @@ const PHONE=/^\+[1-9]\d{7,14}$/;
 export function parseCommission(value:unknown):{state:SettingsState;commission:Commission|null}{
  if(!isRecord(value)||typeof value.configured!=='boolean'||
   !isIntIn(value.version,0,1000000000)||
+  (value.corrupt!==undefined&&typeof value.corrupt!=='boolean')||
   (value.basis!==undefined&&value.basis!=='NET_MATERIALS'))
   return {state:'corrupt',commission:null};
+ if(value.corrupt===true)
+  // Exact backend corrupt view: repairable with fresh input + version.
+  return value.configured&&value.rateBps===null&&value.version>=1
+   ?{state:'corrupt',commission:{configured:true,rateBps:null,version:value.version}}
+   :{state:'corrupt',commission:null};
  if(!value.configured)
   return value.rateBps===null&&value.version===0
    ?{state:'unconfigured',commission:{configured:false,rateBps:null,version:0}}
@@ -51,7 +60,21 @@ export function parseCommission(value:unknown):{state:SettingsState;commission:C
 }
 
 export function parseSettings(value:unknown):{state:SettingsState;settings:Settings|null}{
+ if(isRecord(value)&&value.corrupt===true){
+  // Exact backend corrupt view: every value null, version present. The
+  // blank repair form carries only the version; nothing corrupt is echoed
+  // and accept time must be typed fresh before saving.
+  return value.configured===true&&isIntIn(value.version,1,1000000000)&&
+   value.codEnabled===null&&value.codLimitPaise===null&&
+   value.supportPhone===null&&value.supportWhatsapp===null&&
+   value.acceptDeadlineMinutes===null
+   ?{state:'corrupt',settings:{configured:true,version:value.version,
+     codEnabled:false,codLimitPaise:null,supportPhone:null,
+     supportWhatsapp:null,acceptDeadlineMinutes:0}}
+   :{state:'corrupt',settings:null};
+ }
  if(!isRecord(value)||typeof value.configured!=='boolean'||
+  (value.corrupt!==undefined&&value.corrupt!==false)||
   !isIntIn(value.version,0,1000000000)||typeof value.codEnabled!=='boolean'||
   !(value.codLimitPaise===null||isIntIn(value.codLimitPaise,0,1000000000))||
   !(value.supportPhone===null||(typeof value.supportPhone==='string'&&PHONE.test(value.supportPhone)))||
@@ -93,7 +116,7 @@ export function SettingsPanel({canEditCommission,canEditSettings}:
   const parsed=parseSettings(data);
   setSettingsState(parsed.state);setSettings(parsed.settings);
   setCodLimitText(parsed.settings?.codLimitPaise==null?'':String(parsed.settings.codLimitPaise/100));
-  setAcceptText(parsed.settings?String(parsed.settings.acceptDeadlineMinutes):'');
+  setAcceptText(parsed.settings&&parsed.settings.acceptDeadlineMinutes>0?String(parsed.settings.acceptDeadlineMinutes):'');
  },[]);
  const load=useCallback(async()=>{
   setError('');
@@ -112,7 +135,8 @@ export function SettingsPanel({canEditCommission,canEditSettings}:
  },[api,applyCommission,applySettings]);
  useEffect(()=>{void load();},[load]);
  async function saveCommission(){
-  if(!commission||busy||commissionState==='corrupt')return;
+  // Corrupt without the exact repair view parses to null, so presence gates saving.
+  if(!commission||busy)return;
   const rateBps=parsePercentToBps(percent);
   if(rateBps===undefined){setError('Commission 0% se 50% ke beech rakho. Sirf number likho, jaise 2.5');return;}
   if(reason.trim().length<12){setError('Wajah likho (kam se kam 12 akshar).');return;}
@@ -127,7 +151,7 @@ export function SettingsPanel({canEditCommission,canEditSettings}:
   finally{setBusy(false);}
  }
  async function saveSettings(){
-  if(!settings||busy||settingsState==='corrupt')return;
+  if(!settings||busy)return;
   const codLimitPaise=parseRupeesToPaise(codLimitText);
   if(codLimitPaise===undefined){setError('COD limit sahi amount likho. Minus ya zyada decimal nahi. Zyada se zyada ₹1,00,00,000. Khaali chhodo to koi limit nahi.');return;}
   if(!/^\d+$/.test(acceptText.trim())||Number(acceptText)<5||Number(acceptText)>1440){
@@ -160,7 +184,7 @@ export function SettingsPanel({canEditCommission,canEditSettings}:
    <div className="rounded-2xl border p-5">
     <h3 className="font-extrabold">Commission (%)</h3>
     {commissionState==='corrupt'
-     ?<p role="alert" className="mt-1 rounded-lg bg-rose-50 p-3 text-sm text-rose-900">Commission ka saved data kharab (corrupt) hai. Galat value yahan nahi dikha rahe. Save band hai — support ko bolo record theek kare, phir page reload karo.</p>
+     ?<p role="alert" className="mt-1 rounded-lg bg-rose-50 p-3 text-sm text-rose-900">Commission ka saved data kharab (corrupt) hai. Galat value yahan nahi dikha rahe. {commission?'Naya commission aur wajah likhkar save karo — kharab record theek (repair) ho jayega.':'Save band hai — support ko bolo record theek kare, phir page reload karo.'}</p>
      :commissionState==='error'
      ?<p role="alert" className="mt-1 text-sm text-rose-800">Commission load nahi hua. <button type="button" className="underline" onClick={()=>void load()}>Dobara try karo</button></p>
      :<p className="mt-1 text-sm text-slate-600">{commissionState==='configured'
@@ -175,7 +199,7 @@ export function SettingsPanel({canEditCommission,canEditSettings}:
    <div className="rounded-2xl border p-5">
     <h3 className="font-extrabold">COD, support aur accept time</h3>
     {settingsState==='corrupt'
-     &&<p role="alert" className="mt-1 rounded-lg bg-rose-50 p-3 text-sm text-rose-900">Settings ka saved data kharab (corrupt) hai. Galat value yahan nahi dikha rahe. Save band hai — support ko bolo record theek kare, phir page reload karo.</p>}
+     &&<p role="alert" className="mt-1 rounded-lg bg-rose-50 p-3 text-sm text-rose-900">Settings ka saved data kharab (corrupt) hai. Galat value yahan nahi dikha rahe. {settings?'Neeche saari value nayi likho (accept time zaroor), wajah likho aur save karo — kharab record theek (repair) ho jayega.':'Save band hai — support ko bolo record theek kare, phir page reload karo.'}</p>}
     {settingsState==='error'
      &&<p role="alert" className="mt-1 text-sm text-rose-800">Settings load nahi hui. <button type="button" className="underline" onClick={()=>void load()}>Dobara try karo</button></p>}
     {settingsState==='unconfigured'

@@ -67,6 +67,75 @@ void main() {
       );
     },
   );
+  test('Batch8 page shape: truncated flags and allPages cursor walk',
+      () async {
+    // Capped list: truncated with no cursor must not read as complete.
+    final capped = page({
+      'items': [
+        {'id': id(1)}
+      ],
+      'nextCursor': null,
+      'hasMore': true,
+      'truncated': true,
+    });
+    expect(capped.truncated, isTrue);
+    expect(capped.nextCursor, isNull);
+    expect(
+      page({'items': [], 'nextCursor': null, 'hasMore': false}).truncated,
+      isFalse,
+    );
+    expect(
+      () => page({'items': [], 'nextCursor': null, 'truncated': 'yes'}),
+      throwsA(isA<CustomerProblem>()),
+    );
+    CustomerApi apiWith(Object? Function(http.Request) respond) => CustomerApi(
+          origin: Uri.parse('https://api.splyzo.test'),
+          token: () async => 'fixture-token',
+          client: MockClient((request) async => http.Response(
+                jsonEncode({'data': respond(request)}),
+                200,
+              )),
+        );
+    final walked = apiWith((request) {
+      final cursor = request.url.queryParameters['cursor'];
+      return cursor == null
+          ? {
+              'items': [
+                {'id': id(1)}
+              ],
+              'nextCursor': id(1),
+              'hasMore': true,
+              'truncated': true,
+            }
+          : {
+              'items': [
+                {'id': id(2)}
+              ],
+              'nextCursor': null,
+              'hasMore': false,
+              'truncated': false,
+            };
+    });
+    addTearDown(walked.close);
+    expect(
+      (await walked.allPages('/api/v2/me/addresses'))
+          .map((row) => row['id']),
+      [id(1), id(2)],
+    );
+    final cappedApi = apiWith((_) => {
+          'items': [
+            {'id': id(1)}
+          ],
+          'nextCursor': null,
+          'hasMore': true,
+          'truncated': true,
+        });
+    addTearDown(cappedApi.close);
+    await expectLater(
+      cappedApi.allPages('/api/v2/me/addresses'),
+      throwsA(isA<CustomerProblem>()),
+    );
+  });
   test('daily deal checkout sends exact selected ids', () async {
     final f = CustomerFixture();
     addTearDown(f.dispose);

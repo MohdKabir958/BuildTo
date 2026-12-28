@@ -14,6 +14,16 @@ const destination = '123e4567-e89b-42d3-a456-426614174004';
 
 http.Response ok(Object? data, {int status = 200}) =>
     http.Response(jsonEncode({'data': data}), status);
+/// Batch 8 cursor-page envelope for list endpoints.
+Map<String, Object?> paged(Object? items,
+        {String? nextCursor, bool truncated = false}) =>
+    {
+      'items': items,
+      'nextCursor': nextCursor,
+      'hasMore': truncated,
+      'truncated': truncated,
+    };
+
 
 SupplierInventoryRepository repo(http.Client client) =>
     SupplierInventoryRepository(
@@ -40,7 +50,7 @@ void main() {
       MockClient((request) async {
         expect(request.headers['Authorization'], 'Bearer verified-clerk-token');
         if (request.url.path.endsWith('/warehouses')) {
-          return ok([
+          return ok(paged([
             {
               'id': warehouse,
               'supplierId': supplier,
@@ -48,9 +58,9 @@ void main() {
               'name': 'Hyderabad yard',
               'active': true,
             },
-          ]);
+          ]));
         }
-        return ok([stock()]);
+        return ok(paged([stock()]));
       }),
     );
     expect((await service.warehouses(supplier)).single.code, 'YARD-1');

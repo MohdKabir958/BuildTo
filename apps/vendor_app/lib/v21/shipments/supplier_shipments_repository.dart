@@ -235,10 +235,11 @@ class SupplierShipment {
 List<T> shipmentRows<T>(
     Object? raw, T Function(Object?) parse, String Function(T) identity,
     {int max = 100}) {
-  if (raw is! List<dynamic> || raw.length > max) {
+  final page = supplierPageItems(raw);
+  if (page.items.length > max) {
     throw const FormatException('Invalid bounded shipment data');
   }
-  final items = raw.map(parse).toList(growable: false);
+  final items = page.items.map(parse).toList(growable: false);
   if (items.map(identity).toSet().length != items.length) {
     throw const FormatException('Duplicate shipment identity');
   }

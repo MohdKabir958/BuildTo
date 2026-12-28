@@ -201,10 +201,14 @@ class SupplierCareRepository {
   Future<List<SupplierReturn>> returns(
       String supplierId, String supplierOrderId) async {
     final id = catalogId(supplierOrderId);
-    final data =
-        (await client.get('${_base(supplierId)}/orders/$id/returns')).data;
-    return deliveryRows(data, (raw) => SupplierReturn.parse(raw, id),
-        (SupplierReturn item) => item.id);
+    final path = '${_base(supplierId)}/orders/$id/returns';
+    return supplierAllPages(
+      (cursor) async => (await client.get(path,
+              query: cursor == null ? null : {'cursor': cursor}))
+          .data,
+      (data) => deliveryPageRows(data, (raw) => SupplierReturn.parse(raw, id),
+          (SupplierReturn item) => item.id),
+    );
   }
 
   /// Physical receipt is neither a refund nor inventory restock.
@@ -247,11 +251,15 @@ class SupplierCareRepository {
     }
   }
 
-  Future<List<SupplierCustomerReview>> reviews(String supplierId) async {
+  Future<SupplierListPage<SupplierCustomerReview>> reviewsPage(
+      String supplierId) async {
     final data = (await client.get('${_base(supplierId)}/reviews/manage')).data;
-    return deliveryRows(
+    return deliveryPageRows(
         data,
         (raw) => SupplierCustomerReview.parse(raw, supplierId),
         (SupplierCustomerReview review) => review.id);
   }
+
+  Future<List<SupplierCustomerReview>> reviews(String supplierId) async =>
+      (await reviewsPage(supplierId)).items;
 }

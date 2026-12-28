@@ -240,27 +240,23 @@ class SupplierOrdersRepository {
   String _scope(String supplierId) =>
       '/api/v2/suppliers/${catalogId(supplierId)}/orders';
 
-  /// Backend default pagination: {items, nextCursor}. A legacy bare array
-  /// is still accepted as a single exhausted page.
-  Future<({List<SupplierOrder> items, String? nextCursor})> ordersPage(
-      String supplierId,
-      {String? cursor}) async {
+  /// Batch 8 pagination: {items, nextCursor, hasMore, truncated}. A
+  /// legacy bare array is still accepted as a single exhausted page.
+  Future<
+      ({
+        List<SupplierOrder> items,
+        String? nextCursor,
+        bool truncated
+      })> ordersPage(String supplierId, {String? cursor}) async {
     final data = (await client.get(_scope(supplierId),
             query: {if (cursor != null) 'cursor': cursor}))
         .data;
-    if (data is List) {
-      return (
-        items: deliveryRows(
-            data, SupplierOrder.parse, (SupplierOrder order) => order.id),
-        nextCursor: null,
-      );
-    }
-    final page = catalogObject(data);
+    final page = deliveryPageRows(
+        data, SupplierOrder.parse, (SupplierOrder order) => order.id);
     return (
-      items: deliveryRows(page['items'], SupplierOrder.parse,
-          (SupplierOrder order) => order.id),
-      nextCursor:
-          page['nextCursor'] is String ? page['nextCursor'] as String : null,
+      items: page.items,
+      nextCursor: page.nextCursor,
+      truncated: page.truncated,
     );
   }
 

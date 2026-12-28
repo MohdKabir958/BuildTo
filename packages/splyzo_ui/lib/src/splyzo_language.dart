@@ -509,6 +509,10 @@ class SplyzoStrings {
   String get continueCheckout =>
       _pick('Continue checkout', 'ऑर्डर आगे बढ़ाएं', 'Order aage badhao');
   String get loadMore => _pick('Load more', 'और देखें', 'Aur dekho');
+  String get moreListItemsExist => _pick(
+      'More items exist beyond this list.',
+      'इस सूची से आगे और आइटम हैं।',
+      'Is list se aage aur items hain.');
   String get retry => _pick('Retry', 'फिर कोशिश करें', 'Phir try karo');
   String get bannerTitle => _pick('Building materials from trusted suppliers',
       'भरोसेमंद दुकानदारों से सामान', 'Bharosemand dukaan-daar se samaan');
@@ -995,6 +999,7 @@ class SplyzoStrings {
         viewSuggestion,
         continueCheckout,
         loadMore,
+        moreListItemsExist,
         retry,
         bannerTitle,
         bannerTitleAuth,

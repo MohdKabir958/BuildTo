@@ -48,20 +48,33 @@ class SupplierV21Identity {
     required this.id,
     required this.displayName,
     required this.suppliers,
+    this.suppliersTruncated = false,
+    this.suppliersNextCursor,
   });
   final String id;
   final String displayName;
   final List<SupplierV21Membership> suppliers;
 
+  /// Batch 8 /me membership page: true when more memberships exist
+  /// beyond [suppliers]; the picker must say so instead of implying
+  /// the visible list is every supplier the account can open.
+  final bool suppliersTruncated;
+  final String? suppliersNextCursor;
+
   factory SupplierV21Identity.fromJson(Map<String, Object?> value) {
     final id = value['id'];
     final name = value['displayName'];
     final suppliers = value['suppliers'];
+    final truncated = value['suppliersTruncated'];
+    final nextCursor = value['suppliersNextCursor'];
     if (id is! String ||
         id.isEmpty ||
         name is! String ||
         suppliers is! List<dynamic> ||
-        suppliers.length > 100) {
+        suppliers.length > 100 ||
+        (truncated != null && truncated is! bool) ||
+        (nextCursor != null &&
+            (nextCursor is! String || nextCursor.isEmpty))) {
       throw const FormatException('Malformed supplier account projection');
     }
     final memberships =
@@ -71,6 +84,11 @@ class SupplierV21Identity {
       throw const FormatException('Duplicate supplier memberships');
     }
     return SupplierV21Identity(
-        id: id, displayName: name, suppliers: List.unmodifiable(memberships));
+      id: id,
+      displayName: name,
+      suppliers: List.unmodifiable(memberships),
+      suppliersTruncated: truncated == true || nextCursor != null,
+      suppliersNextCursor: nextCursor as String?,
+    );
   }
 }

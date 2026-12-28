@@ -49,7 +49,8 @@ export function SupportAdminPanel({initialId}:{initialId?:string}={}){
  const [queueLoading,setQueueLoading]=useState<Record<Tab,boolean>>({cases:true,returns:true,reviews:true});
  const [queueErrors,setQueueErrors]=useState<Partial<Record<Tab,string>>>({});
  const [caseCursor,setCaseCursor]=useState<string|null>(null);
- const [truncated,setTruncated]=useState<{returns:boolean;reviews:boolean}>({returns:false,reviews:false});
+ type Cap={truncated:boolean;maybe:boolean};
+ const [truncated,setTruncated]=useState<{returns:Cap;reviews:Cap}>({returns:{truncated:false,maybe:false},reviews:{truncated:false,maybe:false}});
  const [paging,setPaging]=useState(false);
  const load=useCallback(async(signal?:AbortSignal)=>{
   setLoading(true);setError('');setQueueErrors({});setQueueLoading({cases:true,returns:true,reviews:true});
@@ -67,12 +68,12 @@ export function SupportAdminPanel({initialId}:{initialId?:string}={}){
    run('returns',async()=>{
     const response=await api.get<unknown>('/api/v2/admin/returns',signal);
     const page=cappedPage<Return>(response.data,100);
-    if(!signal?.aborted){setReturns(page.items);setTruncated(old=>({...old,returns:page.truncated}));}
+    if(!signal?.aborted){setReturns(page.items);setTruncated(old=>({...old,returns:page}));}
    }),
    run('reviews',async()=>{
     const response=await api.get<unknown>('/api/v2/admin/reviews?status='+reviewStatus,signal);
     const page=cappedPage<Review>(response.data,100);
-    if(!signal?.aborted){setReviews(page.items);setTruncated(old=>({...old,reviews:page.truncated}));}
+    if(!signal?.aborted){setReviews(page.items);setTruncated(old=>({...old,reviews:page}));}
    })
   ]);
   if(!signal?.aborted)setLoading(false);
@@ -200,11 +201,11 @@ export function SupportAdminPanel({initialId}:{initialId?:string}={}){
      <div><b className="text-sm">{c.publicNumber} · {c.subject}</b><p className="mt-1 text-xs text-slate-500">{c.priority} · {c.status} · {asDate(c.createdAt)}</p></div>
      <button type="button" className="rounded-lg border px-3 py-2 text-xs font-bold" disabled={busy} onClick={()=>selectCase(c.id)}>Open conversation</button>
     </div></article>)}{cases.length===0&&<p className="py-5 text-sm text-slate-500">No open support cases.</p>}{caseCursor&&<button type="button" disabled={paging||loading||busy} className="v21-outline-button" onClick={()=>void moreCases()}>Load more support cases</button>}</div>}
-    {tab==='returns'&&<div className="mt-4 space-y-3">{truncated.returns&&<TruncationBanner maybe shown={returns.length} label="return claims"/>}{returns.map(r=><article key={r.id} className="rounded-xl border border-slate-200 p-4">
+    {tab==='returns'&&<div className="mt-4 space-y-3">{truncated.returns.truncated&&<TruncationBanner maybe={truncated.returns.maybe} shown={returns.length} label="return claims"/>}{returns.map(r=><article key={r.id} className="rounded-xl border border-slate-200 p-4">
      <div className="flex flex-wrap justify-between gap-3"><div><b className="text-sm">Return {r.id.slice(0,8)}… · {r.status}</b><p className="mt-2 text-sm">{r.reason}</p><p className="mt-1 text-xs text-slate-500">Received / requested: {r.items.map(i=>(i.receivedQuantity??'unverified')+' / '+i.quantity).join(', ')} · {r.financialStatus}</p></div>
       <div className="flex flex-wrap gap-2">{['REQUESTED','UNDER_REVIEW'].includes(r.status)&&(['REVIEW','APPROVE','REJECT'] as const).map(decision=><button key={decision} type="button" className="rounded-lg border px-3 py-2 text-xs font-bold" onClick={()=>setPending({kind:'returns',id:r.id,decision,note:''})}>{decision}</button>)}{r.status==='RECEIVED'&&r.items.some(i=>i.receivedQuantity==null||Number(i.receivedQuantity)!==Number(i.quantity)||!i.receiptCondition?.trim())&&<button type="button" disabled={busy} className="rounded-lg border px-3 py-2 text-sm font-bold" onClick={()=>setPending({kind:'returns',id:r.id,decision:'RECOVER_RECEIPT',note:''})}>Reopen incomplete receipt</button>}</div>
      </div></article>)}{returns.length===0&&<p className="py-5 text-sm text-slate-500">No return claims awaiting support.</p>}</div>}
-    {tab==='reviews'&&<div className="mt-4 space-y-3"><label className="text-sm font-semibold">Review status <select disabled={busy||loading} value={reviewStatus} onChange={e=>{setReviews([]);setPending(null);setReviewStatus(e.target.value==='PUBLISHED'?'PUBLISHED':'PENDING');}} className="rounded-lg border p-2"><option value="PENDING">Pending</option><option value="PUBLISHED">Published</option></select></label>{truncated.reviews&&<TruncationBanner maybe shown={reviews.length} label="supplier reviews"/>}{reviews.map(r=><article key={r.id} className="rounded-xl border border-slate-200 p-4">
+    {tab==='reviews'&&<div className="mt-4 space-y-3"><label className="text-sm font-semibold">Review status <select disabled={busy||loading} value={reviewStatus} onChange={e=>{setReviews([]);setPending(null);setReviewStatus(e.target.value==='PUBLISHED'?'PUBLISHED':'PENDING');}} className="rounded-lg border p-2"><option value="PENDING">Pending</option><option value="PUBLISHED">Published</option></select></label>{truncated.reviews.truncated&&<TruncationBanner maybe={truncated.reviews.maybe} shown={reviews.length} label="supplier reviews"/>}{reviews.map(r=><article key={r.id} className="rounded-xl border border-slate-200 p-4">
      <p className="text-sm font-bold">{r.rating} / 5 · Supplier {r.supplierId.slice(0,8)}…</p>
      <p className="mt-2 whitespace-pre-wrap text-sm">{r.comment||'No written comment.'}</p>
      <div className="mt-3 flex flex-wrap gap-2">{(r.status==='PUBLISHED'?['HIDE']:['PUBLISH','REJECT']).map(decision=><button type="button" key={decision} onClick={()=>setPending({kind:'reviews',id:r.id,decision,note:''})} className="rounded-lg border px-3 py-2 text-xs font-bold">{decision==='PUBLISH'?'Publish review':decision==='HIDE'?'Hide review':'Reject review'}</button>)}</div>

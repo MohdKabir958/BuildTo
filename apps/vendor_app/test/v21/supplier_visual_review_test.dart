@@ -66,6 +66,8 @@ void main() {
                   ? {
                       'unreadCount': 1,
                       'nextCursor': null,
+                      'hasMore': false,
+                      'truncated': false,
                       'items': [
                         {
                           'id': '22222222-2222-4222-8222-222222222222',
@@ -86,10 +88,21 @@ void main() {
                       ? {
                           'settlements': [],
                           'codCommissionReceivables': [],
+                          'settlementsNextCursor': null,
+                          'settlementsTruncated': false,
+                          'codCommissionReceivablesNextCursor': null,
+                          'codCommissionReceivablesTruncated': false,
+                          'hasMore': false,
+                          'truncated': false,
                           'bankingReconciled': false,
                           'payoutExecutionEnabled': false,
                         }
-                      : []
+                      : {
+                          'items': [],
+                          'nextCursor': null,
+                          'hasMore': false,
+                          'truncated': false,
+                        }
             }),
             200)));
     addTearDown(client.close);

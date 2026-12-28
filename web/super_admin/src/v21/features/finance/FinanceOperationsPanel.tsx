@@ -3,13 +3,13 @@ import type {FormEvent} from 'react';
 import {Banknote,Landmark,RefreshCw} from 'lucide-react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
-import {mergePage} from '../../lib/pagination';
+import {mergePage,TruncationBanner} from '../../lib/pagination';
 
 type Choice={id:string;displayName:string;approval:string;suspended:boolean};
 type Page<T>={items:T[];nextCursor:string|null};
 type Order={supplierOrderId:string;totalPaise:string;platformFeePaise:string;codVerifiedPaise:string;fundingType:string;disputed:boolean;allocatedToActiveSettlement:boolean};
 type Settlement={id:string;settlementKey:string;status:string;payablePaise:string;grossPaise:string;commissionPaise:string;createdAt:string;periodStart:string;periodEnd:string;payoutState:string;approvedById:string|null;lines:{supplierOrderId:string;netPaise:string}[]};
-type SupplierFinance={orders:Order[];settlements:Settlement[];bankingReconciled:false};
+type SupplierFinance={orders:Order[];settlements:Settlement[];bankingReconciled:false;ordersTruncated?:boolean;settlementsTruncated?:boolean;truncated?:boolean};
 type Receipt={id:string;receiptNumber:string;supplierId:string;supplierOrderId:string;collectedPaise:string;currency:string;status:string;receivedAt:string;dispute?:{reason:string|null;reviewerId:string|null;recordedAt:string|null}|null};
 type Journal={id:string;referenceKey:string;eventType:string;postedAt:string|null;balanced:boolean;debitPaise:string;creditPaise:string;lines:{lineNumber:number;accountCode:string;currency:string;debitPaise:string;creditPaise:string;memo:string}[]};
 type Action={kind:'approve'|'cancel'|'codVerify'|'codDispute'|'codResolve'|'commission';id:string;label:string;reference:string;resolution?:string};
@@ -144,6 +144,7 @@ export function FinanceOperationsPanel({initialCodId}:{initialCodId?:string}={})
      {supplierId&&finance&&<>
       <div className="mt-5 grid gap-4 sm:grid-cols-2"><section className="rounded-xl bg-slate-50 p-4"><p className="text-xs font-bold text-slate-600">Delivered supplier orders</p><p className="mt-1 text-2xl font-black">{finance.orders.length}</p><p className="text-xs text-slate-500">Only the latest 100 records from the supplier finance endpoint</p></section>
        <section className="rounded-xl bg-slate-50 p-4"><p className="text-xs font-bold text-slate-600">Settlements on record</p><p className="mt-1 text-2xl font-black">{finance.settlements.length}</p><p className="text-xs text-slate-500">Payout status never implies bank statement reconciliation</p></section></div>
+      {(finance.truncated||finance.ordersTruncated||finance.settlementsTruncated)&&<TruncationBanner shown={finance.orders.length+finance.settlements.length} label="orders and settlements for this supplier"/>}
       <form onSubmit={draft} className="mt-5 space-y-4 rounded-xl border border-slate-200 p-4">
        <h3 className="font-extrabold">Prepare ON_HOLD settlement draft</h3>
        <p className="text-xs text-slate-500">Only capture-evidenced, undisputed and currently unallocated delivered orders appear. The backend performs additional invoice, stock and verified handover eligibility checks.</p>

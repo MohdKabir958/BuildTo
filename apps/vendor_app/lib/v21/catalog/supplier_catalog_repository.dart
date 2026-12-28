@@ -139,13 +139,17 @@ class SupplierCatalogRepository {
   String _scope(String supplierId) =>
       '/api/v2/suppliers/${catalogId(supplierId)}/listings';
 
-  Future<List<CatalogListing>> listings(String supplierId) async {
+  Future<SupplierListPage<CatalogListing>> listingsPage(
+      String supplierId) async {
     final result = await client.get(_scope(supplierId));
-    return catalogList(
+    return catalogPageList(
         result.data,
         (value) => CatalogListing.fromJson(value, supplierId),
         (CatalogListing listing) => listing.id);
   }
+
+  Future<List<CatalogListing>> listings(String supplierId) async =>
+      (await listingsPage(supplierId)).items;
 
   Future<List<CatalogListing>> approvedListings(String supplierId) async {
     final items = <CatalogListing>[];
@@ -155,16 +159,19 @@ class SupplierCatalogRepository {
       do {
         final response = await client.get('${_scope(supplierId)}/approved',
             query: {if (cursor != null) 'cursor': cursor});
-        final data = response.requireObject();
-        final page = catalogList(
-            data['items'],
+        final page = catalogPageList(
+            response.data,
             (value) => CatalogListing.fromJson(value, supplierId),
             (CatalogListing listing) => listing.id,
             max: 50);
-        items.addAll(page.where(
+        items.addAll(page.items.where(
             (x) => x.active && x.status == CatalogListingStatus.approved));
+        if (page.truncated && page.nextCursor == null) {
+          throw const FormatException(
+              'Update the server to load all approved offers.');
+        }
         cursor =
-            data['nextCursor'] == null ? null : catalogId(data['nextCursor']);
+            page.nextCursor == null ? null : catalogId(page.nextCursor);
         if (cursor != null && !seen.add(cursor)) {
           throw const FormatException('Repeated offer page.');
         }
@@ -184,16 +191,29 @@ class SupplierCatalogRepository {
   }
 
   Future<CatalogMasters> masters() async {
-    final responses = await Future.wait([
-      client.get('/api/v2/catalog/categories'),
-      client.get('/api/v2/catalog/units'),
+    // Picker masters must be complete: follow cursors instead of
+    // silently showing only the first Batch 8 page.
+    final results = await Future.wait<Object>([
+      supplierAllPages(
+        (cursor) async => (await client.get('/api/v2/catalog/categories',
+                query: cursor == null ? null : {'cursor': cursor}))
+            .data,
+        (data) => catalogPageList(data, CatalogCategory.fromJson,
+            (CatalogCategory category) => category.id),
+        maxItems: 1000,
+      ),
+      supplierAllPages(
+        (cursor) async => (await client.get('/api/v2/catalog/units',
+                query: cursor == null ? null : {'cursor': cursor}))
+            .data,
+        (data) => catalogPageList(
+            data, CatalogUnit.fromJson, (CatalogUnit unit) => unit.code),
+        maxItems: 1000,
+      ),
     ]);
     return CatalogMasters(
-      catalogList(responses[0].data, CatalogCategory.fromJson,
-          (CatalogCategory category) => category.id,
-          max: 250),
-      catalogList(responses[1].data, CatalogUnit.fromJson,
-          (CatalogUnit unit) => unit.code),
+      results[0] as List<CatalogCategory>,
+      results[1] as List<CatalogUnit>,
     );
   }
 
@@ -248,6 +268,7 @@ class SupplierCatalogRepository {
       ({
         List<SupplierPhotoSubmission> items,
         String? nextCursor,
+        bool truncated,
         int? remainingSlots
       })> photoPage(CatalogListing listing, {String? cursor}) async {
     final result = await client.get(
@@ -258,24 +279,26 @@ class SupplierCatalogRepository {
       },
     );
     final data = result.requireObject();
-    final items = catalogList(
-      data['items'],
+    final page = catalogPageList(
+      result.data,
       (x) => SupplierPhotoSubmission.parse(x, listing.supplierId),
       (SupplierPhotoSubmission x) => x.id,
       max: 50,
     );
+    final items = page.items;
     if (items.any((x) =>
         x.productId != listing.productId &&
         (x.productId != null || x.status != 'DRAFT'))) {
       throw const FormatException('Unexpected photo scope');
     }
-    final next = data['nextCursor'];
+    final next = page.nextCursor;
     if (next != null && next == cursor) {
       throw const FormatException('Repeated photo cursor');
     }
     return (
       items: items,
       nextCursor: next == null ? null : catalogId(next),
+      truncated: page.truncated,
       remainingSlots: _remainingSlots(data)
     );
   }

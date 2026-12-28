@@ -134,28 +134,39 @@ class SupplierDeliveryRepository {
     }
   }
 
-  Future<List<SupplierCity>> cities() async {
-    final result = await client.get('/api/v2/delivery/cities');
-    return deliveryRows(
-        result.data, SupplierCity.parse, (SupplierCity city) => city.id,
-        max: 300);
-  }
+  Future<List<SupplierCity>> cities() async => supplierAllPages(
+        (cursor) async => (await client.get('/api/v2/delivery/cities',
+                query: cursor == null ? null : {'cursor': cursor}))
+            .data,
+        (data) => deliveryPageRows(
+            data, SupplierCity.parse, (SupplierCity city) => city.id),
+        maxItems: 1000,
+      );
 
   Future<List<SupplierArea>> areas(String cityId) async {
     final validCity = catalogId(cityId);
-    final result = await client
-        .get('/api/v2/delivery/areas', query: {'cityId': validCity});
-    return deliveryRows(
-        result.data,
-        (raw) => SupplierArea.parse(raw, validCity),
-        (SupplierArea area) => area.id);
+    return supplierAllPages(
+      (cursor) async => (await client.get('/api/v2/delivery/areas', query: {
+            'cityId': validCity,
+            if (cursor != null) 'cursor': cursor,
+          }))
+          .data,
+      (data) => deliveryPageRows(data,
+          (raw) => SupplierArea.parse(raw, validCity),
+          (SupplierArea area) => area.id),
+      maxItems: 1000,
+    );
   }
 
-  Future<List<SupplierCoverage>> coverage(String supplierId) async {
-    final result = await client.get(_scope(supplierId));
-    return deliveryRows(result.data, SupplierCoverage.parse,
-        (SupplierCoverage coverage) => coverage.areaId);
-  }
+  Future<List<SupplierCoverage>> coverage(String supplierId) async =>
+      supplierAllPages(
+        (cursor) async => (await client.get(_scope(supplierId),
+                query: cursor == null ? null : {'cursor': cursor}))
+            .data,
+        (data) => deliveryPageRows(data, SupplierCoverage.parse,
+            (SupplierCoverage coverage) => coverage.areaId),
+        maxItems: 1000,
+      );
 
   Future<void> setCoverage({
     required String supplierId,

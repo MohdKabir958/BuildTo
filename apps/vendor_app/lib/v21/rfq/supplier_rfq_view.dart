@@ -32,6 +32,7 @@ class SupplierRfqView extends StatefulWidget {
 
 class _SupplierRfqViewState extends State<SupplierRfqView> {
   List<SupplierRfq> invitations = const [];
+  bool invitationsTruncated = false;
   bool busy = true;
   String? error;
   int generation = 0;
@@ -67,14 +68,17 @@ class _SupplierRfqViewState extends State<SupplierRfqView> {
     setState(() {
       busy = widget.canQuote;
       invitations = const [];
+      invitationsTruncated = false;
       error = null;
     });
     if (!widget.canQuote) return;
     try {
-      final result = await widget.repository.invitations(widget.supplierId);
+      final result =
+          await widget.repository.invitationsPage(widget.supplierId);
       if (!mounted || ticket != generation) return;
       setState(() {
-        invitations = result;
+        invitations = result.items;
+        invitationsTruncated = result.truncated;
         busy = false;
       });
     } catch (e) {
@@ -184,7 +188,8 @@ class _SupplierRfqViewState extends State<SupplierRfqView> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                          '${invitations.length == 100 ? '100+' : invitations.length} price requests',
+                          '${invitations.length}'
+                          '${invitationsTruncated ? '+' : ''} price requests',
                           style: Theme.of(context).textTheme.titleMedium),
                       const SizedBox(height: 4),
                       Text(
@@ -237,8 +242,8 @@ class _SupplierRfqViewState extends State<SupplierRfqView> {
                   ],
                 ),
               )),
-          if (invitations.length == 100)
-            const Text('Showing the latest 100 active invited RFQs.'),
+          if (invitationsTruncated)
+            Text(context.splyzo.moreListItemsExist),
         ],
       ),
     );

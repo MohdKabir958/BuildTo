@@ -18,9 +18,9 @@ function setup(legacy=false,withNext=false){
   if(path.endsWith('/support/cases/'+caseId))return {data:{...entry,messages:[]},requestId:'detail'};
   if(path.endsWith('/support/cases?page=true'))return {data:legacy?[entry]:{items:[entry],nextCursor:withNext?caseId:null},requestId:'case'};
   if(path.endsWith('/support/cases?page=true&cursor='+caseId))return {data:{items:[entry,{...entry,id:returnId,publicNumber:'SUP-456',subject:'Earlier support case'}],nextCursor:null},requestId:'more'};
-  if(path.endsWith('/returns'))return {data:returns,requestId:'returns'};
-  if(path.endsWith('/reviews?status=PENDING'))return {data:reviews,requestId:'reviews'};
-  if(path.endsWith('/reviews?status=PUBLISHED'))return {data:reviews.map(r=>({...r,status:'PUBLISHED'})),requestId:'published'};
+  if(path.endsWith('/returns'))return {data:{items:returns,nextCursor:null,hasMore:false,truncated:false},requestId:'returns'};
+  if(path.endsWith('/reviews?status=PENDING'))return {data:{items:reviews,nextCursor:null,hasMore:false,truncated:false},requestId:'reviews'};
+  if(path.endsWith('/reviews?status=PUBLISHED'))return {data:{items:reviews.map(r=>({...r,status:'PUBLISHED'})),nextCursor:null,hasMore:false,truncated:false},requestId:'published'};
   throw new Error(path);
  });
  const write=vi.fn(async(_method:string,_path:string,_body?:unknown)=>({data:{},requestId:'written'}));
@@ -45,7 +45,7 @@ describe('A11 customer care',()=>{
   const get=vi.fn(async(path:string)=>{
    if(path.endsWith('/support/cases/'+caseId))return {data:{...rejected,messages:[]},requestId:'detail'};
    if(path.endsWith('/support/cases?page=true'))return {data:{items:[rejected],nextCursor:null},requestId:'case'};
-   return {data:[],requestId:'other'};
+   return {data:{items:[],nextCursor:null,hasMore:false,truncated:false},requestId:'other'};
   });
   const write=vi.fn(async(_method:string,_path:string,_body?:unknown)=>({data:{},requestId:'written'}));
   render(<V21ApiProvider client={{get,write} as unknown as V21ApiClient}><SupportAdminPanel/></V21ApiProvider>);
@@ -65,7 +65,7 @@ describe('A11 customer care',()=>{
   const get=vi.fn(async(path:string)=>{
    if(path.endsWith('/support/cases/'+caseId))return {data:{...rejected,messages:[],shipmentReview:{shipmentId:returnId,warehouseId:reviewId,disposition:'PENDING',items:[{orderItemId:reviewId,quantity:'2'}]}},requestId:'detail'};
    if(path.endsWith('/support/cases?page=true'))return {data:{items:[rejected],nextCursor:null},requestId:'case'};
-   return {data:[],requestId:'other'};
+   return {data:{items:[],nextCursor:null,hasMore:false,truncated:false},requestId:'other'};
   });
   const write=vi.fn(async(_method:string,_path:string,_body?:unknown)=>({data:{},requestId:'written'}));
   render(<V21ApiProvider client={{get,write} as unknown as V21ApiClient}><SupportAdminPanel/></V21ApiProvider>);
@@ -141,7 +141,7 @@ describe('authorized replacement cancellation',()=>{
    if(path==='/api/v2/admin/support/cases/'+other.id)return {data:{...other,messages:[]},requestId:'other-detail'};
    if(path===base)return {data:{...entry,messages:[],shipmentReview:{shipmentId:returnId,warehouseId,disposition:'REPLACE',replacementShipmentId:replacementId,items:[{orderItemId:itemId,quantity:'2'}],...(mode==='legacy'?{}:{replacement:replacement()})}},requestId:'detail'};
    if(path.endsWith('/support/cases?page=true'))return {data:{items:mode==='uncertain-refresh-fails'?[entry,other]:[entry],nextCursor:null},requestId:'case'};
-   return {data:[],requestId:'other'};
+   return {data:{items:[],nextCursor:null,hasMore:false,truncated:false},requestId:'other'};
   });
   const write=vi.fn(async(_method:string,_path:string,_body?:unknown)=>{
    attempts++;
