@@ -191,7 +191,7 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
   @override
   Widget build(BuildContext context) {
     if (!_languageReady) {
-      return const MaterialApp(
+      return MaterialApp(
         debugShowCheckedModeBanner: false,
         home: Scaffold(
             body: Center(
