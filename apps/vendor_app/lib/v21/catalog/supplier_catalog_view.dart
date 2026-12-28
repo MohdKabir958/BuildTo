@@ -216,7 +216,7 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
               key: const Key('catalog-sku-search'),
               controller: search,
               decoration: InputDecoration(
-                  prefixIcon: Icon(Icons.search_rounded),
+                  prefixIcon: const Icon(Icons.search_rounded),
                   labelText: context.splyzo.searchProducts,
                   hintText: 'e.g. cement, steel, sand'),
               onChanged: (_) => setState(() {})),

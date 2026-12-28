@@ -215,8 +215,9 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
                             PopupMenuButton<String>(
                               tooltip: 'Supplier account actions',
                               onSelected: (value) {
-                                if (value == 'language')
+                                if (value == 'language') {
                                   _chooseLanguage(language);
+                                }
                                 if (value == 'refresh') {
                                   widget.onRefresh?.call();
                                 }

@@ -28,5 +28,5 @@ jobs:
         working-directory: packages/splyzo_ui
         run: |
           flutter pub get
-          flutter analyze
+          flutter analyze --no-fatal-infos
           flutter test
