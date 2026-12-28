@@ -424,7 +424,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Approved'), findsOneWidget);
     expect(find.textContaining('VIEWER'), findsWidgets);
-    await tester.tap(find.byTooltip('Supplier account actions'));
+    await tester.tap(find.byTooltip('Account actions'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Switch supplier'));
     await tester.pumpAndSettle();

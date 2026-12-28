@@ -230,13 +230,15 @@ class SupplierApplicationDetail {
           ? List.unmodifiable((source['requiredDocuments'] as List<dynamic>)
               .whereType<String>())
           : const [],
-      contactPhone:
-          source['contactPhone'] is String ? source['contactPhone'] as String : null,
+      contactPhone: source['contactPhone'] is String
+          ? source['contactPhone'] as String
+          : null,
       billingAddress: source['billingAddress'] is Map<String, dynamic>
-          ? Map.unmodifiable((source['billingAddress'] as Map<String, dynamic>)
-              .entries
-              .where((e) => e.value is String)
-              .map((e) => MapEntry(e.key, e.value as String)))
+          ? Map<String, String>.unmodifiable(Map.fromEntries(
+              (source['billingAddress'] as Map<String, dynamic>)
+                  .entries
+                  .where((e) => e.value is String)
+                  .map((e) => MapEntry(e.key, e.value as String))))
           : const {},
     );
   }
