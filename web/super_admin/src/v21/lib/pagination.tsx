@@ -23,9 +23,18 @@ export function mergePage<T extends {id:string}>(old:T[],page:Page<T>,requestedC
 
 export const badgeLabel=(unread:number):string=>unread<=0?'':unread>99?'99+':String(unread);
 
-/** Honest cap notice for lists that cannot page further in this UI. */
-export function TruncationBanner({shown,label}:{shown:number;label:string}){
+/** Some admin endpoints return a bare array silently capped server-side
+ * (no cursor). A full-cap page may hide more rows, so flag it instead of
+ * presenting the cap as the whole list. Cursor pages pass through. */
+export function cappedPage<T>(data:unknown,cap:number):Page<T>&{truncated:boolean}{
+ const page=asPage<T>(data);
+ return {...page,truncated:page.nextCursor!==null||(Array.isArray(data)&&data.length>=cap)};
+}
+
+/** Honest cap notice for lists that cannot page further in this UI.
+ * `maybe` = bare-array cap hit, so more rows may (not certainly) exist. */
+export function TruncationBanner({shown,label,maybe}:{shown:number;label:string;maybe?:boolean}){
  return <p role="status" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs font-semibold text-amber-900">
-  Showing the first {shown} {label}. More exist — counts here are not totals.
+  Showing the first {shown} {label}. {maybe?'More may exist beyond this list':'More exist'} — counts here are not totals.
  </p>;
 }

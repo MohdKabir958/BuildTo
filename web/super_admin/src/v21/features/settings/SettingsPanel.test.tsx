@@ -2,7 +2,7 @@
 import React from 'react';
 import {afterEach,describe,expect,it,vi} from 'vitest';
 import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
-import {SettingsPanel,parsePercentToBps,parseRupeesToPaise} from './SettingsPanel';
+import {SettingsPanel,parseCommission,parsePercentToBps,parseRupeesToPaise,parseSettings} from './SettingsPanel';
 import {V21ApiProvider} from '../../lib/ApiProvider';
 import type {V21ApiClient} from '../../lib/apiClient';
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
@@ -35,6 +35,49 @@ describe('Batch3 settings',()=>{
   expect(parsePercentToBps('')).toBeUndefined();
   expect(parsePercentToBps('-1')).toBeUndefined();
   expect(parsePercentToBps('50.01')).toBeUndefined();
+ });
+ it('parsers separate unconfigured, configured and corrupt',()=>{
+  expect(parseCommission({configured:false,rateBps:null,version:0}).state).toBe('unconfigured');
+  expect(parseCommission({configured:true,rateBps:250,version:2}).state).toBe('configured');
+  for(const bad of [{configured:true,rateBps:99999,version:1},
+   {configured:true,rateBps:'2.5',version:1},{configured:false,rateBps:0,version:0},
+   {configured:true,rateBps:0,version:0},null])
+   expect(parseCommission(bad).state).toBe('corrupt');
+  const base={configured:true,version:1,codEnabled:true,codLimitPaise:null,
+   supportPhone:null,supportWhatsapp:null,acceptDeadlineMinutes:120};
+  expect(parseSettings(base).state).toBe('configured');
+  expect(parseSettings({...base,configured:false,version:0}).state).toBe('unconfigured');
+  for(const bad of [{...base,codLimitPaise:-5},{...base,codEnabled:'yes'},
+   {...base,supportPhone:'99999'},{...base,acceptDeadlineMinutes:99999}])
+   expect(parseSettings(bad).state).toBe('corrupt');
+ });
+ it('corrupt values are not echoed and save is disabled',async()=>{
+  const api={
+   get:vi.fn(async(path:string)=>path.includes('commission')
+    ?{data:{configured:true,rateBps:99999,version:3},requestId:'c'}
+    :{data:{configured:true,version:3,codEnabled:true,codLimitPaise:-50,
+      supportPhone:'bad',supportWhatsapp:null,acceptDeadlineMinutes:120},requestId:'s'}),
+   write:vi.fn(async()=>({data:{},requestId:'x'})),
+  };
+  render(<V21ApiProvider client={api as unknown as V21ApiClient}><SettingsPanel canEditCommission canEditSettings/></V21ApiProvider>);
+  expect(await screen.findByText(/Commission ka saved data kharab/)).toBeTruthy();
+  expect(screen.getByText(/Settings ka saved data kharab/)).toBeTruthy();
+  expect((screen.getByLabelText(/Naya commission/) as HTMLInputElement).value).toBe('');
+  expect((screen.getByLabelText(/COD limit/) as HTMLInputElement).value).toBe('');
+  expect((screen.getByLabelText(/Support phone/) as HTMLInputElement).value).toBe('');
+  expect((screen.getByRole('button',{name:'Commission save karo'}) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole('button',{name:'Settings save karo'}) as HTMLButtonElement).disabled).toBe(true);
+ });
+ it('unconfigured settings are shown distinctly from corrupt',async()=>{
+  const api={
+   get:vi.fn(async(path:string)=>path.includes('commission')
+    ?{data:{configured:true,rateBps:0,version:1},requestId:'c'}
+    :{data:{configured:false,version:0,codEnabled:true,codLimitPaise:null,supportPhone:null,supportWhatsapp:null,acceptDeadlineMinutes:120},requestId:'s'}),
+   write:vi.fn(async()=>({data:{},requestId:'x'})),
+  };
+  render(<V21ApiProvider client={api as unknown as V21ApiClient}><SettingsPanel canEditCommission canEditSettings/></V21ApiProvider>);
+  expect(await screen.findByText(/Settings abhi set nahi hain/)).toBeTruthy();
+  expect((screen.getByRole('button',{name:'Settings save karo'}) as HTMLButtonElement).disabled).toBe(false);
  });
  it('finance can edit commission but not COD settings',async()=>{
   const api={

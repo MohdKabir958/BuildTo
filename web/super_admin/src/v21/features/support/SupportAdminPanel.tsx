@@ -4,7 +4,7 @@ import {Headphones,RefreshCw,ShieldAlert} from 'lucide-react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
 import {ContentAdminPanel} from './ContentAdminPanel';
-import {asPage,mergePage,TruncationBanner} from '../../lib/pagination';
+import {cappedPage,mergePage,TruncationBanner} from '../../lib/pagination';
 type Case={id:string;publicNumber:string;orderId:string|null;subject:string;priority:string;status:string;createdAt:string;resolvedAt:string|null};
 type Message={id:string;authorId:string;body:string;internal:boolean;createdAt:string};
 type ReplacementLine={orderItemId:string;sku:string;name:string;unitCode:string;quantity:string;minSellableQty:string;maxSellableQty:string;sellableQty?:string;segregatedQty?:string};
@@ -66,13 +66,13 @@ export function SupportAdminPanel({initialId}:{initialId?:string}={}){
    }),
    run('returns',async()=>{
     const response=await api.get<unknown>('/api/v2/admin/returns',signal);
-    const page=asPage<Return>(response.data);
-    if(!signal?.aborted){setReturns(page.items);setTruncated(old=>({...old,returns:page.nextCursor!==null}));}
+    const page=cappedPage<Return>(response.data,100);
+    if(!signal?.aborted){setReturns(page.items);setTruncated(old=>({...old,returns:page.truncated}));}
    }),
    run('reviews',async()=>{
     const response=await api.get<unknown>('/api/v2/admin/reviews?status='+reviewStatus,signal);
-    const page=asPage<Review>(response.data);
-    if(!signal?.aborted){setReviews(page.items);setTruncated(old=>({...old,reviews:page.nextCursor!==null}));}
+    const page=cappedPage<Review>(response.data,100);
+    if(!signal?.aborted){setReviews(page.items);setTruncated(old=>({...old,reviews:page.truncated}));}
    })
   ]);
   if(!signal?.aborted)setLoading(false);
@@ -200,11 +200,11 @@ export function SupportAdminPanel({initialId}:{initialId?:string}={}){
      <div><b className="text-sm">{c.publicNumber} · {c.subject}</b><p className="mt-1 text-xs text-slate-500">{c.priority} · {c.status} · {asDate(c.createdAt)}</p></div>
      <button type="button" className="rounded-lg border px-3 py-2 text-xs font-bold" disabled={busy} onClick={()=>selectCase(c.id)}>Open conversation</button>
     </div></article>)}{cases.length===0&&<p className="py-5 text-sm text-slate-500">No open support cases.</p>}{caseCursor&&<button type="button" disabled={paging||loading||busy} className="v21-outline-button" onClick={()=>void moreCases()}>Load more support cases</button>}</div>}
-    {tab==='returns'&&<div className="mt-4 space-y-3">{truncated.returns&&<TruncationBanner shown={returns.length} label="return claims"/>}{returns.map(r=><article key={r.id} className="rounded-xl border border-slate-200 p-4">
+    {tab==='returns'&&<div className="mt-4 space-y-3">{truncated.returns&&<TruncationBanner maybe shown={returns.length} label="return claims"/>}{returns.map(r=><article key={r.id} className="rounded-xl border border-slate-200 p-4">
      <div className="flex flex-wrap justify-between gap-3"><div><b className="text-sm">Return {r.id.slice(0,8)}… · {r.status}</b><p className="mt-2 text-sm">{r.reason}</p><p className="mt-1 text-xs text-slate-500">Received / requested: {r.items.map(i=>(i.receivedQuantity??'unverified')+' / '+i.quantity).join(', ')} · {r.financialStatus}</p></div>
       <div className="flex flex-wrap gap-2">{['REQUESTED','UNDER_REVIEW'].includes(r.status)&&(['REVIEW','APPROVE','REJECT'] as const).map(decision=><button key={decision} type="button" className="rounded-lg border px-3 py-2 text-xs font-bold" onClick={()=>setPending({kind:'returns',id:r.id,decision,note:''})}>{decision}</button>)}{r.status==='RECEIVED'&&r.items.some(i=>i.receivedQuantity==null||Number(i.receivedQuantity)!==Number(i.quantity)||!i.receiptCondition?.trim())&&<button type="button" disabled={busy} className="rounded-lg border px-3 py-2 text-sm font-bold" onClick={()=>setPending({kind:'returns',id:r.id,decision:'RECOVER_RECEIPT',note:''})}>Reopen incomplete receipt</button>}</div>
      </div></article>)}{returns.length===0&&<p className="py-5 text-sm text-slate-500">No return claims awaiting support.</p>}</div>}
-    {tab==='reviews'&&<div className="mt-4 space-y-3"><label className="text-sm font-semibold">Review status <select disabled={busy||loading} value={reviewStatus} onChange={e=>{setReviews([]);setPending(null);setReviewStatus(e.target.value==='PUBLISHED'?'PUBLISHED':'PENDING');}} className="rounded-lg border p-2"><option value="PENDING">Pending</option><option value="PUBLISHED">Published</option></select></label>{truncated.reviews&&<TruncationBanner shown={reviews.length} label="supplier reviews"/>}{reviews.map(r=><article key={r.id} className="rounded-xl border border-slate-200 p-4">
+    {tab==='reviews'&&<div className="mt-4 space-y-3"><label className="text-sm font-semibold">Review status <select disabled={busy||loading} value={reviewStatus} onChange={e=>{setReviews([]);setPending(null);setReviewStatus(e.target.value==='PUBLISHED'?'PUBLISHED':'PENDING');}} className="rounded-lg border p-2"><option value="PENDING">Pending</option><option value="PUBLISHED">Published</option></select></label>{truncated.reviews&&<TruncationBanner maybe shown={reviews.length} label="supplier reviews"/>}{reviews.map(r=><article key={r.id} className="rounded-xl border border-slate-200 p-4">
      <p className="text-sm font-bold">{r.rating} / 5 · Supplier {r.supplierId.slice(0,8)}…</p>
      <p className="mt-2 whitespace-pre-wrap text-sm">{r.comment||'No written comment.'}</p>
      <div className="mt-3 flex flex-wrap gap-2">{(r.status==='PUBLISHED'?['HIDE']:['PUBLISH','REJECT']).map(decision=><button type="button" key={decision} onClick={()=>setPending({kind:'reviews',id:r.id,decision,note:''})} className="rounded-lg border px-3 py-2 text-xs font-bold">{decision==='PUBLISH'?'Publish review':decision==='HIDE'?'Hide review':'Reject review'}</button>)}</div>

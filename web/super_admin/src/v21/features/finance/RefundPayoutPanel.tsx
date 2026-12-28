@@ -3,7 +3,7 @@ import type {FormEvent} from 'react';
 import {Landmark,RefreshCw,ShieldCheck} from 'lucide-react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
-import {asPage,mergePage,TruncationBanner} from '../../lib/pagination';
+import {asPage,cappedPage,mergePage,TruncationBanner} from '../../lib/pagination';
 
 type Candidate={id:string;supplierId:string;supplierOrderId:string;status:string;createdAt:string;supplierTotalPaise:string;
  creditNote:null|{id:string;kind:string;status:string;totalPaise:string;originalInvoiceLinked:boolean};fullRefundEligible:false;eligibilityNote:string};
@@ -63,13 +63,13 @@ export function RefundPayoutPanel({initialRefundId}:{initialRefundId?:string}={}
     api.get<{items:Supplier[];nextCursor:string|null}>('/api/v2/admin/finance/suppliers?limit=50',signal)
    ]);
    const refundPage=asPage<Refund>(r.data);
-   const payoutPage=asPage<Payout>(p.data);
+   const payoutPage=cappedPage<Payout>(p.data,100);
    if(!Array.isArray(c.data.items)||!Array.isArray(reportResponse.data.payouts)||!Array.isArray(s.data.items))
     throw new Error('Invalid financial data');
    if(!signal?.aborted){
     setRefunds(refundPage.items);setRefundCursor(refundPage.nextCursor);
     setCandidates(c.data.items);setCandidateCursor(c.data.nextCursor);
-    setPayouts(payoutPage.items);setPayoutsTruncated(payoutPage.nextCursor!==null);
+    setPayouts(payoutPage.items);setPayoutsTruncated(payoutPage.truncated);
     setReport(reportResponse.data);setSuppliers(s.data.items);setSupplierCursor(s.data.nextCursor);
    }
   }catch(e){if(!signal?.aborted)setError(errors(e));}
@@ -202,7 +202,7 @@ export function RefundPayoutPanel({initialRefundId}:{initialRefundId?:string}={}
       <div className="flex flex-wrap gap-2">{['PENDING','PROCESSING'].includes(p.status)&&<button type="button" onClick={()=>setAction({type:'payoutReconcile',id:p.id,label:'Payout '+p.id,providerRef:p.providerPayoutId||'',secondRef:'',selectedBank:''})} className="rounded-lg border px-3 py-2 text-xs font-bold">GET provider status</button>}
        {p.status==='SUCCEEDED'&&!report?.payouts.find(x=>x.id===p.id)?.bankStatementAttested&&<button type="button" onClick={()=>setAction({type:'bankAttest',id:p.id,label:'Payout '+p.id,providerRef:'',secondRef:'',selectedBank:''})} className="rounded-lg border px-3 py-2 text-xs font-bold">Independent bank attestation</button>}</div></div>
      </article>)}{payouts.length===0&&<p className="text-sm text-slate-500">No payout intents in the current review queue.</p>}</div>
-     {payoutsTruncated&&<TruncationBanner shown={payouts.length} label="payouts"/>}
+     {payoutsTruncated&&<TruncationBanner maybe shown={payouts.length} label="payouts"/>}
      <p className="mt-3 text-xs text-slate-500">Provider SUCCEEDED records may appear only in the reconciliation report.</p>
     </>}
     {tab==='beneficiaries'&&<>
