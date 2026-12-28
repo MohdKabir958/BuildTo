@@ -32,8 +32,14 @@ export function commissionPaise(subtotalPaise:bigint,discountPaise:bigint,rateBp
 export async function getCommissionPolicy(db:PrismaClient,actorId:string) {
  await requireAdminPermission(db,actorId,'FINANCE_MANAGE');
  const row=await db.appSetting.findUnique({where:{key:COMMISSION_POLICY_KEY},select:{value:true,version:true}});
- return row?{configured:true,...decode(row.value,row.version)}:
-  {configured:false,rateBps:null,version:0,basis:'NET_MATERIALS' as const};
+ if(!row)return {configured:false,corrupt:false,rateBps:null,version:0,basis:'NET_MATERIALS' as const};
+ try{return {configured:true,corrupt:false,...decode(row.value,row.version)};}
+ catch{
+  // Corrupt is distinct from absent; admin sees flag+version to repair,
+  // never the raw stored value. Money paths still fail closed (503).
+  return {configured:true,corrupt:true,rateBps:null,version:row.version,
+   basis:'NET_MATERIALS' as const};
+ }
 }
 export async function setCommissionPolicy(db:PrismaClient,actorId:string,input:unknown) {
  if(!input||typeof input!=='object'||Array.isArray(input))
@@ -50,7 +56,9 @@ export async function setCommissionPolicy(db:PrismaClient,actorId:string,input:u
   const old=await tx.appSetting.findUnique({where:{key:COMMISSION_POLICY_KEY}});
   if((old?.version??0)!==expectedVersion)
    throw new ApiError(409,'COMMISSION_POLICY_VERSION_CONFLICT','Commission policy changed. Reload and retry.');
-  if(old)decode(old.value,old.version);
+  let beforeRateBps:number|null=null,beforeCorrupt=false;
+  if(old){try{beforeRateBps=decode(old.value,old.version).rateBps;}
+   catch{beforeCorrupt=true;}}
   const value={schemaVersion:1,basis:'NET_MATERIALS',rateBps};
   if(old){
    const updated=await tx.appSetting.updateMany({
@@ -64,9 +72,9 @@ export async function setCommissionPolicy(db:PrismaClient,actorId:string,input:u
   await tx.auditEvent.create({data:{
    actorUserId:actorId,actorRole:'ADMIN_'+access.role,action:'COMMISSION_POLICY_UPDATED',
    entityType:'AppSetting',entityId:COMMISSION_POLICY_KEY,
-   beforeState:old?{configured:true,version:old.version,rateBps:decode(old.value,old.version).rateBps,basis:'NET_MATERIALS'}:{configured:false,version:0,rateBps:null,basis:'NET_MATERIALS'},
+   beforeState:beforeCorrupt?{configured:true,corrupt:true,version:old!.version,rateBps:null,basis:'NET_MATERIALS'}:old?{configured:true,corrupt:false,version:old.version,rateBps:beforeRateBps,basis:'NET_MATERIALS'}:{configured:false,corrupt:false,version:0,rateBps:null,basis:'NET_MATERIALS'},
    afterState:{configured:true,version:expectedVersion+1,rateBps,basis:'NET_MATERIALS',reason:(d.reason as string).trim()}
   }});
-  return {configured:true,rateBps,version:expectedVersion+1,basis:'NET_MATERIALS' as const};
+  return {configured:true,corrupt:false,rateBps,version:expectedVersion+1,basis:'NET_MATERIALS' as const};
  });
 }

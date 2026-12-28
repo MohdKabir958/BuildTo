@@ -101,7 +101,7 @@ test('nearby directory verifies saved address, coverage, stock and reviewed hour
  assert.deepEqual((await list(f.address.id,'customer','&search=NoSuchSupplier')).body.data.items,[]);
  assert.deepEqual((await list(f.address.id,'customer','&categoryId='+k())).body.data.items,[]);
  const areas=await api.get('/api/v2/me/addresses/'+f.address.id+'/areas').set('Authorization','Bearer customer');
- assert.equal(areas.status,200);assert(areas.body.data.some(x=>x.id===f.area.id));
+ assert.equal(areas.status,200);assert(areas.body.data.items.some(x=>x.id===f.area.id));
  await schedule(all([]));
  const closed=(await list(f.address.id)).body.data.items.find(x=>x.id===f.s.id);
  assert.equal(closed,undefined,'closed supplier must not be nearby-serviceable');

@@ -39,11 +39,17 @@ async function notifyAdmins(db:PrismaClient,event:OutboxMessage,
   if(members.length<100)break;
   cursor=members[members.length-1].userId;
  }
- // e.g. a support assignee whose role changed after assignment still gets
- // the update on their own case, exactly once.
+ // A support assignee whose role changed after assignment still gets the
+ // update on their own case, exactly once — but only while they are still
+ // an active admin. A revoked/inactive assignee (or a deleted/suspended
+ // user) must never receive admin notices.
  for(const userId of extraUserIds){
   if(seen.has(userId))continue;
   seen.add(userId);
+  const member=await db.adminMembership.findFirst({
+   where:{userId,active:true,revokedAt:null,
+    user:{status:'ACTIVE',deletedAt:null}},select:{userId:true}});
+  if(!member)continue;
   await notifyUser(db,event,userId,notice);
   count++;
  }

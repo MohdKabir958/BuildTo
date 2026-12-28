@@ -278,7 +278,14 @@ test('Batch3: dynamic settings and commission 0% admin control',async()=>{
  // Invalid stored settings fail closed on support contact.
  await db.appSetting.update({where:{key:'marketplace.settings.v1'},data:{value:{schemaVersion:1,codEnabled:'yes'}}});
  assert.equal((await api.get('/api/v2/support/contact')).status,503);
- assert.equal((await auth(api,'get','/api/v2/admin/marketplace-settings','owner')).status,503);
+ // Admin settings GET reports corrupt honestly (flag+version only, no raw
+ // echo, no fake defaults) so the owner can repair it via PUT.
+ const corruptView=await auth(api,'get','/api/v2/admin/marketplace-settings','owner');
+ assert.equal(corruptView.status,200);
+ assert.equal(corruptView.body.data.corrupt,true);
+ assert.equal(corruptView.body.data.configured,true);
+ assert.equal(corruptView.body.data.codEnabled,null);
+ assert.ok(Number.isInteger(corruptView.body.data.version));
  // Restore unconfigured state: later suites expect fail-closed defaults.
  await db.appSetting.deleteMany({where:{key:{in:['marketplace.settings.v1','marketplace.commission.v1']}}});
  const unconfigured=await api.get('/api/v2/support/contact');

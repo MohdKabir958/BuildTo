@@ -4,6 +4,7 @@ import {requireSupplierPermission,requireAdminPermission,isUuid} from './permiss
 import {serializable} from './transaction';
 import {record,uuid} from './catalog-validation';
 import {activeCategoryIds,visibleProductWhere} from './catalog-visibility';
+import {parsePageQuery,pageResult,keysetWhere,type PageQuery} from './pagination';
 
 type Tx=Prisma.TransactionClient;
 export const MAX_PHOTO_BYTES=8*1024*1024;
@@ -101,15 +102,22 @@ export async function adminPhoto(db:PrismaClient,actorId:string,id:string){
  return row;
 }
 const meta={id:true,reviewStatus:true,proposedProductId:true,uploadedBySupplierId:true,createdAt:true} as const;
-export async function supplierPhotos(db:PrismaClient,actorId:string,supplierId:string){
+export async function supplierPhotos(db:PrismaClient,actorId:string,supplierId:string,q?:PageQuery){
  await requireSupplierPermission(db,actorId,supplierId,'CATALOG_WRITE');
- return (await db.catalogImage.findMany({where:{uploadedBySupplierId:supplierId},select:meta,orderBy:{createdAt:'desc'},take:100})).map(row=>({...row,previewUrl:ownPath(supplierId,row.id)}));
+ const {limit,cursor}=parsePageQuery(q,'Photo',100);
+ const anchor=cursor?await db.catalogImage.findFirst({
+  where:{uploadedBySupplierId:supplierId,id:uuid(cursor,'cursor')},select:{id:true,createdAt:true}}):null;
+ if(cursor&&!anchor)throw new ApiError(404,'NOT_FOUND','Photo cursor not found.');
+ const rows=await db.catalogImage.findMany({
+  where:{uploadedBySupplierId:supplierId,...keysetWhere('createdAt','desc',anchor)},
+  select:meta,orderBy:[{createdAt:'desc'},{id:'desc'}],take:limit+1});
+ return pageResult(rows,limit,row=>({...row,previewUrl:ownPath(supplierId,row.id)}));
 }
 export async function adminPhotos(db:PrismaClient,actorId:string,cursor?:string){
  await requireAdminPermission(db,actorId,'CATALOG_APPROVE');
  if(cursor)uuid(cursor,'cursor');
  const rows=await db.catalogImage.findMany({where:{reviewStatus:'DRAFT',...(cursor?{id:{gt:cursor}}:{})},select:{...meta,proposedProduct:{select:{name:true,code:true}},uploadedBySupplier:{select:{displayName:true}},galleryEntries:{select:{productId:true,product:{select:{name:true,code:true}}}}},orderBy:{id:'asc'},take:51});
- return {items:rows.slice(0,50),nextCursor:rows.length>50?rows[49].id:null};
+ return pageResult(rows,50,row=>row);
 }
 // Existing listing create/edit paths may propose only a photo owned by their
 // supplier. They never mutate the shared master gallery or its public cover.
@@ -294,6 +302,6 @@ export async function supplierPhotoPage(db:PrismaClient,actorId:string,supplierI
   const queued=await tx.catalogImage.count({where:{proposedProductId:target,reviewStatus:'DRAFT',galleryEntries:{none:{productId:target}}}});
   const remainingSlots=Math.max(0,12-used-queued);
   const rows=await tx.catalogImage.findMany({where:{uploadedBySupplierId:supplierId,OR:[{proposedProductId:target},{proposedProductId:null,reviewStatus:'DRAFT'}],...(cursor?{id:{gt:cursor}}:{})},select:meta,orderBy:{id:'asc'},take:51});
-  return {items:rows.slice(0,50).map(row=>({...row,previewUrl:ownPath(supplierId,row.id)})),nextCursor:rows.length>50?rows[49].id:null,remainingSlots,maxSlots:12};
+  return {...pageResult(rows,50,row=>({...row,previewUrl:ownPath(supplierId,row.id)})),remainingSlots,maxSlots:12};
  });
 }

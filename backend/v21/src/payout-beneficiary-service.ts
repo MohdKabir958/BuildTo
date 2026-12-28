@@ -5,6 +5,7 @@ import {serializable} from './transaction';
 import {isUuid,requireAdminPermission,requireSupplierPermission} from './permissions';
 import {publishOutbox} from './outbox';
 import type {PayoutEvidenceGateway,PayoutFundAccount,PayoutValidation} from './payout-gateway';
+import {parsePageQuery,pageResult,keysetWhere,type PageQuery} from './pagination';
 
 type Tx=Prisma.TransactionClient;
 const normalized=(s:string)=>s.normalize('NFKC').trim().replace(/\s+/g,' ').toUpperCase();
@@ -134,9 +135,15 @@ export async function approveBeneficiary(db:PrismaClient,userId:string,
   return {beneficiary:dto(approved),replayed:false};
  });
 }
-export async function supplierBeneficiaries(db:PrismaClient,userId:string,supplierId:string){
+export async function supplierBeneficiaries(db:PrismaClient,userId:string,supplierId:string,q?:PageQuery){
  if(!isUuid(supplierId))throw new ApiError(404,'NOT_FOUND','Supplier unavailable.');
  await requireSupplierPermission(db,userId,supplierId,'FINANCE_READ');
- return (await db.supplierPayoutAccount.findMany({where:{supplierId},
-  select:accountSelect,orderBy:{createdAt:'desc'},take:20})).map(dto);
+ const {limit,cursor}=parsePageQuery(q,'Beneficiary',20);
+ const anchor=cursor?await db.supplierPayoutAccount.findFirst({
+  where:{supplierId,id:isUuid(cursor)?cursor:''},select:{id:true,createdAt:true}}):null;
+ if(cursor&&!anchor)throw new ApiError(404,'NOT_FOUND','Beneficiary cursor not found.');
+ const rows=await db.supplierPayoutAccount.findMany({where:{supplierId,
+  ...keysetWhere('createdAt','desc',anchor)},
+  select:accountSelect,orderBy:[{createdAt:'desc'},{id:'desc'}],take:limit+1});
+ return pageResult(rows,limit,dto);
 }

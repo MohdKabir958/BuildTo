@@ -120,19 +120,19 @@ test('pricing rejects floats, missing keys, unsupported fields, cross supplier a
  });
  assert.equal(outsiderEdit.status,404);
  const publicUrl='/api/v2/catalog/listings?productId='+store.productId;
- assert.equal((await http.get(publicUrl)).body.data.length,0);
- assert((await send('get','/api/v2/admin/catalog/listings/pending','admin')).body.data.some(x=>x.id===store.listingId));
+ assert.equal((await http.get(publicUrl)).body.data.items.length,0);
+ assert((await send('get','/api/v2/admin/catalog/listings/pending','admin')).body.data.items.some(x=>x.id===store.listingId));
  const approved=await send('post','/api/v2/admin/catalog/listings/'+store.listingId+'/review','admin',{decision:'APPROVE',expectedVersion:created.body.data.version});
  assert.equal(approved.status,200,JSON.stringify(approved.body));store.approvedVersion=approved.body.data.version;
  const listingPublic=await http.get(publicUrl);
- assert.equal(listingPublic.status,200);assert.equal(listingPublic.body.data.length,1);
+ assert.equal(listingPublic.status,200);assert.equal(listingPublic.body.data.items.length,1);
 });
 test('supplier proposal accepts admin category definitions and protects master identity',async()=>{
  const category=await db.category.create({data:{slug:slug(),name:'Typed proposal category',active:true}});
  await db.categoryAttributeDefinition.create({data:{categoryId:category.id,key:'grade',label:'Grade',valueType:'CHOICE',choices:['43','53'],required:true}});
  const categories=await http.get('/api/v2/catalog/categories');
  assert.equal(categories.status,200);
- assert(categories.body.data.find(c=>c.id===category.id).attributeDefinitions.some(d=>d.key==='grade'&&d.required));
+ assert(categories.body.data.items.find(c=>c.id===category.id).attributeDefinitions.some(d=>d.key==='grade'&&d.required));
  const url='/api/v2/suppliers/'+store.supplier.id+'/listings';
  const base={productName:'Typed Cement Proposal',categoryId:category.id,unitCode:'BAG',unitPrice:'300.00',description:'A sample material description.'};
  const missing=await send('post',url,'seller',base,{'Idempotency-Key':key()});
@@ -162,7 +162,7 @@ test('supplier names a warehouse product but master and offer require admin publ
  assert.equal((await http.get('/api/v2/catalog/products/'+productId)).status,404);
  assert.equal((await send('post',urlReview,'admin',{decision:'APPROVE',expectedVersion:0})).status,422);
  assert.equal((await send('patch','/api/v2/admin/catalog/products/'+productId,'admin',{active:true})).status,200);
- assert.equal((await http.get('/api/v2/catalog/listings?productId='+productId)).body.data.length,0);
+ assert.equal((await http.get('/api/v2/catalog/listings?productId='+productId)).body.data.items.length,0);
  const approved=await send('post',urlReview,'admin',{decision:'APPROVE',expectedVersion:0});assert.equal(approved.status,200,JSON.stringify(approved.body));
  const visible=await http.get('/api/v2/catalog/products?search=Warehouse%20Cement');
  assert.equal(visible.status,200);
@@ -223,10 +223,10 @@ test('verified supplier listings stay public through tier changes',async()=>{
  assert.equal(submit.status,409);
  const pending=await send('get','/api/v2/admin/catalog/listings/pending','admin');
  assert.equal(pending.status,200);
- assert.equal(pending.body.data.some(x=>x.id===store.listingId),false);
+ assert.equal(pending.body.data.items.some(x=>x.id===store.listingId),false);
  const publicItems=await http.get('/api/v2/catalog/listings?productId='+store.productId);
  assert.equal(publicItems.status,200);
- const item=publicItems.body.data.find(x=>x.id===store.listingId);
+ const item=publicItems.body.data.items.find(x=>x.id===store.listingId);
  assert(item);assert.deepEqual(item.priceTiers,[]);
  assert.equal(item.mrpPaise,null);
  assert.equal(item.unitPrice,null);assert.equal(item.canAdd,false);
@@ -242,8 +242,8 @@ test('optimistic version conflict keeps an edited price public',async()=>{
  assert.equal(change.body.data.status,'APPROVED');assert.equal(change.body.data.active,true);
  assert.equal(change.body.data.version,store.approvedVersion+2);
  const visible=await http.get('/api/v2/catalog/listings?productId='+store.productId);
- assert.equal(visible.body.data.length,1);
- assert.equal(visible.body.data[0].unitPrice,null);assert.equal(visible.body.data[0].canAdd,false);
+ assert.equal(visible.body.data.items.length,1);
+ assert.equal(visible.body.data.items[0].unitPrice,null);assert.equal(visible.body.data.items[0].canAdd,false);
  const invalid=await send('post',url+'/submit','seller',{expectedVersion:store.approvedVersion+2});
  assert.equal(invalid.status,409);
 });
@@ -272,7 +272,7 @@ test('a selling price below existing quantity prices is rejected until those pri
  assert.equal(changed.status,200,JSON.stringify(changed.body));
  assert.equal(changed.body.data.status,'APPROVED');
  const visible=await http.get('/api/v2/catalog/listings?productId='+store.productId);
- const listing=visible.body.data.find(x=>x.id===store.listingId);
+ const listing=visible.body.data.items.find(x=>x.id===store.listingId);
  assert(listing);
  assert.equal(listing.unitPrice,null);
  assert.deepEqual(listing.priceTiers,[]);
@@ -286,7 +286,7 @@ test('suspending supplier or listing makes it disappear from public catalog',asy
  assert.equal(reject.status,409);
  await db.supplier.update({where:{id:store.supplier.id},data:{approval:'SUSPENDED',suspendedAt:new Date()}});
  let visible=await http.get('/api/v2/catalog/listings?productId='+store.productId);
- assert.equal(visible.body.data.length,0);
+ assert.equal(visible.body.data.items.length,0);
  const blocked=await send('patch','/api/v2/suppliers/'+store.supplier.id+'/listings/'+store.listingId,'seller',{
   expectedVersion:row.version,unitPrice:'299.0000'
  });
@@ -297,7 +297,7 @@ test('suspending supplier or listing makes it disappear from public catalog',asy
  });
  assert.equal(suspend.status,200);
  visible=await http.get('/api/v2/catalog/listings?productId='+store.productId);
- assert.equal(visible.body.data.length,0);
+ assert.equal(visible.body.data.items.length,0);
 });
 test('product conversion accepts exact non-floating multiplier and rejects identical units',async()=>{
  const url='/api/v2/admin/catalog/products/'+store.productId+'/conversions';
@@ -331,12 +331,12 @@ test('rejected and pending offers cannot self-publish through supplier edits, ti
  const tier=await send('put',url+'/price-tiers','seller',{expectedVersion:edit.body.data.version,tiers:[{minQty:'5',pricePerUnit:'80'}]});
  assert.equal(tier.status,200,JSON.stringify(tier.body));assert.equal(tier.body.data.status,'REJECTED');assert.equal(tier.body.data.active,false);
  assert.equal(await db.supplierPriceTier.count({where:{listingId:offer.id,active:true}}),0);
- assert.equal((await http.get(publicUrl)).body.data.length,0);
+ assert.equal((await http.get(publicUrl)).body.data.items.length,0);
  const submitted=await send('post',url+'/submit','seller',{expectedVersion:tier.body.data.version});
  assert.equal(submitted.status,200,JSON.stringify(submitted.body));assert.equal(submitted.body.data.status,'PENDING');assert.equal(submitted.body.data.active,false);
  const pendingEdit=await send('patch',url,'seller',{expectedVersion:submitted.body.data.version,unitPrice:'95'});
  assert.equal(pendingEdit.status,200,JSON.stringify(pendingEdit.body));assert.equal(pendingEdit.body.data.status,'PENDING');
- assert.equal((await http.get(publicUrl)).body.data.length,0);
+ assert.equal((await http.get(publicUrl)).body.data.items.length,0);
  assert.equal((await send('post',url+'/submit','seller',{expectedVersion:pendingEdit.body.data.version})).status,409);
  const dual=await db.user.create({data:{clerkUserId:subject(),displayName:'Dual role reviewer'}});
  tokens.dual=dual.clerkUserId;
@@ -345,7 +345,7 @@ test('rejected and pending offers cannot self-publish through supplier edits, ti
  assert.equal((await send('post',review,'dual',{decision:'APPROVE',expectedVersion:pendingEdit.body.data.version})).status,403);
  const approved=await send('post',review,'admin',{decision:'APPROVE',expectedVersion:pendingEdit.body.data.version});
  assert.equal(approved.status,200,JSON.stringify(approved.body));assert.equal(approved.body.data.status,'APPROVED');
- assert.equal((await http.get(publicUrl)).body.data.length,1);
+ assert.equal((await http.get(publicUrl)).body.data.items.length,1);
  assert.equal(await db.supplierPriceTier.count({where:{listingId:offer.id,active:true}}),1);
 });
 

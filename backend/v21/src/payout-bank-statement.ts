@@ -3,6 +3,7 @@ import {ApiError} from './errors';
 import {serializable} from './transaction';
 import {requireAdminPermission,isUuid} from './permissions';
 import {lockSettlement,independence,payoutEvent} from './payout-service';
+import {parsePageQuery,keysetWhere,type PageQuery} from './pagination';
 
 /** Human attestation of an independently inspected bank debit.
  * This is not a verified bank statement API feed. */
@@ -71,20 +72,29 @@ export async function attestBankDebit(db:PrismaClient,userId:string,payoutId:str
    bankEvidenceType:'HUMAN_ATTESTATION',bankStatementAPIReconciled:false};
  });
 }
-export async function financePayoutReport(db:PrismaClient,userId:string){
+export async function financePayoutReport(db:PrismaClient,userId:string,q?:PageQuery){
  await requireAdminPermission(db,userId,'FINANCE_MANAGE');
- const [items,bank]=await Promise.all([
-  db.payoutTransfer.findMany({select:{id:true,status:true,amountPaise:true,
+ const {limit,cursor}=parsePageQuery(q,'Payout report',100);
+ const anchor=cursor?await db.payoutTransfer.findFirst({
+  where:{id:isUuid(cursor)?cursor:''},select:{id:true,createdAt:true}}):null;
+ if(cursor&&!anchor)throw new ApiError(404,'NOT_FOUND','Payout cursor not found.');
+ const rows=await db.payoutTransfer.findMany({where:keysetWhere('createdAt','desc',anchor),
+  select:{id:true,status:true,amountPaise:true,createdAt:true,
    providerRef:true,settlement:{select:{supplierId:true}}},
-   orderBy:{createdAt:'desc'},take:100}),
-  db.auditEvent.findMany({where:{entityType:'PayoutTransfer',
+  orderBy:[{createdAt:'desc'},{id:'desc'}],take:limit+1});
+ const items=rows.slice(0,limit),hasMore=rows.length>limit;
+ // Attestation lookup scoped to this page: a global capped scan could
+ // miss attestations and falsely report them missing.
+ const bank=await db.auditEvent.findMany({where:{entityType:'PayoutTransfer',
+   entityId:{in:items.map(x=>x.id)},
    action:'PAYOUT_BANK_STATEMENT_HUMAN_ATTESTED'},
-   select:{entityId:true},orderBy:{createdAt:'desc'},take:1000})
- ]);
+   select:{entityId:true}});
  const refs=new Set(bank.map(b=>b.entityId));
  return {payouts:items.map(x=>({id:x.id,supplierId:x.settlement.supplierId,
    status:x.status,amountPaise:x.amountPaise.toString(),
    providerPayoutId:x.providerRef,bankStatementAttested:refs.has(x.id)})),
+  nextCursor:hasMore&&items.length?items[items.length-1].id:null,
+  hasMore,truncated:hasMore,
   missingBankAttestation:items.filter(x=>x.status==='SUCCEEDED'&&!refs.has(x.id)).length,
   bankStatementAPIReconciled:false,
   payoutExecutionEnabledByApi:false};

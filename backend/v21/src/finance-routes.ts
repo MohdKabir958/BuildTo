@@ -23,7 +23,7 @@ const go=(job:Job):RequestHandler=>async(req,res,next)=>{
 };
 export function registerFinance(app:Express,db:PrismaClient,auth:RequestHandler){
  app.get('/api/v2/suppliers/:supplierId/finance/statement',auth,go((req,res)=>
-  supplierStatement(db,actor(res),req.params.supplierId)));
+  supplierStatement(db,actor(res),req.params.supplierId,req.query)));
  app.get('/api/v2/admin/finance/suppliers',auth,go((req,res)=>{
   const cursor=req.query.cursor,raw=req.query.limit;
   if(cursor!==undefined&&typeof cursor!=='string')throw new ApiError(400,'INVALID_CURSOR','Invalid cursor.');
@@ -31,7 +31,7 @@ export function registerFinance(app:Express,db:PrismaClient,auth:RequestHandler)
   return financeSupplierChoices(db,actor(res),{cursor:cursor as string|undefined,limit:raw===undefined?undefined:Number(raw)});
  }));
  app.get('/api/v2/admin/finance/suppliers/:supplierId',auth,go((req,res)=>
-  adminSupplierFinance(db,actor(res),req.params.supplierId)));
+  adminSupplierFinance(db,actor(res),req.params.supplierId,req.query)));
  app.post('/api/v2/admin/finance/settlements/drafts',auth,async(req,res,next)=>{
   try {
    const created=await createSettlementDraft(db,actor(res),idem(req),req.body);

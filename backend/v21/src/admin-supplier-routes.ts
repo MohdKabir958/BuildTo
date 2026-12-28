@@ -25,7 +25,7 @@ const query=(req:Request)=>{
 };
 export function registerAdminSupplierApplications(app:Express,db:PrismaClient,auth:RequestHandler){
  app.post('/api/v2/supplier-applications',auth,safe((req,res)=>submitSupplierApplication(db,actor(res),req.body),true));
- app.get('/api/v2/me/supplier-applications',auth,safe((_req,res)=>ownSupplierApplications(db,actor(res))));
+ app.get('/api/v2/me/supplier-applications',auth,safe((_req,res)=>ownSupplierApplications(db,actor(res),_req.query)));
  app.get('/api/v2/me/supplier-applications/:supplierId',auth,safe((req,res)=>
   ownSupplierApplicationDetail(db,actor(res),req.params.supplierId)));
  app.post('/api/v2/me/supplier-applications/:supplierId',auth,safe((req,res)=>

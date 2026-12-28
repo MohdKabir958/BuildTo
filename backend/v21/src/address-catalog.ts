@@ -5,6 +5,7 @@ import {serializable} from './transaction';
 import {activeCategoryIds,visibleProductWhere} from './catalog-visibility';
 import {areaProductCards,addressOfferDTOs,type AreaProductSelection,type AddressOfferSelection} from './catalog-read';
 import {orderableAddressCtes,priceableListingSql} from './home-eligibility';
+import {escapeLike} from './pagination';
 
 // Address-scoped catalog: only suppliers who can deliver to this address now.
 // Guest/global catalog stays public and labelled STOCK_ONLY; never mix.
@@ -27,7 +28,7 @@ export async function addressProducts(db:PrismaClient,userId:string,addressInput
  if(search&&(search.length>80||/[\x00-\x1f\x7f]/.test(search)))throw new ApiError(400,'INVALID_SEARCH','Invalid search filter.');
  // Escape ILIKE wildcards: "%"/"_" in user search are literal characters,
  // never pattern operators that would match the whole catalog.
- const searchPattern=search?.replace(/[\\%_]/g,'\\$&')??null;
+ const searchPattern=search?escapeLike(search):null;
  const now=new Date();
  return serializable(db,async tx=>{
   if(!await tx.address.findFirst({where:{id:addressId,userId,deletedAt:null},select:{id:true}}))
@@ -214,6 +215,25 @@ async function addressRelated(db:PrismaClient,userId:string,productInput:unknown
     AND l."unitPrice">0 AND l."unitPrice"<'Infinity'::numeric
     ${priceableListingSql(now)}
     AND (SELECT SUM(b."onHandQty"-b."reservedQty") FROM "InventoryBalance" b JOIN "Warehouse" w ON w.id=b."warehouseId" AND w.active AND w."supplierId"=l."supplierId" WHERE b."listingId"=l.id)>=l."minOrderQty"
+  ), family_products AS (
+   -- optionCount parity with address catalog: count every address-eligible
+   -- family sibling, never only the similar/options-filtered visible set
+   -- (similar excludes the anchor family; that collapsed counts to 1).
+   SELECT p.id,p."familyId" FROM "Product" p LEFT JOIN "ProductFamily" f ON f.id=p."familyId"
+   WHERE p.active AND p."categoryId" IN (${Prisma.join(ids.map(id=>Prisma.sql`${id}::uuid`))})
+    AND (p."familyId" IS NULL OR f.active)
+  ), family_offers AS (
+   SELECT l.id,l."productId" FROM "SupplierListing" l JOIN family_products p ON p.id=l."productId"
+   JOIN open_rates r ON r."supplierId"=l."supplierId"
+   JOIN "UnitOfMeasure" u ON u.code=l."unitCode" AND u.active
+   WHERE l.active AND l.status='APPROVED' AND l."publishedAt"<=${now} AND l."deletedAt" IS NULL
+    AND l."minOrderQty">0 AND l."minOrderQty"<'Infinity'::numeric
+    AND l."packSize">0 AND l."packSize"<'Infinity'::numeric
+    AND l."stepQty">0 AND l."stepQty"<'Infinity'::numeric
+    AND (l."maxOrderQty" IS NULL OR l."maxOrderQty">=l."minOrderQty")
+    AND l."unitPrice">0 AND l."unitPrice"<'Infinity'::numeric
+    ${priceableListingSql(now)}
+    AND (SELECT SUM(b."onHandQty"-b."reservedQty") FROM "InventoryBalance" b JOIN "Warehouse" w ON w.id=b."warehouseId" AND w.active AND w."supplierId"=l."supplierId" WHERE b."listingId"=l.id)>=l."minOrderQty"
   ), page AS (
    SELECT DISTINCT p.id AS "productId",p."familyId" FROM visible_products p JOIN eligible_offers e ON e."productId"=p.id
    WHERE (${after}::uuid IS NULL OR p.id>${after}::uuid) ORDER BY p.id LIMIT 26
@@ -228,9 +248,9 @@ async function addressRelated(db:PrismaClient,userId:string,productInput:unknown
    (SELECT COUNT(*)::int FROM eligible_offers e WHERE e."productId"=page."productId") AS "offerCount",
    (SELECT COUNT(DISTINCT e."supplierId")::int FROM eligible_offers e WHERE e."productId"=page."productId") AS "supplierCount",
    CASE WHEN page."familyId" IS NULL THEN 1 ELSE
-    (SELECT COUNT(DISTINCT p2.id)::int FROM "Product" p2
-     JOIN eligible_offers e ON e."productId"=p2.id
-     WHERE p2."familyId"=page."familyId") END AS "optionCount"
+    (SELECT COUNT(DISTINCT p.id)::int FROM family_products p
+     JOIN family_offers e ON e."productId"=p.id
+     WHERE p."familyId"=page."familyId") END AS "optionCount"
   FROM page ORDER BY page."productId"`;
   const page=rows.slice(0,25),cards=await areaProductCards(tx,page,now);
   const last=page[page.length-1];

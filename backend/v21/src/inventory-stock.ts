@@ -3,6 +3,7 @@ import {ApiError} from './errors';
 import {serializable} from './transaction';
 import {executeIdempotently} from './idempotency';
 import {requireSupplierPermission} from './permissions';
+import {parsePageQuery,pageResult,keysetWhere,type PageQuery} from './pagination';
 import {record,requiredString,uuid,boolean,warehouseCode,warehouseAddress,
  movementData,keyHash} from './inventory-validation';
 
@@ -26,13 +27,17 @@ export async function lockSupplierInventory(tx:Tx,actor:string,supplierId:string
  await tx.$queryRaw(Prisma.sql`SELECT id FROM "Supplier" WHERE id=${supplierId}::uuid FOR SHARE`);
  return requireSupplierPermission(tx,actor,supplierId,'INVENTORY_WRITE');
 }
-export async function listWarehouses(db:PrismaClient,actor:string,supplierId:string) {
+export async function listWarehouses(db:PrismaClient,actor:string,supplierId:string,q?:PageQuery) {
  uuid(supplierId,'supplierId');
  await requireSupplierPermission(db,actor,supplierId,'SUPPLIER_READ');
- const rows=await db.warehouse.findMany({where:{supplierId},select:{
-  id:true,supplierId:true,code:true,name:true,address:true,active:true
- },orderBy:{code:'asc'},take:100});
- return rows.map(warehouseDTO);
+ const {limit,cursor}=parsePageQuery(q,'Warehouse',100);
+ const anchor=cursor?await db.warehouse.findFirst({where:{supplierId,id:uuid(cursor,'cursor')},
+  select:{id:true,code:true}}):null;
+ if(cursor&&!anchor)throw new ApiError(404,'NOT_FOUND','Warehouse cursor not found.');
+ const rows=await db.warehouse.findMany({where:{supplierId,...keysetWhere('code','asc',anchor)},
+  select:{id:true,supplierId:true,code:true,name:true,address:true,active:true},
+  orderBy:[{code:'asc'},{id:'asc'}],take:limit+1});
+ return pageResult(rows,limit,warehouseDTO);
 }
 export async function createWarehouse(db:PrismaClient,actor:string,supplierId:string,input:unknown) {
  uuid(supplierId,'supplierId');
@@ -81,29 +86,39 @@ export async function changeWarehouse(db:PrismaClient,actor:string,supplierId:st
   return warehouseDTO(row);
  });
 }
-export async function listStock(db:PrismaClient,actor:string,supplierId:string,listingId?:string) {
+export async function listStock(db:PrismaClient,actor:string,supplierId:string,listingId?:string,q?:PageQuery) {
  uuid(supplierId,'supplierId');
  if(listingId)uuid(listingId,'listingId');
  await requireSupplierPermission(db,actor,supplierId,'SUPPLIER_READ');
+ const {limit,cursor}=parsePageQuery(q,'Stock balance',100);
+ const scope={listing:{supplierId,...(listingId?{id:listingId}:{})},warehouse:{supplierId}};
+ const anchor=cursor?await db.inventoryBalance.findFirst({where:{...scope,id:uuid(cursor,'cursor')},
+  select:{id:true,warehouseId:true,listingId:true}}):null;
+ if(cursor&&!anchor)throw new ApiError(404,'NOT_FOUND','Stock cursor not found.');
  const rows=await db.inventoryBalance.findMany({
-  where:{listing:{supplierId,...(listingId?{id:listingId}:{})},warehouse:{supplierId}},
-  select:BALANCE_SELECT,orderBy:[{warehouseId:'asc'},{listingId:'asc'}],take:200,
- });
- return rows.map(balanceDTO);
+  where:{...scope,...(anchor?{OR:[{warehouseId:{gt:anchor.warehouseId}},
+   {warehouseId:anchor.warehouseId,listingId:{gt:anchor.listingId}},
+   {warehouseId:anchor.warehouseId,listingId:anchor.listingId,id:{gt:anchor.id}}]}:{})},
+  select:BALANCE_SELECT,orderBy:[{warehouseId:'asc'},{listingId:'asc'},{id:'asc'}],take:limit+1});
+ return pageResult(rows,limit,balanceDTO);
 }
 export async function listMovements(db:PrismaClient,actor:string,supplierId:string,
- warehouseId:string,listingId?:string) {
+ warehouseId:string,listingId?:string,q?:PageQuery) {
  uuid(supplierId,'supplierId');uuid(warehouseId,'warehouseId');
  if(listingId)uuid(listingId,'listingId');
  await requireSupplierPermission(db,actor,supplierId,'SUPPLIER_READ');
  const w=await db.warehouse.findFirst({where:{id:warehouseId,supplierId},select:{id:true}});
  if(!w)throw new ApiError(404,'NOT_FOUND','Warehouse not found.');
- const rows=await db.stockMovement.findMany({where:{
-  balance:{warehouseId,warehouse:{supplierId},...(listingId?{listingId}:{})}
- },select:{id:true,kind:true,delta:true,reason:true,createdAt:true,
-  balance:{select:{listingId:true,warehouseId:true}},
- },orderBy:[{createdAt:'desc'},{id:'desc'}],take:100});
- return rows.map(row=>({
+ const {limit,cursor}=parsePageQuery(q,'Stock movement',100);
+ const scope={balance:{warehouseId,warehouse:{supplierId},...(listingId?{listingId}:{})}};
+ const anchor=cursor?await db.stockMovement.findFirst({where:{...scope,id:uuid(cursor,'cursor')},
+  select:{id:true,createdAt:true}}):null;
+ if(cursor&&!anchor)throw new ApiError(404,'NOT_FOUND','Movement cursor not found.');
+ const rows=await db.stockMovement.findMany({where:{...scope,...keysetWhere('createdAt','desc',anchor)},
+  select:{id:true,kind:true,delta:true,reason:true,createdAt:true,
+   balance:{select:{listingId:true,warehouseId:true}}},
+  orderBy:[{createdAt:'desc'},{id:'desc'}],take:limit+1});
+ return pageResult(rows,limit,row=>({
   id:row.id,kind:row.kind,delta:row.delta.toString(),reason:row.reason,
   listingId:row.balance.listingId,warehouseId:row.balance.warehouseId,createdAt:row.createdAt.toISOString()
  }));

@@ -31,11 +31,11 @@ const created=(fn:(req:Request,res:Response)=>Promise<unknown>):RequestHandler=>
   catch(error){next(error);}
  };
 export function registerPublicCatalog(app:Express,db:PrismaClient) {
- app.get('/api/v2/catalog/categories',handlers(()=>publicCategories(db)));
+ app.get('/api/v2/catalog/categories',handlers(req=>publicCategories(db,req.query)));
  app.get('/api/v2/catalog/category-tree',handlers(req=>publicCategoryPage(db,queryString(req.query.cursor,'cursor'))));
- app.get('/api/v2/catalog/brands',handlers(()=>publicBrands(db)));
+ app.get('/api/v2/catalog/brands',handlers(req=>publicBrands(db,req.query)));
  app.get('/api/v2/catalog/suppliers',handlers(req=>publicSuppliers(db,queryString(req.query.cursor,'cursor'))));
- app.get('/api/v2/catalog/units',handlers(()=>publicUnits(db)));
+ app.get('/api/v2/catalog/units',handlers(req=>publicUnits(db,req.query)));
  app.get('/api/v2/catalog/products',handlers(req=>publicProducts(db,{
    categoryId:queryString(req.query.categoryId,'categoryId'),cursor:queryString(req.query.cursor,'cursor'),
    search:queryString(req.query.search,'search'),supplierId:queryString(req.query.supplierId,'supplierId'),brandId:queryString(req.query.brandId,'brandId'),
@@ -56,7 +56,7 @@ export function registerPublicCatalog(app:Express,db:PrismaClient) {
  app.get('/api/v2/catalog/listings',handlers(req=>{
    const productId=queryString(req.query.productId,'productId');
    if(!productId)throw new ApiError(400,'PRODUCT_ID_REQUIRED','productId filter is required.');
-   return publicListings(db,productId);
+   return publicListings(db,productId,req.query);
  }));
 }
 export function registerProtectedCatalog(app:Express,db:PrismaClient,auth:RequestHandler) {
@@ -93,7 +93,7 @@ export function registerProtectedCatalog(app:Express,db:PrismaClient,auth:Reques
  app.post(a+'/products/:productId/conversions',auth,created((req,res)=>
    addProductConversion(db,owned(res),req.params.productId,req.body)));
  app.get(a+'/listings',auth,handlers((req,res)=>adminListingPage(db,owned(res),queryString(req.query.status,'status'),queryString(req.query.cursor,'cursor'))));
- app.get(a+'/listings/pending',auth,handlers((_req,res)=>pendingListings(db,owned(res))));
+ app.get(a+'/listings/pending',auth,handlers((req,res)=>pendingListings(db,owned(res),req.query)));
  app.post(a+'/listings/:listingId/review',auth,handlers((req,res)=>
    reviewListing(db,owned(res),req.params.listingId,req.body)));
  app.post('/api/v2/suppliers/:supplierId/product-photos',auth,
@@ -110,7 +110,7 @@ export function registerProtectedCatalog(app:Express,db:PrismaClient,auth:Reques
  const sendPhoto=(read:(req:Request,res:Response)=>Promise<{mimeType:string;bytes:Uint8Array}>):RequestHandler=>async(req,res,next)=>{
   try{const photo=await read(req,res);res.setHeader('Cache-Control','private, no-store');res.setHeader('X-Content-Type-Options','nosniff');res.type(photo.mimeType).send(Buffer.from(photo.bytes));}catch(e){next(e);}
  };
- app.get(photos,auth,handlers((req,res)=>supplierPhotos(db,owned(res),req.params.supplierId)));
+ app.get(photos,auth,handlers((req,res)=>supplierPhotos(db,owned(res),req.params.supplierId,req.query)));
  app.get(photos+'/page',auth,handlers((req,res)=>supplierPhotoPage(db,owned(res),req.params.supplierId,queryString(req.query.listingId,'listingId'),queryString(req.query.cursor,'cursor'),queryString(req.query.productId,'productId'))));
  app.get(photos+'/:imageId/preview',auth,handlers((req,res)=>supplierPhotoPreview(db,owned(res),req.params.supplierId,req.params.imageId)));
  app.post(photos+'/:imageId/submit',auth,handlers((req,res)=>submitSupplierGalleryPhoto(db,owned(res),req.params.supplierId,req.params.imageId,req.body)));
@@ -124,7 +124,7 @@ export function registerProtectedCatalog(app:Express,db:PrismaClient,auth:Reques
  app.get(a+'/photos/:imageId',auth,sendPhoto((req,res)=>adminPhoto(db,owned(res),req.params.imageId)));
  app.post(a+'/photos/:imageId/review',auth,handlers((req,res)=>reviewCatalogPhoto(db,owned(res),req.params.imageId,req.body)));
  const s='/api/v2/suppliers/:supplierId/listings';
- app.get(s,auth,handlers((req,res)=>ownListings(db,owned(res),req.params.supplierId)));
+ app.get(s,auth,handlers((req,res)=>ownListings(db,owned(res),req.params.supplierId,req.query)));
  app.get(s+'/approved',auth,handlers((req,res)=>ownApprovedListings(db,owned(res),req.params.supplierId,queryString(req.query.cursor,'cursor'))));
  app.post(s,auth,async(req,res,next)=>{
    try{

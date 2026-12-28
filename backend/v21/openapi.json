@@ -314,7 +314,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CatalogEnvelope"
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CursorPage"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
                 }
               }
             }
@@ -329,7 +341,18 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/PageFlag"
+          }
+        ]
       }
     },
     "/api/v2/catalog/brands": {
@@ -342,7 +365,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CatalogEnvelope"
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CursorPage"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
                 }
               }
             }
@@ -357,7 +392,18 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/PageFlag"
+          }
+        ]
       }
     },
     "/api/v2/catalog/units": {
@@ -370,7 +416,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CatalogEnvelope"
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CursorPage"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
                 }
               }
             }
@@ -385,7 +443,18 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/PageFlag"
+          }
+        ]
       }
     },
     "/api/v2/catalog/products": {
@@ -465,6 +534,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/PageFlag"
           }
         ],
         "responses": {
@@ -473,7 +551,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CatalogEnvelope"
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CursorPage"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
                 }
               }
             }
@@ -1392,7 +1482,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CatalogEnvelope"
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CursorPage"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
                 }
               }
             }
@@ -1447,7 +1549,18 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/PageFlag"
+          }
+        ]
       }
     },
     "/api/v2/admin/catalog/listings/{listingId}/review": {
@@ -1601,6 +1714,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/PageFlag"
           }
         ],
         "responses": {
@@ -1609,7 +1731,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CatalogEnvelope"
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CursorPage"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
                 }
               }
             }
@@ -2183,7 +2317,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DeliveryEnvelope"
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CursorPage"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
                 }
               }
             }
@@ -2198,7 +2344,18 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/PageFlag"
+          }
+        ]
       }
     },
     "/api/v2/delivery/areas": {
@@ -2214,6 +2371,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/PageFlag"
           }
         ],
         "responses": {
@@ -2222,7 +2388,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DeliveryEnvelope"
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CursorPage"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
                 }
               }
             }
@@ -2255,7 +2433,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DeliveryEnvelope"
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CursorPage"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
                 }
               }
             }
@@ -2300,7 +2490,18 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/PageFlag"
+          }
+        ]
       },
       "post": {
         "operationId": "createAddress",
@@ -2731,7 +2932,26 @@
         ],
         "responses": {
           "200": {
-            "description": "Bounded list of configured cities/areas, both active and inactive"
+            "description": "Bounded list of configured cities/areas, both active and inactive",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CursorPage"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid city filter"
@@ -2742,7 +2962,18 @@
           "403": {
             "description": "SERVICE_AREA_MANAGE required"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/PageFlag"
+          }
+        ]
       }
     },
     "/api/v2/admin/delivery/cities/{cityId}": {
@@ -2966,11 +3197,39 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/PageFlag"
           }
         ],
         "responses": {
           "200": {
-            "description": "Bounded list of configured cities/areas, both active and inactive"
+            "description": "Bounded list of configured cities/areas, both active and inactive",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CursorPage"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid city filter"
@@ -3107,6 +3366,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/PageFlag"
           }
         ],
         "responses": {
@@ -3115,7 +3383,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DeliveryEnvelope"
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CursorPage"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
                 }
               }
             }
@@ -3410,6 +3690,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/PageFlag"
           }
         ],
         "responses": {
@@ -3418,7 +3707,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InventoryEnvelope"
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CursorPage"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
                 }
               }
             }
@@ -3633,6 +3934,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/PageFlag"
           }
         ],
         "responses": {
@@ -3641,7 +3951,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InventoryEnvelope"
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CursorPage"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
                 }
               }
             }
@@ -3713,6 +4035,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/PageFlag"
           }
         ],
         "responses": {
@@ -3721,7 +4052,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InventoryEnvelope"
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CursorPage"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
                 }
               }
             }
@@ -3938,7 +4281,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RfqEnvelope"
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CursorPage"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
                 }
               }
             }
@@ -3967,7 +4322,18 @@
           "428": {
             "description": "Missing idempotency key"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/PageFlag"
+          }
+        ]
       },
       "post": {
         "operationId": "createRfq",
@@ -4329,6 +4695,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/PageFlag"
           }
         ],
         "responses": {
@@ -4337,7 +4712,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RfqEnvelope"
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CursorPage"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
                 }
               }
             }
@@ -4465,6 +4852,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/PageFlag"
           }
         ],
         "responses": {
@@ -4473,7 +4869,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RfqEnvelope"
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CursorPage"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
                 }
               }
             }
@@ -4532,6 +4940,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/PageFlag"
           }
         ],
         "responses": {
@@ -4540,7 +4957,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RfqEnvelope"
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CursorPage"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
                 }
               }
             }
@@ -4674,7 +5103,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RfqEnvelope"
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CursorPage"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
                 }
               }
             }
@@ -4703,7 +5144,18 @@
           "428": {
             "description": "Missing idempotency key"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/PageFlag"
+          }
+        ]
       },
       "post": {
         "operationId": "createAdminPromotion",
@@ -5937,6 +6389,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/PageFlag"
           }
         ],
         "responses": {
@@ -5946,12 +6407,13 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
                   "properties": {
                     "data": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/TaxInvoice"
-                      }
+                      "$ref": "#/components/schemas/CursorPage"
                     },
                     "requestId": {
                       "type": "string"
@@ -6356,6 +6818,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/PageFlag"
           }
         ],
         "responses": {
@@ -6365,12 +6836,13 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
                   "properties": {
                     "data": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/TaxInvoice"
-                      }
+                      "$ref": "#/components/schemas/CursorPage"
                     },
                     "requestId": {
                       "type": "string"
@@ -7526,6 +7998,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/PageFlag"
           }
         ],
         "responses": {
@@ -7535,16 +8016,13 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "additionalProperties": false,
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
                   "properties": {
                     "data": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/CustomerReturn"
-                      }
+                      "$ref": "#/components/schemas/CursorPage"
                     },
                     "requestId": {
                       "type": "string"
@@ -7681,6 +8159,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/PageFlag"
           }
         ],
         "responses": {
@@ -7690,16 +8177,13 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "additionalProperties": false,
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
                   "properties": {
                     "data": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/CustomerReturn"
-                      }
+                      "$ref": "#/components/schemas/CursorPage"
                     },
                     "requestId": {
                       "type": "string"
@@ -7831,7 +8315,17 @@
             "clerkBearer": []
           }
         ],
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/PageFlag"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success",
@@ -7839,16 +8333,13 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "additionalProperties": false,
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
                   "properties": {
                     "data": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/CustomerReturn"
-                      }
+                      "$ref": "#/components/schemas/CursorPage"
                     },
                     "requestId": {
                       "type": "string"
@@ -8730,6 +9221,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/PageFlag"
           }
         ],
         "responses": {
@@ -8739,16 +9239,13 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "additionalProperties": false,
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
                   "properties": {
                     "data": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/ModeratedReview"
-                      }
+                      "$ref": "#/components/schemas/CursorPage"
                     },
                     "requestId": {
                       "type": "string"
@@ -8786,6 +9283,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/PageFlag"
           }
         ],
         "responses": {
@@ -8795,16 +9301,13 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "additionalProperties": false,
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
                   "properties": {
                     "data": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/PublicSupplierReview"
-                      }
+                      "$ref": "#/components/schemas/CursorPage"
                     },
                     "requestId": {
                       "type": "string"
@@ -8847,6 +9350,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/PageFlag"
           }
         ],
         "responses": {
@@ -8856,16 +9368,13 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "additionalProperties": false,
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
                   "properties": {
                     "data": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/ModeratedReview"
-                      }
+                      "$ref": "#/components/schemas/CursorPage"
                     },
                     "requestId": {
                       "type": "string"
@@ -8899,7 +9408,17 @@
             "clerkBearer": []
           }
         ],
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/PageFlag"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success",
@@ -8907,16 +9426,13 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "additionalProperties": false,
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
                   "properties": {
                     "data": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/ModeratedReview"
-                      }
+                      "$ref": "#/components/schemas/CursorPage"
                     },
                     "requestId": {
                       "type": "string"
@@ -9054,6 +9570,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/PageFlag"
           }
         ],
         "responses": {
@@ -9063,39 +9588,13 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "additionalProperties": false,
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
                   "properties": {
                     "data": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "required": [
-                        "settlements",
-                        "codCommissionReceivables",
-                        "payoutExecutionEnabled"
-                      ],
-                      "properties": {
-                        "settlements": {
-                          "type": "array",
-                          "items": {
-                            "$ref": "#/components/schemas/FinanceSettlement"
-                          }
-                        },
-                        "codCommissionReceivables": {
-                          "type": "array",
-                          "items": {
-                            "$ref": "#/components/schemas/CodCommissionReceivable"
-                          }
-                        },
-                        "payoutExecutionEnabled": {
-                          "type": "boolean"
-                        },
-                        "bankingReconciled": {
-                          "type": "boolean"
-                        }
-                      }
+                      "$ref": "#/components/schemas/CursorPage"
                     },
                     "requestId": {
                       "type": "string"
@@ -9138,6 +9637,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/PageFlag"
           }
         ],
         "responses": {
@@ -9147,63 +9655,13 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "additionalProperties": false,
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
                   "properties": {
                     "data": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "required": [
-                        "orders",
-                        "settlements",
-                        "bankingReconciled"
-                      ],
-                      "properties": {
-                        "orders": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "additionalProperties": false,
-                            "required": [
-                              "supplierOrderId",
-                              "fundingType",
-                              "totalPaise",
-                              "disputed"
-                            ],
-                            "properties": {
-                              "supplierOrderId": {
-                                "type": "string",
-                                "format": "uuid"
-                              },
-                              "fundingType": {
-                                "type": "string"
-                              },
-                              "totalPaise": {
-                                "type": "string",
-                                "pattern": "^[0-9]+$"
-                              },
-                              "disputed": {
-                                "type": "boolean"
-                              },
-                              "platformFeePaise": {
-                                "type": "string",
-                                "pattern": "^[0-9]+$"
-                              }
-                            }
-                          }
-                        },
-                        "settlements": {
-                          "type": "array",
-                          "items": {
-                            "$ref": "#/components/schemas/FinanceSettlement"
-                          }
-                        },
-                        "bankingReconciled": {
-                          "type": "boolean"
-                        }
-                      }
+                      "$ref": "#/components/schemas/CursorPage"
                     },
                     "requestId": {
                       "type": "string"
@@ -10297,6 +10755,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/PageFlag"
           }
         ],
         "responses": {
@@ -10307,15 +10774,12 @@
                 "schema": {
                   "type": "object",
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
-                  "additionalProperties": false,
                   "properties": {
                     "data": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/PayoutBeneficiary"
-                      }
+                      "$ref": "#/components/schemas/CursorPage"
                     },
                     "requestId": {
                       "type": "string"
@@ -10361,6 +10825,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/PageFlag"
           }
         ],
         "responses": {
@@ -10371,15 +10844,12 @@
                 "schema": {
                   "type": "object",
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
-                  "additionalProperties": false,
                   "properties": {
                     "data": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/PayoutTransferStatus"
-                      }
+                      "$ref": "#/components/schemas/CursorPage"
                     },
                     "requestId": {
                       "type": "string"
@@ -10522,11 +10992,39 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/PageFlag"
           }
         ],
         "responses": {
           "200": {
-            "description": "Up to 20 masked, independently approved beneficiary records"
+            "description": "Up to 20 masked, independently approved beneficiary records",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CursorPage"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "403": {
             "description": "Finance role required"
@@ -10724,7 +11222,17 @@
             "clerkBearer": []
           }
         ],
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/PageFlag"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Authorized finance evidence only",
@@ -10733,15 +11241,12 @@
                 "schema": {
                   "type": "object",
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
-                  "additionalProperties": false,
                   "properties": {
                     "data": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/PayoutTransferStatus"
-                      }
+                      "$ref": "#/components/schemas/CursorPage"
                     },
                     "requestId": {
                       "type": "string"
@@ -10976,7 +11481,17 @@
             "clerkBearer": []
           }
         ],
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/PageFlag"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Authorized finance evidence only",
@@ -10985,59 +11500,12 @@
                 "schema": {
                   "type": "object",
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
-                  "additionalProperties": false,
                   "properties": {
                     "data": {
-                      "type": "object",
-                      "required": [
-                        "payouts",
-                        "missingBankAttestation",
-                        "bankStatementAPIReconciled",
-                        "payoutExecutionEnabledByApi"
-                      ],
-                      "additionalProperties": false,
-                      "properties": {
-                        "payouts": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "required": [
-                              "id",
-                              "status",
-                              "amountPaise",
-                              "bankStatementAttested"
-                            ],
-                            "additionalProperties": false,
-                            "properties": {
-                              "id": {
-                                "type": "string",
-                                "format": "uuid"
-                              },
-                              "status": {
-                                "type": "string"
-                              },
-                              "amountPaise": {
-                                "type": "string",
-                                "pattern": "^[0-9]+$"
-                              },
-                              "bankStatementAttested": {
-                                "type": "boolean"
-                              }
-                            }
-                          }
-                        },
-                        "missingBankAttestation": {
-                          "type": "integer"
-                        },
-                        "bankStatementAPIReconciled": {
-                          "type": "boolean"
-                        },
-                        "payoutExecutionEnabledByApi": {
-                          "type": "boolean"
-                        }
-                      }
+                      "$ref": "#/components/schemas/CursorPage"
                     },
                     "requestId": {
                       "type": "string"
@@ -11341,7 +11809,26 @@
         ],
         "responses": {
           "200": {
-            "description": "V2.1 success with requestId and data"
+            "description": "V2.1 success with requestId and data",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CursorPage"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
             "description": "Input invalid"
@@ -11358,7 +11845,18 @@
           "409": {
             "description": "State conflict, missing verified evidence or duplicate"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/PageFlag"
+          }
+        ]
       }
     },
     "/api/v2/me/supplier-applications/{supplierId}": {
@@ -12123,7 +12621,26 @@
         ],
         "responses": {
           "200": {
-            "description": "Current policy or unconfigured state"
+            "description": "Current policy or unconfigured state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CommissionPolicy"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "403": {
             "description": "Finance administrator permission required"
@@ -12173,7 +12690,26 @@
         },
         "responses": {
           "200": {
-            "description": "Updated commission policy"
+            "description": "Updated commission policy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CommissionPolicy"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "409": {
             "description": "Optimistic version conflict"
@@ -12192,7 +12728,26 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful authenticated customer response"
+            "description": "Successful authenticated customer response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CursorPage"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Authentication required"
@@ -12200,7 +12755,18 @@
           "404": {
             "description": "Not found or not owned"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/PageFlag"
+          }
+        ]
       }
     },
     "/api/v2/me/wishlist/{listingId}": {
@@ -13384,7 +13950,26 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response"
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CursorPage"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -13404,7 +13989,18 @@
           "503": {
             "description": "Dependency unavailable"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/PageFlag"
+          }
+        ]
       },
       "post": {
         "operationId": "postV21MeDevices",
@@ -14527,7 +15123,26 @@
         ],
         "responses": {
           "200": {
-            "description": "Sourcing result"
+            "description": "Sourcing result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ChoicePage"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "403": {
             "description": "Catalog permission required"
@@ -14949,7 +15564,26 @@
         ],
         "responses": {
           "200": {
-            "description": "Merchandising result"
+            "description": "Merchandising result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ChoicePage"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -15026,10 +15660,39 @@
             "clerkBearer": []
           }
         ],
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/PageFlag"
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Result"
+            "description": "Result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CursorPage"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -15250,7 +15913,26 @@
         ],
         "responses": {
           "200": {
-            "description": "Result"
+            "description": "Result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ChoicePage"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -15448,7 +16130,26 @@
         ],
         "responses": {
           "200": {
-            "description": "Settings with defaults when unconfigured"
+            "description": "Settings with defaults when unconfigured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/MarketplaceSettings"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Unauthorized"
@@ -15519,7 +16220,26 @@
         },
         "responses": {
           "200": {
-            "description": "Updated settings"
+            "description": "Updated settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/MarketplaceSettings"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Unauthorized"
@@ -16107,7 +16827,38 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "Cursor page of DailyDealItem (optionCount/offerMeta parity with catalog)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/DailyDealItem"
+                          }
+                        },
+                        "nextCursor": {
+                          "type": "string",
+                          "nullable": true
+                        }
+                      }
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request"
@@ -16394,10 +17145,39 @@
     "/api/v2/suppliers/{supplierId}/product-photos": {
       "get": {
         "summary": "Supplier product photos",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/PageFlag"
+          }
+        ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CursorPage"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request"
@@ -19187,6 +19967,264 @@
             "type": "string"
           }
         }
+      },
+      "CursorPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "nextCursor",
+          "hasMore",
+          "truncated"
+        ],
+        "description": "Default cursor page (Batch 7/8): fetch next page with cursor=nextCursor; hasMore/truncated are explicit, a full page is never silently complete.",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {}
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          },
+          "hasMore": {
+            "type": "boolean"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ChoicePage": {
+        "type": "object",
+        "required": [
+          "items",
+          "nextCursor",
+          "hasMore",
+          "truncated"
+        ],
+        "description": "Capped typeahead choices; truncated/hasMore say explicitly when more matches exist beyond the cap. Search text is matched literally (% _ \\ are not wildcards).",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "label"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          },
+          "hasMore": {
+            "type": "boolean"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        }
+      },
+      "OfferMeta": {
+        "type": "object",
+        "required": [
+          "listingId",
+          "supplierName",
+          "deliveryFeePaise",
+          "minimumPaise",
+          "freeAbovePaise"
+        ],
+        "properties": {
+          "listingId": {
+            "type": "string"
+          },
+          "supplierName": {
+            "type": "string",
+            "nullable": true
+          },
+          "deliveryFeePaise": {
+            "type": "string",
+            "nullable": true
+          },
+          "minimumPaise": {
+            "type": "string",
+            "nullable": true
+          },
+          "freeAbovePaise": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "MarketplaceSettings": {
+        "type": "object",
+        "required": [
+          "configured",
+          "corrupt",
+          "version",
+          "codEnabled",
+          "codLimitPaise",
+          "supportPhone",
+          "supportWhatsapp",
+          "acceptDeadlineMinutes"
+        ],
+        "description": "Absent settings: configured=false,corrupt=false with honest defaults. Corrupt stored settings: admin GET returns configured=true,corrupt=true,version and null fields (raw value never echoed) so PUT with expectedVersion can repair; money/deadline paths fail closed 503.",
+        "properties": {
+          "configured": {
+            "type": "boolean"
+          },
+          "corrupt": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "codEnabled": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "codLimitPaise": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 0
+          },
+          "supportPhone": {
+            "type": "string",
+            "nullable": true
+          },
+          "supportWhatsapp": {
+            "type": "string",
+            "nullable": true
+          },
+          "acceptDeadlineMinutes": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 5,
+            "maximum": 1440
+          }
+        }
+      },
+      "CommissionPolicy": {
+        "type": "object",
+        "required": [
+          "configured",
+          "corrupt",
+          "rateBps",
+          "version",
+          "basis"
+        ],
+        "description": "Absent: configured=false,corrupt=false,rateBps=null. Corrupt: configured=true,corrupt=true,rateBps=null,version for repair; checkout fails closed.",
+        "properties": {
+          "configured": {
+            "type": "boolean"
+          },
+          "corrupt": {
+            "type": "boolean"
+          },
+          "rateBps": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 0,
+            "maximum": 5000
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "basis": {
+            "type": "string",
+            "enum": [
+              "NET_MATERIALS"
+            ]
+          }
+        }
+      },
+      "DailyDealItem": {
+        "type": "object",
+        "description": "Daily deal with catalog parity fields: optionCount counts every address-eligible family sibling; offerMeta/eligibleOffers carry supplier and delivery terms like catalog cards.",
+        "properties": {
+          "optionCount": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "offerCount": {
+            "type": "integer"
+          },
+          "supplierCount": {
+            "type": "integer"
+          },
+          "offersTruncated": {
+            "type": "boolean"
+          },
+          "requiresOfferSelection": {
+            "type": "boolean"
+          },
+          "deliveryFeePaise": {
+            "type": "string"
+          },
+          "minimumPaise": {
+            "type": "string"
+          },
+          "freeAbovePaise": {
+            "type": "string",
+            "nullable": true
+          },
+          "offerMeta": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OfferMeta"
+            }
+          },
+          "eligibleOffers": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        }
+      },
+      "CatalogCardOptionFields": {
+        "type": "object",
+        "description": "Option/offer parity fields on catalog, similar, options, featured, best-selling and daily-deal cards.",
+        "properties": {
+          "optionCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "offerCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "supplierCount": {
+            "type": "integer",
+            "nullable": true
+          },
+          "offersTruncated": {
+            "type": "boolean"
+          },
+          "requiresOfferSelection": {
+            "type": "boolean"
+          },
+          "imagesTruncated": {
+            "type": "boolean"
+          },
+          "offerMeta": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OfferMeta"
+            }
+          }
+        }
       }
     },
     "securitySchemes": {
@@ -19195,6 +20233,40 @@
         "scheme": "bearer",
         "bearerFormat": "JWT",
         "description": "Clerk session JWT. Database membership decides privileges."
+      }
+    },
+    "parameters": {
+      "Cursor": {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "description": "Opaque cursor from previous page nextCursor; anchor-checked inside the caller's scope.",
+        "schema": {
+          "type": "string",
+          "maxLength": 200
+        }
+      },
+      "Limit": {
+        "name": "limit",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        }
+      },
+      "PageFlag": {
+        "name": "page",
+        "in": "query",
+        "required": false,
+        "description": "Legacy flag; only page=true is accepted (no-op, cursor paging is default).",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "true"
+          ]
+        }
       }
     }
   }

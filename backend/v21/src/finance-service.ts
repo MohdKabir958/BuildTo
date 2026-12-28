@@ -7,6 +7,7 @@ import {verifiedCapturedPayment} from './payment-funding';
 import {executeIdempotently} from './idempotency';
 import {publishOutbox} from './outbox';
 import {isUuid,requireAdminPermission,requireSupplierPermission} from './permissions';
+import {parsePageQuery,keysetWhere,type PageQuery} from './pagination';
 
 type Tx=Prisma.TransactionClient;
 const blockedReturns=['REQUESTED','UNDER_REVIEW','APPROVED','IN_TRANSIT','RECEIVED'] as const;
@@ -174,38 +175,66 @@ export async function createSettlementDraft(db:PrismaClient,userId:string,key:st
  if(!row)throw new ApiError(404,'NOT_FOUND','Settlement unavailable.');
  return {settlement:settlementDTO(row),replayed:r.kind==='replayed'};
 }
-export async function supplierStatement(db:PrismaClient,userId:string,supplierId:string){
+export type StatementPageQuery=PageQuery&{settlementsCursor?:unknown;receivablesCursor?:unknown};
+export async function supplierStatement(db:PrismaClient,userId:string,supplierId:string,
+ q?:StatementPageQuery){
  uuid(supplierId);
  await requireSupplierPermission(db,userId,supplierId,'FINANCE_READ');
- const [settlements,receivables]=await Promise.all([
-  db.settlement.findMany({where:{supplierId},select:settlementSelect,
-   orderBy:{createdAt:'desc'},take:100}),
-  db.supplierCommissionReceivable.findMany({where:{supplierId},
+ const {limit}=parsePageQuery(q,'Statement',100);
+ const sCursor=q?.settlementsCursor??q?.cursor,rCursor=q?.receivablesCursor;
+ const sAnchor=sCursor!==undefined?await db.settlement.findFirst({
+  where:{supplierId,id:uuid(sCursor)},select:{id:true,createdAt:true}}):null;
+ if(sCursor!==undefined&&!sAnchor)throw new ApiError(404,'NOT_FOUND','Settlement cursor not found.');
+ const rAnchor=rCursor!==undefined?await db.supplierCommissionReceivable.findFirst({
+  where:{supplierId,id:uuid(rCursor)},select:{id:true,createdAt:true}}):null;
+ if(rCursor!==undefined&&!rAnchor)throw new ApiError(404,'NOT_FOUND','Receivable cursor not found.');
+ const [settlementRows,receivableRows]=await Promise.all([
+  db.settlement.findMany({where:{supplierId,...keysetWhere('createdAt','desc',sAnchor)},
+   select:settlementSelect,orderBy:[{createdAt:'desc'},{id:'desc'}],take:limit+1}),
+  db.supplierCommissionReceivable.findMany({where:{supplierId,...keysetWhere('createdAt','desc',rAnchor)},
    select:{id:true,supplierOrderId:true,commissionPaise:true,offsetPaise:true,status:true,
-    createdAt:true},orderBy:{createdAt:'desc'},take:100})
+    createdAt:true},orderBy:[{createdAt:'desc'},{id:'desc'}],take:limit+1})
  ]);
+ const settlements=settlementRows.slice(0,limit),receivables=receivableRows.slice(0,limit);
  return {settlements:settlements.map(settlementDTO),
+  settlementsNextCursor:settlementRows.length>limit&&settlements.length?settlements[settlements.length-1].id:null,
+  settlementsTruncated:settlementRows.length>limit,
   codCommissionReceivables:receivables.map(r=>({id:r.id,
    supplierOrderId:r.supplierOrderId,commissionPaise:r.commissionPaise.toString(),
    offsetPaise:r.offsetPaise.toString(),status:r.status,
    createdAt:r.createdAt.toISOString()})),
+  codCommissionReceivablesNextCursor:receivableRows.length>limit&&receivables.length?receivables[receivables.length-1].id:null,
+  codCommissionReceivablesTruncated:receivableRows.length>limit,
+  hasMore:settlementRows.length>limit||receivableRows.length>limit,
+  truncated:settlementRows.length>limit||receivableRows.length>limit,
   bankingReconciled:false,payoutExecutionEnabled:false};
 }
-export async function adminSupplierFinance(db:PrismaClient,userId:string,supplierId:string){
+export type AdminFinancePageQuery=PageQuery&{ordersCursor?:unknown;settlementsCursor?:unknown};
+export async function adminSupplierFinance(db:PrismaClient,userId:string,supplierId:string,
+ q?:AdminFinancePageQuery){
  uuid(supplierId);
  await requireAdminPermission(db,userId,'FINANCE_MANAGE');
- const [orders,settlements]=await Promise.all([
-  db.supplierOrder.findMany({where:{supplierId,status:'DELIVERED'},
+ const {limit}=parsePageQuery(q,'Supplier finance',100);
+ const oCursor=q?.ordersCursor??q?.cursor,sCursor=q?.settlementsCursor;
+ const oAnchor=oCursor!==undefined?await db.supplierOrder.findFirst({
+  where:{supplierId,status:'DELIVERED',id:uuid(oCursor)},select:{id:true,createdAt:true}}):null;
+ if(oCursor!==undefined&&!oAnchor)throw new ApiError(404,'NOT_FOUND','Order cursor not found.');
+ const sAnchor=sCursor!==undefined?await db.settlement.findFirst({
+  where:{supplierId,id:uuid(sCursor)},select:{id:true,createdAt:true}}):null;
+ if(sCursor!==undefined&&!sAnchor)throw new ApiError(404,'NOT_FOUND','Settlement cursor not found.');
+ const [orderRows,settlementRows]=await Promise.all([
+  db.supplierOrder.findMany({where:{supplierId,status:'DELIVERED',...keysetWhere('createdAt','desc',oAnchor)},
    select:{id:true,totalPaise:true,platformFeePaise:true,codVerifiedPaise:true,
     purchaseOrder:{select:{totalPaise:true,payments:{
      select:{provider:true,status:true,amountPaise:true,capturedPaise:true,
       verifiedAt:true,providerPayRef:true}}}},
     returnRequests:{where:{status:{in:[...blockedReturns]}},select:{id:true}},
     settlementLines:{select:{settlement:{select:{status:true}}}}
-   },orderBy:{createdAt:'desc'},take:100}),
-  db.settlement.findMany({where:{supplierId},select:settlementSelect,
-   orderBy:{createdAt:'desc'},take:100})
+   },orderBy:[{createdAt:'desc'},{id:'desc'}],take:limit+1}),
+  db.settlement.findMany({where:{supplierId,...keysetWhere('createdAt','desc',sAnchor)},
+   select:settlementSelect,orderBy:[{createdAt:'desc'},{id:'desc'}],take:limit+1})
  ]);
+ const orders=orderRows.slice(0,limit),settlements=settlementRows.slice(0,limit);
  return {orders:orders.map(s=>({
   supplierOrderId:s.id,totalPaise:s.totalPaise.toString(),
   platformFeePaise:s.platformFeePaise.toString(),
@@ -216,7 +245,14 @@ export async function adminSupplierFinance(db:PrismaClient,userId:string,supplie
   disputed:Boolean(s.returnRequests.length),
   allocatedToActiveSettlement:s.settlementLines.some(l=>l.settlement.status!=='CANCELLED')
  })),
- settlements:settlements.map(settlementDTO),bankingReconciled:false};
+ ordersNextCursor:orderRows.length>limit&&orders.length?orders[orders.length-1].id:null,
+ ordersTruncated:orderRows.length>limit,
+ settlements:settlements.map(settlementDTO),
+ settlementsNextCursor:settlementRows.length>limit&&settlements.length?settlements[settlements.length-1].id:null,
+ settlementsTruncated:settlementRows.length>limit,
+ hasMore:orderRows.length>limit||settlementRows.length>limit,
+ truncated:orderRows.length>limit||settlementRows.length>limit,
+ bankingReconciled:false};
 }
 async function activeSupplierMember(tx:Tx,userId:string,supplierId:string){
  const member=await tx.supplierMember.findUnique({where:{

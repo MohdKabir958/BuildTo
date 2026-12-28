@@ -58,8 +58,8 @@ test('other supplier cannot attach, withdraw, or enumerate private photo; suppli
  assert.equal((await H(api.delete(p(state.bSupplier)+'/'+photo.id),'b')).status,404);
  assert.equal((await H(api.delete(photo.previewUrl),'b')).status,404);
  assert.equal((await review(photo,'a','APPROVED')).status,403);
- const list=await H(api.get(p(state.bSupplier)),'b');assert.equal(list.status,200);assert(!list.body.data.some(x=>x.id===photo.id));
- const owner=await H(api.get(p(state.aSupplier)),'a');assert(owner.body.data.some(x=>x.id===photo.id));
+ const list=await H(api.get(p(state.bSupplier)),'b');assert.equal(list.status,200);assert(!list.body.data.items.some(x=>x.id===photo.id));
+ const owner=await H(api.get(p(state.aSupplier)),'a');assert(owner.body.data.items.some(x=>x.id===photo.id));
 });
 test('own photo proposal remains private until independent admin review and master publication',async()=>{
  const photo=state.photo;

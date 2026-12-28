@@ -5,6 +5,8 @@ import {ApiError} from './errors';
 import {record,requiredString,integer,boolean,uuid} from './catalog-validation';
 import {requireAdminPermission} from './permissions';
 import {serializable} from './transaction';
+import {parsePageQuery,pageResult,keysetWhere} from './pagination';
+import {isUuid} from './permissions';
 const slug=(input:unknown)=>{if(typeof input!=='string'||! /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(input)||input.length>120)throw new ApiError(400,'INVALID_SLUG','Invalid page slug.');return input;};
 export function registerPublicContent(app:Express,db:PrismaClient){
  app.get('/api/v2/content/:slug',async(req,res,next)=>{try{
@@ -36,9 +38,13 @@ export function registerContentDevices(app:Express,db:PrismaClient,auth:RequestH
    await tx.auditEvent.create({data:{actorUserId:actor,actorRole:'ADMIN_'+access.role,entityType:'ContentPage',entityId:id,action:'CONTENT_UPDATED',afterState:{version:saved.version,published,reason}}});return saved;
   });res.json({data,requestId:res.locals.requestId});
  }catch(e){next(e);}});
- app.get('/api/v2/me/devices',auth,async(_req,res,next)=>{try{
-  const data=await db.deviceRegistration.findMany({where:{userId:res.locals.principal.id,disabledAt:null},select:{id:true,app:true,platform:true,lastSeenAt:true},take:20,orderBy:{lastSeenAt:'desc'}});
-  res.json({data,requestId:res.locals.requestId});
+ app.get('/api/v2/me/devices',auth,async(req,res,next)=>{try{
+  const {limit,cursor}=parsePageQuery(req.query,'Device',20);
+  const scope={userId:res.locals.principal.id,disabledAt:null};
+  const anchor=cursor?await db.deviceRegistration.findFirst({where:{...scope,id:isUuid(cursor)?cursor:''},select:{id:true,lastSeenAt:true}}):null;
+  if(cursor&&!anchor)throw new ApiError(404,'NOT_FOUND','Device cursor not found.');
+  const rows=await db.deviceRegistration.findMany({where:{...scope,...keysetWhere('lastSeenAt','desc',anchor)},select:{id:true,app:true,platform:true,lastSeenAt:true},take:limit+1,orderBy:[{lastSeenAt:'desc'},{id:'desc'}]});
+  res.json({data:pageResult(rows,limit,x=>x),requestId:res.locals.requestId});
  }catch(e){next(e);}});
  app.post('/api/v2/me/devices',auth,async(req,res,next)=>{try{
   if(!key)throw new ApiError(503,'DEVICE_REGISTRATION_UNAVAILABLE','Device registration is not configured.');

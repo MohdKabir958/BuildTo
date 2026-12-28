@@ -3,6 +3,7 @@ import {ApiError} from './errors';
 import {uuid} from './catalog-validation';
 import {serializable} from './transaction';
 import {activeCategoryIds,visibleProductWhere} from './catalog-visibility';
+import {parsePageQuery,pageResult,keysetWhere,escapeLike,type PageQuery} from './pagination';
 type Tx=Prisma.TransactionClient;
 const missing=()=>new ApiError(404,'NOT_FOUND','Catalog product not found.');
 const MAX_OFFERS=100;
@@ -23,8 +24,8 @@ function previewSelect(now:Date){
 function productSelect(now:Date,supplierId?:string,listingIds?:string[]){
  const listingWhere={...discoveredListing(now,supplierId),...(listingIds?{id:{in:listingIds}}:{})};
  return {id:true,code:true,name:true,description:true,hsnCode:true,specification:true,familyId:true,optionKey:true,optionLabel:true,netWeightKg:true,
-  gallery:{where:{image:{reviewStatus:'APPROVED'}},select:{imageId:true,position:true},orderBy:{position:'asc' as const},take:12},
-  images:{where:{purpose:'CATALOG_IMAGE',catalogReviewStatus:'APPROVED'},select:{id:true,position:true},orderBy:[{position:'asc' as const},{id:'asc' as const}],take:12},
+  gallery:{where:{image:{reviewStatus:'APPROVED'}},select:{imageId:true,position:true},orderBy:{position:'asc' as const},take:13},
+  images:{where:{purpose:'CATALOG_IMAGE',catalogReviewStatus:'APPROVED'},select:{id:true,position:true},orderBy:[{position:'asc' as const},{id:'asc' as const}],take:13},
   category:{select:{id:true,name:true,slug:true}},brand:{select:{id:true,name:true,slug:true}},
   listings:{where:listingWhere,select:previewSelect(now),orderBy:{id:'asc' as const},take:MAX_OFFERS+1},
   _count:{select:{listings:{where:listingWhere}}}
@@ -91,9 +92,12 @@ async function optionCounts(tx:Tx,rows:ProductRow[],_ids:string[],now:Date){
 }
 function card(row:ProductRow,counts:Map<string,number>,priced=false){
  const {listings,gallery,images:legacy,_count,netWeightKg,...product}=row;
- const images=gallery.length?gallery.map(x=>({id:x.imageId,position:x.position})):legacy;
- return {...product,netWeightKg:netWeightKg?.toString()??null,images,imageUrl:images.length?'/api/v2/catalog/images/'+images[0].id:null,
-  optionCount:row.familyId?counts.get(row.familyId)??0:row._count.listings>0?1:0,...summarize(row,priced)};
+ const allImages=gallery.length?gallery.map(x=>({id:x.imageId,position:x.position})):legacy;
+ const images=allImages.slice(0,12);
+ const optionCount=row.familyId?counts.get(row.familyId)??0:row._count.listings>0?1:0;
+ return {...product,netWeightKg:netWeightKg?.toString()??null,images,imagesTruncated:allImages.length>12,imageUrl:images.length?'/api/v2/catalog/images/'+images[0].id:null,
+  optionCount,offersTruncated:row._count.listings>MAX_OFFERS,
+  requiresOfferSelection:optionCount>1||row._count.listings>1,...summarize(row,priced)};
 }
 function checkCursor(cursor?:string){if(cursor!==undefined)uuid(cursor,'cursor');}
 const categorySelect={id:true,parentId:true,slug:true,name:true,displayOrder:true,popularOrder:true,attributeDefinitions:{where:{active:true},orderBy:[{displayOrder:'asc'},{key:'asc'}],select:{key:true,label:true,valueType:true,unitLabel:true,choices:true,required:true}},allowedUnits:{where:{active:true,unit:{active:true}},select:{unitCode:true},orderBy:{unitCode:'asc' as const}},image:{select:{id:true,reviewStatus:true}}} satisfies Prisma.CategorySelect;
@@ -102,7 +106,7 @@ function categoryDTO(row:Prisma.CategoryGetPayload<{select:typeof categorySelect
 }
 function listingDTO(listing:any) {
  // A strict allowlist: no supplier contacts, private business data, stock, or ORM rows.
- const tiers=(listing.priceTiers||[]).map((tier:any)=>({
+ const tiers=(listing.priceTiers||[]).slice(0,30).map((tier:any)=>({
    minQty:tier.minQty.toString(),pricePerUnit:tier.pricePerUnit.toString(),
    effectiveFrom:tier.effectiveFrom.toISOString(),
    effectiveUntil:tier.effectiveUntil?.toISOString()??null,
@@ -119,15 +123,25 @@ function listingDTO(listing:any) {
    productName:listing.product?.name??null,
    imageUrl:listing.product?.imageUrl??null,
    publishedAt:listing.publishedAt?.toISOString()??null,
-   priceTiers:tiers,
+   priceTiers:tiers,priceTiersTruncated:(listing.priceTiers||[]).length>30,
  };
 }
 export {listingDTO};
 
-export async function publicCategories(db:PrismaClient){
+export async function publicCategories(db:PrismaClient,q?:PageQuery){
+ const {limit,cursor}=parsePageQuery(q,'Category',100);
  return serializable(db,async tx=>{
   const ids=await activeCategoryIds(tx);
-  return (await tx.category.findMany({where:{id:{in:ids}},orderBy:[{displayOrder:'asc'},{slug:'asc'}],select:categorySelect,take:250})).map(categoryDTO);
+  const anchorRow=cursor?await tx.category.findFirst({
+   where:{AND:[{id:{in:ids}},{id:uuid(cursor,'cursor')}]},
+   select:{id:true,displayOrder:true,slug:true}}):null;
+  if(cursor&&!anchorRow)throw new ApiError(404,'NOT_FOUND','Category cursor not found.');
+  const rows=await tx.category.findMany({where:{id:{in:ids},
+   ...(anchorRow?{OR:[{displayOrder:{gt:anchorRow.displayOrder}},
+    {displayOrder:anchorRow.displayOrder,slug:{gt:anchorRow.slug}},
+    {displayOrder:anchorRow.displayOrder,slug:anchorRow.slug,id:{gt:anchorRow.id}}]}:{})},
+   orderBy:[{displayOrder:'asc'},{slug:'asc'},{id:'asc'}],select:categorySelect,take:limit+1});
+  return pageResult(rows,limit,categoryDTO);
  });
 }
 export async function publicCategoryPage(db:PrismaClient,cursor?:string){
@@ -137,14 +151,25 @@ export async function publicCategoryPage(db:PrismaClient,cursor?:string){
   return {items:rows.slice(0,50).map(categoryDTO),nextCursor:rows.length>50?rows[49].id:null};
  });
 }
-export async function publicBrands(db:PrismaClient){
+export async function publicBrands(db:PrismaClient,q?:PageQuery){
+ const {limit,cursor}=parsePageQuery(q,'Brand',100);
  return serializable(db,async tx=>{
   const ids=await activeCategoryIds(tx);
-  return tx.brand.findMany({where:{products:{some:visibleProductWhere(ids)}},select:{id:true,slug:true,name:true},orderBy:[{name:'asc'},{id:'asc'}],take:100});
+  const scope={products:{some:visibleProductWhere(ids)}};
+  const anchor=cursor?await tx.brand.findFirst({where:{...scope,id:uuid(cursor,'cursor')},
+   select:{id:true,name:true}}):null;
+  if(cursor&&!anchor)throw new ApiError(404,'NOT_FOUND','Brand cursor not found.');
+  const rows=await tx.brand.findMany({where:{...scope,...keysetWhere('name','asc',anchor)},
+   select:{id:true,slug:true,name:true},orderBy:[{name:'asc'},{id:'asc'}],take:limit+1});
+  return pageResult(rows,limit,x=>x);
  });
 }
-export async function publicUnits(db:PrismaClient){
- return db.unitOfMeasure.findMany({where:{active:true},select:{code:true,name:true,dimension:true,scale:true},orderBy:{code:'asc'},take:100});
+export async function publicUnits(db:PrismaClient,q?:PageQuery){
+ const {limit,cursor}=parsePageQuery(q,'Unit',100);
+ const rows=await db.unitOfMeasure.findMany({
+  where:{active:true,...(cursor?{code:{gt:cursor}}:{})},
+  select:{code:true,name:true,dimension:true,scale:true},orderBy:{code:'asc'},take:limit+1});
+ return pageResult(rows,limit,x=>x,x=>x.code);
 }
 type ProductQuery={categoryId?:string;cursor?:string;search?:string;supplierId?:string;brandId?:string};
 export async function publicProducts(db:PrismaClient,params:ProductQuery){
@@ -156,7 +181,7 @@ export async function publicProducts(db:PrismaClient,params:ProductQuery){
  const label=weight?.[1]?.trim();
  // Prisma contains becomes LIKE '%term%': escape LIKE wildcards so a search
  // for "100%" or "a_b" matches literally, never as a pattern.
- const searchable=(term:string)=>{const literal=term.replace(/[\\%_]/g,'\\$&');
+ const searchable=(term:string)=>{const literal=escapeLike(term);
   return [{name:{contains:literal,mode:'insensitive' as const}},{code:{contains:literal,mode:'insensitive' as const}},{optionLabel:{contains:literal,mode:'insensitive' as const}},{optionKey:{contains:literal,mode:'insensitive' as const}},{brand:{name:{contains:literal,mode:'insensitive' as const}}}];};
  return serializable(db,async tx=>{
   const ids=await activeCategoryIds(tx,params.categoryId);
@@ -182,8 +207,8 @@ export async function publicProductDetail(db:PrismaClient,id:string){
  uuid(id,'productId');return serializable(db,async tx=>{
   const ids=await activeCategoryIds(tx),now=new Date(),row=await exactProduct(tx,id,ids,now);
   const counts=await optionCounts(tx,[row],ids,now);
-  const definitions=await tx.categoryAttributeDefinition.findMany({where:{categoryId:row.category.id,active:true},orderBy:[{displayOrder:'asc'},{key:'asc'}],select:{key:true,label:true,valueType:true,unitLabel:true,required:true,choices:true},take:100});
-  return {...card(row,counts),attributeDefinitions:definitions};
+  const definitions=await tx.categoryAttributeDefinition.findMany({where:{categoryId:row.category.id,active:true},orderBy:[{displayOrder:'asc'},{key:'asc'}],select:{key:true,label:true,valueType:true,unitLabel:true,required:true,choices:true},take:101});
+  return {...card(row,counts),attributeDefinitions:definitions.slice(0,100),attributeDefinitionsTruncated:definitions.length>100};
  });
 }
 export async function publicProductOptions(db:PrismaClient,id:string,cursor?:string){
@@ -214,7 +239,11 @@ export async function publicOfferPage(db:PrismaClient,productId:string,cursor?:s
    nextCursor:rows.length>limit?rows[limit-1].id:null};
  });
 }
-export async function publicListings(db:PrismaClient,productId:string){return (await publicOfferPage(db,productId,undefined,100)).items;}
+export async function publicListings(db:PrismaClient,productId:string,q?:PageQuery){
+ const {limit,cursor}=parsePageQuery(q,'Offer',100);
+ const page=await publicOfferPage(db,productId,cursor,limit);
+ return {...page,hasMore:page.nextCursor!==null,truncated:page.nextCursor!==null};
+}
 /** Similar catalog candidates. Address/schedule eligibility must still be checked. */
 export async function publicSimilarProducts(db:PrismaClient,id:string,cursor?:string){
  uuid(id,'productId');checkCursor(cursor);

@@ -206,12 +206,14 @@ export function createV21App(deps:AppDependencies) {
     registerAdminAudit(app,deps.db,auth);
     if(deps.paymentGateway&&deps.razorpayWebhookSecret)
       registerProtectedPayments(app,deps.db,auth,deps.paymentGateway);
-    app.get('/api/v2/me',auth,async(_req,res,next)=>{
+    app.get('/api/v2/me',auth,async(req,res,next)=>{
       try{
         const principal=res.locals.principal as {id:string;displayName:string};
-        const roles=await listOwnMemberships(deps.db,principal.id);
+        const roles=await listOwnMemberships(deps.db,principal.id,req.query);
         res.json({data:{id:principal.id,displayName:principal.displayName,
-          adminRole:roles.adminRole,suppliers:roles.suppliers},requestId:res.locals.requestId});
+          adminRole:roles.adminRole,suppliers:roles.suppliers,
+          suppliersNextCursor:roles.suppliersNextCursor,
+          suppliersTruncated:roles.suppliersTruncated},requestId:res.locals.requestId});
       }catch(error){next(error);}
     });
     app.get('/api/v2/suppliers/:supplierId/access',auth,async(req,res,next)=>{

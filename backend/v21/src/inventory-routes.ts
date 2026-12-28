@@ -30,16 +30,16 @@ const idempotency=(req:Request)=>{
 export function registerProtectedInventory(app:Express,db:PrismaClient,auth:RequestHandler) {
  const base='/api/v2/suppliers/:supplierId/inventory';
  app.get(base+'/warehouses',auth,wrap((req,res)=>
-  listWarehouses(db,principal(res),req.params.supplierId)));
+  listWarehouses(db,principal(res),req.params.supplierId,req.query)));
  app.post(base+'/warehouses',auth,wrap((req,res)=>
   createWarehouse(db,principal(res),req.params.supplierId,req.body),true));
  app.patch(base+'/warehouses/:warehouseId',auth,wrap((req,res)=>
   changeWarehouse(db,principal(res),req.params.supplierId,req.params.warehouseId,req.body)));
  app.get(base+'/balances',auth,wrap((req,res)=>
-  listStock(db,principal(res),req.params.supplierId,query(req.query.listingId,'listingId'))));
+  listStock(db,principal(res),req.params.supplierId,query(req.query.listingId,'listingId'),req.query)));
  app.get(base+'/warehouses/:warehouseId/movements',auth,wrap((req,res)=>
   listMovements(db,principal(res),req.params.supplierId,req.params.warehouseId,
-   query(req.query.listingId,'listingId'))));
+   query(req.query.listingId,'listingId'),req.query)));
  app.post(base+'/adjustments',auth,async(req,res,next)=>{
   try{
    const value=await adjustStock(db,principal(res),req.params.supplierId,

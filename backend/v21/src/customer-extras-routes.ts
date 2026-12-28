@@ -8,8 +8,8 @@ const actor=(res:Response):string=>{
  return id;
 };
 export function registerCustomerExtras(app:Express,db:PrismaClient,auth:RequestHandler){
- app.get('/api/v2/me/wishlist',auth,async(_req,res,next)=>{
-  try{res.json({data:await customerWishlist(db,actor(res)),requestId:res.locals.requestId});}catch(e){next(e);}
+ app.get('/api/v2/me/wishlist',auth,async(req,res,next)=>{
+  try{res.json({data:await customerWishlist(db,actor(res),req.query),requestId:res.locals.requestId});}catch(e){next(e);}
  });
  app.put('/api/v2/me/wishlist/:listingId',auth,async(req,res,next)=>{
   try{res.json({data:await saveWishlist(db,actor(res),req.params.listingId),requestId:res.locals.requestId});}catch(e){next(e);}

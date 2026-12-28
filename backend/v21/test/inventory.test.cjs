@@ -101,7 +101,7 @@ test('setup supplier, draft-free approved listing, warehouse owner and viewer fi
   const enabled=await send('patch',url()+'/warehouses/'+warehouseId,'owner',{active:true});
   assert.equal(enabled.status,200);assert.equal(enabled.body.data.active,true);
  }
- assert.equal((await send('get',url()+'/warehouses','viewer')).body.data.length,2);
+ assert.equal((await send('get',url()+'/warehouses','viewer')).body.data.items.length,2);
 });
 test('stock receipt uses exact Decimal quantity, optimistic version and idempotency',async()=>{
  const receipt={
@@ -159,7 +159,7 @@ test('transfer is atomic, balances conserved, history paired and retries safe',a
  assert.equal(target.onHandQty.toString(),'5');
  const movements=await send('get',url()+'/warehouses/'+store.firstId+'/movements','owner');
  assert.equal(movements.status,200);
- assert(movements.body.data.some(row=>row.kind==='TRANSFER_OUT'&&row.delta==='-4.5'));
+ assert(movements.body.data.items.some(row=>row.kind==='TRANSFER_OUT'&&row.delta==='-4.5'));
  const foreign=await send('post','/api/v2/suppliers/'+store.other.id+'/inventory/transfers',
    'owner',transferTwo,key());
  assert.equal(foreign.status,404);
@@ -180,8 +180,8 @@ test('negative adjustment cannot consume reserved stock; active stock blocks war
  assert.equal((await send('patch',url()+'/warehouses/'+store.firstId,'owner',{active:false})).status,409);
  const viewer=await send('get',url()+'/balances?listingId='+store.listing.id,'viewer');
  assert.equal(viewer.status,200);
- assert.equal(viewer.body.data.length,2);
- assert(viewer.body.data.every(x=>typeof x.onHandQty==='string'));
+ assert.equal(viewer.body.data.items.length,2);
+ assert(viewer.body.data.items.every(x=>typeof x.onHandQty==='string'));
 });
 test('transactional order-item holds respect supplier ownership, stock and purchased qty',async()=>{
  const line=await purchase('5.000');

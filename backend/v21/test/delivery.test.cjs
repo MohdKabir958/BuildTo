@@ -63,11 +63,11 @@ test('admin defines city and explicit PIN zone; authorization and activation enf
  assert.equal(area.status,201,JSON.stringify(area.body));
  assert.equal(area.body.data.active,false);
  store.areaId=area.body.data.id;
- assert.equal((await http.get('/api/v2/delivery/areas?cityId='+store.cityId)).body.data.length,0);
+ assert.equal((await http.get('/api/v2/delivery/areas?cityId='+store.cityId)).body.data.items.length,0);
  const enabled=await send('patch','/api/v2/admin/delivery/areas/'+store.areaId,'admin',{active:true});
  assert.equal(enabled.status,200);
  const visible=await http.get('/api/v2/delivery/areas?cityId='+store.cityId);
- assert.equal(visible.status,200);assert.equal(visible.body.data[0].postalCodes[0],'500001');
+ assert.equal(visible.status,200);assert.equal(visible.body.data.items[0].postalCodes[0],'500001');
  assert.equal((await http.get('/api/v2/delivery/cities')).status,200);
 });
 test('supplier configures only own area and fixed exact paise freight',async()=>{
@@ -97,7 +97,7 @@ test('supplier configures only own area and fixed exact paise freight',async()=>
  assert.equal(await db.supplierDeliveryRate.count({where:{supplierId:supplier,areaId:area,active:true}}),1);
  const coverage=await send('get','/api/v2/suppliers/'+supplier+'/delivery','supplierOwner');
  assert.equal(coverage.status,200);
- assert.equal(coverage.body.data.find(x=>x.areaId===area).rates[0].handlingFeePaise,'1000');
+ assert.equal(coverage.body.data.items.find(x=>x.areaId===area).rates[0].handlingFeePaise,'1000');
 });
 const addressPayload=(label,postalCode='500001',latitude='17.385',longitude='78.4867000')=>({
  cityId:store.cityId,label,recipientName:'Test Receiver',phoneE164:'+919876543210',
@@ -124,15 +124,15 @@ test('customer address ownership, PIN, coordinate pairing, default uniqueness an
  assert.equal(second.body.data.isDefault,true);store.secondId=second.body.data.id;
  const addresses=await send('get','/api/v2/me/addresses','customer');
  assert.equal(addresses.status,200);
- assert.equal(addresses.body.data.filter(a=>a.isDefault).length,1);
- assert.equal(addresses.body.data.length,2);
+ assert.equal(addresses.body.data.items.filter(a=>a.isDefault).length,1);
+ assert.equal(addresses.body.data.items.length,2);
  assert.equal((await send('patch','/api/v2/me/addresses/'+store.addressId,'outsider',{label:'Stolen'})).status,404);
  assert.equal((await send('delete','/api/v2/me/addresses/'+store.secondId,'outsider')).status,404);
  const removed=await send('delete','/api/v2/me/addresses/'+store.secondId,'customer');
  assert.equal(removed.status,200);
  const remaining=await send('get','/api/v2/me/addresses','customer');
- assert.equal(remaining.body.data.length,1);
- assert.equal(remaining.body.data[0].isDefault,true);
+ assert.equal(remaining.body.data.items.length,1);
+ assert.equal(remaining.body.data.items[0].isDefault,true);
 });
 test('PIN-only zone returns clear fee preview, and never trusts customer subtotal',async()=>{
  const supplierId=store.supplier.id;
