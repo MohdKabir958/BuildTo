@@ -255,4 +255,6 @@ test('Batch3: dynamic settings and commission 0% admin control',async()=>{
   {rateBps:0,expectedVersion:commission.body.data.version,reason:'Launch commission zero percent'});
  assert.equal(zero.status,200,JSON.stringify(zero.body));
  assert.equal(zero.body.data.rateBps,0);
+ // Restore unconfigured state: later suites expect fail-closed defaults.
+ await db.appSetting.deleteMany({where:{key:{in:['marketplace.settings.v1','marketplace.commission.v1']}}});
 });
