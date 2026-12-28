@@ -54,6 +54,14 @@ jobs:
       - name: Compile standalone V2.1 API
         run: npm run build:v21
       - name: Run all foundation, identity, catalog and transactional tests
-        run: npm run test:v21:api
+        run: |
+          set +e
+          npm run test:v21:api > /tmp/api-test.log 2>&1
+          code=$?
+          tail -100 /tmp/api-test.log
+          if [ $code -ne 0 ]; then
+            grep -E "^✖|^not ok|AssertionError|Error:" /tmp/api-test.log | head -40 | while IFS= read -r line; do echo "::error::$line"; done
+          fi
+          exit $code
       - name: Verify current backend TypeScript without emitting files
         run: npx tsc --noEmit -p v21/tsconfig.json

@@ -3444,7 +3444,7 @@ class _SimilarMaterialsState extends State<SimilarMaterials> {
   Future<Data> load() async {
     final scope = CustomerScope.of(context);
     final addressId =
-        scope.signedIn ? scope.address?['id']?.toString() : null;
+        scope.signedIn ? (scope.address?['id'])?.toString() : null;
     return scope.api.similarProducts(widget.productId,
         addressId: addressId, cursor: cursor);
   }
