@@ -89,11 +89,16 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
   @override
   void initState() {
     super.initState();
-    _storage.read(key: _languageKey).then((code) {
-      if (mounted && code != null) {
-        setState(() => language = SplyzoLanguage.fromCode(code));
+    () async {
+      try {
+        final code = await _storage.read(key: _languageKey);
+        if (mounted && code != null) {
+          setState(() => language = SplyzoLanguage.fromCode(code));
+        }
+      } catch (_) {
+        // Language choice is optional; English remains the safe default.
       }
-    }).catchError((_) {});
+    }();
   }
 
   Future<void> _chooseLanguage() async {
@@ -133,7 +138,9 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
     setState(() => language = picked);
     try {
       await _storage.write(key: _languageKey, value: picked.code);
-    } catch (_) {}
+    } catch (_) {
+      // Saving language failed; choice still applies this session.
+    }
   }
 
   Future<void> _openShipments(SupplierOrder order) async {
