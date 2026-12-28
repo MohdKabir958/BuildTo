@@ -3,6 +3,7 @@ import 'customer_api.dart';
 import 'customer_catalog.dart';
 import 'customer_design.dart';
 import 'customer_deals.dart';
+import 'customer_workspace.dart';
 
 class HomeFeedSection extends StatelessWidget {
   const HomeFeedSection({super.key, required this.kind, required this.title});
@@ -12,7 +13,14 @@ class HomeFeedSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final session = CustomerScope.of(context);
     final address = session.address?['id']?.toString();
-    if (!session.signedIn || address == null) return const SizedBox.shrink();
+    if (!session.signedIn || address == null) {
+      return _FeedNotice(
+          title: title,
+          message:
+              'Choose a delivery location to see available materials and offers.',
+          actionLabel: 'Choose location',
+          action: () => push(context, const AddressesPage()));
+    }
     return _HomeFeed(
       key: ValueKey('${session.epoch}|$address|$kind|${session.homeAreaId}'),
       kind: kind,
@@ -20,6 +28,36 @@ class HomeFeedSection extends StatelessWidget {
       address: address,
     );
   }
+}
+
+class _FeedNotice extends StatelessWidget {
+  const _FeedNotice(
+      {required this.title,
+      required this.message,
+      required this.actionLabel,
+      required this.action});
+  final String title, message, actionLabel;
+  final VoidCallback action;
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: 12, bottom: 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title, style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 8),
+            Panel(
+              padding: 12,
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(message, style: const TextStyle(color: muted)),
+                    TextButton(onPressed: action, child: Text(actionLabel)),
+                  ]),
+            ),
+          ],
+        ),
+      );
 }
 
 class _HomeFeed extends StatefulWidget {
@@ -76,14 +114,19 @@ class _HomeFeedState extends State<_HomeFeed> {
     return FutureBuilder<Data>(
       future: request,
       builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) {
+        if (snapshot.connectionState != ConnectionState.done &&
+            !snapshot.hasData) {
           return Padding(
             padding: const EdgeInsets.all(12),
             child: Text('Loading ${widget.title.toLowerCase()}…'),
           );
         }
         if (snapshot.data?['unsupported'] == true && !snapshot.hasError) {
-          return const SizedBox.shrink();
+          return _FeedNotice(
+              title: widget.title,
+              message: 'This section is not available on the current service.',
+              actionLabel: 'Refresh',
+              action: reload);
         }
         final result = snapshot.data ?? {};
         final areas = rows(result['areas']);
@@ -94,7 +137,9 @@ class _HomeFeedState extends State<_HomeFeed> {
           children: [
             const SizedBox(height: 12),
             Text(widget.title, style: Theme.of(context).textTheme.titleLarge),
-            if (widget.kind == 'best-selling')
+            if (widget.kind == 'best-selling' &&
+                !snapshot.hasError &&
+                selected != null)
               const Text(
                   'Based on verified delivered orders in the last 30 days.'),
             if (snapshot.hasError)

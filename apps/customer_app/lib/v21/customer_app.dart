@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
@@ -14,10 +15,61 @@ import 'customer_orders.dart';
 import 'customer_workspace.dart';
 import 'customer_location.dart';
 
+/// Preserve the original launch artwork without cropping the logo or tagline.
+/// A blurred full-bleed extension fills aspect-ratio differences.
+class SplyzoLaunchArtwork extends StatelessWidget {
+  const SplyzoLaunchArtwork({super.key, required this.onPainted});
+  final VoidCallback onPainted;
+  static const asset = 'assets/images/splyzo_launch.webp';
+  @override
+  Widget build(BuildContext context) => Material(
+        color: const Color(0xFFEAF3FC),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            ClipRect(
+              child: ImageFiltered(
+                imageFilter: ui.ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+                child: Image.asset(asset,
+                    fit: BoxFit.cover,
+                    excludeFromSemantics: true,
+                    errorBuilder: (_, __, ___) => const SizedBox.expand()),
+              ),
+            ),
+            Image.asset(
+              asset,
+              key: const Key('splyzo-launch-artwork'),
+              fit: BoxFit.contain,
+              frameBuilder: (context, child, frame, synchronous) {
+                if (synchronous || frame != null) {
+                  onPainted();
+                  return child;
+                }
+                return Center(
+                    child: Image.asset('assets/images/splyzo_appbar_logo.webp',
+                        width: 180, fit: BoxFit.contain));
+              },
+              errorBuilder: (context, error, stack) {
+                onPainted();
+                return const Center(child: Text('Splyzo'));
+              },
+              semanticLabel: 'Splyzo — Your building needs, just nearby.',
+            ),
+          ],
+        ),
+      );
+}
+
 class SplyzoCustomerApp extends StatefulWidget {
-  const SplyzoCustomerApp({super.key, this.session, this.promptForLocation});
+  const SplyzoCustomerApp({
+    super.key,
+    this.session,
+    this.promptForLocation,
+    this.showLaunchArtwork,
+  });
   final CustomerSession? session;
   final bool? promptForLocation;
+  final bool? showLaunchArtwork;
   @override
   State<SplyzoCustomerApp> createState() => _SplyzoCustomerAppState();
 }
@@ -28,8 +80,8 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
   String? setupError;
   int epoch = 0;
   bool showLaunchArtwork = false;
-  Timer? launchTimer;
   bool launchArtworkPaintScheduled = false;
+  Timer? launchTimer;
   bool startupReady = false;
   bool initialLocationRequested = false;
   bool locationFlowActive = false;
@@ -38,9 +90,7 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    if (widget.session == null) {
-      showLaunchArtwork = true;
-    }
+    showLaunchArtwork = widget.showLaunchArtwork ?? widget.session == null;
     try {
       if (widget.session != null) {
         session = widget.session;
@@ -97,6 +147,8 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
     launchArtworkPaintScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      // Start the minimum display period only after the artwork has painted.
+      // Session restoration continues in parallel, even on a slow network.
       launchTimer = Timer(const Duration(seconds: 2), () {
         if (mounted) setState(() => showLaunchArtwork = false);
       });
@@ -238,26 +290,28 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
               ),
             ),
           ),
-          if (showLaunchArtwork)
-            Material(
-              color: const Color(0xFFEAF3FC),
-              child: Image.asset(
-                'assets/images/splyzo_launch.webp',
-                key: const Key('splyzo-launch-artwork'),
-                fit: BoxFit.contain,
-                frameBuilder: (context, child, frame, synchronouslyLoaded) {
-                  if (synchronouslyLoaded || frame != null) {
-                    launchArtworkPainted();
-                  }
-                  return child;
-                },
-                errorBuilder: (context, error, stackTrace) {
-                  launchArtworkPainted();
-                  return const Center(child: Text('Splyzo'));
-                },
-                semanticLabel: 'Splyzo — Your building needs, just nearby.',
+          // Keep the original full artwork visible briefly after its first frame.
+          // Location prompts remain gated until the overlay is dismissed.
+          IgnorePointer(
+            ignoring: !showLaunchArtwork,
+            child: ExcludeSemantics(
+              excluding: !showLaunchArtwork,
+              child: AnimatedSwitcher(
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 180),
+                layoutBuilder: (current, previous) => Stack(
+                  fit: StackFit.expand,
+                  children: [...previous, if (current != null) current],
+                ),
+                child: showLaunchArtwork
+                    ? SplyzoLaunchArtwork(
+                        key: const ValueKey('launch'),
+                        onPainted: launchArtworkPainted)
+                    : const SizedBox.expand(key: ValueKey('ready')),
               ),
             ),
+          ),
         ],
       ),
       home: session == null
@@ -288,65 +342,75 @@ class CustomerShell extends StatefulWidget {
 class _CustomerShellState extends State<CustomerShell> {
   int tab = 0;
   @override
-  Widget build(BuildContext c) => Scaffold(
-        body: SafeArea(
-          bottom: false,
-          child: KeyedSubtree(
-            key: ValueKey(tab),
-            child: [
-              SplyzoReferenceHome(onChooseLocation: widget.onChooseLocation),
-              const CustomerHome(categoriesOnly: true),
-              CartPage(embedded: true, onBrowse: () => setState(() => tab = 0)),
-              const OrdersPage(),
-              const ProfilePage(),
-            ][tab],
-          ),
-        ),
-        bottomNavigationBar: SafeArea(
-          top: false,
-          child: Container(
-            height: 67,
-            padding: const EdgeInsets.only(top: 7, bottom: 2),
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              border: Border(top: BorderSide(color: Color(0xFFE9EDF5))),
-              boxShadow: [
-                BoxShadow(
-                  color: Color(0x100B214E),
-                  blurRadius: 9,
-                  offset: Offset(0, -3),
-                ),
-              ],
+  Widget build(BuildContext c) => PopScope<Object?>(
+        // The category browser owns its own in-page back navigation.
+        canPop: tab == 0 || tab == 1,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && tab != 0 && tab != 1) {
+            setState(() => tab = 0);
+          }
+        },
+        child: Scaffold(
+          body: SafeArea(
+            bottom: false,
+            child: KeyedSubtree(
+              key: ValueKey(tab),
+              child: [
+                SplyzoReferenceHome(onChooseLocation: widget.onChooseLocation),
+                CustomerCategoryBrowser(onExit: () => setState(() => tab = 0)),
+                CartPage(
+                    embedded: true, onBrowse: () => setState(() => tab = 0)),
+                const OrdersPage(),
+                const ProfilePage(),
+              ][tab],
             ),
-            child: Row(
-              children: [
-                _referenceTab(
-                    0, Icons.home_outlined, Icons.home_rounded, 'Home'),
-                _referenceTab(
-                  1,
-                  Icons.grid_view_outlined,
-                  Icons.grid_view_rounded,
-                  'Categories',
-                ),
-                _referenceTab(
-                  2,
-                  Icons.shopping_cart_outlined,
-                  Icons.shopping_cart_rounded,
-                  'Cart',
-                ),
-                _referenceTab(
-                  3,
-                  Icons.storefront_outlined,
-                  Icons.storefront_rounded,
-                  'Orders',
-                ),
-                _referenceTab(
-                  4,
-                  Icons.person_outline_rounded,
-                  Icons.person_rounded,
-                  'Profile',
-                ),
-              ],
+          ),
+          bottomNavigationBar: SafeArea(
+            top: false,
+            child: Container(
+              height: 67,
+              padding: const EdgeInsets.only(top: 7, bottom: 2),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                border: Border(top: BorderSide(color: Color(0xFFE9EDF5))),
+                boxShadow: [
+                  BoxShadow(
+                    color: Color(0x100B214E),
+                    blurRadius: 9,
+                    offset: Offset(0, -3),
+                  ),
+                ],
+              ),
+              child: Row(
+                children: [
+                  _referenceTab(
+                      0, Icons.home_outlined, Icons.home_rounded, 'Home'),
+                  _referenceTab(
+                    1,
+                    Icons.grid_view_outlined,
+                    Icons.grid_view_rounded,
+                    'Categories',
+                  ),
+                  _referenceTab(
+                    2,
+                    Icons.shopping_cart_outlined,
+                    Icons.shopping_cart_rounded,
+                    'Cart',
+                  ),
+                  _referenceTab(
+                    3,
+                    Icons.storefront_outlined,
+                    Icons.storefront_rounded,
+                    'Orders',
+                  ),
+                  _referenceTab(
+                    4,
+                    Icons.person_outline_rounded,
+                    Icons.person_rounded,
+                    'Profile',
+                  ),
+                ],
+              ),
             ),
           ),
         ),

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import 'customer_api.dart';
 import 'customer_design.dart';
-import 'customer_checkout.dart';
 import 'customer_catalog.dart';
 import 'customer_reference_auth.dart';
 import 'customer_orders.dart';
@@ -984,21 +983,82 @@ class ContentPage extends StatelessWidget {
     final api = CustomerScope.of(c).api;
     return RemotePage<Data>(
       title: title,
-      load: () async =>
-          object(await api.call('/api/v2/content/$slug', authenticated: false)),
+      retainDuringRefresh: true,
+      load: () async {
+        try {
+          final page = object(
+              await api.call('/api/v2/content/$slug', authenticated: false));
+          if (field(page, 'slug') != slug ||
+              field(page, 'body').trim().isEmpty) {
+            throw const CustomerProblem(
+                'The published policy could not be read. Please try again.');
+          }
+          return page;
+        } on CustomerProblem catch (error) {
+          if (error.status == 404) return {'unavailable': true};
+          rethrow;
+        }
+      },
       builder: (p, reload) => ListView(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+        physics: const AlwaysScrollableScrollPhysics(),
         children: [
-          SelectableText(
-            field(p, 'title', title),
-            style: Theme.of(c).textTheme.headlineSmall,
-          ),
-          const SizedBox(height: 18),
-          SelectableText(field(p, 'body'), style: const TextStyle(height: 1.8)),
+          if (p['unavailable'] == true)
+            EmptyState(
+              'Policy unavailable',
+              'The published policy could not be found. Refresh to check again or contact support for the current terms.',
+              icon: Icons.description_outlined,
+              action: ActionButton('Retry', reload),
+            )
+          else
+            Panel(
+                child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(Icons.description_outlined, color: accent, size: 28),
+                const SizedBox(height: 14),
+                SelectableText(field(p, 'title', title),
+                    style: Theme.of(c).textTheme.headlineSmall),
+                if (p['version'] != null || p['updatedAt'] != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                      [
+                        if (p['version'] != null) 'Version ${p['version']}',
+                        if (p['updatedAt'] != null)
+                          'Updated ${field(p, 'updatedAt').split('T').first}',
+                      ].join(' · '),
+                      style: const TextStyle(color: muted, fontSize: 12)),
+                ],
+                const SizedBox(height: 16),
+                const Divider(),
+                const SizedBox(height: 12),
+                SelectableText(field(p, 'body'),
+                    style: const TextStyle(height: 1.8)),
+              ],
+            )),
         ],
       ),
     );
   }
+}
+
+Future<List<Data>> _workspacePages(CustomerApi api, String path) async {
+  final items = <Data>[];
+  final seen = <String>{};
+  String? cursor;
+  do {
+    final result = object(
+        await api.call(path, query: {if (cursor != null) 'cursor': cursor}));
+    if (result['items'] is! List) {
+      throw const CustomerProblem('Could not read your project or site list.');
+    }
+    items.addAll(rows(result));
+    cursor = result['nextCursor']?.toString();
+    if (cursor != null && (cursor.isEmpty || !seen.add(cursor))) {
+      throw const CustomerProblem('Could not load all records. Please retry.');
+    }
+  } while (cursor != null);
+  return items;
 }
 
 class ProjectsPage extends StatelessWidget {
@@ -1010,198 +1070,380 @@ class ProjectsPage extends StatelessWidget {
       appBar: AppBar(title: const Text('Projects & sites')),
       body: SignedIn(
         child: RemotePage<Data>(
-          load: () async => {
-            'projects': await s.api.call('/api/v2/me/projects'),
-            'sites': await s.api.call('/api/v2/me/sites'),
+          key: ValueKey(s.epoch),
+          load: () async {
+            final epoch = s.epoch;
+            final result = await Future.wait([
+              _workspacePages(s.api, '/api/v2/me/projects'),
+              _workspacePages(s.api, '/api/v2/me/sites'),
+              s.api.addresses(),
+            ]);
+            if (epoch != s.epoch) {
+              throw const CustomerProblem(
+                  'Your session changed. Refresh to continue.');
+            }
+            return {
+              'projects': result[0],
+              'sites': result[1],
+              'addresses': result[2]
+            };
           },
-          builder: (data, reload) => ListView(
-            padding: const EdgeInsets.all(22),
-            children: [
-              Text(
-                'Every site, organised.',
-                style: Theme.of(c).textTheme.headlineSmall,
-              ),
-              const SizedBox(height: 20),
-              ActionButton(
-                'Create a project',
-                () async {
-                  final name = await ask(c, 'New project', 'Project name');
-                  if (name == null) return;
-                  await s.api.call(
-                    '/api/v2/me/projects',
-                    method: 'POST',
-                    body: {'name': name},
-                  );
-                  reload();
-                },
-                icon: Icons.add,
-                tonal: true,
-              ),
-              const Section('Projects'),
-              ...rows(data['projects']).map(
-                (p) => Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: Panel(
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            field(p, 'name'),
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                        StatusPill(field(p, 'status')),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              const Section('Construction sites'),
-              if (rows(data['sites']).isEmpty)
-                const EmptyState(
-                  'Bring your sites together',
-                  'Create a site linked to a delivery address and project.',
-                ),
-              ...rows(data['sites']).map((p) {
-                final active = p['active'] == true;
-                final missingAddress = p['addressAvailable'] == false;
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: Panel(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(Icons.apartment_outlined, color: accent),
-                            const SizedBox(width: 12),
-                            Expanded(child: Text(field(p, 'name'))),
-                            if (!active)
-                              const StatusPill('ARCHIVED')
-                            else if (!missingAddress)
-                              const StatusPill('ACTIVE'),
-                          ],
-                        ),
-                        if (active && missingAddress) ...[
-                          const SizedBox(height: 8),
-                          const Text(
-                            'Delivery address unavailable. Choose a new address '
-                            'before using this site at checkout.',
-                          ),
-                          const SizedBox(height: 8),
-                          ActionButton('Relink address', () async {
-                            final epoch = s.epoch;
-                            final addresses = await s.api.addresses();
-                            if (!c.mounted || epoch != s.epoch) return;
-                            if (addresses.isEmpty) {
-                              notice(c, 'Add a delivery address first.');
-                              await Navigator.push(
-                                c,
-                                MaterialPageRoute(
-                                  builder: (_) => const AddressesPage(),
-                                ),
-                              );
-                              if (c.mounted && epoch == s.epoch) reload();
-                              return;
-                            }
-                            final addressId = await showDialog<String>(
-                              context: c,
-                              builder: (dialogContext) => SimpleDialog(
-                                title: const Text('Choose delivery address'),
-                                children: addresses
-                                    .map(
-                                      (a) => SimpleDialogOption(
-                                        onPressed: () => Navigator.pop(
-                                          dialogContext,
-                                          field(a, 'id'),
-                                        ),
-                                        child: Text(field(a, 'label')),
-                                      ),
-                                    )
-                                    .toList(),
-                              ),
-                            );
-                            if (addressId == null ||
-                                !c.mounted ||
-                                epoch != s.epoch) {
-                              return;
-                            }
-                            await s.api.call(
-                              '/api/v2/me/sites/${p['id']}',
-                              method: 'PATCH',
-                              body: {'addressId': addressId},
-                            );
-                            if (c.mounted && epoch == s.epoch) reload();
-                          }, tonal: true),
-                          ActionButton('Deactivate site', () async {
-                            final epoch = s.epoch;
-                            final confirm = await showDialog<bool>(
-                              context: c,
-                              builder: (dialogContext) => AlertDialog(
-                                title: const Text('Deactivate this site?'),
-                                content: const Text(
-                                  'It will no longer be available at checkout.',
-                                ),
-                                actions: [
-                                  TextButton(
-                                    onPressed: () =>
-                                        Navigator.pop(dialogContext, false),
-                                    child: const Text('Cancel'),
-                                  ),
-                                  FilledButton(
-                                    onPressed: () =>
-                                        Navigator.pop(dialogContext, true),
-                                    child: const Text('Deactivate'),
-                                  ),
-                                ],
-                              ),
-                            );
-                            if (confirm != true ||
-                                !c.mounted ||
-                                epoch != s.epoch) {
-                              return;
-                            }
-                            await s.api.call(
-                              '/api/v2/me/sites/${p['id']}',
-                              method: 'DELETE',
-                            );
-                            if (c.mounted && epoch == s.epoch) reload();
-                          }, tonal: true),
-                        ],
-                      ],
-                    ),
-                  ),
-                );
-              }),
-              const SizedBox(height: 15),
-              ActionButton('Add a construction site', () async {
-                await Navigator.push(
+          builder: (data, reload) {
+            final projects = rows(data['projects']);
+            final sites = rows(data['sites']);
+            final addresses = {
+              for (final a in rows(data['addresses'])) field(a, 'id'): a
+            };
+            final projectIds = projects.map((p) => field(p, 'id')).toSet();
+            final independent = sites
+                .where((site) => !projectIds.contains(site['projectId']))
+                .toList();
+            final epoch = s.epoch;
+            Future<void> openSite({Data? site, String? projectId}) async {
+              await Navigator.of(c).push(MaterialPageRoute(
+                builder: (_) => NewSitePage(
+                    projects: projects,
+                    site: site,
+                    initialProjectId: projectId),
+              ));
+              if (c.mounted && epoch == s.epoch) await reload();
+            }
+
+            Future<void> openProject([Data? project]) async {
+              await Navigator.of(c).push(MaterialPageRoute(
+                builder: (_) => _ProjectEditor(project: project),
+              ));
+              if (c.mounted && epoch == s.epoch) await reload();
+            }
+
+            Future<void> archive(Data record, bool project) async {
+              if (!await confirm(
                   c,
-                  MaterialPageRoute(
-                    builder: (_) =>
-                        NewSitePage(projects: rows(data['projects'])),
+                  project ? 'Archive this project?' : 'Deactivate this site?',
+                  project
+                      ? 'Its sites and past orders are preserved. Sites linked to an archived project cannot be selected at checkout.'
+                      : 'Past orders are preserved. This site will no longer appear at checkout.')) {
+                return;
+              }
+              if (!c.mounted || epoch != s.epoch) return;
+              await s.api.call(
+                  '/api/v2/me/${project ? 'projects' : 'sites'}/${field(record, 'id')}',
+                  method: 'DELETE');
+              if (c.mounted && epoch == s.epoch) await reload();
+            }
+
+            Widget siteTile(Data site, Data? project) {
+              final active = site['active'] == true;
+              final address = addresses[site['addressId']];
+              final available =
+                  site['addressAvailable'] != false && address != null;
+              final projectActive = project == null
+                  ? site['projectId'] == null
+                  : project['status'] == 'ACTIVE';
+              return Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Container(
+                  key: ValueKey('workspace-site-${site['id']}'),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                      color: const Color(0xFFF6F8FC),
+                      borderRadius: BorderRadius.circular(12)),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(children: [
+                        const Icon(Icons.location_on_outlined,
+                            color: accent, size: 20),
+                        const SizedBox(width: 8),
+                        Expanded(
+                            child: Text(field(site, 'name'),
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w700))),
+                      ]),
+                      const SizedBox(height: 8),
+                      if (available)
+                        Text(
+                            [
+                              field(address, 'label'),
+                              field(address, 'line1'),
+                              field(address, 'locality'),
+                              field(address, 'cityName'),
+                              field(address, 'postalCode')
+                            ].where((v) => v.isNotEmpty).join(', '),
+                            style: const TextStyle(color: muted, fontSize: 12))
+                      else
+                        const Text(
+                            'Delivery address unavailable. Relink an address before checkout.',
+                            style: TextStyle(color: muted, fontSize: 12)),
+                      const SizedBox(height: 8),
+                      Wrap(spacing: 8, runSpacing: 4, children: [
+                        StatusPill(active ? 'ACTIVE' : 'ARCHIVED'),
+                        Text(
+                            !active
+                                ? 'Not available at checkout'
+                                : !available
+                                    ? 'Address needs attention'
+                                    : !projectActive
+                                        ? 'Project not active'
+                                        : 'Available at checkout',
+                            style: const TextStyle(color: muted, fontSize: 12)),
+                      ]),
+                      if (field(site, 'accessNotes').isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Text(field(site, 'accessNotes'),
+                            style: const TextStyle(color: muted, fontSize: 12)),
+                      ],
+                      Wrap(spacing: 8, children: [
+                        TextButton(
+                            onPressed: () => openSite(site: site),
+                            child: Text(
+                                !available ? 'Relink address' : 'Edit site')),
+                        if (active)
+                          ActionButton(
+                              'Deactivate site', () => archive(site, false),
+                              tonal: true),
+                      ]),
+                    ],
                   ),
-                );
-                reload();
-              }, icon: Icons.add),
-            ],
-          ),
+                ),
+              );
+            }
+
+            return ListView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+              physics: const AlwaysScrollableScrollPhysics(),
+              children: [
+                Panel(
+                  color: ink,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(Icons.apartment_rounded,
+                          color: Color(0xFFFFBB91), size: 30),
+                      const SizedBox(height: 12),
+                      Text('Every site, organised.',
+                          style: Theme.of(c).textTheme.headlineSmall?.copyWith(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 8),
+                      const Text(
+                          'Group your construction sites under a project, then link material orders to the right delivery location at checkout.',
+                          style: TextStyle(color: Colors.white70)),
+                      const SizedBox(height: 16),
+                      Wrap(spacing: 20, runSpacing: 10, children: [
+                        Text(
+                            '${projects.where((p) => p['status'] == 'ACTIVE').length} active projects',
+                            style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w700)),
+                        Text(
+                            '${sites.where((p) => p['active'] == true).length} active sites',
+                            style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w700)),
+                      ]),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                ActionButton('Create a project', () => openProject(),
+                    icon: Icons.add),
+                if (projects.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 12),
+                    child: Text(
+                        '1. Name your project.  2. Add a delivery site.  3. Select the site at checkout. Projects and sites are optional.',
+                        style: TextStyle(color: muted)),
+                  ),
+                const Section('Your projects'),
+                if (projects.isEmpty)
+                  const EmptyState('Start your first project',
+                      'Keep your materials organised by build or location.'),
+                for (final project in projects)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Panel(
+                      key: ValueKey('workspace-project-${project['id']}'),
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(children: [
+                              const Icon(Icons.folder_outlined, color: accent),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                  child: Text(field(project, 'name'),
+                                      style: Theme.of(c)
+                                          .textTheme
+                                          .titleMedium
+                                          ?.copyWith(
+                                              fontWeight: FontWeight.w800))),
+                            ]),
+                            const SizedBox(height: 8),
+                            Wrap(spacing: 10, runSpacing: 4, children: [
+                              StatusPill(field(project, 'status')),
+                              Text(
+                                  '${sites.where((site) => site['projectId'] == project['id']).length} sites',
+                                  style: const TextStyle(color: muted)),
+                            ]),
+                            if (field(project, 'reference').isNotEmpty)
+                              Text(field(project, 'reference'),
+                                  style: const TextStyle(color: muted)),
+                            for (final site in sites.where(
+                                (site) => site['projectId'] == project['id']))
+                              siteTile(site, project),
+                            const SizedBox(height: 8),
+                            Wrap(spacing: 8, runSpacing: 8, children: [
+                              if (project['status'] == 'ACTIVE')
+                                ActionButton(
+                                    'Add site',
+                                    () => openSite(
+                                        projectId: field(project, 'id')),
+                                    icon: Icons.add,
+                                    tonal: true),
+                              TextButton(
+                                  onPressed: () => openProject(project),
+                                  child: const Text('Edit project')),
+                              if (project['status'] != 'ARCHIVED')
+                                ActionButton('Archive project',
+                                    () => archive(project, true),
+                                    tonal: true),
+                            ]),
+                          ]),
+                    ),
+                  ),
+                const Section('Independent sites'),
+                if (independent.isEmpty)
+                  const Text(
+                      'Sites without a project appear here. You can shop without creating a project.',
+                      style: TextStyle(color: muted)),
+                for (final site in independent) siteTile(site, null),
+                const SizedBox(height: 16),
+                ActionButton('Add a construction site', () => openSite(),
+                    icon: Icons.add, tonal: true),
+              ],
+            );
+          },
         ),
       ),
     );
   }
 }
 
+class _ProjectEditor extends StatefulWidget {
+  const _ProjectEditor({this.project});
+  final Data? project;
+  @override
+  State<_ProjectEditor> createState() => _ProjectEditorState();
+}
+
+class _ProjectEditorState extends State<_ProjectEditor> {
+  late final name =
+      TextEditingController(text: field(widget.project ?? {}, 'name'));
+  late final reference =
+      TextEditingController(text: field(widget.project ?? {}, 'reference'));
+  late String status = field(widget.project ?? {}, 'status', 'ACTIVE');
+  int? _epoch;
+  @override
+  void dispose() {
+    name.dispose();
+    reference.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext c) {
+    final s = CustomerScope.of(c);
+    final epoch = _epoch ??= s.epoch;
+    final existing = widget.project;
+    return Scaffold(
+      appBar: AppBar(
+          title: Text(existing == null ? 'New project' : 'Edit project')),
+      body: SafeArea(
+          child: ListView(padding: const EdgeInsets.all(20), children: [
+        Text(existing == null ? 'Start with a name' : 'Manage your project',
+            style: Theme.of(c).textTheme.headlineSmall),
+        const SizedBox(height: 8),
+        const Text(
+            'Keep related delivery locations together. Your previous orders are not changed.',
+            style: TextStyle(color: muted)),
+        const SizedBox(height: 20),
+        TextField(
+            controller: name,
+            maxLength: 200,
+            decoration: const InputDecoration(
+                label: RequiredLabel('Project name'),
+                hintText: 'e.g. Home renovation')),
+        const SizedBox(height: 12),
+        TextField(
+            controller: reference,
+            maxLength: 100,
+            decoration:
+                const InputDecoration(labelText: 'Reference (optional)')),
+        if (existing != null) ...[
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            initialValue:
+                ['ACTIVE', 'ON_HOLD', 'COMPLETED', 'ARCHIVED'].contains(status)
+                    ? status
+                    : null,
+            decoration: const InputDecoration(labelText: 'Project status'),
+            items: ['ACTIVE', 'ON_HOLD', 'COMPLETED', 'ARCHIVED']
+                .map((v) => DropdownMenuItem(value: v, child: Text(label(v))))
+                .toList(),
+            onChanged: (v) {
+              if (v != null) setState(() => status = v);
+            },
+          ),
+        ],
+        const SizedBox(height: 20),
+        ActionButton(
+            'Save project',
+            epoch != s.epoch
+                ? null
+                : () async {
+                    if (name.text.trim().isEmpty) {
+                      throw const CustomerProblem('Enter a project name.');
+                    }
+                    if (epoch != s.epoch) return;
+                    await s.api.call(
+                        existing == null
+                            ? '/api/v2/me/projects'
+                            : '/api/v2/me/projects/${field(existing, 'id')}',
+                        method: existing == null ? 'POST' : 'PATCH',
+                        body: {
+                          'name': name.text.trim(),
+                          'reference': reference.text.trim().isEmpty
+                              ? null
+                              : reference.text.trim(),
+                          if (existing != null) 'status': status
+                        });
+                    if (c.mounted && epoch == s.epoch) Navigator.pop(c);
+                  }),
+      ])),
+    );
+  }
+}
+
 class NewSitePage extends StatefulWidget {
-  const NewSitePage({super.key, required this.projects});
+  const NewSitePage(
+      {super.key, required this.projects, this.site, this.initialProjectId});
   final List<Data> projects;
+  final Data? site;
+  final String? initialProjectId;
   @override
   State<NewSitePage> createState() => _NewSitePageState();
 }
 
 class _NewSitePageState extends State<NewSitePage> {
-  final name = TextEditingController(), notes = TextEditingController();
-  String? address, project;
+  late final name =
+      TextEditingController(text: field(widget.site ?? {}, 'name'));
+  late final notes =
+      TextEditingController(text: field(widget.site ?? {}, 'accessNotes'));
+  late String? address = widget.site?['addressId']?.toString();
+  late String? project =
+      widget.site?['projectId']?.toString() ?? widget.initialProjectId;
+  late bool active = widget.site == null || widget.site!['active'] == true;
+  int? _epoch;
   @override
   void dispose() {
     name.dispose();
@@ -1211,82 +1453,137 @@ class _NewSitePageState extends State<NewSitePage> {
 
   @override
   Widget build(BuildContext c) {
-    final api = CustomerScope.of(c).api;
+    final s = CustomerScope.of(c);
+    final epoch = _epoch ??= s.epoch;
+    final api = s.api;
+    final projects =
+        widget.projects.where((p) => p['status'] == 'ACTIVE').toList();
     return RemotePage<List<Data>>(
-      title: 'New construction site',
+      title: widget.site == null
+          ? 'New construction site'
+          : 'Edit construction site',
       load: api.addresses,
-      builder: (list, reload) => ListView(
-        padding: const EdgeInsets.all(22),
-        children: [
-          TextField(
-            controller: name,
-            maxLength: 200,
-            decoration: const InputDecoration(
-              label: RequiredLabel('Site name'),
+      builder: (list, reload) {
+        final selectedAddress =
+            list.any((a) => a['id'] == address) ? address : null;
+        final selectedProject =
+            projects.any((p) => p['id'] == project) ? project : null;
+        final unavailableProject = project != null && selectedProject == null;
+        return ListView(
+          padding: const EdgeInsets.all(20),
+          physics: const AlwaysScrollableScrollPhysics(),
+          children: [
+            Text('Set up a delivery location',
+                style: Theme.of(c).textTheme.headlineSmall),
+            const SizedBox(height: 8),
+            const Text(
+                'Choose a saved address and optionally group the site under a project.',
+                style: TextStyle(color: muted)),
+            const SizedBox(height: 20),
+            TextField(
+                controller: name,
+                maxLength: 200,
+                decoration: const InputDecoration(
+                    label: RequiredLabel('Site name'),
+                    hintText: 'e.g. Main house or Block A')),
+            const SizedBox(height: 15),
+            DropdownButtonFormField<String>(
+              key: ValueKey('site-address-$selectedAddress'),
+              initialValue: selectedAddress,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                  label: RequiredLabel('Delivery address')),
+              items: list
+                  .map((a) => DropdownMenuItem(
+                      value: field(a, 'id'),
+                      child: Text(field(a, 'label'),
+                          overflow: TextOverflow.ellipsis)))
+                  .toList(),
+              onChanged: (v) => setState(() => address = v),
             ),
-          ),
-          const SizedBox(height: 15),
-          DropdownButtonFormField<String>(
-            isExpanded: true,
-            decoration: const InputDecoration(
-              label: RequiredLabel('Delivery address'),
-            ),
-            items: list
-                .map(
-                  (a) => DropdownMenuItem(
-                    value: field(a, 'id'),
-                    child: Text(field(a, 'label')),
-                  ),
-                )
-                .toList(),
-            onChanged: (v) => address = v,
-          ),
-          const SizedBox(height: 15),
-          DropdownButtonFormField<String>(
-            isExpanded: true,
-            decoration: const InputDecoration(labelText: 'Project (optional)'),
-            items: widget.projects
-                .where((p) => p['status'] == 'ACTIVE')
-                .map(
-                  (p) => DropdownMenuItem(
-                    value: field(p, 'id'),
-                    child: Text(field(p, 'name')),
-                  ),
-                )
-                .toList(),
-            onChanged: (v) => project = v,
-          ),
-          const SizedBox(height: 15),
-          TextField(
-            controller: notes,
-            maxLength: 2000,
-            maxLines: 3,
-            decoration: const InputDecoration(
-              labelText: 'Vehicle access / unloading notes (optional)',
-            ),
-          ),
-          const SizedBox(height: 20),
-          ActionButton('Save site', () async {
-            if (name.text.trim().isEmpty || address == null) {
-              throw const CustomerProblem(
-                'Enter a site name and choose an address.',
-              );
-            }
-            await api.call(
-              '/api/v2/me/sites',
-              method: 'POST',
-              body: {
-                'name': name.text.trim(),
-                'addressId': address,
-                if (project != null) 'projectId': project,
-                if (notes.text.trim().isNotEmpty)
-                  'accessNotes': notes.text.trim(),
+            if (address != null && selectedAddress == null)
+              const Padding(
+                  padding: EdgeInsets.only(top: 8),
+                  child: Text('Choose an available delivery address.',
+                      style: TextStyle(color: muted))),
+            TextButton(
+              onPressed: () async {
+                await Navigator.of(c).push(
+                    MaterialPageRoute(builder: (_) => const AddressesPage()));
+                if (c.mounted && epoch == s.epoch) await reload();
               },
-            );
-            if (c.mounted) Navigator.pop(c);
-          }),
-        ],
-      ),
+              child: const Text('Manage delivery addresses'),
+            ),
+            const SizedBox(height: 10),
+            DropdownButtonFormField<String>(
+              key:
+                  ValueKey('site-project-$selectedProject-$unavailableProject'),
+              initialValue: selectedProject ?? (unavailableProject ? null : ''),
+              isExpanded: true,
+              decoration:
+                  const InputDecoration(labelText: 'Project (optional)'),
+              items: [
+                const DropdownMenuItem(value: '', child: Text('No project')),
+                ...projects.map((p) => DropdownMenuItem(
+                    value: field(p, 'id'),
+                    child: Text(field(p, 'name'),
+                        overflow: TextOverflow.ellipsis))),
+              ],
+              onChanged: (v) => setState(() => project = v == '' ? null : v),
+            ),
+            if (unavailableProject)
+              const Padding(
+                  padding: EdgeInsets.only(top: 8),
+                  child: Text(
+                      'The linked project is not active. Choose an active project or explicitly select No project.',
+                      style: TextStyle(color: muted))),
+            const SizedBox(height: 15),
+            TextField(
+                controller: notes,
+                maxLength: 2000,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                    labelText: 'Vehicle access / unloading notes (optional)')),
+            if (widget.site != null)
+              SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Active site'),
+                  subtitle:
+                      const Text('Allow selection at checkout when eligible.'),
+                  value: active,
+                  onChanged: (v) => setState(() => active = v)),
+            const SizedBox(height: 20),
+            ActionButton(
+                'Save site',
+                epoch != s.epoch
+                    ? null
+                    : () async {
+                        if (name.text.trim().isEmpty ||
+                            selectedAddress == null ||
+                            unavailableProject) {
+                          throw const CustomerProblem(
+                              'Enter a site name, choose an available address and review its project.');
+                        }
+                        if (epoch != s.epoch) return;
+                        await api.call(
+                            widget.site == null
+                                ? '/api/v2/me/sites'
+                                : '/api/v2/me/sites/${field(widget.site!, 'id')}',
+                            method: widget.site == null ? 'POST' : 'PATCH',
+                            body: {
+                              'name': name.text.trim(),
+                              'addressId': selectedAddress,
+                              'projectId': project,
+                              'accessNotes': notes.text.trim().isEmpty
+                                  ? null
+                                  : notes.text.trim(),
+                              if (widget.site != null) 'active': active,
+                            });
+                        if (c.mounted && epoch == s.epoch) Navigator.pop(c);
+                      }),
+          ],
+        );
+      },
     );
   }
 }
