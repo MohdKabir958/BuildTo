@@ -127,7 +127,9 @@ class SplyzoReferenceBanner extends StatelessWidget {
                   child: Container(
                     width: 5,
                     decoration: const BoxDecoration(
-                      color: SplyzoColors.primaryText,
+                      // accentOnFresh, not primaryText: green-on-green on the
+                      // primaryDark banner gradient had no contrast.
+                      color: SplyzoColors.accentOnFresh,
                       borderRadius: BorderRadius.all(Radius.circular(14)),
                     ),
                     transform: Matrix4.skewX(-.24),
@@ -312,7 +314,7 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final scope = CustomerScope.of(context);
-    final key = '${scope.epoch}:${scope.address?['id']}';
+    final key = scope.addressScope;
     if (_future == null || _scopeKey != key) {
       final changed = _scopeKey != null && _scopeKey != key;
       _scopeKey = key;
@@ -521,10 +523,12 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
               child: FutureBuilder<_HomeContent>(
                 future: _future,
                 builder: (context, snapshot) {
+                  // FutureBuilder keeps the previous snapshot while a new
+                  // future loads; after an address change that is stale
+                  // data for the old address, so never render it.
                   final loading =
-                      snapshot.connectionState != ConnectionState.done &&
-                          !snapshot.hasData;
-                  final data = snapshot.data;
+                      snapshot.connectionState != ConnectionState.done;
+                  final data = loading ? null : snapshot.data;
                   return RefreshIndicator(
                     onRefresh: _reload,
                     child: ListView(
@@ -614,15 +618,15 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                           for (final supplier in data.suppliers!.take(3))
                             NearbySupplierCard(supplier),
                         HomeFeedSection(
-                            key: ValueKey('deals-$_feedRevision'),
+                            key: ValueKey('deals-$_feedRevision-${scope.addressScope}'),
                             kind: 'deals',
                             title: 'Deal of the Day'),
                         HomeFeedSection(
-                            key: ValueKey('featured-$_feedRevision'),
+                            key: ValueKey('featured-$_feedRevision-${scope.addressScope}'),
                             kind: 'featured',
                             title: 'Featured Products'),
                         HomeFeedSection(
-                            key: ValueKey('best-selling-$_feedRevision'),
+                            key: ValueKey('best-selling-$_feedRevision-${scope.addressScope}'),
                             kind: 'best-selling',
                             title: 'Best Selling Products'),
                         _SectionTitle(

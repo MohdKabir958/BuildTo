@@ -16,6 +16,10 @@ class CartPage extends StatelessWidget {
     final session = CustomerScope.of(context);
     final body = SignedIn(
       child: RemotePage<Data>(
+        // Availability/prices in the cart are address-scoped: reload from
+        // scratch on address change instead of showing the old address's
+        // cart state.
+        key: ValueKey(session.addressScope),
         title: embedded ? null : SplyzoLanguageScope.of(context).cart,
         load: session.api.cart,
         builder: (cart, reload) => _CartContents(
@@ -56,7 +60,9 @@ class _CartContentsState extends State<_CartContents> {
   @override
   void didUpdateWidget(covariant _CartContents oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if ((widget.cart['version'] as int) >= (cart['version'] as int)) {
+    final incoming = widget.cart['version'];
+    final current = cart['version'];
+    if (incoming is int && current is int && incoming >= current) {
       updated = null;
     }
   }
@@ -66,6 +72,7 @@ class _CartContentsState extends State<_CartContents> {
     final id = field(item, 'listingId');
     final session = CustomerScope.of(context);
     final api = session.api;
+    final addressEpoch = session.addressEpoch;
     final version = cart['version'] as int;
     setState(() {
       pending = id;
@@ -76,7 +83,7 @@ class _CartContentsState extends State<_CartContents> {
           ? await api.removeLine(id, version)
           : await api.setLine(id, quantity, version,
               addressId: session.address?['id']?.toString() ?? '');
-      if (mounted) {
+      if (mounted && session.addressEpoch == addressEpoch) {
         if (quantity == null) session.selectedDeals.remove(id);
         setState(() => updated = result);
         await session.persistShopping();
@@ -1020,7 +1027,9 @@ class _CheckoutPageState extends State<CheckoutPage> {
               if (DateTime.tryParse(field(quote!, 'expiresAt')) != null)
                 Align(
                   alignment: Alignment.centerLeft,
-                  child: SplyzoCountdown(
+                  child: CustomerCountdown(
+                    key: ValueKey(
+                        '${field(quote!, 'id')}|${field(quote!, 'expiresAt')}'),
                     deadline: DateTime.parse(field(quote!, 'expiresAt')),
                     label: SplyzoLanguageScope.of(context).quoteTimeLeft,
                     onExpired: () {

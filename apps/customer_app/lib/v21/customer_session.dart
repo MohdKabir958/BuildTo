@@ -116,6 +116,7 @@ class CustomerSession extends ChangeNotifier {
         if (requestedEpoch != epoch) return;
         final matches = addresses.where((a) => a['id'] == addressId);
         if (matches.isNotEmpty) {
+          if (address?['id'] != matches.first['id']) addressEpoch++;
           address = matches.first;
           for (final entry in object(saved['deals']).entries) {
             final deal = object(entry.value);
@@ -140,6 +141,13 @@ class CustomerSession extends ChangeNotifier {
   Data? user;
   Data? address;
   String? homeAreaId;
+
+  /// Bumped whenever the delivery address identity or its location fields
+  /// change. Address-scoped surfaces key/reset on this (not [epoch], which
+  /// is identity-only and resets the navigator) so stale home/product/
+  /// similar/cart data from the old address is dropped, never shown.
+  int addressEpoch = 0;
+  String get addressScope => '$epoch:$addressEpoch:${address?['id']}';
   final selectedDeals = <String, Data>{};
   int epoch = 0;
   ({
@@ -164,6 +172,7 @@ class CustomerSession extends ChangeNotifier {
   void _lostAccess() {
     api.invalidate();
     epoch++;
+    addressEpoch++;
     user = null;
     address = null;
     homeAreaId = null;
@@ -300,7 +309,15 @@ class CustomerSession extends ChangeNotifier {
   }
 
   void chooseAddress(Data? value) {
-    if (address?['id'] != value?['id']) {
+    // Same id but edited city/locality/PIN is still a new delivery
+    // location: prices, eligibility and cart availability are stale.
+    bool locationDiffers(String key) =>
+        '${address?[key] ?? ''}' != '${value?[key] ?? ''}';
+    if (address?['id'] != value?['id'] ||
+        locationDiffers('cityId') ||
+        locationDiffers('locality') ||
+        locationDiffers('postalCode')) {
+      addressEpoch++;
       selectedDeals.clear();
       homeAreaId = null;
     }

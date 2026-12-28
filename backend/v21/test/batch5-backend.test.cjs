@@ -171,8 +171,22 @@ test('supplier DTO timing/contact gating; customer supplierContact after CONFIRM
  assert.equal(row.canReject,true);
  assert.equal(row.customerContact.phone,'+919876543210');
  assert.equal(row.customerContact.name,'Customer One');
+ assert.equal(row.siteAccessNotes,'Gate 2');
  const viewer=await send('get',sup()+'/orders','viewer');
- assert.equal(viewer.body.data.find(x=>x.id===order.child.id).customerContact,null);
+ const viewerRow=viewer.body.data.find(x=>x.id===order.child.id);
+ assert.equal(viewerRow.customerContact,null);
+ assert.equal(viewerRow.siteAccessNotes,null,'site access notes leaked to VIEWER');
+ assert.ok(!JSON.stringify(viewer.body).includes('Gate 2'));
+ const finance=await send('get',sup()+'/orders','supplierFinance');
+ const financeRow=finance.body.data.find(x=>x.id===order.child.id);
+ assert.equal(financeRow.customerContact,null);
+ assert.equal(financeRow.siteAccessNotes,null,'site access notes leaked to FINANCE');
+ // Unpaid order: even FULFILLMENT gets no contact or site access notes.
+ const unpaid=await makeOrder({});
+ const unpaidRow=(await send('get',sup()+'/orders','fulfillment'))
+  .body.data.find(x=>x.id===unpaid.child.id);
+ assert.equal(unpaidRow.customerContact,null);
+ assert.equal(unpaidRow.siteAccessNotes,null,'site access notes leaked before funding');
  const before=await send('get','/api/v2/orders/'+order.parent.id,'customer');
  assert.equal(before.body.data.suppliers[0].supplierContact,null);
  const accept=await send('post',sup()+'/orders/'+order.child.id+'/accept',

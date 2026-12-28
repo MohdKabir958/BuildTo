@@ -68,7 +68,7 @@ test('separate out-of-stock, store closed and nonserviceable reasons; address/qu
 });
 test('open reviewed hours with draft override do not invent ETA; verified SLA alone is not dispatch capacity',async()=>{
  await schedule(all([[0,1440]]));await schedule(all([]),{},'DRAFT');
- const open=(await get('customer')).body.data;assert.equal(open.status,'ETA_UNKNOWN');assert.equal(open.storeStatus,'OPEN');assert.equal(open.etaReason,'NO_REVIEWED_SLA');assert.equal(open.eta,null);assert.equal(open.canAdd,true);assert.equal(open.requiresDeliveryConfirmation,true);
+ const open=(await get('customer')).body.data;assert.equal(open.status,'ETA_UNKNOWN');assert.equal(open.storeStatus,'OPEN');assert.equal(open.etaReason,'NO_REVIEWED_SLA');assert.equal(open.eta,null);assert.equal(open.canAdd,true);assert.equal(open.requiresDeliveryConfirmation,true);assert.equal(open.minimumPaise,'0');assert.equal(open.deliveryFeePaise,'0');assert.equal(open.freeAbovePaise,null);
  const now=Date.now();const draft=await db.supplierOfferDeliverySla.create({data:{supplierId:f.s.id,listingId:f.listing.id,rateId:f.rate.id,revision:1,saleUnitCode:f.listing.unitCode,packSize:f.listing.packSize,maxQuantity:'2',dispatchMinMinutes:10,dispatchMaxMinutes:20,transitMinMinutes:10,transitMaxMinutes:30,validFrom:new Date(now-1000),validUntil:new Date(now+86400000)}});
  await db.supplierOfferDeliverySla.update({where:{id:draft.id},data:{reviewStatus:'APPROVED',reviewedByUserId:f.admin.id,reviewedAt:new Date(now-500)}});
  const matched=(await get('customer')).body.data;assert.equal(matched.status,'ETA_UNKNOWN');assert.equal(matched.etaReason,'CAPACITY_UNVERIFIED');assert.equal(matched.eta,null);
@@ -104,7 +104,8 @@ test('nearby directory verifies saved address, coverage, stock and reviewed hour
  assert.equal(areas.status,200);assert(areas.body.data.some(x=>x.id===f.area.id));
  await schedule(all([]));
  const closed=(await list(f.address.id)).body.data.items.find(x=>x.id===f.s.id);
- assert.equal(closed.storeStatus,'CLOSED');
+ assert.equal(closed,undefined,'closed supplier must not be nearby-serviceable');
+ await schedule(all([[0,1440]]));
  await db.supplier.update({where:{id:f.s.id},data:{suspendedAt:new Date()}});
  assert(!(await list(f.address.id)).body.data.items.some(x=>x.id===f.s.id));
  await db.supplier.update({where:{id:f.s.id},data:{suspendedAt:null}});

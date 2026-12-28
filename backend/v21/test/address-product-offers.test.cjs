@@ -35,7 +35,7 @@ test('fixture: eligible supplier, tiered listing, addresses',async()=>{
   legalName:'Offers Legal Secret Pvt Ltd',displayName:'Offers Supplier',
   contactPhone:'+919123456789',approval:'APPROVED',verifiedAt:new Date()}});
  const category=await db.category.create({data:{slug:'offers-'+id(),
-  name:'Offers Concrete',active:true}});
+  name:'Offers Concrete',active:true}});st.category=category;
  st.product=await db.product.create({data:{
   code:'OF'+id().replaceAll('-','').slice(0,12).toUpperCase(),
   categoryId:category.id,name:'Offers Cement',active:true}});
@@ -60,7 +60,7 @@ test('fixture: eligible supplier, tiered listing, addresses',async()=>{
    active:true,effectiveFrom:new Date(Date.now()-86400000)}]});
  const warehouse=await db.warehouse.create({data:{
   supplierId:st.supplier.id,code:'OF-'+id().slice(0,16),
-  name:'Warehouse',active:true}});
+  name:'Warehouse',active:true}});st.warehouse=warehouse;
  await db.inventoryBalance.create({data:{listingId:st.listing.id,
   warehouseId:warehouse.id,onHandQty:qty('50'),reservedQty:qty('0')}});
  const city=await db.city.create({data:{code:'OF'+id().slice(0,6).toUpperCase(),
@@ -191,4 +191,104 @@ test('privacy: no contact phone, legal name, or stock quantity',async()=>{
  for(const key of ['contactPhone','phone','legalName','onHandQty',
    'reservedQty','stockQty','availableQty','balances'])
   assert.ok(!(key in offer),key+' must not be exposed');
+});
+
+test('family optionCount counts only address-eligible siblings; wildcard search is literal; free-above carried',async()=>{
+ const family=await db.productFamily.create({data:{code:'OF-'+id(),
+  name:'Offers Family',categoryId:st.category.id,active:true}});
+ const mk=async label=>{
+  const product=await db.product.create({data:{
+   code:'OF'+id().replaceAll('-','').slice(0,12).toUpperCase(),
+   categoryId:st.category.id,familyId:family.id,optionKey:label,
+   optionLabel:label,name:'Offers Family Cement '+label,active:true}});
+  const listing=await db.supplierListing.create({data:{
+   supplierId:st.supplier.id,productId:product.id,
+   sku:'OF-'+id().replaceAll('-','').slice(0,14),unitCode:'BAG',
+   packSize:qty('1'),minOrderQty:qty('1'),stepQty:qty('1'),
+   unitPrice:qty('100'),status:'APPROVED',active:true,publishedAt:new Date()}});
+  const balance=await db.inventoryBalance.create({data:{listingId:listing.id,
+   warehouseId:st.warehouse.id,onHandQty:qty('50'),reservedQty:qty('0')}});
+  return {product,listing,balance};
+ };
+ const a=await mk('50kg'),b=await mk('25kg');
+ const catalog=async search=>asCustomer('/api/v2/me/catalog/products?addressId='+
+  st.address.id+'&search='+encodeURIComponent(search));
+ const both=await catalog('Offers Family Cement');
+ assert.equal(both.status,200,JSON.stringify(both.body));
+ for(const x of [a,b]){
+  const card=both.body.data.items.find(i=>i.id===x.product.id);
+  assert.ok(card,'family card present');
+  assert.equal(card.optionCount,2);
+  assert.equal(card.canAdd,false,'ADD must not bypass family option choice');
+  assert.equal(card.requiresOfferSelection,true);
+ }
+ // Sibling out of stock at this address: sole eligible option may ADD.
+ await db.inventoryBalance.update({where:{id:b.balance.id},
+  data:{onHandQty:qty('0')}});
+ const sole=await catalog('Offers Family Cement');
+ const cardA=sole.body.data.items.find(i=>i.id===a.product.id);
+ assert.ok(cardA);
+ assert.equal(cardA.optionCount,1);
+ assert.equal(cardA.canAdd,true);
+ assert.ok(!sole.body.data.items.some(i=>i.id===b.product.id));
+ await db.inventoryBalance.update({where:{id:b.balance.id},
+  data:{onHandQty:qty('50')}});
+ // ILIKE wildcards are literal: no product name/code/brand contains them.
+ for(const search of ['%','_','Offers%Family']){
+  const res=await catalog(search);
+  assert.equal(res.status,200,JSON.stringify(res.body));
+  assert.deepEqual(res.body.data.items,[],'search '+search+' matched as pattern');
+ }
+ // Free-above from the same chosen (cheapest flat) rate as fee/minimum.
+ await db.supplierDeliveryRate.updateMany({
+  where:{supplierId:st.supplier.id,areaId:st.area.id,baseFeePaise:5000n},
+  data:{freeAbovePaise:100000n}});
+ const scoped=await asCustomer('/api/v2/me/catalog/products?addressId='+
+  st.address.id+'&supplierId='+st.supplier.id);
+ const card=scoped.body.data.items.find(x=>x.id===st.product.id);
+ assert.equal(card.eligibleOffers[0].deliveryFeePaise,'5500');
+ assert.equal(card.eligibleOffers[0].minimumPaise,'50000');
+ assert.equal(card.eligibleOffers[0].freeAbovePaise,'100000');
+ const offers=await asCustomer(offersUrl(st.product.id,st.address.id));
+ assert.equal(offers.body.data.items[0].freeAbovePaise,'100000');
+});
+
+test('nearby excludes closed and freight-only suppliers, same as address catalog',async()=>{
+ const nearby=async()=>asCustomer('/api/v2/me/catalog/nearby-suppliers?addressId='+
+  st.address.id);
+ const open=await nearby();
+ assert.equal(open.status,200,JSON.stringify(open.body));
+ const row=open.body.data.items.find(x=>x.id===st.supplier.id);
+ assert.ok(row,'open flat supplier listed nearby');
+ assert.equal(row.deliveryMode,'FLAT');
+ assert.equal(row.storeStatus,'OPEN');
+ assert.equal(row.stockStatus,'SUFFICIENT');
+ assert.equal(row.minimumPaise,'50000');
+ assert.equal(row.freeAbovePaise,'100000');
+ let revision=1000;
+ const schedule=async weeklyHours=>{
+  const draft=await db.supplierOperatingSchedule.create({data:{
+   supplierId:st.supplier.id,revision:++revision,
+   timezone:'Asia/Kolkata',weeklyHours,exceptions:{}}});
+  await db.supplierOperatingSchedule.update({where:{id:draft.id},data:{
+   reviewStatus:'APPROVED',reviewedByUserId:users.reviewer.id,
+   reviewedAt:new Date(),effectiveFrom:new Date()}});
+ };
+ await schedule(Array.from({length:7},()=>[]));
+ assert.ok(!(await nearby()).body.data.items.some(x=>x.id===st.supplier.id),
+  'closed supplier must not be nearby-serviceable');
+ const closedCatalog=await asCustomer('/api/v2/me/catalog/products?addressId='+
+  st.address.id+'&supplierId='+st.supplier.id);
+ assert.deepEqual(closedCatalog.body.data.items,[]);
+ await schedule(Array.from({length:7},()=>[[0,1440]]));
+ assert.ok((await nearby()).body.data.items.some(x=>x.id===st.supplier.id));
+ // Freight-only: every rate becomes per-km, no flat rate remains.
+ await db.supplierDeliveryRate.updateMany({
+  where:{supplierId:st.supplier.id,areaId:st.area.id},
+  data:{perKmPaise:100n}});
+ assert.ok(!(await nearby()).body.data.items.some(x=>x.id===st.supplier.id),
+  'freight-quote supplier must not be nearby-serviceable');
+ const freightCatalog=await asCustomer('/api/v2/me/catalog/products?addressId='+
+  st.address.id+'&supplierId='+st.supplier.id);
+ assert.deepEqual(freightCatalog.body.data.items,[]);
 });

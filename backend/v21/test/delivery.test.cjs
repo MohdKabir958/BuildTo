@@ -190,3 +190,25 @@ test('suspended supplier is never serviceable and disabled area stops delivery e
  });
  assert.equal(improper.status,409);
 });
+
+test('precise GPS cleared when line1 changes, kept on unrelated edits',async()=>{
+ const created=await send('post','/api/v2/me/addresses','customer',
+  addressPayload('GPS Site'));
+ assert.equal(created.status,201,JSON.stringify(created.body));
+ assert.equal(created.body.data.latitude,'17.3850000');
+ const url='/api/v2/me/addresses/'+created.body.data.id;
+ const relabel=await send('patch',url,'customer',{label:'GPS Site Renamed'});
+ assert.equal(relabel.status,200,JSON.stringify(relabel.body));
+ assert.equal(relabel.body.data.latitude,'17.3850000','label edit must keep GPS');
+ const sameLine=await send('patch',url,'customer',
+  {line1:'Road 1, Test Buildings'});
+ assert.equal(sameLine.body.data.latitude,'17.3850000','unchanged line1 must keep GPS');
+ const moved=await send('patch',url,'customer',
+  {line1:'Road 9, Other Buildings'});
+ assert.equal(moved.status,200,JSON.stringify(moved.body));
+ assert.equal(moved.body.data.latitude,null,'line1 change must clear precise GPS');
+ assert.equal(moved.body.data.longitude,null);
+ assert.equal(moved.body.data.gpsAccuracyM,null);
+ assert.equal(moved.body.data.gpsCapturedAt,null);
+ assert.equal(moved.body.data.gpsConsent,false);
+});

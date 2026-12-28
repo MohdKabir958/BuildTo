@@ -47,9 +47,10 @@ export async function independent(tx:Tx,userId:string,supplierId:string){
   throw new ApiError(403,'INDEPENDENT_REFUND_FINANCE_REQUIRED',
    'Supplier personnel cannot authorize refunds against their own seller.');
 }
-export async function refundEvent(tx:Tx,userId:string,refundId:string,action:string,fields?:Prisma.InputJsonObject){
+export async function refundEvent(tx:Tx,userId:string,refundId:string,action:string,
+ actorRole:string,fields?:Prisma.InputJsonObject){
  await tx.auditEvent.create({data:{entityType:'RefundRequest',entityId:refundId,
-  actorUserId:userId,actorRole:'ADMIN_FINANCE',action,
+  actorUserId:userId,actorRole,action,
   ...(fields?{afterState:fields}:{})}});
  await publishOutbox(tx,{eventKey:'refund:'+randomUUID(),eventType:action,
   aggregateType:'RefundRequest',aggregateId:refundId,payload:{refundId}});
@@ -103,7 +104,7 @@ export async function requestFullRefund(db:PrismaClient,userId:string,
  const result=await executeIdempotently(db,{actorId:userId,
   scope:'finance:refund:'+returnId,requestKey:key,requestPayload:body,
   expiresAt:new Date(Date.now()+86400000),execute:async tx=>{
-   await requireAdminPermission(tx,userId,'FINANCE_MANAGE');
+   const access=await requireAdminPermission(tx,userId,'FINANCE_MANAGE');
    const found=await tx.returnRequest.findUnique({where:{id:returnId},
     select:{supplierOrder:{select:{purchaseOrderId:true}}}});
    if(!found)throw new ApiError(404,'NOT_FOUND','Return unavailable.');
@@ -117,7 +118,7 @@ export async function requestFullRefund(db:PrismaClient,userId:string,
     returnRequestId:returnId,requestKey:key,amountPaise:proof.amountPaise,
     reason:'Full supplier-order return: '+returnId,status:'REQUESTED'
    },select:{id:true}});
-   await refundEvent(tx,userId,row.id,'REFUND_REQUESTED_RESERVED',{
+   await refundEvent(tx,userId,row.id,'REFUND_REQUESTED_RESERVED','ADMIN_'+access.role,{
     returnRequestId:returnId,creditNoteId:proof.creditNoteId,
     amountPaise:proof.amountPaise.toString(),providerRefundCreated:false});
    return {result:row.id,resultRef:row.id,responseCode:201};
@@ -129,7 +130,7 @@ export async function requestFullRefund(db:PrismaClient,userId:string,
 export async function approveFullRefund(db:PrismaClient,userId:string,refundId:string,body:unknown){
  uuid(refundId);input(body,[]);
  return serializable(db,async tx=>{
-  await requireAdminPermission(tx,userId,'FINANCE_MANAGE');
+  const access=await requireAdminPermission(tx,userId,'FINANCE_MANAGE');
   const before=await tx.refundRequest.findUnique({where:{id:refundId},
    select:{returnRequestId:true,supplierOrderId:true,purchaseOrderId:true,status:true,
     amountPaise:true,paymentAttemptId:true}});
@@ -176,27 +177,56 @@ export async function approveFullRefund(db:PrismaClient,userId:string,refundId:s
   const approved=await tx.refundRequest.update({where:{id:refundId},
    data:{status:'APPROVED',approvedById:userId,approvedAt:new Date()},
    select:refundSelect});
-  await refundEvent(tx,userId,refundId,'REFUND_INDEPENDENTLY_APPROVED',{
+  await refundEvent(tx,userId,refundId,'REFUND_INDEPENDENTLY_APPROVED','ADMIN_'+access.role,{
    creditNoteId:proof.creditNoteId,sourceInvoiceId:proof.sourceInvoiceId,
    supplierOrderId:before.supplierOrderId,
    providerRefundCreated:false,refundExecution:'EXTERNAL_MANUAL_ONLY'});
   return refundDTO(approved);
  });
 }
-export async function customerRefunds(db:PrismaClient,userId:string,orderId:string){
+export interface RefundPageQuery{page?:unknown;cursor?:unknown;limit?:unknown}
+function pageQuery(q:RefundPageQuery|undefined,defaultLimit:number){
+ if(q?.page!==undefined&&q.page!=='true')
+  throw new ApiError(400,'INVALID_QUERY','Use page=true.');
+ if(q?.cursor!==undefined&&q?.page!=='true')
+  throw new ApiError(400,'INVALID_QUERY','Pagination requires page=true.');
+ const limit=q?.limit===undefined?defaultLimit:Number(q.limit);
+ if(!Number.isSafeInteger(limit)||limit<1||limit>100)
+  throw new ApiError(400,'INVALID_LIMIT','Refund page size must be 1-100.');
+ const cursor=q?.cursor===undefined?undefined:uuid(q.cursor);
+ return {paged:q?.page==='true',cursor,limit};
+}
+/** Keyset page over (createdAt,id); anchor must exist in the same scope so
+ * a cursor from another order/queue cannot skip or leak rows. */
+async function refundPage(db:PrismaClient,where:Prisma.RefundRequestWhereInput,
+ order:'asc'|'desc',q:RefundPageQuery|undefined,defaultLimit:number){
+ const {paged,cursor,limit}=pageQuery(q,defaultLimit);
+ let anchor:{id:string;createdAt:Date}|null=null;
+ if(cursor){
+  anchor=await db.refundRequest.findFirst({where:{AND:[where,{id:cursor}]},
+   select:{id:true,createdAt:true}});
+  if(!anchor)throw new ApiError(404,'NOT_FOUND','Refund cursor not found.');
+ }
+ const keyset=!anchor?{}:order==='desc'
+  ?{OR:[{createdAt:{lt:anchor.createdAt}},{createdAt:anchor.createdAt,id:{lt:anchor.id}}]}
+  :{OR:[{createdAt:{gt:anchor.createdAt}},{createdAt:anchor.createdAt,id:{gt:anchor.id}}]};
+ const rows=await db.refundRequest.findMany({
+  where:{AND:[where,keyset]},select:refundSelect,
+  orderBy:[{createdAt:order},{id:order}],take:paged?limit+1:limit});
+ const items=rows.slice(0,limit).map(refundDTO);
+ return paged?{items,nextCursor:rows.length>limit?rows[limit-1].id:null}:items;
+}
+export async function customerRefunds(db:PrismaClient,userId:string,orderId:string,
+ q?:RefundPageQuery){
  uuid(orderId);
  const order=await db.purchaseOrder.findFirst({where:{id:orderId,customerId:userId},
   select:{id:true}});
  if(!order)throw new ApiError(404,'NOT_FOUND','Order unavailable.');
- const rows=await db.refundRequest.findMany({where:{purchaseOrderId:orderId},
-  select:refundSelect,
-  orderBy:{createdAt:'desc'},take:50});
- return rows.map(refundDTO);
+ return refundPage(db,{purchaseOrderId:orderId},'desc',q,50);
 }
-export async function financeRefundQueue(db:PrismaClient,userId:string){
+export async function financeRefundQueue(db:PrismaClient,userId:string,
+ q?:RefundPageQuery){
  await requireAdminPermission(db,userId,'FINANCE_MANAGE');
- const rows=await db.refundRequest.findMany({where:{
-  status:{in:['REQUESTED','APPROVED','PROCESSING','MANUAL_REVIEW']}},
-  select:refundSelect,orderBy:{createdAt:'asc'},take:100});
- return rows.map(refundDTO);
+ return refundPage(db,{status:{in:['REQUESTED','APPROVED','PROCESSING','MANUAL_REVIEW']}},
+  'asc',q,100);
 }

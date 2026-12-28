@@ -29,8 +29,9 @@ const allowed=['cityId','label','recipientName','phoneE164','line1','line2',
  'gpsAccuracyM','gpsCapturedAt','gpsConsent'];
 // GPS privacy: coordinates are stored only with explicit consent, a fresh
 // capture (<=24h, not future) and accuracy <=500m. Clearing coordinates
-// clears all GPS evidence. PIN/locality/city change without a new capture
-// clears stored GPS (stale location must not follow the address).
+// clears all GPS evidence. PIN/locality/city or precise line1/line2 change
+// without a new capture clears stored GPS (the precise point was captured
+// for the old site and must not follow the edited address).
 function gpsFields(o:Record<string,unknown>,c:Record<string,unknown>){
  const hasCoords=c.latitude!==undefined&&c.latitude!==null;
  const cleared=c.latitude===null;
@@ -110,11 +111,13 @@ export async function updateMyAddress(db:PrismaClient,userId:string,addressId:st
  return serial(db,async tx=>{
   await lockUser(tx,userId);
   const old=await tx.address.findFirst({where:{id:addressId,userId,deletedAt:null},
-   select:{id:true,cityId:true,locality:true,postalCode:true}});
+   select:{id:true,cityId:true,locality:true,postalCode:true,line1:true,line2:true}});
   if(!old)throw new ApiError(404,'NOT_FOUND','Address not found.');
   const locationChanged=(data.cityId!==undefined&&data.cityId!==old.cityId)||
    (data.locality!==undefined&&data.locality!==old.locality)||
-   (data.postalCode!==undefined&&data.postalCode!==old.postalCode);
+   (data.postalCode!==undefined&&data.postalCode!==old.postalCode)||
+   (data.line1!==undefined&&data.line1!==old.line1)||
+   (data.line2!==undefined&&data.line2!==old.line2);
   if(locationChanged&&data.latitude===undefined)
    Object.assign(data,{latitude:null,longitude:null,gpsAccuracyM:null,
     gpsCapturedAt:null,gpsConsentAt:null});

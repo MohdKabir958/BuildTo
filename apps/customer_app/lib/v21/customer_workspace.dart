@@ -361,6 +361,20 @@ class _AddressEditorState extends State<AddressEditor> {
   String? city;
   bool defaultAddress = false;
   bool removeGps = false;
+
+  /// True when location fields no longer match the address the saved GPS
+  /// was captured for; the coordinates are then stale and must be cleared.
+  bool get _gpsStale {
+    final original = widget.address;
+    if (original == null || original['gpsConsent'] != true) return false;
+    bool differs(String key, String current) =>
+        field(original, key).trim() != current.trim();
+    return city != original['cityId']?.toString() ||
+        differs('line1', controls['line1']?.text ?? '') ||
+        differs('locality', controls['locality']?.text ?? '') ||
+        differs('postalCode', controls['postalCode']?.text ?? '');
+  }
+
   @override
   void initState() {
     super.initState();
@@ -433,7 +447,7 @@ class _AddressEditorState extends State<AddressEditor> {
                       ),
                     )
                     .toList(),
-                onChanged: (v) => city = v,
+                onChanged: (v) => setState(() => city = v),
                 validator: (v) =>
                     v == null ? 'Choose an active delivery city' : null,
               ),
@@ -450,6 +464,7 @@ class _AddressEditorState extends State<AddressEditor> {
                   padding: const EdgeInsets.only(bottom: 14),
                   child: TextFormField(
                     controller: e.value,
+                    onChanged: (_) => setState(() {}),
                     textInputAction: e.key == 'postalCode'
                         ? TextInputAction.done
                         : TextInputAction.next,
@@ -502,7 +517,9 @@ class _AddressEditorState extends State<AddressEditor> {
                   ),
                 ),
               ),
-              if (widget.address?['gpsConsent'] == true && !removeGps) ...[
+              if (widget.address?['gpsConsent'] == true &&
+                  !removeGps &&
+                  !_gpsStale) ...[
                 Row(
                   children: [
                     const Icon(Icons.location_on_rounded,
@@ -513,6 +530,27 @@ class _AddressEditorState extends State<AddressEditor> {
                       onPressed: () => setState(() => removeGps = true),
                       child: Text(SplyzoLanguageScope.of(c).gpsRemove),
                     ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+              ],
+              if (widget.address?['gpsConsent'] == true &&
+                  (removeGps || _gpsStale)) ...[
+                Row(
+                  children: [
+                    const Icon(Icons.location_off_outlined,
+                        color: muted, size: 20),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                          'Saved GPS location will be removed because the '
+                          'address changed.'),
+                    ),
+                    if (removeGps && !_gpsStale)
+                      TextButton(
+                        onPressed: () => setState(() => removeGps = false),
+                        child: const Text('Keep GPS'),
+                      ),
                   ],
                 ),
                 const SizedBox(height: 8),
@@ -534,11 +572,14 @@ class _AddressEditorState extends State<AddressEditor> {
                       e.key: e.value.text.trim(),
                   'phoneE164':
                       '+91${indianMobileDigits(controls['phoneE164']!.text)}',
-                  if (removeGps) ...{
+                  if (removeGps || _gpsStale) ...{
+                    // Explicit clear: stale coordinates must not follow an
+                    // edited address (backend also clears GPS evidence).
                     'latitude': null,
                     'longitude': null,
                   } else if (widget.initialLocation?['latitude'] != null &&
                       widget.initialLocation?['gpsConsent'] == true &&
+                      city == widget.initialLocation?['cityId']?.toString() &&
                       controls['postalCode']!.text.trim() ==
                           field(widget.initialLocation!, 'postalCode') &&
                       controls['locality']!.text.trim() ==
@@ -739,20 +780,41 @@ class _NotificationBellButtonState extends State<NotificationBellButton>
   }
 }
 
-/// Known customer deepLinks only; unknown links open nothing.
+final _uuidPattern = RegExp(
+    r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$');
+
+/// Exact single-segment id for [prefix], or null. Rejects extra segments,
+/// query/fragment, traversal and non-UUID ids so a crafted deepLink can
+/// never steer the app to an arbitrary record.
+String? _deepLinkId(String deepLink, String prefix) {
+  if (!deepLink.startsWith(prefix)) return null;
+  final id = deepLink.substring(prefix.length);
+  return _uuidPattern.hasMatch(id) ? id : null;
+}
+
+/// Known customer deepLinks only; unknown links open nothing. When the
+/// payload also carries an id it must match the deepLink id.
 Widget? customerDeepLinkPage(String deepLink, Data payload) {
   final orderId = field(payload, 'orderId');
-  if (deepLink.startsWith('/orders/')) {
-    final id = deepLink.substring('/orders/'.length);
-    if (id.isNotEmpty) return OrderPage(id);
+  final linkedOrder = _deepLinkId(deepLink, '/orders/');
+  if (linkedOrder != null) {
+    if (orderId.isNotEmpty && orderId != linkedOrder) return null;
+    return OrderPage(linkedOrder);
   }
-  if (orderId.isNotEmpty &&
-      (deepLink.startsWith('/checkouts/') || deepLink.isEmpty)) {
+  if (deepLink.startsWith('/checkouts/')) {
+    if (_deepLinkId(deepLink, '/checkouts/') == null) return null;
+    return _uuidPattern.hasMatch(orderId) ? OrderPage(orderId) : null;
+  }
+  if (deepLink.isEmpty && _uuidPattern.hasMatch(orderId)) {
     return OrderPage(orderId);
   }
-  final suggestionId = field(payload, 'sourcingRequestId');
-  if (deepLink.startsWith('/product-suggestions/') && suggestionId.isNotEmpty) {
-    return SuggestionDetailPage(suggestionId);
+  final linkedSuggestion = _deepLinkId(deepLink, '/product-suggestions/');
+  if (linkedSuggestion != null) {
+    final suggestionId = field(payload, 'sourcingRequestId');
+    if (suggestionId.isNotEmpty && suggestionId != linkedSuggestion) {
+      return null;
+    }
+    return SuggestionDetailPage(linkedSuggestion);
   }
   return null;
 }
@@ -802,7 +864,11 @@ Widget? customerDeepLinkPage(String deepLink, Data payload) {
         title: strings.supplierOrderCancelledTitle,
         body: strings.supplierOrderCancelledBody
       ),
-    _ => (title: field(notice, 'title'), body: field(notice, 'body')),
+    // Unknown events carry English server copy; never show that as-is to
+    // a Hindi/Hinglish user (the deepLink button still opens the record).
+    _ => strings.language == SplyzoLanguage.english
+        ? (title: field(notice, 'title'), body: field(notice, 'body'))
+        : (title: strings.notifications, body: strings.updatesHere),
   };
 }
 
@@ -815,15 +881,32 @@ class NotificationsPage extends StatefulWidget {
 class _NotificationsPageState extends State<NotificationsPage> {
   String? cursor;
   final items = <Data>[];
+  int _generation = 0;
+  int? _epoch;
   @override
   Widget build(BuildContext c) {
     final s = CustomerScope.of(c);
+    // Account changed: another user's inbox must never linger.
+    if (_epoch != s.epoch) {
+      _epoch = s.epoch;
+      _generation++;
+      cursor = null;
+      items.clear();
+    }
     return Scaffold(
       appBar: AppBar(title: Text(SplyzoLanguageScope.of(c).notifications)),
       body: SignedIn(
         child: RemotePage<Data>(
-          beforeRefresh: () => cursor = null,
+          key: ValueKey(s.epoch),
+          beforeRefresh: () {
+            // Invalidate any in-flight page load so a slow earlier
+            // response cannot append stale items after the refresh.
+            _generation++;
+            cursor = null;
+            items.clear();
+          },
           load: () async {
+            final generation = ++_generation;
             final requestedCursor = cursor;
             final p = object(
               await s.api.call(
@@ -831,6 +914,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
                 query: {if (requestedCursor != null) 'cursor': requestedCursor},
               ),
             );
+            if (generation != _generation || _epoch != s.epoch) return p;
             if (requestedCursor == null) items.clear();
             for (final i in rows(p)) {
               if (!items.any((x) => x['id'] == i['id'])) items.add(i);

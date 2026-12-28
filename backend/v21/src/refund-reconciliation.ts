@@ -66,7 +66,7 @@ export async function reconcileRefund(db:PrismaClient,userId:string,
    throw new ApiError(409,'REFUND_PROVIDER_BUDGET_CONFLICT','Provider refund history exceeds verified captured funds.');
  }
  return serializable(db,async tx=>{
-  await requireAdminPermission(tx,userId,'FINANCE_MANAGE');
+  const access=await requireAdminPermission(tx,userId,'FINANCE_MANAGE');
   await lockParent(tx,before.purchaseOrderId);
   const state=await tx.refundRequest.findUniqueOrThrow({where:{id:refundId},
    select:refundSelect});
@@ -115,7 +115,7 @@ export async function reconcileRefund(db:PrismaClient,userId:string,
   },select:refundSelect});
   await refundEvent(tx,userId,refundId,next==='SUCCEEDED'?
    'RAZORPAY_REFUND_PROCESSED_CONFIRMED':next==='PROCESSING'?
-   'RAZORPAY_REFUND_PENDING':'RAZORPAY_REFUND_MANUAL_REVIEW',{
+   'RAZORPAY_REFUND_PENDING':'RAZORPAY_REFUND_MANUAL_REVIEW','ADMIN_'+access.role,{
    providerRefundId:provider.id,providerStatus:provider.status,
    amountPaise:provider.amount.toString(),customerBankCreditVerified:false,
    refundCreatedByBuildto:false,...(state.status==='MANUAL_REVIEW'?{reviewNote:(note as string).trim(),previousStatus:state.status}:{}),

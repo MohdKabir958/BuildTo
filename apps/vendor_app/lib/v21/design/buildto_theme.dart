@@ -17,8 +17,11 @@ abstract final class BuildToPalette {
   static const outline = SplyzoColors.border;
   static const success = SplyzoColors.primaryText;
   static const successTint = SplyzoColors.mintSoft;
-  static const pending = SplyzoColors.pending;
-  static const pendingTint = SplyzoColors.pendingTint;
+  // Neo B5: pending (waiting, no problem) is blue, distinct from the amber
+  // warning token; AA text on pendingTint. Package token still aliases
+  // warning, so vendor screens must use these, not SplyzoColors.pending.
+  static const pending = Color(0xFF2456A6);
+  static const pendingTint = Color(0xFFE3ECFA);
   static const warning = SplyzoColors.warning;
   static const warningTint = SplyzoColors.warningTint;
   static const danger = SplyzoColors.danger;

@@ -90,24 +90,29 @@ class SplyzoPrimaryButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ElevatedButton(
+    return Semantics(
+      label: busy ? '$label, ${context.splyzo.loading}' : label,
+      button: true,
+      child: ElevatedButton(
       onPressed: busy ? null : onPressed,
-      child: busy
-          ? const SizedBox(
-              width: 20,
-              height: 20,
-              child: CircularProgressIndicator(
-                  strokeWidth: 2, color: Colors.white))
-          : Row(
+      child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               mainAxisSize: MainAxisSize.min,
               children: [
-                  if (icon != null) ...[
+                  if (busy) ...[
+                    const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                            strokeWidth: 2, color: Colors.white)),
+                    const SizedBox(width: 8)
+                  ] else if (icon != null) ...[
                     Icon(icon, size: 18),
                     const SizedBox(width: 8)
                   ],
                   Flexible(child: Text(label, textAlign: TextAlign.center)),
                 ]),
+      ),
     );
   }
 }

@@ -21,7 +21,7 @@ function payloadIds(event:OutboxMessage):Record<string,string>{
  return out;
 }
 
-async function notifyUser(db:PrismaClient,event:OutboxMessage,userId:string,
+export async function notifyUser(db:PrismaClient,event:OutboxMessage,userId:string,
  notice:{kind:string;title:string;body:string;deepLink:string;
   payload:Record<string,string>}){
  await executeIdempotently(db,{
@@ -37,16 +37,25 @@ async function notifyUser(db:PrismaClient,event:OutboxMessage,userId:string,
   }});
 }
 
-async function notifySupplierTeam(db:PrismaClient,event:OutboxMessage,supplierId:string,
+export async function notifySupplierTeam(db:PrismaClient,event:OutboxMessage,supplierId:string,
  notice:{kind:string;title:string;body:string;deepLink:string;
   payload:Record<string,string>}){
- const members=await db.supplierMember.findMany({
-  where:{supplierId,active:true,revokedAt:null,
-   role:{in:[...SUPPLIER_NOTIFY_ROLES]},
-   user:{status:'ACTIVE',deletedAt:null}},
-  select:{userId:true},orderBy:{userId:'asc'},take:100});
- for(const m of members)await notifyUser(db,event,m.userId,notice);
- return members.length;
+ // Keyset over userId until exhausted: take:100 silently dropped every
+ // team member past the first 100 from order alerts.
+ let count=0;let cursor:string|null=null;
+ for(;;){
+  const members:any[]=await db.supplierMember.findMany({
+   where:{supplierId,active:true,revokedAt:null,
+    role:{in:[...SUPPLIER_NOTIFY_ROLES]},
+    user:{status:'ACTIVE',deletedAt:null},
+    ...(cursor?{userId:{gt:cursor}}:{})},
+   select:{userId:true},orderBy:{userId:'asc'},take:100});
+  for(const m of members)await notifyUser(db,event,m.userId,notice);
+  count+=members.length;
+  if(members.length<100)break;
+  cursor=members[members.length-1].userId;
+ }
+ return count;
 }
 
 export function supplierNotificationHandlers(db:PrismaClient):ReadonlyMap<string,OutboxHandler>{

@@ -22,8 +22,8 @@ abstract final class SplyzoColors {
   static const dangerTint = Color(0xFFFFEDF0);
   static const warning = Color(0xFF9A5800);
   static const warningTint = Color(0xFFFFF3D9);
-  static const pending = warning; // pending is amber, never success green
-  static const pendingTint = warningTint;
+  static const pending = Color(0xFF2456A6); // blue, distinct from amber warning
+  static const pendingTint = Color(0xFFE3ECFA);
   static const onFresh = Color(0xFFFFFFFF); // text on freshGradient, AA
   static const accentOnFresh =
       accentSoft; // highlight text on freshGradient, AA (not primaryText: green-on-green)

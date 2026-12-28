@@ -19,3 +19,30 @@ test('supplier offers expose display name and preserve approved-only publication
  let query;const db=mock({supplierListing:{findMany:async input=>{query=input;return [{id,productId:id,supplierId:id,supplier:{displayName:'Local Materials'},sku:'CEM',unitCode:'BAG',packSize:'1',minOrderQty:'10',stepQty:'5',maxOrderQty:null,unitPrice:'390.00',mrpPaise:null,taxRateBps:1800,taxInclusive:true,status:'APPROVED',active:true,version:1,publishedAt:new Date(),priceTiers:[],balances:[]}];}}});
  const offers=await publicListings(db,id);assert.equal(offers[0].supplierName,'Local Materials');assert.equal(offers[0].unitPrice,null);assert.equal(offers[0].canAdd,false);assert.deepEqual(offers[0].priceTiers,[]);assert.equal(offers[0].supplier,undefined);assert.equal(query.where.supplier.suspendedAt,null);assert.deepEqual(query.select.supplier,{select:{displayName:true}});
 });
+const {areaProductCards}=require('../dist/catalog-read');
+test('public search escapes LIKE wildcards instead of matching everything',async()=>{
+ let query;const db=mock({product:{findMany:async input=>{query=input;return [];}}});
+ await publicProducts(db,{search:'100%_\\'});
+ const contains=query.where.AND[0].OR.map(x=>Object.values(x)[0].contains??Object.values(x)[0].name?.contains);
+ assert.ok(contains.every(x=>x==='100\\%\\_\\\\'),JSON.stringify(contains));
+});
+test('address card ADD respects eligible family optionCount and carries free-above',async()=>{
+ const row={id,code:'CEM',name:'Cement',description:null,hsnCode:null,specification:null,
+  familyId:id,optionKey:'50',optionLabel:'50 kg',netWeightKg:'50',gallery:[],images:[],
+  category:{id,name:'Concrete',slug:'concrete'},brand:null,_count:{listings:1},
+  listings:[{id,supplierId:id,unitCode:'BAG',packSize:'1',minOrderQty:'1',maxOrderQty:null,
+   stepQty:'1',version:1,unitPrice:'100',taxRateBps:0,taxInclusive:true,
+   balances:[{onHandQty:'5',reservedQty:'0',warehouse:{supplierId:id}}],priceTiers:[]}]};
+ const tx={product:{findMany:async()=>[row]}};
+ const selection=optionCount=>[{productId:id,offerIds:[id],offerCount:1,supplierCount:1,
+  optionCount,offerMeta:[{listingId:id,supplierName:'Local',deliveryFeePaise:'5500',
+   minimumPaise:'50000',freeAbovePaise:'100000'}]}];
+ const family=await areaProductCards(tx,selection(2),new Date());
+ assert.equal(family[0].optionCount,2);
+ assert.equal(family[0].canAdd,false,'family choice must not be bypassed by ADD');
+ assert.equal(family[0].requiresOfferSelection,true);
+ assert.equal(family[0].eligibleOffers[0].freeAbovePaise,'100000');
+ assert.equal(family[0].eligibleOffers[0].minimumPaise,'50000');
+ const single=await areaProductCards(tx,selection(1),new Date());
+ assert.equal(single[0].canAdd,true);
+});

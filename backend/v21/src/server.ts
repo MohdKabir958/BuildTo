@@ -11,6 +11,7 @@ import {recoverExpiredOrders} from './order-service';
 import {processOutboxBatch} from './outbox';
 import {customerNotificationHandlers} from './customer-notification-handlers';
 import {supplierNotificationHandlers} from './supplier-notification-handlers';
+import {adminNotificationHandlers} from './admin-notification-handlers';
 import {recoverExpiredAcceptance} from './order-cancellation';
 import {RazorpayXPayoutEvidence} from './payout-gateway';
 import {jsonLogger} from './logging';
@@ -79,6 +80,7 @@ async function main() {
     const eventHandlers=new Map([
       ...customerNotificationHandlers(db),
       ...supplierNotificationHandlers(db),
+      ...adminNotificationHandlers(db),
     ]);
     let delivering=false;
     const deliver=async()=>{

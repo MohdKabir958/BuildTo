@@ -144,7 +144,10 @@ export function RefundPayoutPanel(){
      <div className="mt-3 space-y-3">{candidates.map(c=><article key={c.id} className="flex flex-wrap justify-between gap-3 rounded-xl border p-4 text-sm">
       <div><b>Return {c.id.slice(0,8)}…</b> · {money(c.supplierTotalPaise)}
        <p className="mt-1 text-xs text-slate-500">Credit note: {c.creditNote?c.creditNote.status+' / '+c.creditNote.kind:'Not issued'} · Original invoice link {c.creditNote?.originalInvoiceLinked?'present':'missing'}</p></div>
-      <button type="button" onClick={()=>setAction({type:'refundRequest',id:c.id,label:'Return '+c.id,providerRef:'',secondRef:'',selectedBank:''})} className="rounded-lg border px-3 py-2 text-xs font-bold">Request verified full refund</button>
+      {c.creditNote&&c.creditNote.originalInvoiceLinked
+       ?<button type="button" onClick={()=>setAction({type:'refundRequest',id:c.id,label:'Return '+c.id,providerRef:'',secondRef:'',selectedBank:''})} className="rounded-lg border px-3 py-2 text-xs font-bold">Request verified full refund</button>
+       :<span><button type="button" disabled aria-describedby={'refund-why-'+c.id} className="rounded-lg border px-3 py-2 text-xs font-bold opacity-50">Request verified full refund</button>
+         <span id={'refund-why-'+c.id} className="mt-1 block max-w-xs text-xs text-slate-500">{c.creditNote?'Original invoice is not linked to the credit note, so the backend cannot verify a full refund yet.':'No credit note issued yet — the supplier must issue the full credit note before finance can request a refund.'}</span></span>}
      </article>)}{candidates.length===0&&<p className="text-sm text-slate-500">No received return candidates in this page.</p>}</div>
      {candidateCursor&&<button type="button" disabled={busy||loading} className="v21-outline-button" onClick={()=>void moreCandidates()}>Load more refund candidates</button>}
      <h3 className="mt-6 font-bold">Refund requests and provider verification</h3>

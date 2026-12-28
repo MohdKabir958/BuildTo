@@ -16,7 +16,9 @@ const detail={...base,subtotalPaise:'24000',discountPaise:'0',taxPaise:'0',deliv
   shipments:[]}]};
 function setup(){
  const get=vi.fn(async(path:string)=>path.includes('/orders/'+id)?{data:detail,requestId:'detail'}:{data:{asOf:'2026-11-04T10:02:00Z',items:[base],nextCursor:null,note:'Live'},requestId:'list'});
- const api={get,write:vi.fn()};
+ const write=vi.fn(async()=>({data:{status:'CANCELLED',parentStatus:'CANCELLED',refundRequestId:null,refundAmountPaise:null,
+  reassign:'Cancel + refund done. Customer must place a new order with another supplier; supplier is never changed on this order.'},requestId:'cancel'}));
+ const api={get,write};
  render(<V21ApiProvider client={api as unknown as V21ApiClient}><AdminOrdersPanel/></V21ApiProvider>);
  return api;
 }
@@ -28,7 +30,7 @@ describe('A10 global read-only order oversight',()=>{
   await screen.findByText('Cement House');
   expect(screen.getByText('Cement Bag')).toBeTruthy();
   expect(screen.getByText(/UPI · PENDING/)).toBeTruthy();
-  expect(screen.getByText(/No order modification or impersonation/)).toBeTruthy();
+  expect(screen.getByText(/only order change here is cancelling/)).toBeTruthy();
   expect(api.get).toHaveBeenCalledWith('/api/v2/admin/orders/'+id,expect.anything());
   expect(api.write).not.toHaveBeenCalled();
  });
@@ -39,5 +41,16 @@ describe('A10 global read-only order oversight',()=>{
   fireEvent.change(screen.getByLabelText('Exact public order number'),{target:{value:'BT-123'}});
   fireEvent.click(screen.getByRole('button',{name:'Find'}));
   await waitFor(()=>expect(api.get).toHaveBeenCalledWith('/api/v2/admin/orders?limit=25&status=CONFIRMED&number=BT-123',expect.anything()));
+ });
+ it('cancels a pending supplier order with a reason via the admin endpoint',async()=>{
+  const api=setup();await screen.findByText('BT-123');
+  fireEvent.click(screen.getByRole('button',{name:'Inspect'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Cancel this supplier order'}));
+  fireEvent.change(screen.getByLabelText(/Reason \(12/),{target:{value:'Supplier cannot fulfil this order'}});
+  fireEvent.click(screen.getByRole('button',{name:'Confirm cancellation'}));
+  await waitFor(()=>expect(api.write).toHaveBeenCalledWith('POST',
+   '/api/v2/admin/orders/'+id+'/supplier-orders/22222222-2222-4222-a222-222222222222/cancel',
+   {reason:'Supplier cannot fulfil this order'}));
+  expect(await screen.findByText(/Supplier order cancelled/)).toBeTruthy();
  });
 });

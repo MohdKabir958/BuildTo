@@ -4,6 +4,7 @@ import {uuid,requiredString,record,integer} from './catalog-validation';
 import {serializable} from './transaction';
 import {activeCategoryIds} from './catalog-visibility';
 import {supplierOperatingHours} from './offer-availability';
+import {orderableAddressCtes} from './home-eligibility';
 
 type Tx=Prisma.TransactionClient;
 async function ownAddress(tx:Tx,userId:string,addressId:string){
@@ -40,7 +41,13 @@ function decode(value:unknown,addressId:string,categoryId:string|null,search:str
   return {addressId,categoryId,search,rank:integer(o.rank,'rank',0,2),id:uuid(o.id,'cursor')};
  }catch{throw invalid();}
 }
-type NearbyRow={id:string;displayName:string;areaId:string;deliveryMode:'FLAT'|'FREIGHT_QUOTE';rank:number;stockStatus:'SUFFICIENT'|'OUT_OF_STOCK'|'UNVERIFIED'};
+type NearbyRow={id:string;displayName:string;areaId:string;rank:number;
+ deliveryFeePaise:string;minimumPaise:string;freeAbovePaise:string|null};
+// Nearby = orderable now, exactly like the address catalog: same
+// orderableAddressCtes (PIN/geo coverage, cheapest flat rate only, reviewed
+// hours and currently OPEN) plus at least one approved in-stock listing in
+// the chosen category. Closed, hours-unverified, freight-quote-only and
+// out-of-stock suppliers are not listed as serviceable nearby suppliers.
 export async function nearbySuppliers(db:PrismaClient,userId:string,addressInput:unknown,categoryInput:unknown,searchInput:unknown,cursorInput:unknown,now=new Date()){
  const addressId=uuid(addressInput,'addressId').toLowerCase();
  const categoryId=categoryInput===undefined?null:uuid(categoryInput,'categoryId').toLowerCase();
@@ -51,60 +58,38 @@ export async function nearbySuppliers(db:PrismaClient,userId:string,addressInput
   const ids=await activeCategoryIds(tx,categoryId??undefined);
   if(!ids.length)return {items:[],nextCursor:null};
   const rows=await tx.$queryRaw<NearbyRow[]>`
-  WITH location AS (${locations(userId,addressId)}), rate_candidates AS (
-   SELECT s.id,s."displayName",loc.id AS "areaId",rate.id AS "rateId",
-    rate."baseFeePaise"+rate."handlingFeePaise" AS fee,
-    (rate."vehicleClass" IS NULL AND rate."weightCapacityKg" IS NULL AND rate."volumeCapacityM3" IS NULL
-     AND rate."perKmPaise"=0 AND rate."perTonneKmPaise"=0 AND rate."perCubicMetreKmPaise"=0
-     AND NOT EXISTS(SELECT 1 FROM "SupplierFreightBracket" b WHERE b."deliveryRateId"=rate.id AND b.active)) AS flat
-   FROM location loc JOIN "SupplierServiceArea" ssa ON ssa."areaId"=loc.id AND ssa.active
-   JOIN "Supplier" s ON s.id=ssa."supplierId" AND s.approval='APPROVED' AND s."suspendedAt" IS NULL
-   JOIN "SupplierDeliveryRate" rate ON rate."supplierId"=s.id AND rate."areaId"=loc.id AND rate.active
-    AND rate."effectiveFrom"<=${now} AND (rate."effectiveTo" IS NULL OR rate."effectiveTo">${now})
-   WHERE strpos(lower(s."displayName"),${search})>0
-  ), selected_rates AS (
-   SELECT DISTINCT ON(id) id,"displayName","areaId",flat FROM rate_candidates
-   ORDER BY id,flat DESC,fee,"areaId","rateId"
-  ), offers AS (
-   SELECT l."supplierId",l."minOrderQty",
-   (SELECT SUM(b."onHandQty"-b."reservedQty") FROM "InventoryBalance" b
-    JOIN "Warehouse" w ON w.id=b."warehouseId" AND w.active AND w."supplierId"=l."supplierId"
-    WHERE b."listingId"=l.id) AS available
-   FROM "SupplierListing" l JOIN selected_rates r ON r.id=l."supplierId"
-   JOIN "Product" p ON p.id=l."productId" AND p.active
-   LEFT JOIN "ProductFamily" family ON family.id=p."familyId"
-   JOIN "UnitOfMeasure" u ON u.code=l."unitCode" AND u.active
-   WHERE l.active AND l.status='APPROVED' AND l."publishedAt"<=${now} AND l."deletedAt" IS NULL
-    AND p."categoryId" IN (${Prisma.join(ids.map(id=>Prisma.sql`${id}::uuid`))})
-    AND (p."familyId" IS NULL OR family.active)
-    AND l."minOrderQty">0 AND l."minOrderQty"<'Infinity'::numeric
-    AND l."packSize">0 AND l."packSize"<'Infinity'::numeric
-    AND l."stepQty">0 AND l."stepQty"<'Infinity'::numeric
-    AND (l."maxOrderQty" IS NULL OR l."maxOrderQty">=l."minOrderQty")
-    AND l."unitPrice">0 AND l."unitPrice"<'Infinity'::numeric
-  ), stock AS (
-   SELECT "supplierId",CASE WHEN bool_or(available>="minOrderQty") THEN 'SUFFICIENT'
-    WHEN bool_or(available IS NULL) THEN 'UNVERIFIED' ELSE 'OUT_OF_STOCK' END AS "stockStatus"
-   FROM offers GROUP BY "supplierId"
-  ), ranked AS (
-   SELECT r.id,r."displayName",r."areaId",CASE WHEN r.flat THEN 'FLAT' ELSE 'FREIGHT_QUOTE' END AS "deliveryMode",s."stockStatus",
-    CASE WHEN h.id IS NULL THEN 2 WHEN EXISTS(
-      SELECT 1 FROM jsonb_array_elements(COALESCE(h.exceptions->to_char(clock.t,'YYYY-MM-DD'),h."weeklyHours"->(EXTRACT(ISODOW FROM clock.t)::int-1))) w
-      WHERE (w->>0)::int<=EXTRACT(HOUR FROM clock.t)*60+EXTRACT(MINUTE FROM clock.t)
-       AND (w->>1)::int>EXTRACT(HOUR FROM clock.t)*60+EXTRACT(MINUTE FROM clock.t)
-    ) THEN 0 ELSE 1 END AS rank
-   FROM selected_rates r JOIN stock s ON s."supplierId"=r.id
-   LEFT JOIN LATERAL (SELECT os.id,os."weeklyHours",os.exceptions FROM "SupplierOperatingSchedule" os
-    WHERE os."supplierId"=r.id AND os."reviewStatus"='APPROVED' AND os."effectiveFrom"<=${now}
-    ORDER BY os."effectiveFrom" DESC LIMIT 1) h ON true
-   CROSS JOIN (SELECT ${now}::timestamptz AT TIME ZONE 'Asia/Kolkata' AS t) clock
-  )
-  SELECT * FROM ranked WHERE (${cursor?.id??null}::uuid IS NULL OR id>${cursor?.id??null}::uuid)
-  ORDER BY id LIMIT 21`;
+  WITH ${orderableAddressCtes(userId,addressId,null,now)}
+  SELECT s.id,s."displayName",r."areaId"::text AS "areaId",0 AS rank,
+   r."deliveryFeePaise"::text AS "deliveryFeePaise",
+   r."minimumPaise"::text AS "minimumPaise",
+   r."freeAbovePaise"::text AS "freeAbovePaise"
+  FROM open_rates r
+  JOIN "Supplier" s ON s.id=r."supplierId"
+  WHERE strpos(lower(s."displayName"),${search})>0
+   AND (${cursor?.id??null}::uuid IS NULL OR s.id>${cursor?.id??null}::uuid)
+   AND EXISTS(
+    SELECT 1 FROM "SupplierListing" l
+    JOIN "Product" p ON p.id=l."productId" AND p.active
+    LEFT JOIN "ProductFamily" family ON family.id=p."familyId"
+    JOIN "UnitOfMeasure" u ON u.code=l."unitCode" AND u.active
+    WHERE l."supplierId"=s.id
+     AND l.active AND l.status='APPROVED' AND l."publishedAt"<=${now} AND l."deletedAt" IS NULL
+     AND p."categoryId" IN (${Prisma.join(ids.map(id=>Prisma.sql`${id}::uuid`))})
+     AND (p."familyId" IS NULL OR family.active)
+     AND l."minOrderQty">0 AND l."minOrderQty"<'Infinity'::numeric
+     AND l."packSize">0 AND l."packSize"<'Infinity'::numeric
+     AND l."stepQty">0 AND l."stepQty"<'Infinity'::numeric
+     AND (l."maxOrderQty" IS NULL OR l."maxOrderQty">=l."minOrderQty")
+     AND l."unitPrice">0 AND l."unitPrice"<'Infinity'::numeric
+     AND (SELECT SUM(b."onHandQty"-b."reservedQty") FROM "InventoryBalance" b
+      JOIN "Warehouse" w ON w.id=b."warehouseId" AND w.active AND w."supplierId"=l."supplierId"
+      WHERE b."listingId"=l.id)>=l."minOrderQty")
+  ORDER BY s.id LIMIT 21`;
   const page=rows.slice(0,20),last=page[page.length-1];
   const items=await Promise.all(page.map(async ({rank,...row})=>{
    const hours=await supplierOperatingHours(tx,row.id,now);
-   return {...row,serviceability:'SERVICEABLE',storeStatus:hours.status,nextOpening:hours.nextOpening,
+   return {...row,deliveryMode:'FLAT' as const,stockStatus:'SUFFICIENT' as const,
+    serviceability:'SERVICEABLE',storeStatus:hours.status,nextOpening:hours.nextOpening,
     distanceKm:null,eta:null,requiresDeliveryConfirmation:true};
   }));
   return {items,nextCursor:rows.length>20&&last?Buffer.from(JSON.stringify({addressId,categoryId,search,rank:last.rank,id:last.id})).toString('base64url'):null};

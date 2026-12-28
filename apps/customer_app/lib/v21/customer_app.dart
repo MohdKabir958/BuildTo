@@ -68,10 +68,15 @@ class SplyzoCustomerApp extends StatefulWidget {
     this.session,
     this.promptForLocation,
     this.showLaunchArtwork,
+    this.promptForLanguage,
   });
   final CustomerSession? session;
   final bool? promptForLocation;
   final bool? showLaunchArtwork;
+
+  /// First-launch language picker. Defaults on for the real app
+  /// (no injected session), matching [promptForLocation].
+  final bool? promptForLanguage;
   @override
   State<SplyzoCustomerApp> createState() => _SplyzoCustomerAppState();
 }
@@ -90,26 +95,56 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
   GlobalKey<NavigatorState> nav = GlobalKey<NavigatorState>();
   SplyzoLanguage language = SplyzoLanguage.english;
   String? languageError;
+  bool languageReady = false;
+  bool needsLanguagePicker = false;
+  bool _languageChosen = false;
+  bool get _pickerEnabled =>
+      widget.promptForLanguage ?? (widget.session == null);
+
   Future<void> loadLanguage() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final saved = prefs.getString('splyzo_customer_language');
-      if (mounted && saved != null) {
-        setState(() => language = SplyzoLanguage.fromCode(saved));
+      if (!mounted) return;
+      // Race guard: a slow load must never overwrite a language the user
+      // already picked (e.g. in Profile) while it was in flight, which
+      // also left the inbox/home briefly in the wrong language.
+      if (_languageChosen) {
+        setState(() => languageReady = true);
+        return;
       }
+      final valid = SplyzoLanguage.values.any((l) => l.code == saved);
+      setState(() {
+        languageReady = true;
+        if (valid) {
+          language = SplyzoLanguage.fromCode(saved);
+          needsLanguagePicker = false;
+        } else {
+          // First launch (or a corrupt saved value): ask, don't silently
+          // default to English for a Hindi/Hinglish user.
+          needsLanguagePicker = _pickerEnabled;
+        }
+      });
     } catch (_) {
       if (mounted) {
-        setState(() => languageError =
-            const SplyzoStrings(SplyzoLanguage.english).languageLoadFailed);
+        setState(() {
+          languageReady = true;
+          needsLanguagePicker = _pickerEnabled && !_languageChosen;
+          languageError =
+              const SplyzoStrings(SplyzoLanguage.english).languageLoadFailed;
+        });
       }
     }
   }
 
   Future<void> setLanguage(SplyzoLanguage next) async {
     final previous = language;
+    _languageChosen = true;
     setState(() {
       language = next;
       languageError = null;
+      languageReady = true;
+      needsLanguagePicker = false;
     });
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -301,6 +336,8 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
     final enabled = widget.promptForLocation ?? (widget.session == null);
     if (enabled &&
         startupReady &&
+        languageReady &&
+        !needsLanguagePicker &&
         !showLaunchArtwork &&
         !initialLocationRequested &&
         session != null) {
@@ -370,10 +407,15 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
     final scoped = SplyzoLanguageScope(
       language: language,
       onLanguageChanged: setLanguage,
-      child: languageError == null
-          ? app
-          : Stack(children: [
+      child: needsLanguagePicker && !showLaunchArtwork
+          ? Stack(children: [
               app,
+              Positioned.fill(child: _LanguagePicker(onPick: setLanguage)),
+            ])
+          : languageError == null
+              ? app
+              : Stack(children: [
+                  app,
               Positioned(
                 left: 16,
                 right: 16,
@@ -394,6 +436,61 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
         ? scoped
         : CustomerScope(session: session!, child: scoped);
   }
+}
+
+/// First-launch language picker: big, simple choices in each language's
+/// own script so a non-English user can recognise theirs in 5 seconds.
+class _LanguagePicker extends StatelessWidget {
+  const _LanguagePicker({required this.onPick});
+  final ValueChanged<SplyzoLanguage> onPick;
+
+  @override
+  Widget build(BuildContext context) => Directionality(
+        textDirection: TextDirection.ltr,
+        child: Material(
+          color: Colors.white,
+          child: SafeArea(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 420),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text(
+                        'Choose language\nभाषा चुनें\nBhasha chunein',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                            fontSize: 24, fontWeight: FontWeight.w800),
+                      ),
+                      const SizedBox(height: 24),
+                      for (final lang in SplyzoLanguage.values) ...[
+                        Semantics(
+                          button: true,
+                          label: lang.label,
+                          child: OutlinedButton(
+                            key: Key('first-launch-language-${lang.code}'),
+                            onPressed: () => onPick(lang),
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(48, 60),
+                              textStyle: const TextStyle(
+                                  fontSize: 18, fontWeight: FontWeight.w700),
+                            ),
+                            child: Text(lang.label),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
 }
 
 class CustomerShell extends StatefulWidget {

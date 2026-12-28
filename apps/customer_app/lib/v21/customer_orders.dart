@@ -220,7 +220,26 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
         final canPay = orderStatus == 'PLACED' &&
             ['NOT_STARTED', 'NOT_CAPTURED'].contains(payStatus);
         final settings = object(o['marketplaceSettings']);
-        final codEnabled = settings['codEnabled'] != false;
+        // Fail closed: COD only when the settings DTO explicitly enables
+        // it and the order total is within the configured limit. Missing
+        // or malformed settings must never offer COD.
+        final codLimit = settings['codLimitPaise'];
+        final totalPaise = int.tryParse('${o['totalPaise'] ?? ''}');
+        final codLimitValid =
+            codLimit == null || (codLimit is int && codLimit >= 0);
+        final codOverLimit = codLimit is int &&
+            (totalPaise == null || totalPaise > codLimit);
+        final codEnabled = settings['codEnabled'] == true &&
+            codLimitValid &&
+            !codOverLimit;
+        final codReason = settings['codEnabled'] != true
+            ? 'Cash on delivery is not available right now.'
+            : !codLimitValid
+                ? 'Cash on delivery is not available right now.'
+                : codOverLimit
+                    ? 'Cash on delivery is available only up to '
+                        '${money(codLimit)}. Pay online for this order.'
+                    : null;
         if (!codEnabled && method == 'COD') method = 'UPI';
         return ListView(
           padding: const EdgeInsets.all(22),
@@ -336,24 +355,37 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                     value: 'NET_BANKING',
                     child: Text('Net banking'),
                   ),
-                  if (codEnabled)
-                    DropdownMenuItem(
-                      value: 'COD',
-                      child:
-                          Text(SplyzoLanguageScope.of(context).cashOnDelivery),
+                  DropdownMenuItem(
+                    value: 'COD',
+                    enabled: codEnabled,
+                    child: Text(
+                      codEnabled
+                          ? SplyzoLanguageScope.of(context).cashOnDelivery
+                          : '${SplyzoLanguageScope.of(context).cashOnDelivery} '
+                              '(not available)',
                     ),
+                  ),
                 ],
                 onChanged: (v) => setState(() {
                   method = v!;
                   paymentKey = requestKey();
                 }),
               ),
+              if (!codEnabled && codReason != null) ...[
+                const SizedBox(height: 8),
+                Text(codReason,
+                    style: const TextStyle(color: muted, fontSize: 12)),
+              ],
               const SizedBox(height: 12),
               ActionButton(
                 method == 'COD'
                     ? SplyzoLanguageScope.of(context).cashOnDelivery
                     : SplyzoLanguageScope.of(context).payOnline,
                 () async {
+                  if (method == 'COD' && !codEnabled) {
+                    throw CustomerProblem(codReason ??
+                        'Cash on delivery is not available right now.');
+                  }
                   if (method == 'COD') {
                     await api.call(
                       '/api/v2/orders/${widget.id}/cod',
@@ -597,34 +629,166 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
             const SizedBox(height: 10),
             if (['FULFILLED', 'CLOSED', 'CANCELLED'].contains(orderStatus))
               ActionButton('Review items for reorder', () async {
-                final ok = await confirm(
-                  context,
-                  'Add these materials to your cart?',
-                  'Current prices, quantity rules and availability will be checked. Matching cart quantities will be replaced.',
-                );
-                if (!ok) return;
-                var cart = await api.cart();
-                var added = 0;
+                // Atomic reorder: preview/check EVERY item first and mutate
+                // nothing unless all can be added. If applying still fails
+                // midway (race), roll the cart back to its snapshot so the
+                // user never gets a silently partial reorder.
+                final addressId = s.address?['id']?.toString() ?? '';
+                if (addressId.isEmpty) {
+                  throw const CustomerProblem(
+                      'Choose your delivery address first, then reorder.');
+                }
+                final epoch = s.epoch;
+                final addressEpoch = s.addressEpoch;
+                bool scopeCurrent() =>
+                    s.epoch == epoch && s.addressEpoch == addressEpoch;
+                // Aggregate duplicate listings into one target quantity.
+                final wanted = <String, Data>{};
                 for (final child in suppliers) {
                   for (final item in rows(child['items'])) {
+                    final listingId = field(item, 'listingId');
+                    final quantity = field(item, 'quantity');
+                    if (listingId.isEmpty ||
+                        !RegExp(r'^\d+(?:\.\d{1,3})?$')
+                            .hasMatch(quantity) ||
+                        scaled(quantity, 3) <= BigInt.zero) {
+                      throw const CustomerProblem(
+                          'Some items from this order cannot be reordered. '
+                          'Nothing was added to your cart.');
+                    }
+                    final existing = wanted[listingId];
+                    wanted[listingId] = {
+                      'listingId': listingId,
+                      'name': field(item, 'name', 'Material'),
+                      'unitCode': field(item, 'unitCode'),
+                      'quantity': existing == null
+                          ? quantity
+                          : decimal(
+                              scaled(field(existing, 'quantity'), 3) +
+                                  scaled(quantity, 3),
+                              3),
+                    };
+                  }
+                }
+                if (wanted.isEmpty) {
+                  throw const CustomerProblem(
+                      'This order has no items to reorder.');
+                }
+                final cart = await api.cart();
+                if (!scopeCurrent()) return;
+                final original = <String, String>{
+                  for (final line in rows(cart))
+                    if (field(line, 'listingId').isNotEmpty)
+                      field(line, 'listingId'): field(line, 'quantity'),
+                };
+                // Preview: availability for all items, no mutation yet.
+                // Legacy backends without the availability endpoint rely
+                // on the rollback below instead of blocking reorder.
+                final canPreview =
+                    await api.supports('catalog.offer-availability');
+                if (!scopeCurrent()) return;
+                final unavailable = <String>[];
+                for (final item
+                    in canPreview ? wanted.values : const <Data>[]) {
+                  try {
+                    final current = await api.offerAvailability(
+                      field(item, 'listingId'),
+                      addressId,
+                      field(item, 'quantity'),
+                    );
+                    if (current['canAdd'] != true) {
+                      unavailable.add(field(item, 'name'));
+                    }
+                  } on CustomerProblem {
+                    unavailable.add(field(item, 'name'));
+                  }
+                  if (!scopeCurrent()) return;
+                }
+                if (!context.mounted) return;
+                if (unavailable.isNotEmpty) {
+                  await showDialog<void>(
+                    context: context,
+                    builder: (d) => AlertDialog(
+                      title: const Text('Cannot reorder everything'),
+                      content: SingleChildScrollView(
+                        child: Text(
+                            'These items are not available for your address '
+                            'at the ordered quantity:\n'
+                            '${unavailable.map((n) => '• $n').join('\n')}\n\n'
+                            'Nothing was added to your cart.'),
+                      ),
+                      actions: [
+                        FilledButton(
+                            onPressed: () => Navigator.pop(d),
+                            child: const Text('OK')),
+                      ],
+                    ),
+                  );
+                  return;
+                }
+                final ok = await showDialog<bool>(
+                      context: context,
+                      builder: (d) => AlertDialog(
+                        title: const Text('Add these materials to your cart?'),
+                        content: SingleChildScrollView(
+                          child: Text(
+                              '${wanted.values.map((i) => '• ${field(i, 'name')} — ${field(i, 'quantity')} ${field(i, 'unitCode')}').join('\n')}\n\n'
+                              'Current prices will apply. Matching cart '
+                              'quantities will be replaced.'),
+                        ),
+                        actions: [
+                          TextButton(
+                              onPressed: () => Navigator.pop(d, false),
+                              child: const Text('Go back')),
+                          FilledButton(
+                              onPressed: () => Navigator.pop(d, true),
+                              child: const Text('Add all')),
+                        ],
+                      ),
+                    ) ??
+                    false;
+                if (!ok || !context.mounted || !scopeCurrent()) return;
+                var current = cart;
+                final applied = <String>[];
+                try {
+                  for (final item in wanted.values) {
+                    if (!scopeCurrent()) {
+                      throw const CustomerProblem(
+                          'Delivery address changed during reorder.');
+                    }
+                    current = await api.setLine(
+                      field(item, 'listingId'),
+                      field(item, 'quantity'),
+                      current['version'] as int,
+                      addressId: addressId,
+                    );
+                    applied.add(field(item, 'listingId'));
+                  }
+                } catch (error) {
+                  // Roll back every applied line to the snapshot.
+                  var rolledBack = true;
+                  for (final listingId in applied.reversed) {
                     try {
-                      cart = await api.setLine(
-                        field(item, 'listingId'),
-                        field(item, 'quantity'),
-                        cart['version'] as int,
-                        addressId: s.address?['id']?.toString() ?? '',
-                      );
-                      added++;
-                    } on CustomerProblem {
-                      if (context.mounted) {
-                        notice(
-                          context,
-                          '$added items added. Some materials need a new supplier offer or quantity.',
-                        );
-                      }
-                      return;
+                      final previous = original[listingId];
+                      current = previous == null
+                          ? await api.removeLine(
+                              listingId, current['version'] as int)
+                          : await api.setLine(
+                              listingId,
+                              previous,
+                              current['version'] as int,
+                              addressId: addressId,
+                            );
+                    } catch (_) {
+                      rolledBack = false;
                     }
                   }
+                  throw CustomerProblem(rolledBack
+                      ? 'Reorder could not be completed, so your cart was '
+                          'left unchanged. Please check and try again.'
+                      : 'Reorder could not be completed and your cart '
+                          'could not be fully restored. Please check your '
+                          'cart before ordering.');
                 }
                 if (context.mounted) push(context, const CartPage());
               }, tonal: true),

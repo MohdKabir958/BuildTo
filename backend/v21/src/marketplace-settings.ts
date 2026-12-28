@@ -72,11 +72,43 @@ export async function requireMarketplaceSettings(
   'Marketplace settings must be configured by admin before this action.');
  return settingsSnapshot(s);
 }
+const SNAPSHOT_KEYS=['version','codEnabled','codLimitPaise','supportPhone',
+ 'supportWhatsapp','acceptDeadlineMinutes'];
 export function parseSettingsSnapshot(value:unknown):MarketplaceSettingsSnapshot|null{
  if(!value||typeof value!=='object'||Array.isArray(value))return null;
  const d=value as Record<string,unknown>;
+ // Strict shape: a snapshot is written only by settingsSnapshot() above.
+ // Missing/extra fields (incl. admin-command fields like reason) are
+ // corruption, not a partial snapshot to be completed from defaults.
+ if(Object.keys(d).length!==SNAPSHOT_KEYS.length||
+    SNAPSHOT_KEYS.some(k=>!(k in d)))return null;
  if(!Number.isInteger(d.version)||(d.version as number)<1)return null;
+ if(d.supportPhone===undefined||d.supportWhatsapp===undefined)return null;
  try{return {version:d.version as number,...validate(d,true)};}catch{return null;}
+}
+export type SettingsSnapshotResolution=
+ |{kind:'absent';snapshot:null}
+ |{kind:'valid';snapshot:MarketplaceSettingsSnapshot}
+ |{kind:'invalid';snapshot:null};
+/** Resolve the snapshot embedded in an order addressSnapshot.
+ * 'absent' = legacy order placed before snapshots existed (callers may use
+ * current settings); 'invalid' = a snapshot is present but corrupt, which
+ * must fail closed and never fall back to current/default terms. */
+export function resolveSettingsSnapshot(addressSnapshot:unknown):SettingsSnapshotResolution{
+ if(!addressSnapshot||typeof addressSnapshot!=='object'||Array.isArray(addressSnapshot))
+  return {kind:'absent',snapshot:null};
+ const raw=(addressSnapshot as Record<string,unknown>).marketplaceSettings;
+ if(raw===undefined||raw===null)return {kind:'absent',snapshot:null};
+ const snapshot=parseSettingsSnapshot(raw);
+ return snapshot?{kind:'valid',snapshot}:{kind:'invalid',snapshot:null};
+}
+export function requireValidSettingsSnapshot(addressSnapshot:unknown):
+ MarketplaceSettingsSnapshot|null{
+ const resolved=resolveSettingsSnapshot(addressSnapshot);
+ if(resolved.kind==='invalid')
+  throw new ApiError(409,'MARKETPLACE_SETTINGS_SNAPSHOT_INVALID',
+   'Order settings snapshot is invalid. Contact support.');
+ return resolved.snapshot;
 }
 export async function publicSupportContact(db:PrismaClient){
  const s=await readMarketplaceSettings(db);
@@ -95,7 +127,7 @@ export async function setMarketplaceSettings(db:PrismaClient,actorId:string,inpu
   throw new ApiError(400,'INVALID_MARKETPLACE_SETTINGS','Expected version and audit reason are required.');
  const expectedVersion=d.expectedVersion as number;
  return serializable(db,async tx=>{
-  await requireAdminPermission(tx,actorId,'TEAM_MANAGE');
+  const access=await requireAdminPermission(tx,actorId,'TEAM_MANAGE');
   const old=await tx.appSetting.findUnique({where:{key:MARKETPLACE_SETTINGS_KEY}});
   if((old?.version??0)!==expectedVersion)
    throw new ApiError(409,'MARKETPLACE_SETTINGS_VERSION_CONFLICT','Settings changed. Reload and retry.');
@@ -110,7 +142,7 @@ export async function setMarketplaceSettings(db:PrismaClient,actorId:string,inpu
    await tx.appSetting.create({data:{key:MARKETPLACE_SETTINGS_KEY,value,version:1,updatedBy:actorId}});
   }
   await tx.auditEvent.create({data:{
-   actorUserId:actorId,actorRole:'ADMIN_OWNER',action:'MARKETPLACE_SETTINGS_UPDATED',
+   actorUserId:actorId,actorRole:'ADMIN_'+access.role,action:'MARKETPLACE_SETTINGS_UPDATED',
    entityType:'AppSetting',entityId:MARKETPLACE_SETTINGS_KEY,
    beforeState:before?{configured:true,version:old!.version,...before}:{configured:false,version:0},
    afterState:{configured:true,version:expectedVersion+1,...settings,reason:(d.reason as string).trim()}}});

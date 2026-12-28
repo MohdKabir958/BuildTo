@@ -149,7 +149,7 @@ class _CustomerHomeState extends State<CustomerHome> {
             Expanded(
               child: RemotePage<Data>(
                 key: ValueKey(
-                    '$category|$search|${widget.categoriesOnly}|${s.epoch}|${s.address?['id']}'),
+                    '$category|$search|${widget.categoriesOnly}|${s.addressScope}'),
                 load: () async {
                   final results = await Future.wait<dynamic>([
                     s.api.categories(),
@@ -1127,7 +1127,7 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                       const VerticalDivider(width: 1),
                       Expanded(
                         child: RemotePage<Data>(
-                          key: ValueKey('${scope.epoch}|$active|$search'),
+                          key: ValueKey('${scope.addressScope}|$active|$search'),
                           load: () => api.products(
                             category: active,
                             search: search,
@@ -1296,7 +1296,7 @@ class _NearbySupplierBrowserState extends State<NearbySupplierBrowser> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final scope = CustomerScope.of(context);
-    final key = '${scope.epoch}:${scope.address?['id']}';
+    final key = scope.addressScope;
     if (locationKey != key) {
       locationKey = key;
       cursor = null;
@@ -1936,7 +1936,7 @@ class _CatalogPageState extends State<CatalogPage> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final scope = CustomerScope.of(context);
-    final key = '${scope.epoch}:${scope.address?['id']}';
+    final key = scope.addressScope;
     if (!started) {
       started = true;
       scopeKey = key;
@@ -1963,6 +1963,7 @@ class _CatalogPageState extends State<CatalogPage> {
     final request = ++generation;
     final scope = CustomerScope.of(context);
     final epoch = scope.epoch;
+    final addressEpoch = scope.addressEpoch;
     final requestedCursor = more ? cursor : null;
     if (search.length > 80) {
       setState(() {
@@ -1984,7 +1985,12 @@ class _CatalogPageState extends State<CatalogPage> {
         cursor: requestedCursor,
         addressId: scope.address?['id']?.toString(),
       );
-      if (!mounted || request != generation || scope.epoch != epoch) return;
+      if (!mounted ||
+          request != generation ||
+          scope.epoch != epoch ||
+          scope.addressEpoch != addressEpoch) {
+        return;
+      }
       setState(() {
         if (!more) products.clear();
         for (final product in rows(page)) {
@@ -1996,7 +2002,12 @@ class _CatalogPageState extends State<CatalogPage> {
         loading = false;
       });
     } catch (problem) {
-      if (!mounted || request != generation || scope.epoch != epoch) return;
+      if (!mounted ||
+          request != generation ||
+          scope.epoch != epoch ||
+          scope.addressEpoch != addressEpoch) {
+        return;
+      }
       setState(() {
         loading = false;
         error = problem is CustomerProblem
@@ -2135,7 +2146,7 @@ class _ProductPageState extends State<ProductPage> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 760),
             child: RemotePage<Data>(
-              key: ValueKey('${scope.epoch}|$productId'),
+              key: ValueKey('${scope.addressScope}|$productId'),
               load: () async {
                 final legacy =
                     !await api.supports('catalog.exact-product-detail');
@@ -2149,7 +2160,7 @@ class _ProductPageState extends State<ProductPage> {
                 };
               },
               builder: (data, reload) => _ProductDetailBody(
-                key: ValueKey(productId),
+                key: ValueKey('${scope.addressScope}|$productId'),
                 product: object(data['product']),
                 optionsPage: object(data['options']),
                 offersPage: object(data['offers']),
@@ -2348,7 +2359,7 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final scope = CustomerScope.of(context);
-    final key = '${scope.epoch}:${scope.address?['id']}';
+    final key = scope.addressScope;
     if (started && _scopeKey != key) {
       // Address changed: previous supplier offers/prices are stale.
       _scopeKey = key;
@@ -2570,7 +2581,7 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
                     color: ink,
                   ),
                 )
-              else if (product['fromPrice'] != null)
+              else if (product['fromPrice'] != null && !offersLoading)
                 Text(
                   'From ${price(product['fromPrice'])} / ${field(product, 'fromUnit').toLowerCase()}',
                   style: const TextStyle(
@@ -3084,7 +3095,7 @@ class _OfferCardState extends State<OfferCard> {
     final o = widget.offer;
     final s = CustomerScope.of(context);
     final addressId = s.address == null ? '' : field(s.address!, 'id');
-    final key = '${s.epoch}|$addressId|${field(o, 'id')}|$quantity';
+    final key = '${s.addressScope}|${field(o, 'id')}|$quantity';
     if (key != availabilityKey) {
       availabilityKey = key;
       availability = _availability(s.api, field(o, 'id'), addressId, quantity);
@@ -3403,11 +3414,21 @@ class _SimilarMaterialsState extends State<SimilarMaterials> {
   Future<Data>? request;
   String? cursor;
   final previous = <String?>[];
+  String? _scopeKey;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    request ??= load();
+    // Card prices/offers are address-scoped; an address change must drop
+    // the old page and its pagination instead of keeping stale cards.
+    final key =
+        '${CustomerScope.of(context).addressScope}|${widget.productId}';
+    if (_scopeKey != key) {
+      _scopeKey = key;
+      cursor = null;
+      previous.clear();
+      request = load();
+    }
   }
 
   Future<Data> load() async {
@@ -3428,6 +3449,7 @@ class _SimilarMaterialsState extends State<SimilarMaterials> {
 
   @override
   Widget build(BuildContext context) => FutureBuilder<Data>(
+        key: ValueKey(_scopeKey),
         future: request,
         builder: (context, snapshot) {
           if (snapshot.connectionState != ConnectionState.done) {
