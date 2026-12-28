@@ -757,6 +757,55 @@ Widget? customerDeepLinkPage(String deepLink, Data payload) {
   return null;
 }
 
+/// Simple localised title/body for known customer events (same pattern as
+/// supplier notifications); unknown events keep the server text as-is.
+({String title, String body}) customerNotificationText(
+    Data notice, SplyzoStrings strings) {
+  return switch (field(object(notice['payload']), 'eventType')) {
+    'ORDER_AWAITING_PAYMENT' => (
+        title: strings.payPendingTitle,
+        body: strings.payPendingBody
+      ),
+    'ORDER_CANCELLED' => (
+        title: strings.orderCancelledTitle,
+        body: strings.orderCancelledBody
+      ),
+    'ORDER_RESERVATION_EXPIRED' => (
+        title: strings.orderExpiredTitle,
+        body: strings.orderExpiredBody
+      ),
+    'PAYMENT_CAPTURED_ORDER_CONFIRMED' => (
+        title: strings.paymentDoneTitle,
+        body: strings.paymentDoneBody
+      ),
+    'ORDER_COD_SELECTED' => (
+        title: strings.cashOnDelivery,
+        body: strings.codSelectedBody
+      ),
+    'SUPPLIER_ORDER_ACCEPTED' => (
+        title: strings.supplierAcceptedTitle,
+        body: strings.supplierAcceptedBody
+      ),
+    'SUPPLIER_ORDER_REJECTED' => (
+        title: strings.supplierRejectedTitle,
+        body: strings.supplierRejectedBody
+      ),
+    'CHECKOUT_DELIVERY_CONFIRMED' => (
+        title: strings.deliveryConfirmedTitle,
+        body: strings.deliveryConfirmedBody
+      ),
+    'CHECKOUT_DELIVERY_REVOKED' => (
+        title: strings.deliveryCancelledTitle,
+        body: strings.deliveryCancelledBody
+      ),
+    'SUPPLIER_ORDER_CANCELLED' => (
+        title: strings.supplierOrderCancelledTitle,
+        body: strings.supplierOrderCancelledBody
+      ),
+    _ => (title: field(notice, 'title'), body: field(notice, 'body')),
+  };
+}
+
 class NotificationsPage extends StatefulWidget {
   const NotificationsPage({super.key});
   @override
@@ -797,20 +846,22 @@ class _NotificationsPageState extends State<NotificationsPage> {
                   SplyzoLanguageScope.of(c).updatesHere,
                   icon: Icons.notifications_none_rounded,
                 ),
-              ...items.map(
-                (n) => Padding(
+              ...items.map((n) {
+                final text =
+                    customerNotificationText(n, SplyzoLanguageScope.of(c));
+                return Padding(
                   padding: const EdgeInsets.only(bottom: 12),
                   child: Panel(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          field(n, 'title'),
+                          text.title,
                           style: const TextStyle(fontWeight: FontWeight.w800),
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          field(n, 'body'),
+                          text.body,
                           style: const TextStyle(color: muted, fontSize: 12),
                         ),
                         const SizedBox(height: 12),
@@ -858,15 +909,15 @@ class _NotificationsPageState extends State<NotificationsPage> {
                       ],
                     ),
                   ),
-                ),
-              ),
+                );
+              }),
               if (p['nextCursor'] != null)
                 OutlinedButton(
                   onPressed: () {
                     cursor = field(p, 'nextCursor');
                     reload();
                   },
-                  child: const Text('Load earlier updates'),
+                  child: Text(SplyzoLanguageScope.of(c).loadEarlierUpdates),
                 ),
             ],
           ),

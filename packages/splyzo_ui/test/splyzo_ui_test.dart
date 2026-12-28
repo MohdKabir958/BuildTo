@@ -150,7 +150,7 @@ void main() {
   test('missing translation check all languages', () {
     for (final lang in SplyzoLanguage.values) {
       final values = SplyzoStrings(lang).allValues;
-      expect(values.length, 131, reason: 'allValues must list every string');
+      expect(values.length, 191, reason: 'allValues must list every string');
       for (final v in values) {
         expect(v.trim(), isNotEmpty,
             reason: '${lang.code} missing translation');

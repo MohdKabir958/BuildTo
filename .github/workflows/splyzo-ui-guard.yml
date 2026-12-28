@@ -68,3 +68,11 @@ jobs:
         run: |
           flutter pub get
           flutter analyze
+      - name: Hard-coded UI text ratchet (language debt must only shrink)
+        run: |
+          count=$(grep -rn "Text('" apps/customer_app/lib apps/vendor_app/lib | wc -l)
+          echo "Hard-coded Text(' count: $count (Batch 6 ceiling 363)"
+          if [ "$count" -gt 363 ]; then
+            echo 'New UI text must use context.splyzo strings (Hindi/Roman Hinglish/English).'
+            exit 1
+          fi

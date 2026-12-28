@@ -95,8 +95,7 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
         _controller = SupplierAuthController(clerk: clerk, api: api);
         _ownsController = true;
       } catch (_) {
-        _setupFailure = 'Secure supplier sign-in is not configured. '
-            'Check the Splyzo API origin and Android Clerk settings.';
+        _setupFailure = 'setup'; // wording localised at render below
       }
     }
     if (_controller != null) {
@@ -196,7 +195,7 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
         home: Scaffold(
             body: Center(
                 child: Semantics(
-                    label: 'Loading',
+                    label: SplyzoStrings(_language).loading,
                     child: const CircularProgressIndicator()))),
       );
     }
@@ -205,7 +204,7 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
       onLanguageChanged: _setLanguage,
       child: MaterialApp(
         navigatorKey: _navigatorKey,
-        title: 'Splyzo Supplier',
+        title: SplyzoStrings(_language).supplierAppTitle,
         debugShowCheckedModeBanner: false,
         theme: SplyzoTheme.light(),
         builder: (context, child) {
@@ -237,18 +236,20 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
                               const SizedBox(height: 16),
                               Text(
                                 controller.resumeFailure ??
-                                    'Checking account access…',
+                                    SplyzoStrings(_language)
+                                        .checkingAccountAccess,
                                 textAlign: TextAlign.center,
                               ),
                               if (!controller.resumeChecking) ...[
                                 const SizedBox(height: 12),
                                 FilledButton(
                                   onPressed: controller.revalidateOnResume,
-                                  child: const Text('Retry connection'),
+                                  child: Text(
+                                      SplyzoStrings(_language).retryConnection),
                                 ),
                                 TextButton(
                                   onPressed: controller.signOut,
-                                  child: const Text('Sign out'),
+                                  child: Text(SplyzoStrings(_language).signOut),
                                 ),
                               ],
                             ],
@@ -273,8 +274,7 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
                           _launchArtworkPainted();
                           return const Center(child: Text('Splyzo'));
                         },
-                        semanticLabel:
-                            'Splyzo — Your building needs, just nearby.',
+                        semanticLabel: SplyzoStrings(_language).brandTagline,
                       ),
                     ),
                   if (_languageError != null)
@@ -354,12 +354,12 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
                 },
               )
             : _AccessScaffold(
-                title: 'Secure setup required',
-                subtitle: _setupFailure!,
+                title: SplyzoStrings(_language).secureSetupTitle,
+                subtitle: SplyzoStrings(_language).secureSetupBody,
                 icon: Icons.admin_panel_settings_outlined,
                 actions: [
                   _AccessAction(
-                    'Retry setup',
+                    SplyzoStrings(_language).retrySetup,
                     Icons.refresh_rounded,
                     () => setState(() {
                       _setupFailure = null;
@@ -383,6 +383,7 @@ class _SupplierAccessView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final strings = context.splyzo;
     final stage = controller.stage;
     final membership = controller.activeSupplier;
     if (stage == SupplierAccessStage.authorized && membership != null) {
@@ -415,13 +416,13 @@ class _SupplierAccessView extends StatelessWidget {
     }
     if (stage == SupplierAccessStage.checking) {
       return _AccessScaffold(
-        title: 'Verifying your supplier account',
-        subtitle: 'Checking your Clerk session and current Splyzo permissions.',
+        title: strings.verifyingAccountTitle,
+        subtitle: strings.verifyingAccountBody,
         icon: Icons.shield_outlined,
         loading: true,
         actions: [
           _AccessAction(
-            'Cancel and return to welcome',
+            strings.cancelReturnWelcome,
             Icons.arrow_back_rounded,
             controller.signOut,
             outlined: true,
@@ -433,40 +434,38 @@ class _SupplierAccessView extends StatelessWidget {
 
     final (title, description, icon) = switch (stage) {
       SupplierAccessStage.signedOut || SupplierAccessStage.starting => (
-          'Welcome to Splyzo Supplier',
-          'Already have an account? Sign in. New supplier? Create an '
-              'account to register your business and track approval.',
+          strings.welcomeSupplierTitle,
+          strings.welcomeSupplierBody,
           Icons.storefront_outlined,
         ),
       SupplierAccessStage.noSupplier => (
-          'Your account is ready',
-          'Register your business or check an application you have already submitted.',
+          strings.accountReadyTitle,
+          strings.accountReadyBody,
           Icons.domain_verification_outlined,
         ),
       SupplierAccessStage.accessDenied => (
-          'Supplier access unavailable',
-          'You no longer have access to this business. Contact Splyzo support or sign in with another account.',
+          strings.accessDeniedTitle,
+          strings.accessDeniedBody,
           Icons.lock_person_outlined,
         ),
       SupplierAccessStage.sessionExpired => (
-          'Session expired',
-          'Please sign in again to continue securely.',
+          strings.sessionExpiredTitle,
+          strings.sessionExpiredBody,
           Icons.lock_clock_outlined,
         ),
       SupplierAccessStage.unavailable => (
-          'Cannot verify your access',
-          'Check your internet connection and try again. Your business information is protected.',
+          strings.cannotVerifyTitle,
+          strings.cannotVerifyBody,
           Icons.wifi_off_outlined,
         ),
       SupplierAccessStage.misconfigured => (
-          'Connection setup needs attention',
-          'Your supplier account is protected. Retry the connection '
-              'or return to sign in; no business data has been unlocked.',
+          strings.connectionSetupTitle,
+          strings.connectionSetupBody,
           Icons.settings_suggest_outlined,
         ),
       _ => (
-          'Access unavailable',
-          'Your supplier membership needs verification.',
+          strings.accessUnavailableTitle,
+          strings.accessUnavailableBody,
           Icons.shield_outlined,
         ),
     };
@@ -483,19 +482,19 @@ class _SupplierAccessView extends StatelessWidget {
         SupplierAccessStage.sessionExpired =>
           [
             _AccessAction(
-              'Sign in to my account',
+              strings.signInMyAccount,
               Icons.login_rounded,
               () => controller.authenticate(mode: 'signIn'),
             ),
             _AccessAction(
-              'Create a new account',
+              strings.createNewAccount,
               Icons.person_add_alt_1_outlined,
               () => controller.authenticate(mode: 'signUp'),
               outlined: true,
             ),
             if (controller.notice != null)
               _AccessAction(
-                'Retry connection',
+                strings.retryConnection,
                 Icons.refresh_rounded,
                 controller.retryClerkInitialization,
                 outlined: true,
@@ -503,17 +502,17 @@ class _SupplierAccessView extends StatelessWidget {
           ],
         SupplierAccessStage.noSupplier => [
             _AccessAction(
-              'Open supplier applications',
+              strings.openSupplierApplications,
               Icons.add_business_rounded,
               openApplications,
             ),
             _AccessAction(
-              'Recheck admin approval',
+              strings.recheckApproval,
               Icons.refresh_rounded,
               controller.refresh,
             ),
             _AccessAction(
-              'Sign out / change account',
+              strings.signOutChangeAccount,
               Icons.logout_rounded,
               controller.signOut,
               outlined: true,
@@ -524,12 +523,12 @@ class _SupplierAccessView extends StatelessWidget {
         SupplierAccessStage.misconfigured =>
           [
             _AccessAction(
-              'Retry secure verification',
+              strings.retryVerification,
               Icons.refresh_rounded,
               controller.refresh,
             ),
             _AccessAction(
-              'Sign out / Back to welcome',
+              strings.signOutBackWelcome,
               Icons.arrow_back_rounded,
               controller.signOut,
               outlined: true,
@@ -573,103 +572,105 @@ class _AccessScaffold extends StatelessWidget {
   final bool loading, busy;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        body: SafeArea(
-          child: BuildToPageWidth(
-            child: Center(
-              child: ListView(
-                shrinkWrap: true,
-                padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
-                children: [
-                  const Align(
-                    alignment: Alignment.centerLeft,
-                    child: BuildToBrandMark(),
+  Widget build(BuildContext context) {
+    final strings = context.splyzo;
+    return Scaffold(
+      body: SafeArea(
+        child: BuildToPageWidth(
+          child: Center(
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
+              children: [
+                const Align(
+                  alignment: Alignment.centerLeft,
+                  child: BuildToBrandMark(),
+                ),
+                const SizedBox(height: 32),
+                Container(
+                  width: 80,
+                  height: 80,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: BuildToPalette.sky,
+                    borderRadius: BorderRadius.circular(23),
                   ),
-                  const SizedBox(height: 32),
-                  Container(
-                    width: 80,
-                    height: 80,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: BuildToPalette.sky,
-                      borderRadius: BorderRadius.circular(23),
-                    ),
-                    child: Icon(icon, color: BuildToPalette.navy, size: 42),
-                  ),
-                  const SizedBox(height: 24),
-                  Text(title,
-                      style: Theme.of(context).textTheme.headlineMedium),
-                  const SizedBox(height: 12),
-                  Text(subtitle, style: Theme.of(context).textTheme.bodyMedium),
-                  if (email != null && email!.isNotEmpty) ...[
-                    const SizedBox(height: 14),
-                    Text(
-                      'Signed in as: ${email!}',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ],
-                  if (message != null && message!.isNotEmpty) ...[
-                    const SizedBox(height: 20),
-                    BuildToCard(
-                      child: Row(
-                        children: [
-                          const Icon(
-                            Icons.info_outline_rounded,
-                            color: BuildToPalette.warning,
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(child: Text(message!)),
-                        ],
-                      ),
-                    ),
-                  ],
-                  if (loading) ...[
-                    const SizedBox(height: 24),
-                    const Center(child: CircularProgressIndicator()),
-                    const SizedBox(height: 18),
-                    const BuildToSkeleton(height: 72),
-                  ],
-                  if (busy && !loading) ...[
-                    const SizedBox(height: 18),
-                    const LinearProgressIndicator(),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Connecting securely. You can retry if this fails.',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ],
-                  if (actions.isNotEmpty) ...[
-                    const SizedBox(height: 28),
-                    for (final action in actions) ...[
-                      SizedBox(
-                        width: double.infinity,
-                        child: action.outlined
-                            ? OutlinedButton.icon(
-                                onPressed: busy ? null : action.callback,
-                                icon: Icon(action.icon),
-                                label: Text(action.label),
-                              )
-                            : BuildToPrimaryButton(
-                                label: action.label,
-                                icon: action.icon,
-                                busy: busy,
-                                onPressed: action.callback,
-                              ),
-                      ),
-                      const SizedBox(height: 12),
-                    ],
-                  ],
-                  const SizedBox(height: 20),
+                  child: Icon(icon, color: BuildToPalette.navy, size: 42),
+                ),
+                const SizedBox(height: 24),
+                Text(title, style: Theme.of(context).textTheme.headlineMedium),
+                const SizedBox(height: 12),
+                Text(subtitle, style: Theme.of(context).textTheme.bodyMedium),
+                if (email != null && email!.isNotEmpty) ...[
+                  const SizedBox(height: 14),
                   Text(
-                    'Splyzo • Secure supplier workspace',
+                    '${strings.signedInAs}: ${email!}',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
-              ),
+                if (message != null && message!.isNotEmpty) ...[
+                  const SizedBox(height: 20),
+                  BuildToCard(
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.info_outline_rounded,
+                          color: BuildToPalette.warning,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(child: Text(message!)),
+                      ],
+                    ),
+                  ),
+                ],
+                if (loading) ...[
+                  const SizedBox(height: 24),
+                  const Center(child: CircularProgressIndicator()),
+                  const SizedBox(height: 18),
+                  const BuildToSkeleton(height: 72),
+                ],
+                if (busy && !loading) ...[
+                  const SizedBox(height: 18),
+                  const LinearProgressIndicator(),
+                  const SizedBox(height: 8),
+                  Text(
+                    strings.connectingSecurely,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+                if (actions.isNotEmpty) ...[
+                  const SizedBox(height: 28),
+                  for (final action in actions) ...[
+                    SizedBox(
+                      width: double.infinity,
+                      child: action.outlined
+                          ? OutlinedButton.icon(
+                              onPressed: busy ? null : action.callback,
+                              icon: Icon(action.icon),
+                              label: Text(action.label),
+                            )
+                          : BuildToPrimaryButton(
+                              label: action.label,
+                              icon: action.icon,
+                              busy: busy,
+                              onPressed: action.callback,
+                            ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                ],
+                const SizedBox(height: 20),
+                Text(
+                  strings.secureSupplierWorkspace,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
             ),
           ),
         ),
-      );
+      ),
+    );
+  }
 }
 
 class _SupplierPicker extends StatelessWidget {
@@ -678,6 +679,7 @@ class _SupplierPicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final strings = context.splyzo;
     final suppliers = controller.account!.suppliers;
     return Scaffold(
       body: SafeArea(
@@ -687,10 +689,9 @@ class _SupplierPicker extends StatelessWidget {
             children: [
               const BuildToBrandMark(compact: true),
               const SizedBox(height: 26),
-              const BuildToSectionHeading(
-                title: 'Choose your supplier',
-                subtitle: 'Select a business for this session. '
-                    'Every selection is verified with the backend.',
+              BuildToSectionHeading(
+                title: strings.chooseSupplierTitle,
+                subtitle: strings.chooseSupplierBody,
               ),
               const SizedBox(height: 18),
               for (final member in suppliers) ...[
@@ -704,9 +705,10 @@ class _SupplierPicker extends StatelessWidget {
                       child: Icon(Icons.factory_outlined),
                     ),
                     title: Text(
-                      'Supplier • ${member.supplierId.substring(member.supplierId.length - 8)}',
+                      '${strings.supplierLabel} • ${member.supplierId.substring(member.supplierId.length - 8)}',
                     ),
-                    subtitle: Text('Role: ${member.role.name.toUpperCase()}'),
+                    subtitle: Text(
+                        '${strings.roleLabel}: ${member.role.name.toUpperCase()}'),
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: controller.busy
                         ? null
@@ -716,15 +718,14 @@ class _SupplierPicker extends StatelessWidget {
                 const SizedBox(height: 12),
               ],
               Text(
-                'Supplier business names are not included in the /me response. '
-                'IDs are shown instead of invented names.',
+                strings.supplierNamesNote,
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               const SizedBox(height: 26),
               OutlinedButton.icon(
                 onPressed: controller.signOut,
                 icon: const Icon(Icons.logout_rounded),
-                label: const Text('Sign out / change Clerk account'),
+                label: Text(strings.signOutChangeAccount),
               ),
             ],
           ),
