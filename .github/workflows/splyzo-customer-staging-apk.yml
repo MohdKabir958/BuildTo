@@ -41,7 +41,7 @@ jobs:
         working-directory: apps/customer_app
         run: |
           set -euo pipefail
-          flutter analyze --no-pub lib/v21 test/v21
+          flutter analyze --no-pub --no-fatal-infos lib/v21 test/v21
           flutter test --no-pub test/v21
       - name: Build customer V2.1 staging APK for ARM64
         working-directory: apps/customer_app

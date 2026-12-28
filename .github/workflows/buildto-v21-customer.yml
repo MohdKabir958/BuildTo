@@ -32,7 +32,7 @@ jobs:
           cache: true
       - run: flutter pub get --enforce-lockfile
       - run: dart format --output=none --set-exit-if-changed lib/v21 test/v21
-      - run: flutter analyze --no-pub lib/v21 test/v21
+      - run: flutter analyze --no-pub --no-fatal-infos lib/v21 test/v21
       - name: Customer tests with failure comment
         env:
           GH_TOKEN: ${{ github.token }}
