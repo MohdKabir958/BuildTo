@@ -227,10 +227,9 @@ test('verified supplier listings stay public through tier changes',async()=>{
  const publicItems=await http.get('/api/v2/catalog/listings?productId='+store.productId);
  assert.equal(publicItems.status,200);
  const item=publicItems.body.data.find(x=>x.id===store.listingId);
- assert(item);assert.equal(item.priceTiers.length,2);
- assert.equal(item.priceTiers[0].pricePerUnit,'300');
- assert.equal(item.mrpPaise,'39900');
- assert.equal(item.unitPrice,'315.25');
+ assert(item);assert.deepEqual(item.priceTiers,[]);
+ assert.equal(item.mrpPaise,null);
+ assert.equal(item.unitPrice,null);assert.equal(item.canAdd,false);
  const audited=await db.auditEvent.count({where:{entityType:'SupplierListing',entityId:store.listingId}});
  assert(audited>=2);
 });
@@ -244,7 +243,7 @@ test('optimistic version conflict keeps an edited price public',async()=>{
  assert.equal(change.body.data.version,store.approvedVersion+2);
  const visible=await http.get('/api/v2/catalog/listings?productId='+store.productId);
  assert.equal(visible.body.data.length,1);
- assert.equal(visible.body.data[0].unitPrice,'305');
+ assert.equal(visible.body.data[0].unitPrice,null);assert.equal(visible.body.data[0].canAdd,false);
  const invalid=await send('post',url+'/submit','seller',{expectedVersion:store.approvedVersion+2});
  assert.equal(invalid.status,409);
 });
@@ -275,8 +274,8 @@ test('a selling price below existing quantity prices is rejected until those pri
  const visible=await http.get('/api/v2/catalog/listings?productId='+store.productId);
  const listing=visible.body.data.find(x=>x.id===store.listingId);
  assert(listing);
- assert.equal(listing.unitPrice,'280');
- assert.deepEqual(listing.priceTiers.map(x=>x.pricePerUnit),['270','260']);
+ assert.equal(listing.unitPrice,null);
+ assert.deepEqual(listing.priceTiers,[]);
 });
 
 test('suspending supplier or listing makes it disappear from public catalog',async()=>{

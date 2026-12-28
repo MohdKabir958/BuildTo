@@ -14,7 +14,7 @@ export function orderableAddressCtes(userId:string,addressId:string,areaId:strin
    FROM location loc JOIN "SupplierServiceArea" ssa ON ssa."areaId"=loc.id AND ssa.active
    JOIN "Supplier" s ON s.id=ssa."supplierId" AND s.approval='APPROVED' AND s."suspendedAt" IS NULL
    JOIN "SupplierDeliveryRate" r ON r."supplierId"=s.id AND r."areaId"=loc.id AND r.active AND r."effectiveFrom"<=${now} AND (r."effectiveTo" IS NULL OR r."effectiveTo">${now})
-    AND r."weightCapacityKg" IS NULL AND r."volumeCapacityM3" IS NULL AND r."perKmPaise"=0 AND r."perTonneKmPaise"=0 AND r."perCubicMetreKmPaise"=0
+    AND r."vehicleClass" IS NULL AND r."weightCapacityKg" IS NULL AND r."volumeCapacityM3" IS NULL AND r."perKmPaise"=0 AND r."perTonneKmPaise"=0 AND r."perCubicMetreKmPaise"=0
     AND NOT EXISTS(SELECT 1 FROM "SupplierFreightBracket" b WHERE b."deliveryRateId"=r.id AND b.active)
    ORDER BY s.id,r."baseFeePaise"+r."handlingFeePaise",loc.id,r.id
   ), open_rates AS (

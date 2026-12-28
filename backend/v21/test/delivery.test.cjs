@@ -102,7 +102,8 @@ test('supplier configures only own area and fixed exact paise freight',async()=>
 const addressPayload=(label,postalCode='500001',latitude='17.3850000',longitude='78.4867000')=>({
  cityId:store.cityId,label,recipientName:'Test Receiver',phoneE164:'+919876543210',
  line1:'Road 1, Test Buildings',locality:'Hyderabad',postalCode,
- latitude,longitude
+ latitude,longitude,gpsConsent:true,gpsAccuracyM:'20',
+ gpsCapturedAt:new Date().toISOString()
 });
 test('customer address ownership, PIN, coordinate pairing, default uniqueness and soft delete',async()=>{
  const invalid=await send('post','/api/v2/me/addresses','customer',{

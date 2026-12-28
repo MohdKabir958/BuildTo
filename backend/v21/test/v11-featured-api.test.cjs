@@ -39,7 +39,7 @@ test('featured fixtures: selected area, owned address, physical options, approve
  f.geo=await db.serviceArea.create({data:{cityId:f.city.id,name:'Geo',postalCodes:['500001'],active:true,centerLat:'17.3850000',centerLng:'78.4867000',radiusKm:'4.00'}});
  const address=(u,postalCode,extra={})=>db.address.create({data:{userId:u.id,cityId:f.city.id,label:'Site',recipientName:'Test',phoneE164:'+919876543210',line1:'Test',locality:'Site',postalCode,...extra}});
  f.address=await address(f.customer,'500001');f.outside=await address(f.customer,'500009');f.foreign=await address(f.other,'500001');
- f.near=await address(f.customer,'500001',{latitude:'17.3850000',longitude:'78.4867000'});f.far=await address(f.customer,'500001',{latitude:'18.3850000',longitude:'78.4867000'});
+ const gps={gpsAccuracyM:'20',gpsCapturedAt:new Date(),gpsConsentAt:new Date()};f.near=await address(f.customer,'500001',{latitude:'17.3850000',longitude:'78.4867000',...gps});f.far=await address(f.customer,'500001',{latitude:'18.3850000',longitude:'78.4867000',...gps});
  f.root=await db.category.create({data:{slug:k(),name:'Featured parent',active:true}});
  f.category=await db.category.create({data:{slug:k(),name:'Featured leaf',active:true,parentId:f.root.id}});
  f.brand=await db.brand.create({data:{slug:k(),name:'Fixture brand'}});

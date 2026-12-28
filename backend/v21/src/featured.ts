@@ -127,7 +127,7 @@ export async function featuredFeed(db:PrismaClient,userId:string,areaInput:unkno
     AND rate."effectiveFrom"<=${now} AND (rate."effectiveTo" IS NULL OR rate."effectiveTo">${now})
     -- Only direct-order flat rates qualify for Featured. Quote-only freight
     -- belongs to the separate RFQ flow, not any price, count or feed page.
-    AND rate."weightCapacityKg" IS NULL AND rate."volumeCapacityM3" IS NULL AND rate."perKmPaise"=0
+    AND rate."vehicleClass" IS NULL AND rate."weightCapacityKg" IS NULL AND rate."volumeCapacityM3" IS NULL AND rate."perKmPaise"=0
     AND rate."perTonneKmPaise"=0 AND rate."perCubicMetreKmPaise"=0
     AND NOT EXISTS(SELECT 1 FROM "SupplierFreightBracket" b WHERE b."deliveryRateId"=rate.id AND b.active)
    JOIN LATERAL (SELECT os."weeklyHours",os.exceptions FROM "SupplierOperatingSchedule" os WHERE os."supplierId"=s.id

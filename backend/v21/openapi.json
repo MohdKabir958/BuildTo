@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Buildto V2 API \u2014 Foundation",
-    "version": "0.24.0",
+    "version": "0.25.0",
     "description": "Buildto V2.1 staging candidate: full modular construction materials marketplace, controlled COD/capture, GST and full-return credit notes, supplier ledger and payout reconciliation. Migration, auth and finance release gates remain mandatory. No automatic merchant refunds, payout bank transfers, bank-statement API reconciliation or production cutover is enabled. Private uploads, product images, owned projects/sites, supplier RFQ freight, content and encrypted device registration are additive capabilities; external execution remains gated."
   },
   "paths": {
@@ -391,7 +391,7 @@
     "/api/v2/catalog/products": {
       "get": {
         "operationId": "listPublicProducts",
-        "summary": "List active products, 25 per page",
+        "summary": "List active products, 25 per page. No address: price hidden (ADDRESS_REQUIRED), canAdd=false",
         "parameters": [
           {
             "name": "categoryId",
@@ -456,7 +456,7 @@
     "/api/v2/catalog/listings": {
       "get": {
         "operationId": "listPublicListings",
-        "summary": "Discover only published supplier listings and price tiers (no stock promise)",
+        "summary": "Discover only published supplier listings and price tiers (no stock promise) No address: price hidden, canAdd=false.",
         "parameters": [
           {
             "name": "productId",
@@ -2304,7 +2304,7 @@
       },
       "post": {
         "operationId": "createAddress",
-        "summary": "Create a delivery address",
+        "summary": "Create a delivery address GPS coordinates require gpsConsent=true, gpsAccuracyM<=500, fresh gpsCapturedAt (<=24h); PIN/locality/city change without new capture clears GPS.",
         "security": [
           {
             "clerkBearer": []
@@ -2397,7 +2397,7 @@
     "/api/v2/me/addresses/{addressId}": {
       "patch": {
         "operationId": "updateAddress",
-        "summary": "Edit only my own address",
+        "summary": "Edit only my own address GPS coordinates require gpsConsent=true, gpsAccuracyM<=500, fresh gpsCapturedAt (<=24h); PIN/locality/city change without new capture clears GPS.",
         "security": [
           {
             "clerkBearer": []
@@ -5345,7 +5345,7 @@
     "/api/v2/orders": {
       "get": {
         "operationId": "listMyCustomerOrders",
-        "summary": "List only own orders, including provisional payment status",
+        "summary": "List only own orders, including provisional payment status Per-supplier deliveryWindow; supplierContact phone only after that supplier child is CONFIRMED or later.",
         "security": [
           {
             "clerkBearer": []
@@ -5397,7 +5397,7 @@
     "/api/v2/orders/{orderId}": {
       "get": {
         "operationId": "getMyCustomerOrder",
-        "summary": "Read own supplier split and held-stock expiration",
+        "summary": "Read own supplier split and held-stock expiration Per-supplier deliveryWindow; supplierContact phone only after that supplier child is CONFIRMED or later.",
         "security": [
           {
             "clerkBearer": []
@@ -6374,7 +6374,7 @@
     "/api/v2/suppliers/{supplierId}/orders": {
       "get": {
         "operationId": "supplierOwnedOrdersForFulfillment",
-        "summary": "Read up to 100 supplier-owned orders with no other supplier data",
+        "summary": "Read up to 100 supplier-owned orders: placedAt, funding-anchored acceptBy, deliveryWindow, canReject; customerContact only OWNER/MANAGER/FULFILLMENT while funded and live",
         "security": [
           {
             "clerkBearer": []
@@ -6393,7 +6393,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Supplier order list"
+            "description": "Supplier order list with timing and role/state-gated customer contact"
           },
           "401": {
             "description": "Authentication required"
@@ -6407,7 +6407,7 @@
     "/api/v2/suppliers/{supplierId}/orders/{supplierOrderId}/accept": {
       "post": {
         "operationId": "acceptSupplierOrder",
-        "summary": "Accept only fully committed and paid/COD-selected supplier order",
+        "summary": "Accept funded supplier order before funding-anchored accept deadline (COD selection / verified capture + admin snapshot minutes)",
         "security": [
           {
             "clerkBearer": []
@@ -6467,8 +6467,8 @@
     },
     "/api/v2/suppliers/{supplierId}/orders/{supplierOrderId}/reject": {
       "post": {
-        "operationId": "rejectUnpaidSupplierOrder",
-        "summary": "Reject strictly unpaid, unaccepted supplier order and release only its pending stock holds",
+        "operationId": "rejectSupplierOrder",
+        "summary": "Reject unaccepted supplier order: unpaid releases holds; funded (COD/captured) restores committed stock and captured money reserves a child refund request",
         "security": [
           {
             "clerkBearer": []
@@ -6517,7 +6517,7 @@
         },
         "responses": {
           "200": {
-            "description": "Server-authoritative result"
+            "description": "Rejected child with parentStatus and refundRequestId/refundAmountPaise when captured money is refunded"
           },
           "401": {
             "description": "Authentication required"
@@ -11670,6 +11670,78 @@
         }
       }
     },
+    "/api/v2/admin/orders/{orderId}/supplier-orders/{supplierOrderId}/cancel": {
+      "post": {
+        "operationId": "adminCancelSupplierChild",
+        "summary": "Admin (OWNER/OPERATIONS) cancel one PENDING_ACCEPTANCE supplier child: stock restored, captured money reserves child refund. Reassign = cancel + refund + customer reorders; supplierId is never mutated.",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "supplierOrderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "reason"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 12,
+                    "maxLength": 200
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Cancelled child, parentStatus, refundRequestId/refundAmountPaise when captured, reassign guidance"
+          },
+          "400": {
+            "description": "Invalid reason"
+          },
+          "401": {
+            "description": "Clerk required"
+          },
+          "403": {
+            "description": "Only OWNER/OPERATIONS admin"
+          },
+          "404": {
+            "description": "Order or supplier child not found"
+          },
+          "409": {
+            "description": "Child not pending acceptance or payment unreconciled"
+          }
+        }
+      }
+    },
     "/api/v2/admin/finance/cod": {
       "get": {
         "operationId": "adminCodReceipts",
@@ -11998,7 +12070,7 @@
     "/api/v2/me/notifications": {
       "get": {
         "operationId": "getV21CustomerNotifications",
-        "summary": "Paginated private notification inbox",
+        "summary": "Paginated private notification inbox with unreadCount (customer and supplier team notices)",
         "security": [
           {
             "clerkBearer": []
@@ -12006,7 +12078,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful authenticated customer response"
+            "description": "{unreadCount, items, nextCursor}"
           },
           "401": {
             "description": "Authentication required"
@@ -15298,7 +15370,7 @@
     },
     "/api/v2/me/catalog/products": {
       "get": {
-        "summary": "Address-scoped catalog products",
+        "summary": "Address-scoped catalog products; only suppliers eligible at this PIN/address now. Optional supplierId filter; cursor bound to address+supplier+category+search. eligibleOffers carry supplierName/deliveryFeePaise/minimumPaise for ADD sheet",
         "parameters": [
           {
             "name": "addressId",
@@ -15308,11 +15380,149 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "supplierId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "categoryId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
           "200": {
             "description": "Eligible products"
+          }
+        }
+      }
+    },
+    "/api/v2/me/catalog/suppliers": {
+      "get": {
+        "summary": "Supplier filter list: only suppliers eligible at this address now",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "addressId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "categoryId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Eligible suppliers"
+          }
+        }
+      }
+    },
+    "/api/v2/orders/{orderId}/reorder": {
+      "post": {
+        "summary": "Atomic reorder: replace cart with past order lines after address eligibility recheck; cart unchanged on any failure",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "expectedVersion",
+                  "addressId"
+                ],
+                "properties": {
+                  "expectedVersion": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "addressId": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Replaced cart"
+          },
+          "409": {
+            "description": "Cart version conflict"
+          },
+          "422": {
+            "description": "Reorder unavailable; cart unchanged"
           }
         }
       }
@@ -17309,7 +17519,8 @@
           "returnRequestId",
           "amountPaise",
           "status",
-          "customerBankCredit"
+          "customerBankCredit",
+          "supplierOrderId"
         ],
         "properties": {
           "id": {
@@ -17322,7 +17533,15 @@
           },
           "returnRequestId": {
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "nullable": true,
+            "description": "Set for full-return refunds; null for supplier-order cancel refunds"
+          },
+          "supplierOrderId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Set for funded reject/admin-cancel/expiry child refunds; exactly one of returnRequestId/supplierOrderId"
           },
           "amountPaise": {
             "type": "string",

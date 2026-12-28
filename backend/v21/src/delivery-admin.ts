@@ -155,7 +155,8 @@ export async function configureFlatDeliveryFee(db:PrismaClient,userId:string,sup
     where:{supplierId,areaId,active:true,effectiveTo:null},
     select:{id:true,supplierId:true,areaId:true,active:true,baseFeePaise:true,
       handlingFeePaise:true,freeAbovePaise:true,effectiveFrom:true,
-      perKmPaise:true,perTonneKmPaise:true,perCubicMetreKmPaise:true},
+      perKmPaise:true,perTonneKmPaise:true,perCubicMetreKmPaise:true,
+      vehicleClass:true,weightCapacityKg:true,volumeCapacityM3:true},
     take:3,
   });
   if(current.length===1) {
@@ -163,7 +164,9 @@ export async function configureFlatDeliveryFee(db:PrismaClient,userId:string,sup
     const brackets=await tx.supplierFreightBracket.count({where:{deliveryRateId:old.id,active:true}});
     if(!brackets&&old.baseFeePaise===base&&old.handlingFeePaise===handling&&
        old.freeAbovePaise===freeAbove&&old.perKmPaise===0n&&
-       old.perTonneKmPaise===0n&&old.perCubicMetreKmPaise===0n){
+       old.perTonneKmPaise===0n&&old.perCubicMetreKmPaise===0n&&
+       old.vehicleClass===null&&old.weightCapacityKg===null&&
+       old.volumeCapacityM3===null){
       // PUT is repeatable: a retry of the same settings does not create a new rate row.
       return {id:old.id,supplierId,areaId,active:true,
         baseFeePaise:base.toString(),handlingFeePaise:handling.toString(),
@@ -202,7 +205,7 @@ export async function listSupplierCoverage(db:PrismaClient,userId:string,supplie
   active:x.active&&x.area.active,minimumPaise:x.minimumPaise.toString(),
   rates:rates.filter(r=>r.areaId===x.areaId).map(r=>({
    id:r.id,baseFeePaise:r.baseFeePaise.toString(),
-   quoteRequired:r.perKmPaise>0n||r.perTonneKmPaise>0n||r.perCubicMetreKmPaise>0n||r.weightCapacityKg!==null||r.volumeCapacityM3!==null||r.freightBrackets.length>0,
+   quoteRequired:r.vehicleClass!==null||r.perKmPaise>0n||r.perTonneKmPaise>0n||r.perCubicMetreKmPaise>0n||r.weightCapacityKg!==null||r.volumeCapacityM3!==null||r.freightBrackets.length>0,
    vehicleClass:r.vehicleClass,perKmPaise:r.perKmPaise.toString(),perTonneKmPaise:r.perTonneKmPaise.toString(),perCubicMetreKmPaise:r.perCubicMetreKmPaise.toString(),
    weightCapacityKg:r.weightCapacityKg?.toString()??null,volumeCapacityM3:r.volumeCapacityM3?.toString()??null,
    handlingFeePaise:r.handlingFeePaise.toString(),

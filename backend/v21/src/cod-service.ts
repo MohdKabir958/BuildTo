@@ -6,6 +6,7 @@ import {commitOrderItemStock} from './inventory-reservations';
 import {requireSupplierPermission,requireAdminPermission,isUuid} from './permissions';
 import {publishOutbox} from './outbox';
 import {requireMarketplaceSettings,parseSettingsSnapshot} from './marketplace-settings';
+import {publishSupplierReadyToAccept} from './supplier-notification-handlers';
 
 type Tx=Prisma.TransactionClient;
 const keyValid=(s:unknown):s is string=>typeof s==='string'&&/^[A-Za-z0-9:_-]{8,140}$/.test(s);
@@ -44,7 +45,7 @@ export async function selectCod(db:PrismaClient,customerId:string,orderId:string
   await lockParent(tx,orderId);
   const order=await tx.purchaseOrder.findFirst({where:{id:orderId,customerId},
    select:{id:true,status:true,currency:true,totalPaise:true,addressSnapshot:true,
-    supplierOrders:{select:{id:true,status:true,items:{select:{
+    supplierOrders:{select:{id:true,supplierId:true,status:true,items:{select:{
      listingId:true,quantity:true,reservations:{
       select:{id:true,state:true,quantity:true,expiresAt:true,orderItemId:true,balanceId:true}
      }}}}},payments:{select:{id:true,provider:true,paymentMethod:true,
@@ -89,6 +90,7 @@ export async function selectCod(db:PrismaClient,customerId:string,orderId:string
    await commitOrderItemStock(tx,hold.id);
   await tx.purchaseOrder.update({where:{id:orderId},data:{status:'CONFIRMED'}});
   await event(tx,orderId,customerId,'ORDER_COD_SELECTED','CUSTOMER_COD');
+  await publishSupplierReadyToAccept(tx,orderId,order.supplierOrders);
   return {orderId,method:'COD' as const,status:'COLLECTION_DUE' as const,
    amountPaise:order.totalPaise.toString(),replayed:false};
  });

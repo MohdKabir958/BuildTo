@@ -1,7 +1,7 @@
 import type {Express,Request,Response,RequestHandler} from 'express';
 import type {PrismaClient} from '../../generated/buildto-v21';
 import {ApiError} from './errors';
-import {adminOrders,adminOrderDetail} from './admin-orders-service';
+import {adminOrders,adminOrderDetail,adminCancelSupplierChild} from './admin-orders-service';
 const actor=(res:Response)=>{
  const id=(res.locals.principal as {id?:unknown}|undefined)?.id;
  if(typeof id!=='string')throw new ApiError(401,'INVALID_SESSION','Sign-in required.');
@@ -26,4 +26,6 @@ export function registerAdminOrders(app:Express,db:PrismaClient,auth:RequestHand
   });
  }));
  app.get(base+'/:orderId',auth,wrap((req,res)=>adminOrderDetail(db,actor(res),req.params.orderId)));
+ app.post(base+'/:orderId/supplier-orders/:supplierOrderId/cancel',auth,wrap((req,res)=>
+  adminCancelSupplierChild(db,actor(res),req.params.orderId,req.params.supplierOrderId,req.body)));
 }
