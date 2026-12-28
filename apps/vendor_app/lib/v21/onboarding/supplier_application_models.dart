@@ -4,6 +4,7 @@ enum SupplierApplicationStatus {
   draft,
   pending,
   underReview,
+  changesRequested,
   approved,
   rejected,
   suspended;
@@ -12,6 +13,7 @@ enum SupplierApplicationStatus {
         'DRAFT' => draft,
         'PENDING' => pending,
         'UNDER_REVIEW' => underReview,
+        'CHANGES_REQUESTED' => changesRequested,
         'APPROVED' => approved,
         'REJECTED' => rejected,
         'SUSPENDED' => suspended,
@@ -193,11 +195,12 @@ class SupplierEvidenceReview {
 
 class SupplierApplicationDetail {
   const SupplierApplicationDetail(this.summary, this.documents,
-      {this.supplierFeedback, this.canResubmit = false});
+      {this.supplierFeedback, this.canResubmit = false, this.canEdit = false});
   final SupplierApplicationSummary summary;
   final List<SupplierEvidenceReview> documents;
   final String? supplierFeedback;
   final bool canResubmit;
+  final bool canEdit;
 
   factory SupplierApplicationDetail.fromJson(Object? source) {
     if (source is! Map<String, dynamic>) {
@@ -214,6 +217,7 @@ class SupplierApplicationDetail {
           ? source['supplierFeedback'] as String
           : null,
       canResubmit: source['canResubmit'] == true,
+      canEdit: source['canEdit'] == true,
     );
   }
 }

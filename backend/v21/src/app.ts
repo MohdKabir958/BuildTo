@@ -22,6 +22,7 @@ import {registerFulfillment} from './fulfillment-routes';
 import {registerReturnsSupportReviews,registerPublicReviews} from './customer-care-routes';
 import {registerFinance} from './finance-routes';
 import {registerCommissionPolicy} from './commission-policy-routes';
+import {registerMarketplaceSettings} from './marketplace-settings-routes';
 import {registerCustomerExtras} from './customer-extras-routes';
 import {registerReturnsFinance} from './refund-routes';
 import {registerPayouts} from './payout-routes';
@@ -194,6 +195,7 @@ export function createV21App(deps:AppDependencies) {
     registerReturnsSupportReviews(app,deps.db,auth);
     registerFinance(app,deps.db,auth);
     registerCommissionPolicy(app,deps.db,auth);
+    registerMarketplaceSettings(app,deps.db,auth);
     registerReturnsFinance(app,deps.db,auth,deps.paymentGateway);
     registerPayouts(app,deps.db,auth,deps.payoutEvidenceGateway);
     registerAdminTeam(app,deps.db,auth);

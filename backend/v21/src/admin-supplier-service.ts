@@ -3,7 +3,7 @@ import {ApiError} from './errors';
 import {requireAdminPermission,isUuid} from './permissions';
 import {serializable} from './transaction';
 
-const STATES=['DRAFT','PENDING','UNDER_REVIEW','APPROVED','REJECTED','SUSPENDED'] as const;
+const STATES=['DRAFT','PENDING','UNDER_REVIEW','CHANGES_REQUESTED','APPROVED','REJECTED','SUSPENDED'] as const;
 type State=typeof STATES[number];
 const GST=['REGULAR','COMPOSITION','UNREGISTERED','EXEMPT'] as const;
 
@@ -61,6 +61,24 @@ async function audit(tx:Prisma.TransactionClient,actor:string,id:string,action:s
   beforeState:before,afterState:after
  }});
 }
+// In-app notifications only (no push/SMS claim). Simple words for supplier/admin.
+async function notifyUsers(tx:Prisma.TransactionClient,userIds:string[],title:string,body:string,supplierId:string){
+ const unique=[...new Set(userIds)];
+ if(!unique.length)return;
+ await tx.notification.createMany({data:unique.map(userId=>({
+  userId,kind:'SYSTEM' as const,title,body,
+  deepLink:'/supplier-applications/'+supplierId,payload:{supplierId}}))});
+}
+async function notifyAdmins(tx:Prisma.TransactionClient,title:string,body:string,supplierId:string){
+ const admins=await tx.adminMembership.findMany({
+  where:{active:true,revokedAt:null,role:{in:['OWNER','OPERATIONS']}},select:{userId:true},take:100});
+ await notifyUsers(tx,admins.map(a=>a.userId),title,body,supplierId);
+}
+async function notifyOwners(tx:Prisma.TransactionClient,supplierId:string,title:string,body:string){
+ const owners=await tx.supplierMember.findMany({
+  where:{supplierId,role:'OWNER',revokedAt:null},select:{userId:true},take:20});
+ await notifyUsers(tx,owners.map(o=>o.userId),title,body,supplierId);
+}
 export async function submitSupplierApplication(db:PrismaClient,actor:string,input:unknown){
  const d=obj(input);only(d,['slug','legalName','displayName','contactEmail','contactPhone','gstRegistration','gstin','billingAddress']);
  const slug=text(d.slug,'slug',3,100).toLowerCase();
@@ -94,7 +112,7 @@ export async function submitSupplierApplication(db:PrismaClient,actor:string,inp
    if(!user||user.status!=='ACTIVE'||!user.clerkUserId||user.deletedAt||user.email?.toLowerCase()!==email)
     no('VERIFIED_CONTACT_REQUIRED','Use the verified email on your synchronized Clerk account.',403);
    const open=await tx.supplierMember.findFirst({where:{
-    userId:actor,role:'OWNER',supplier:{approval:{in:['PENDING','UNDER_REVIEW']}}
+    userId:actor,role:'OWNER',supplier:{approval:{in:['PENDING','UNDER_REVIEW','CHANGES_REQUESTED']}}
    }});
    if(open)no('APPLICATION_ALREADY_OPEN','Finish existing supplier application first.',409);
    const created=await tx.supplier.create({data:{
@@ -106,6 +124,7 @@ export async function submitSupplierApplication(db:PrismaClient,actor:string,inp
     actorUserId:actor,actorRole:'SUPPLIER_APPLICANT',action:'SUPPLIER_APPLICATION_SUBMITTED',
     entityType:'Supplier',entityId:created.id
    }});
+   await notifyAdmins(tx,'New supplier application','Ek nayi dukaan ne apply kiya hai. Check karke approve karo.',created.id);
    return summary(created);
   });
  }catch(e){
@@ -131,7 +150,7 @@ export async function attachSupplierDocument(db:PrismaClient,actor:string,id:str
   const member=await tx.supplierMember.findUnique({where:{supplierId_userId:{supplierId:id,userId:actor}}});
   if(!member||member.role!=='OWNER'||member.revokedAt)no('NOT_FOUND','Supplier not found.',404);
   const supplier=await tx.supplier.findUniqueOrThrow({where:{id},select:{approval:true}});
-  if(!['PENDING','UNDER_REVIEW','REJECTED'].includes(supplier.approval))
+  if(!['PENDING','UNDER_REVIEW','CHANGES_REQUESTED','REJECTED'].includes(supplier.approval))
    no('DOCUMENT_LOCKED','Cannot attach evidence after approval.',409);
   const media=await tx.mediaAsset.findUnique({where:{id:mediaId},select:{ownerUserId:true,sizeBytes:true,mimeType:true,sha256:true,purpose:true,productId:true}});
   if(!media||media.purpose!=='EVIDENCE'||media.productId||media.ownerUserId!==actor||!media.sha256||media.sizeBytes>BigInt(10485760)||
@@ -164,34 +183,77 @@ export async function ownSupplierApplicationDetail(db:PrismaClient,actor:string,
  }});
  if(found===null)throw new ApiError(404,'NOT_FOUND','Supplier application not found.');
  const {documents,...supplier}=found;
- const rejection=supplier.approval==='REJECTED'?await db.auditEvent.findFirst({where:{entityType:'Supplier',entityId:id,action:'SUPPLIER_APPROVAL_CHANGED'},orderBy:{createdAt:'desc'},select:{afterState:true}}):null;
+ const rejection=['REJECTED','CHANGES_REQUESTED'].includes(supplier.approval)?await db.auditEvent.findFirst({where:{entityType:'Supplier',entityId:id,action:'SUPPLIER_APPROVAL_CHANGED'},orderBy:{createdAt:'desc'},select:{afterState:true}}):null;
  const state=rejection?.afterState as Record<string,unknown>|null;
- const supplierFeedback=state?.approval==='REJECTED'&&typeof state.supplierFeedback==='string'?state.supplierFeedback:null;
- return {...summary(supplier),supplierFeedback,canResubmit:supplier.approval==='REJECTED',documents:documents.map(d=>({
+ const supplierFeedback=['REJECTED','CHANGES_REQUESTED'].includes(String(state?.approval))&&typeof state?.supplierFeedback==='string'?state.supplierFeedback:null;
+ return {...summary(supplier),supplierFeedback,canResubmit:['REJECTED','CHANGES_REQUESTED'].includes(supplier.approval),canEdit:['REJECTED','CHANGES_REQUESTED'].includes(supplier.approval),documents:documents.map(d=>({
   id:d.id,documentType:d.documentType,status:d.status,
   reviewNote:d.reviewNote,createdAt:d.createdAt.toISOString()
  }))};
 }
 
 export async function resubmitSupplierApplication(db:PrismaClient,actor:string,id:string,input:unknown){
- uuid(id);const d=obj(input);only(d,['correctionNote']);
+ uuid(id);const d=obj(input);
+ only(d,['correctionNote','legalName','displayName','contactPhone','gstRegistration','gstin','billingAddress']);
  const correctionNote=text(d.correctionNote,'correction note',8,400);
- return serializable(db,async tx=>{
+ // Optional corrected fields. Slug and verified email stay fixed (identity).
+ const edits:Record<string,unknown>={};
+ if(d.legalName!==undefined)edits.legalName=text(d.legalName,'legal name',3,250);
+ if(d.displayName!==undefined)edits.displayName=text(d.displayName,'display name',3,200);
+ if(d.contactPhone!==undefined){
+  const phone=text(d.contactPhone,'phone',8,20);
+  if(!/^\+[1-9]\d{7,14}$/.test(phone))no('INVALID_PHONE','Use E.164 contact phone.');
+  edits.contactPhone=phone;
+ }
+ let gstRegistration:string|undefined,gstin:string|null|undefined;
+ if(d.gstRegistration!==undefined){
+  if(typeof d.gstRegistration!=='string'||!GST.includes(d.gstRegistration as typeof GST[number]))
+   no('INVALID_GST_REGISTRATION','Select a supported GST registration.');
+  gstRegistration=d.gstRegistration;
+ }
+ if(d.gstin!==undefined){
+  gstin=d.gstin===null?null:text(d.gstin,'GSTIN',15,15).toUpperCase();
+  if(gstin&&!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstin))
+   no('INVALID_GSTIN','Invalid GSTIN format.');
+ }
+ if(d.billingAddress!==undefined){
+  const address=obj(d.billingAddress);only(address,['line1','line2','city','state','pinCode']);
+  const billing={line1:text(address.line1,'address',5,250),city:text(address.city,'city',2,100),
+   state:text(address.state,'state',2,100),pinCode:text(address.pinCode,'PIN',6,6),
+   ...(address.line2?{line2:text(address.line2,'address line 2',1,250)}:{})};
+  if(!/^[1-9]\d{5}$/.test(billing.pinCode))no('INVALID_PIN','Six-digit Indian PIN is required.');
+  edits.billingAddress=billing;
+ }
+ try{
+ return await serializable(db,async tx=>{
   await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${actor}, 54117)) IS NULL AS locked`);
   await lockSupplier(tx,id);
   const member=await tx.supplierMember.findUnique({where:{supplierId_userId:{supplierId:id,userId:actor}}});
   if(!member||member.role!=='OWNER'||member.revokedAt)no('NOT_FOUND','Supplier not found.',404);
   const old=await tx.supplier.findUniqueOrThrow({where:{id}});
-  if(old.approval!=='REJECTED')no('ILLEGAL_TRANSITION','Only rejected applications may be resubmitted.',409);
+  if(!['REJECTED','CHANGES_REQUESTED'].includes(old.approval))
+   no('ILLEGAL_TRANSITION','Only applications needing correction may be edited and resubmitted.',409);
   const user=await tx.user.findUnique({where:{id:actor},select:{email:true,clerkUserId:true,status:true,deletedAt:true}});
   if(!user||user.status!=='ACTIVE'||!user.clerkUserId||user.deletedAt||user.email?.toLowerCase()!==old.contactEmail?.toLowerCase())
    no('VERIFIED_CONTACT_REQUIRED','Use your verified applicant account.',403);
-  const open=await tx.supplierMember.findFirst({where:{userId:actor,role:'OWNER',supplierId:{not:id},supplier:{approval:{in:['PENDING','UNDER_REVIEW']}}}});
+  const open=await tx.supplierMember.findFirst({where:{userId:actor,role:'OWNER',supplierId:{not:id},supplier:{approval:{in:['PENDING','UNDER_REVIEW','CHANGES_REQUESTED']}}}});
   if(open)no('APPLICATION_ALREADY_OPEN','Finish your existing application first.',409);
-  const saved=await tx.supplier.update({where:{id},data:{approval:'PENDING'}});
-  await tx.auditEvent.create({data:{actorUserId:actor,actorRole:'SUPPLIER_APPLICANT',action:'SUPPLIER_APPLICATION_RESUBMITTED',entityType:'Supplier',entityId:id,beforeState:{approval:old.approval},afterState:{approval:'PENDING',correctionNote}}});
+  const finalGst=gstRegistration??old.gstRegistration;
+  const finalGstin=gstin!==undefined?gstin:old.gstin;
+  if(['REGULAR','COMPOSITION'].includes(finalGst)&&!finalGstin)no('GSTIN_REQUIRED','GSTIN required for registered business.');
+  if(['UNREGISTERED','EXEMPT'].includes(finalGst)&&finalGstin)no('INVALID_GSTIN','GSTIN not allowed for unregistered/exempt status.');
+  if(gstRegistration!==undefined)edits.gstRegistration=gstRegistration;
+  if(gstin!==undefined)edits.gstin=gstin;
+  const saved=await tx.supplier.update({where:{id},data:{...edits,approval:'PENDING'}});
+  await tx.auditEvent.create({data:{actorUserId:actor,actorRole:'SUPPLIER_APPLICANT',action:'SUPPLIER_APPLICATION_RESUBMITTED',entityType:'Supplier',entityId:id,beforeState:{approval:old.approval},afterState:{approval:'PENDING',correctionNote,editedFields:Object.keys(edits)}}});
+  await notifyAdmins(tx,'Supplier corrected application','Dukaan ne sudhaar karke dobara bheja hai. Check karo.',id);
   return summary(saved);
  });
+ }catch(e){
+  if(e instanceof Prisma.PrismaClientKnownRequestError && e.code==='P2002')
+   no('DUPLICATE_SUPPLIER','A supplier with this GSTIN already exists.',409);
+  throw e;
+ }
 }
 export async function adminSupplierQueue(db:PrismaClient,actor:string,query:{status?:string;cursor?:string;limit?:number}){
  await requireAdminPermission(db,actor,'SUPPLIER_APPROVE');
@@ -199,13 +261,23 @@ export async function adminSupplierQueue(db:PrismaClient,actor:string,query:{sta
  if(!Number.isSafeInteger(limit)||limit<1||limit>100)no('INVALID_LIMIT','Limit must be 1–100.');
  const status=query.status;
  if(status!==undefined&&!STATES.includes(status as State))no('INVALID_STATUS','Invalid supplier state.');
- const cursor=query.cursor?uuid(query.cursor):undefined;
+ // Oldest first (date order). Cursor = createdAt|id, opaque to clients.
+ let cursorWhere:Record<string,unknown>={};
+ if(query.cursor){
+  const parts=query.cursor.split('|');
+  if(parts.length!==2||!isUuid(parts[1])||Number.isNaN(Date.parse(parts[0])))
+   no('INVALID_CURSOR','Invalid queue cursor.');
+  const at=new Date(parts[0]);
+  cursorWhere={OR:[{createdAt:{gt:at}},{createdAt:at,id:{gt:parts[1]}}]};
+ }
  const rows=await db.supplier.findMany({where:{
-  ...(status?{approval:status as State}:{}),...(cursor?{id:{gt:cursor}}:{})
- },orderBy:{id:'asc'},take:limit+1,select:{
+  ...(status?{approval:status as State}:{}),...cursorWhere
+ },orderBy:[{createdAt:'asc'},{id:'asc'}],take:limit+1,select:{
   id:true,slug:true,legalName:true,displayName:true,approval:true,gstRegistration:true,gstin:true,verifiedAt:true,suspendedAt:true,createdAt:true
  }});
- return {items:rows.slice(0,limit).map(summary),nextCursor:rows.length>limit?rows[limit-1].id:null};
+ const page=rows.slice(0,limit);
+ return {items:page.map(summary),
+  nextCursor:rows.length>limit?page[page.length-1].createdAt.toISOString()+'|'+page[page.length-1].id:null};
 }
 export async function adminSupplierDetail(db:PrismaClient,actor:string,id:string){
  uuid(id);await requireAdminPermission(db,actor,'SUPPLIER_APPROVE');
@@ -236,7 +308,7 @@ export async function reviewSupplierDocument(db:PrismaClient,actor:string,id:str
  return serializable(db,async tx=>{
   await lockSupplier(tx,id);await reviewer(tx,actor,id);
   const supplier=await tx.supplier.findUniqueOrThrow({where:{id},select:{approval:true}});
-  if(!['PENDING','UNDER_REVIEW','REJECTED'].includes(supplier.approval))
+  if(!['PENDING','UNDER_REVIEW','CHANGES_REQUESTED','REJECTED'].includes(supplier.approval))
    no('DOCUMENT_LOCKED','Document review is closed.',409);
   const old=await tx.supplierDocument.findFirst({where:{id:documentId,supplierId:id}});
   if(!old)throw new ApiError(404,'NOT_FOUND','Document not found.');
@@ -252,17 +324,19 @@ export async function reviewSupplierDocument(db:PrismaClient,actor:string,id:str
 export async function reviewSupplierApplication(db:PrismaClient,actor:string,id:string,input:unknown){
  uuid(id);const d=obj(input);only(d,['decision','reason','supplierFeedback']);
  const decision=d.decision as State;
- if(decision!=='UNDER_REVIEW'&&decision!=='APPROVED'&&decision!=='REJECTED'&&decision!=='SUSPENDED')
+ if(decision!=='UNDER_REVIEW'&&decision!=='CHANGES_REQUESTED'&&decision!=='APPROVED'&&decision!=='REJECTED'&&decision!=='SUSPENDED')
   no('INVALID_DECISION','Unsupported supplier transition.');
  const why=reason(d.reason);
- if(d.supplierFeedback!==undefined&&decision!=='REJECTED')no('INVALID_INPUT','Supplier feedback is only accepted for rejection.');
+ if(d.supplierFeedback!==undefined&&!['REJECTED','CHANGES_REQUESTED'].includes(decision))no('INVALID_INPUT','Supplier feedback is only accepted for rejection or correction request.');
+ if(decision==='CHANGES_REQUESTED'&&d.supplierFeedback===undefined)no('SUPPLIER_FEEDBACK_REQUIRED','Tell the supplier what to correct.');
  const supplierFeedback=d.supplierFeedback===undefined?null:text(d.supplierFeedback,'supplier feedback',8,400);
  return serializable(db,async tx=>{
   await lockSupplier(tx,id);await reviewer(tx,actor,id);
   const old=await tx.supplier.findUniqueOrThrow({where:{id}});
   const transitions:Record<string,readonly State[]>={
-   PENDING:['UNDER_REVIEW','APPROVED','REJECTED'],
-   UNDER_REVIEW:['APPROVED','REJECTED'],
+   PENDING:['UNDER_REVIEW','CHANGES_REQUESTED','APPROVED','REJECTED'],
+   UNDER_REVIEW:['CHANGES_REQUESTED','APPROVED','REJECTED'],
+   CHANGES_REQUESTED:['UNDER_REVIEW'],
    REJECTED:['UNDER_REVIEW'],
    APPROVED:['SUSPENDED'],
    SUSPENDED:['UNDER_REVIEW']
@@ -299,6 +373,13 @@ export async function reviewSupplierApplication(db:PrismaClient,actor:string,id:
    {approval:old.approval},{approval:decision,reason:why,
     ...(supplierFeedback?{supplierFeedback}:{}),
     stagingUnverifiedDocumentsBypass:stagingDocumentBypassUsed});
+  const notice:Record<string,[string,string]>={
+   CHANGES_REQUESTED:['Sudhaar chahiye','Admin ne kuch sudhaar manga hai. App me dekh ke theek karke dobara bhejo.'],
+   APPROVED:['Dukaan approve ho gayi','Ab aap product list kar sakte hain.'],
+   REJECTED:['Application approve nahi hui','Wajah app me dekho, theek karke dobara bhej sakte ho.'],
+   SUSPENDED:['Dukaan roki gayi','Admin se sampark karo.'],
+  };
+  if(notice[decision])await notifyOwners(tx,id,notice[decision][0],notice[decision][1]);
   if(stagingDocumentBypassUsed)
    await audit(tx,actor,id,'STAGING_SUPPLIER_APPROVAL_WITHOUT_DOCUMENTS',
     {approval:old.approval},{approval:decision,reason:why,

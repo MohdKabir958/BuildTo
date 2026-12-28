@@ -180,20 +180,43 @@ class _SupplierOnboardingFlowState extends State<SupplierOnboardingFlow> {
     if (linking || !sessionOk || !current.canResubmit) return;
     final session = widget.controller.sessionKey;
     var note = '';
+    var displayName = current.summary.displayName;
+    var legalName = current.summary.legalName;
+    var gstin = current.summary.gstin ?? '';
     final correction = await showDialog<String>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Resubmit your application'),
-          content: TextField(
+          title: const Text('Theek karke dobara bhejo'),
+          content: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextFormField(
+              initialValue: displayName,
+              decoration: const InputDecoration(labelText: 'Dukaan ka naam'),
+              onChanged: (value) => displayName = value,
+            ),
+            TextFormField(
+              initialValue: legalName,
+              decoration:
+                  const InputDecoration(labelText: 'Business ka poora naam'),
+              onChanged: (value) => legalName = value,
+            ),
+            if (current.summary.gstRegistration.needsGstin)
+              TextFormField(
+                initialValue: gstin,
+                decoration: const InputDecoration(labelText: 'GST number'),
+                onChanged: (value) => gstin = value,
+              ),
+            TextField(
             maxLength: 400,
             maxLines: 4,
             decoration: const InputDecoration(
-              labelText: 'What did you correct?',
-              helperText: 'At least 8 characters.',
+              labelText: 'Kya theek kiya?',
+              helperText: 'Kam se kam 8 akshar likho.',
             ),
             onChanged: (value) => setDialogState(() => note = value),
-          ),
+            ),
+          ])),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext),
@@ -203,7 +226,7 @@ class _SupplierOnboardingFlowState extends State<SupplierOnboardingFlow> {
               onPressed: note.trim().length < 8
                   ? null
                   : () => Navigator.pop(dialogContext, note.trim()),
-              child: const Text('Submit for review'),
+              child: const Text('Dobara bhejo'),
             ),
           ],
         ),
@@ -220,7 +243,13 @@ class _SupplierOnboardingFlowState extends State<SupplierOnboardingFlow> {
       error = null;
     });
     try {
-      await widget.api.resubmit(current.summary.id, correction);
+      await widget.api.resubmit(current.summary.id, correction, edits: {
+        if (displayName.trim().isNotEmpty) 'displayName': displayName.trim(),
+        if (legalName.trim().isNotEmpty) 'legalName': legalName.trim(),
+        if (current.summary.gstRegistration.needsGstin &&
+            gstin.trim().isNotEmpty)
+          'gstin': gstin.trim().toUpperCase(),
+      });
       if (!mounted || !sessionOk || session != widget.controller.sessionKey) {
         return;
       }
@@ -473,6 +502,10 @@ class _ReviewDetail extends StatelessWidget {
           'Under review',
           BuildToStatus.warning
         ),
+      SupplierApplicationStatus.changesRequested => (
+          'Sudhaar chahiye',
+          BuildToStatus.warning
+        ),
       SupplierApplicationStatus.approved => ('Approved', BuildToStatus.success),
       SupplierApplicationStatus.rejected => ('Rejected', BuildToStatus.danger),
       SupplierApplicationStatus.suspended => (
@@ -483,6 +516,7 @@ class _ReviewDetail extends StatelessWidget {
     final canLink = [
       SupplierApplicationStatus.pending,
       SupplierApplicationStatus.underReview,
+      SupplierApplicationStatus.changesRequested,
       SupplierApplicationStatus.rejected,
     ].contains(application.approval);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -495,20 +529,22 @@ class _ReviewDetail extends StatelessWidget {
             style: Theme.of(context).textTheme.headlineSmall),
         const SizedBox(height: 10),
         BuildToStatusChip(label: statusLabel, status: statusStyle),
-        if (application.approval == SupplierApplicationStatus.rejected) ...[
+        if (application.approval == SupplierApplicationStatus.rejected ||
+            application.approval ==
+                SupplierApplicationStatus.changesRequested) ...[
           const SizedBox(height: 12),
           Text(
             detail.supplierFeedback ??
-                'Review the document feedback below and contact support if the correction is unclear.',
+                'Neeche admin ka message dekho. Samajh na aaye to support ko call karo.',
           ),
           const SizedBox(height: 8),
           const Text(
-            'Upload corrected evidence, then submit this same application for review.',
+            'Galti theek karo, sahi document lagao, phir dobara bhejo.',
           ),
           if (detail.canResubmit)
             OutlinedButton(
               onPressed: onResubmit,
-              child: const Text('Fix and resubmit'),
+              child: const Text('Theek karke dobara bhejo'),
             ),
         ],
         const SizedBox(height: 16),

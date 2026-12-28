@@ -203,3 +203,56 @@ test('A05: new supplier applications require a valid mobile number',async()=>{
  const valid=await auth(api,'post','/api/v2/supplier-applications','applicant',payload);
  assert.equal(valid.status,201,JSON.stringify(valid.body));
 });
+
+test('Batch3: admin asks correction, supplier edits and resubmits, notifications sent',async()=>{
+ const applicant=await user('fix-applicant'),reviewer=await user('fix-reviewer');
+ await db.adminMembership.create({data:{userId:reviewer.id,role:'OPERATIONS',active:true}});
+ const api=request(app({applicant:applicant.clerkUserId,reviewer:reviewer.clerkUserId}));
+ const submitted=await auth(api,'post','/api/v2/supplier-applications','applicant',apply(applicant));
+ assert.equal(submitted.status,201,JSON.stringify(submitted.body));
+ const id=submitted.body.data.id,path='/api/v2/me/supplier-applications/'+id;
+ assert(await db.notification.count({where:{userId:reviewer.id}})>0,'admin notified on submit');
+ const noFeedback=await auth(api,'post','/api/v2/admin/suppliers/'+id+'/review','reviewer',
+  {decision:'CHANGES_REQUESTED',reason:'Name spelling mismatch found'});
+ assert.equal(noFeedback.status,400);
+ const asked=await auth(api,'post','/api/v2/admin/suppliers/'+id+'/review','reviewer',
+  {decision:'CHANGES_REQUESTED',reason:'Name spelling mismatch found',supplierFeedback:'Dukaan ka sahi naam likho'});
+ assert.equal(asked.status,200,JSON.stringify(asked.body));
+ assert.equal(asked.body.data.approval,'CHANGES_REQUESTED');
+ const detail=await auth(api,'get',path,'applicant');
+ assert.equal(detail.body.data.supplierFeedback,'Dukaan ka sahi naam likho');
+ assert.equal(detail.body.data.canEdit,true);
+ assert(await db.notification.count({where:{userId:applicant.id}})>0,'supplier notified');
+ const fixed=await auth(api,'post',path,'applicant',
+  {correctionNote:'Naam theek kar diya hai',displayName:'Sahi Dukaan Naam',contactPhone:'+919123456780'});
+ assert.equal(fixed.status,200,JSON.stringify(fixed.body));
+ assert.equal(fixed.body.data.approval,'PENDING');
+ assert.equal(fixed.body.data.displayName,'Sahi Dukaan Naam');
+ const queue=await auth(api,'get','/api/v2/admin/suppliers?status=PENDING&limit=100','reviewer');
+ assert.equal(queue.status,200);
+ const dates=queue.body.data.items.map(x=>x.createdAt);
+ assert.deepEqual(dates,[...dates].sort(),'queue oldest first');
+});
+
+test('Batch3: dynamic settings and commission 0% admin control',async()=>{
+ const owner=await user('settings-owner'),ops=await user('settings-ops');
+ await db.adminMembership.create({data:{userId:owner.id,role:'OWNER',active:true}});
+ await db.adminMembership.create({data:{userId:ops.id,role:'OPERATIONS',active:true}});
+ const api=request(app({owner:owner.clerkUserId,ops:ops.clerkUserId}));
+ const before=await auth(api,'get','/api/v2/admin/marketplace-settings','owner');
+ assert.equal(before.status,200,JSON.stringify(before.body));
+ const body={codEnabled:true,codLimitPaise:5000000,supportPhone:'+919876543210',
+  supportWhatsapp:'+919876543210',acceptDeadlineMinutes:90,
+  expectedVersion:before.body.data.version,reason:'Launch settings set by owner'};
+ assert.equal((await auth(api,'put','/api/v2/admin/marketplace-settings','ops',body)).status,403);
+ const saved=await auth(api,'put','/api/v2/admin/marketplace-settings','owner',body);
+ assert.equal(saved.status,200,JSON.stringify(saved.body));
+ assert.equal(saved.body.data.acceptDeadlineMinutes,90);
+ assert.equal((await auth(api,'put','/api/v2/admin/marketplace-settings','owner',body)).status,409);
+ const commission=await auth(api,'get','/api/v2/admin/finance/commission-policy','owner');
+ assert.equal(commission.status,200,JSON.stringify(commission.body));
+ const zero=await auth(api,'put','/api/v2/admin/finance/commission-policy','owner',
+  {rateBps:0,expectedVersion:commission.body.data.version,reason:'Launch commission zero percent'});
+ assert.equal(zero.status,200,JSON.stringify(zero.body));
+ assert.equal(zero.body.data.rateBps,0);
+});

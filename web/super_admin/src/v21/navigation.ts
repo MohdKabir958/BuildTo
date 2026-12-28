@@ -1,12 +1,12 @@
 import {
   BookOpenCheck, ClipboardCheck, FileClock, LayoutDashboard, Landmark,
-  MapPin, Package, ShieldCheck, ShoppingCart, Store, UsersRound,
+  MapPin, Package, Settings, ShieldCheck, ShoppingCart, Store, UsersRound,
 } from 'lucide-react';
 import type {LucideIcon} from 'lucide-react';
 
 export type SectionId =
   | 'overview' | 'suppliers' | 'catalog' | 'delivery' | 'orders'
-  | 'support' | 'finance' | 'team' | 'audit';
+  | 'support' | 'finance' | 'team' | 'audit' | 'settings';
 
 export type Section = {
   id:SectionId;
@@ -26,6 +26,7 @@ export const SECTIONS:readonly Section[]=[
   {id:'support',label:'Customer care',caption:'Support, returns and review moderation',group:'Operations',icon:ClipboardCheck,plannedPr:'A11'},
   {id:'finance',label:'Finance',caption:'Evidence-based reconciliation',group:'Operations',icon:Landmark,plannedPr:'A12–A13'},
   {id:'team',label:'Team & access',caption:'Manage administrator membership',group:'Administration',icon:UsersRound,plannedPr:'A04'},
+  {id:'settings',label:'Settings',caption:'Commission, COD, support number, accept time',group:'Administration',icon:Settings,plannedPr:'Batch3'},
   {id:'audit',label:'Audit trail',caption:'Read-only review of access and changes',group:'Administration',icon:FileClock,plannedPr:'A14'},
 ] as const;
 
