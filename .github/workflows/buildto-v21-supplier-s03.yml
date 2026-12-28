@@ -87,6 +87,8 @@ jobs:
       - name: Seed required reference records
         run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../architecture/buildto-schema-v2.1/sql/reference-seed.sql
       - name: Compile strict V2.1 TypeScript
-        run: npm run build:v21
+        run: |
+          npm run build:v21 > /tmp/build.log 2>&1 || { tail -c 3000 /tmp/build.log | while IFS= read -r l; do echo "::error::$l"; done; exit 1; }
       - name: Test supplier ownership and review restrictions
-        run: node --test --test-concurrency=1 v21/test/admin-supplier.test.cjs
+        run: |
+          node --test --test-concurrency=1 v21/test/admin-supplier.test.cjs > /tmp/test.log 2>&1 || { grep -A5 -i "fail\|error" /tmp/test.log | head -40 | while IFS= read -r l; do echo "::error::$l"; done; exit 1; }
