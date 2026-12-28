@@ -5,13 +5,17 @@ on:
     paths:
       - 'packages/splyzo_ui/**'
       - 'apps/vendor_app/lib/**'
+      - 'apps/vendor_app/test/**'
       - 'apps/customer_app/lib/**'
+      - 'apps/customer_app/test/**'
       - '.github/workflows/splyzo-ui-guard.yml'
   pull_request:
     paths:
       - 'packages/splyzo_ui/**'
       - 'apps/vendor_app/lib/**'
+      - 'apps/vendor_app/test/**'
       - 'apps/customer_app/lib/**'
+      - 'apps/customer_app/test/**'
       - '.github/workflows/splyzo-ui-guard.yml'
 permissions:
   contents: read
@@ -20,11 +24,25 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: No hard-coded brand colours outside splyzo_ui
+      - name: No hard-coded brand colours outside splyzo_ui (vendor zero, customer ratchet)
         run: |
-          # Vendor fully migrated: any hard-coded colour fails. Customer skin next batch.
+          # Vendor fully migrated: any hard-coded colour fails.
           if grep -RInE 'Color\(0x[0-9A-Fa-f]{6,8}\)' apps/vendor_app/lib; then
             echo 'Use packages/splyzo_ui tokens, do not hard-code brand colours.'
+            exit 1
+          fi
+          # Customer skin migration is next: existing colours may only shrink.
+          # Baseline 47 on main a5729a6 (PR130 merged); lower this number as skin lands, never raise.
+          count=$(grep -RInE 'Color\(0x[0-9A-Fa-f]{6,8}\)' apps/customer_app/lib | wc -l)
+          echo "customer hard-coded colours: $count (baseline max 47)"
+          if [ "$count" -gt 47 ]; then
+            echo 'New hard-coded customer colours are not allowed; use splyzo_ui tokens.'
+            exit 1
+          fi
+      - name: No hard-coded vendor tooltip/semantics labels
+        run: |
+          if grep -RInE "tooltip: '[^$]" apps/vendor_app/lib; then
+            echo 'Localize tooltip/semantics via context.splyzo strings.'
             exit 1
           fi
   package-tests:
@@ -42,8 +60,14 @@ jobs:
           flutter pub get
           flutter analyze
           flutter test -r expanded
-      - name: vendor analyze (lints)
+      - name: vendor analyze and tests
         working-directory: apps/vendor_app
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test -r expanded
+      - name: customer analyze
+        working-directory: apps/customer_app
         run: |
           flutter pub get
           flutter analyze
