@@ -675,6 +675,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
     quote = widget.initialQuote;
     addressId = widget.initialAddressId;
   }
+
   String previewKey = requestKey(), placeKey = requestKey();
   final promo = TextEditingController();
   bool applyDeals = true, deliveryAccepted = false, placing = false;

@@ -180,7 +180,9 @@ class _CustomerHomeState extends State<CustomerHome> {
                                   right: 0,
                                   top: 0,
                                   bottom: 0,
-                                  width: MediaQuery.sizeOf(context).width < 370 ? 120 : 165,
+                                  width: MediaQuery.sizeOf(context).width < 370
+                                      ? 120
+                                      : 165,
                                   child: Image.asset(
                                     'assets/images/construction_hero_banner.jpg',
                                     fit: BoxFit.cover,
@@ -232,7 +234,8 @@ class _CustomerHomeState extends State<CustomerHome> {
                                       ),
                                       const SizedBox(height: 12),
                                       Text(
-                                        SplyzoLanguageScope.of(context).heroBody,
+                                        SplyzoLanguageScope.of(context)
+                                            .heroBody,
                                         style: const TextStyle(
                                           color: SplyzoColors.accentSoft,
                                           fontSize: 12,
@@ -2908,7 +2911,8 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
                         child: Text(offersLoading
                             ? 'Loading offers…'
                             : 'Choose supplier'))
-                    : ActionButton(SplyzoLanguageScope.of(context).addToCart, () async {
+                    : ActionButton(SplyzoLanguageScope.of(context).addToCart,
+                        () async {
                         setState(() => _cartError = null);
                         try {
                           await _addOfferToCart(

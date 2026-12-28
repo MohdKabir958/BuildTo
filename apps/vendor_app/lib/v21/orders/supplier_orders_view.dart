@@ -415,123 +415,136 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
                 child: Semantics(
                   selected: order.id == widget.highlightOrderId,
                   child: BuildToCard(
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(children: [
-                        Expanded(
-                            child: Text(
-                                'Order ${order.id.substring(order.id.length - 8).toUpperCase()}',
-                                style:
-                                    Theme.of(context).textTheme.titleMedium)),
-                        BuildToStatusChip(
-                          label: order.status.label,
-                          status: order.pending
-                              ? BuildToStatus.pending
-                              : order.status == DashboardOrderStatus.delivered
-                                  ? BuildToStatus.success
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(children: [
+                            Expanded(
+                                child: Text(
+                                    'Order ${order.id.substring(order.id.length - 8).toUpperCase()}',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium)),
+                            BuildToStatusChip(
+                              label: order.status.label,
+                              status: order.pending
+                                  ? BuildToStatus.pending
                                   : order.status ==
-                                          DashboardOrderStatus.rejected
-                                      ? BuildToStatus.danger
-                                      : BuildToStatus.neutral,
-                        ),
-                      ]),
-                      const SizedBox(height: 9),
-                      Text('Supplier total: ${deliveryMoney(order.totalPaise)}',
-                          style: const TextStyle(fontWeight: FontWeight.w700)),
-                      const SizedBox(height: 8),
-                      if (order.pending && order.acceptBy != null) ...[
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: SplyzoCountdown(
-                            deadline: order.acceptBy!,
-                            label: context.splyzo.acceptTimeLeft,
-                            onExpired: () => unawaited(refresh()),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                      ],
-                      Builder(builder: (context) {
-                        final strings = context.splyzo;
-                        final window = splyzoHumanDeliveryWindow(
-                            order.deliveryFrom, order.deliveryUntil, strings);
-                        return Text(
-                          window == null
-                              ? '${strings.deliveryTime}: ${strings.waitingSupplier}'
-                              : '${strings.deliveryTime}: $window',
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                        );
-                      }),
-                      const SizedBox(height: 8),
-                      if (order.customerContact?.phone != null) ...[
-                        Text(
-                          '${context.splyzo.customerContact}'
-                          '${order.customerContact!.name == null ? '' : ': ${order.customerContact!.name}'}',
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                        const SizedBox(height: 6),
-                        SplyzoContactActions(
-                            phone: order.customerContact!.phone),
-                        const SizedBox(height: 8),
-                      ],
-                      ...order.items.take(4).map((line) => Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 3),
-                            child: Text(
-                                '${line.sku} • ${line.quantity} ${line.unitCode}',
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis),
-                          )),
-                      if (order.items.length > 4)
-                        Text(
-                            '+ ${order.items.length - 4} additional material lines'),
-                      OutlinedButton.icon(
-                          onPressed:
-                              deciding ? null : () => showOrderTerms(order),
-                          icon: const Icon(Icons.receipt_long_outlined),
-                          label: const Text('View order details')),
-                      if (order.items.any((line) => line.dailyDealId != null))
-                        const Text('Includes a special offer'),
-                      const Divider(),
-                      if (order.acceptanceBlockReason != null)
-                        Text(order.acceptanceBlockReason!,
-                            style: TextStyle(
-                                color: Theme.of(context).colorScheme.error)),
-                      if (widget.canFulfill && order.pending)
-                        Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              FilledButton.icon(
-                                  onPressed:
-                                      deciding || order.canAccept == false
+                                          DashboardOrderStatus.delivered
+                                      ? BuildToStatus.success
+                                      : order.status ==
+                                              DashboardOrderStatus.rejected
+                                          ? BuildToStatus.danger
+                                          : BuildToStatus.neutral,
+                            ),
+                          ]),
+                          const SizedBox(height: 9),
+                          Text(
+                              'Supplier total: ${deliveryMoney(order.totalPaise)}',
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w700)),
+                          const SizedBox(height: 8),
+                          if (order.pending && order.acceptBy != null) ...[
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: SplyzoCountdown(
+                                deadline: order.acceptBy!,
+                                label: context.splyzo.acceptTimeLeft,
+                                onExpired: () => unawaited(refresh()),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                          ],
+                          Builder(builder: (context) {
+                            final strings = context.splyzo;
+                            final window = splyzoHumanDeliveryWindow(
+                                order.deliveryFrom,
+                                order.deliveryUntil,
+                                strings);
+                            return Text(
+                              window == null
+                                  ? '${strings.deliveryTime}: ${strings.waitingSupplier}'
+                                  : '${strings.deliveryTime}: $window',
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w600),
+                            );
+                          }),
+                          const SizedBox(height: 8),
+                          if (order.customerContact?.phone != null) ...[
+                            Text(
+                              '${context.splyzo.customerContact}'
+                              '${order.customerContact!.name == null ? '' : ': ${order.customerContact!.name}'}',
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                            const SizedBox(height: 6),
+                            SplyzoContactActions(
+                                phone: order.customerContact!.phone),
+                            const SizedBox(height: 8),
+                          ],
+                          ...order.items.take(4).map((line) => Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 3),
+                                child: Text(
+                                    '${line.sku} • ${line.quantity} ${line.unitCode}',
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis),
+                              )),
+                          if (order.items.length > 4)
+                            Text(
+                                '+ ${order.items.length - 4} additional material lines'),
+                          OutlinedButton.icon(
+                              onPressed:
+                                  deciding ? null : () => showOrderTerms(order),
+                              icon: const Icon(Icons.receipt_long_outlined),
+                              label: const Text('View order details')),
+                          if (order.items
+                              .any((line) => line.dailyDealId != null))
+                            const Text('Includes a special offer'),
+                          const Divider(),
+                          if (order.acceptanceBlockReason != null)
+                            Text(order.acceptanceBlockReason!,
+                                style: TextStyle(
+                                    color:
+                                        Theme.of(context).colorScheme.error)),
+                          if (widget.canFulfill && order.pending)
+                            Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  FilledButton.icon(
+                                      onPressed:
+                                          deciding || order.canAccept == false
+                                              ? null
+                                              : () => unawaited(accept(order)),
+                                      icon: const Icon(
+                                          Icons.check_circle_outline),
+                                      label: Text(context.splyzo.acceptOrder)),
+                                  const SizedBox(height: 8),
+                                  OutlinedButton(
+                                      onPressed: deciding ||
+                                              (order.canReject ??
+                                                      order.canRejectUnpaid) ==
+                                                  false
                                           ? null
-                                          : () => unawaited(accept(order)),
-                                  icon: const Icon(Icons.check_circle_outline),
-                                  label: Text(context.splyzo.acceptOrder)),
-                              const SizedBox(height: 8),
-                              OutlinedButton(
-                                  onPressed: deciding ||
-                                          (order.canReject ??
-                                                  order.canRejectUnpaid) ==
-                                              false
-                                      ? null
-                                      : () => unawaited(reject(order)),
-                                  child: Text(context.splyzo.cancel)),
-                            ]),
-                      if (!widget.canFulfill)
-                        const Text(
-                            'You can view orders, but cannot make changes.',
-                            style: TextStyle(color: BuildToPalette.muted)),
-                      if (widget.onOpenShipments != null &&
-                          (order.status.fulfillmentInProgress ||
-                              order.status == DashboardOrderStatus.delivered))
-                        OutlinedButton.icon(
-                          onPressed: deciding
-                              ? null
-                              : () => widget.onOpenShipments!(order),
-                          icon: const Icon(Icons.local_shipping_outlined),
-                          label: const Text('Shipments'),
-                        ),
-                    ]),
+                                          : () => unawaited(reject(order)),
+                                      child: Text(context.splyzo.cancel)),
+                                ]),
+                          if (!widget.canFulfill)
+                            const Text(
+                                'You can view orders, but cannot make changes.',
+                                style: TextStyle(color: BuildToPalette.muted)),
+                          if (widget.onOpenShipments != null &&
+                              (order.status.fulfillmentInProgress ||
+                                  order.status ==
+                                      DashboardOrderStatus.delivered))
+                            OutlinedButton.icon(
+                              onPressed: deciding
+                                  ? null
+                                  : () => widget.onOpenShipments!(order),
+                              icon: const Icon(Icons.local_shipping_outlined),
+                              label: const Text('Shipments'),
+                            ),
+                        ]),
                   ),
                 ),
               )),

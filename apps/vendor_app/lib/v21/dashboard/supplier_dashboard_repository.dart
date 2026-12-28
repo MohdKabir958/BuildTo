@@ -98,8 +98,7 @@ class SupplierDashboardRepository {
       ),
       openInvitations: invitations == null
           ? null
-          : DashboardCount(invitations.length,
-              bounded: invitationPage!.more),
+          : DashboardCount(invitations.length, bounded: invitationPage!.more),
       recentOrders: List.unmodifiable(orders.take(5)),
     );
   }

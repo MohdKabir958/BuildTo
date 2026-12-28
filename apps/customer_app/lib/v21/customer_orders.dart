@@ -33,7 +33,6 @@ String customerPaymentLabel(String status, String orderStatus) =>
       _ => status.isEmpty ? 'Payment status unavailable' : label(status),
     };
 
-
 /// COD cash row for one supplier child: pay / recorded / verified /
 /// no-cash-due, localised, exact BigInt money. Hidden when the child
 /// carries no COD fields at all.
@@ -91,8 +90,8 @@ class CodChildRow extends StatelessWidget {
           Icon(icon, size: 18, color: green),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(text,
-                style: const TextStyle(fontWeight: FontWeight.w700)),
+            child:
+                Text(text, style: const TextStyle(fontWeight: FontWeight.w700)),
           ),
         ],
       ),
@@ -709,7 +708,8 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                   throw const CustomerProblem(
                       'This order has no items to reorder.');
                 }
-                Future<bool> confirmReplace(Data cart, {bool changed = false}) async {
+                Future<bool> confirmReplace(Data cart,
+                    {bool changed = false}) async {
                   final strings = SplyzoLanguageScope.of(context);
                   final currentCount = rows(cart).length;
                   return await showDialog<bool>(
@@ -717,11 +717,10 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                         builder: (d) => AlertDialog(
                           title: Text(strings.reorderReplaceTitle),
                           content: SingleChildScrollView(
-                            child: Text(
-                                '${items.join('\n')}\n\n'
+                            child: Text('${items.join('\n')}\n\n'
                                 '${changed ? '${strings.reorderCartChangedBody}\n\n' : ''}'
                                 '${strings.reorderReplaceBody}'
-                                '${currentCount == 0 ? '' : '\n($currentCount)' }'),
+                                '${currentCount == 0 ? '' : '\n($currentCount)'}'),
                           ),
                           actions: [
                             TextButton(

@@ -20,6 +20,7 @@ String label(Object? value) => (value ?? '')
     .split('_')
     .map((s) => s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}')
     .join(' ');
+
 /// One cursor page: `{items, nextCursor}`. Fails loudly when the server
 /// omits `nextCursor` — silently treating that as "no more" would hide
 /// records (Batch 7 pagination contract).
@@ -30,15 +31,14 @@ class CustomerPage {
 }
 
 CustomerPage page(Object? value) {
-  if (value is! Map || value['items'] is! List ||
+  if (value is! Map ||
+      value['items'] is! List ||
       !value.containsKey('nextCursor')) {
-    throw const CustomerProblem(
-        'Unexpected service response. Please retry.');
+    throw const CustomerProblem('Unexpected service response. Please retry.');
   }
   final next = value['nextCursor'];
   if (next != null && (next is! String || next.isEmpty)) {
-    throw const CustomerProblem(
-        'Unexpected service response. Please retry.');
+    throw const CustomerProblem('Unexpected service response. Please retry.');
   }
   return CustomerPage(rows(value['items']), next as String?);
 }
@@ -470,7 +470,8 @@ class CustomerApi {
             query: {if (cursor != null) 'cursor': cursor}),
       );
   Future<List<Data>> orders() async => (await ordersPage()).items;
-  Future<CustomerPage> supportCasesPage({String? cursor, String? orderId}) async =>
+  Future<CustomerPage> supportCasesPage(
+          {String? cursor, String? orderId}) async =>
       page(
         await call('/api/v2/support/cases', query: {
           if (cursor != null) 'cursor': cursor,

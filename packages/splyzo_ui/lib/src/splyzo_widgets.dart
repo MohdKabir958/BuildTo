@@ -167,9 +167,16 @@ SplyzoStatusTone splyzoStatusTone(String status) =>
       'ON_HOLD' ||
       'DUPLICATE' =>
         SplyzoStatusTone.warning,
-      'CANCELLED' || 'REJECTED' || 'DECLINED' || 'FAILED' || 'EXPIRED' =>
+      'CANCELLED' ||
+      'REJECTED' ||
+      'DECLINED' ||
+      'FAILED' ||
+      'EXPIRED' =>
         SplyzoStatusTone.danger,
-      'PACKED' || 'DISPATCHED' || 'SHIPPED' || 'OUT_FOR_DELIVERY' =>
+      'PACKED' ||
+      'DISPATCHED' ||
+      'SHIPPED' ||
+      'OUT_FOR_DELIVERY' =>
         SplyzoStatusTone.accent,
       _ => SplyzoStatusTone.neutral,
     };

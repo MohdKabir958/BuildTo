@@ -481,8 +481,7 @@ void main() {
 
   testWidgets('saved hi skips picker; corrupt code shows picker',
       (tester) async {
-    SharedPreferences.setMockInitialValues(
-        {'splyzo_supplier_language': 'hi'});
+    SharedPreferences.setMockInitialValues({'splyzo_supplier_language': 'hi'});
     final clerk = UiClerk();
     final controller = makeController(clerk);
     addTearDown(() {

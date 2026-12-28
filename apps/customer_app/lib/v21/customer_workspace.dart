@@ -438,8 +438,7 @@ class _AddressEditorState extends State<AddressEditor> {
       final found = await widget.locationLookup();
       final accuracy = double.tryParse(field(found, 'gpsAccuracyM'));
       if (accuracy == null || accuracy > 500) {
-        throw CustomerProblem(
-            SplyzoLanguageScope.of(context).gpsWeak);
+        throw CustomerProblem(SplyzoLanguageScope.of(context).gpsWeak);
       }
       if (!mounted) return;
       setState(() {
@@ -612,17 +611,17 @@ class _AddressEditorState extends State<AddressEditor> {
                 const SizedBox(height: 8),
               ],
               if (widget.address != null) ...[
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton.icon(
-                      key: const Key('address-gps-recapture'),
-                      onPressed: recapturing ? null : _recapture,
-                      icon: const Icon(Icons.my_location_rounded),
-                      label: Text(recapturing
-                          ? SplyzoLanguageScope.of(c).loading
-                          : SplyzoLanguageScope.of(c).gpsRecapture),
-                    ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    key: const Key('address-gps-recapture'),
+                    onPressed: recapturing ? null : _recapture,
+                    icon: const Icon(Icons.my_location_rounded),
+                    label: Text(recapturing
+                        ? SplyzoLanguageScope.of(c).loading
+                        : SplyzoLanguageScope.of(c).gpsRecapture),
                   ),
+                ),
                 const SizedBox(height: 8),
               ],
               SwitchListTile(
@@ -896,7 +895,8 @@ class CheckoutEntryPage extends StatelessWidget {
     return RemotePage<Data>(
       title: SplyzoLanguageScope.of(context).continueCheckout,
       load: () async {
-        final results = await Future.wait([s.api.cart(), s.api.checkoutQuote(quoteId)]);
+        final results =
+            await Future.wait([s.api.cart(), s.api.checkoutQuote(quoteId)]);
         final cart = results[0], quote = results[1];
         if (field(quote, 'id') != quoteId || cart['version'] is! int) {
           throw const CustomerProblem(
@@ -1209,18 +1209,18 @@ class _NotificationsPageState extends State<NotificationsPage> {
                             label:
                                 '${SplyzoLanguageScope.of(context).openUpdate}: ${target.label}',
                             child: TextButton.icon(
-                            onPressed: () async {
-                              if (n['readAt'] == null) {
-                                try {
-                                  await s.api.call(
-                                    '/api/v2/me/notifications/${n['id']}/read',
-                                    method: 'POST',
-                                    body: {},
-                                  );
-                                } catch (_) {}
-                              }
-                              if (context.mounted) push(context, page);
-                            },
+                              onPressed: () async {
+                                if (n['readAt'] == null) {
+                                  try {
+                                    await s.api.call(
+                                      '/api/v2/me/notifications/${n['id']}/read',
+                                      method: 'POST',
+                                      body: {},
+                                    );
+                                  } catch (_) {}
+                                }
+                                if (context.mounted) push(context, page);
+                              },
                               icon: const Icon(Icons.arrow_forward_rounded),
                               label: Text(target.label),
                             ),

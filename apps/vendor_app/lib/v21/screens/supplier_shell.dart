@@ -175,8 +175,8 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
     } catch (_) {
       if (!mounted || generation != _languageGeneration) return;
       setState(() => _localLanguage = previous);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(SplyzoStrings(picked).languageSaveFailed)));
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(SplyzoStrings(picked).languageSaveFailed)));
     }
   }
 

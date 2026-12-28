@@ -457,8 +457,7 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
                             if (_failedLanguage != null)
                               TextButton(
                                 key: const Key('language-save-retry'),
-                                onPressed: () =>
-                                    setLanguage(_failedLanguage!),
+                                onPressed: () => setLanguage(_failedLanguage!),
                                 child: Text(SplyzoStrings(language).retry),
                               ),
                           ],

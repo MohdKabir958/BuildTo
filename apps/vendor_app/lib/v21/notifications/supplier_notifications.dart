@@ -147,8 +147,11 @@ SupplierDeepLinkTarget supplierDeepLinkTarget(String deepLink) =>
     supplierDeepLinkParse(deepLink).target;
 
 /// Badge text cap: hidden at zero, exact to 99, then 99+.
-String supplierBadgeLabel(int unread) =>
-    unread <= 0 ? '' : unread > 99 ? '99+' : '$unread';
+String supplierBadgeLabel(int unread) => unread <= 0
+    ? ''
+    : unread > 99
+        ? '99+'
+        : '$unread';
 
 /// Simple localised title/body for known events. COD/application events use
 /// existing strings (generic localized fallback where no exact string
@@ -214,8 +217,7 @@ class SupplierNotificationsView extends StatefulWidget {
   });
 
   final SupplierNotificationsRepository repository;
-  final void Function(SupplierDeepLinkTarget target, String? id)
-      onOpenTarget;
+  final void Function(SupplierDeepLinkTarget target, String? id) onOpenTarget;
   final void Function(int unread)? onUnreadChanged;
 
   @override
@@ -263,8 +265,7 @@ class _SupplierNotificationsViewState extends State<SupplierNotificationsView> {
         items = more
             ? [...items, ...page.items.where((n) => seen.add(n.id))]
             : page.items;
-        cursor =
-            page.nextCursor == requestedCursor ? null : page.nextCursor;
+        cursor = page.nextCursor == requestedCursor ? null : page.nextCursor;
         serverUnread = page.unreadCount;
         loading = false;
       });
@@ -378,7 +379,8 @@ class _SupplierNotificationsViewState extends State<SupplierNotificationsView> {
                 ),
               if (cursor != null)
                 OutlinedButton(
-                  onPressed: loading ? null : () => unawaited(refresh(more: true)),
+                  onPressed:
+                      loading ? null : () => unawaited(refresh(more: true)),
                   child: loading
                       ? const BuildToLoadingIndicator()
                       : Text(strings.loadEarlierUpdates),

@@ -114,8 +114,7 @@ void main() {
       expect(text.body, isNot('English server body'), reason: event);
     }
     final sourced = customerNotificationText(
-        notice('SOURCING_SOURCED',
-            deepLink: '/product-suggestions/${id(3)}'),
+        notice('SOURCING_SOURCED', deepLink: '/product-suggestions/${id(3)}'),
         hi);
     expect(sourced.title, hi.sourcingSourcedTitle);
     final legacy = customerNotificationText({
@@ -135,19 +134,20 @@ void main() {
             ?.label,
         en.viewSupport);
     expect(
-        customerDeepLinkTarget(
-                '/product-suggestions/${id(3)}', {'sourcingRequestId': id(3)}, en)
+        customerDeepLinkTarget('/product-suggestions/${id(3)}',
+                {'sourcingRequestId': id(3)}, en)
             ?.label,
         en.viewSuggestion);
-    final checkout = customerDeepLinkTarget(
-        '/checkouts/${id(15)}', {'quoteId': id(15)}, en);
+    final checkout =
+        customerDeepLinkTarget('/checkouts/${id(15)}', {'quoteId': id(15)}, en);
     expect(checkout?.label, en.continueCheckout);
     expect(checkout?.page, isA<CheckoutEntryPage>());
     expect(
         customerDeepLinkTarget('/checkouts/${id(15)}', {'quoteId': id(9)}, en),
         isNull);
     expect(
-        customerDeepLinkTarget('/support/cases/${id(16)}', {'caseId': id(9)}, en),
+        customerDeepLinkTarget(
+            '/support/cases/${id(16)}', {'caseId': id(9)}, en),
         isNull);
   });
 
@@ -233,10 +233,8 @@ void main() {
     addTearDown(fixture.dispose);
     for (final (count, label) in [(0, null), (99, '99'), (100, '99+')]) {
       fixture.unreadCount = count;
-      await tester.pumpWidget(_wrap(
-          fixture,
-          NotificationBellButton(
-              key: ValueKey(count), onPressed: () {})));
+      await tester.pumpWidget(_wrap(fixture,
+          NotificationBellButton(key: ValueKey(count), onPressed: () {})));
       await tester.pumpAndSettle();
       if (label == null) {
         expect(find.text('0'), findsNothing);
@@ -304,8 +302,7 @@ void main() {
       await tester.pumpWidget(MaterialApp(
         home: MediaQuery(
           data: MediaQueryData(
-              size: const Size(320, 700),
-              textScaler: TextScaler.linear(scale)),
+              size: const Size(320, 700), textScaler: TextScaler.linear(scale)),
           child: const Scaffold(
               body: SingleChildScrollView(child: SplyzoReferenceBanner())),
         ),
@@ -315,8 +312,8 @@ void main() {
       final trust = tester.widget<Text>(find.text('Verified suppliers'));
       expect(trust.style!.fontSize, greaterThanOrEqualTo(11));
       expect(trust.style!.color, Colors.white);
-      final title = tester.widget<Text>(
-          find.text('Building materials from trusted suppliers'));
+      final title = tester
+          .widget<Text>(find.text('Building materials from trusted suppliers'));
       expect(title.style!.color, Colors.white);
     }
   });
@@ -346,7 +343,8 @@ void main() {
             .length,
         2);
     expect(
-        fixture.requests.where((r) => r.url.path.startsWith('/api/v2/cart/lines')),
+        fixture.requests
+            .where((r) => r.url.path.startsWith('/api/v2/cart/lines')),
         isEmpty);
   });
 
@@ -356,10 +354,10 @@ void main() {
     addTearDown(fixture.dispose);
     fixture.similar = [fixture.products.last];
     fixture.session.chooseAddress(fixture.address);
-    await tester.pumpWidget(
-        _wrap(fixture, SimilarMaterials(productId: id(2))));
+    await tester.pumpWidget(_wrap(fixture, SimilarMaterials(productId: id(2))));
     await tester.pumpAndSettle();
-    final scoped = fixture.requests.lastWhere((r) => r.url.path.endsWith('/similar'));
+    final scoped =
+        fixture.requests.lastWhere((r) => r.url.path.endsWith('/similar'));
     expect(scoped.url.path, '/api/v2/me/catalog/products/${id(2)}/similar');
     expect(scoped.url.queryParameters['addressId'], id(7));
 
@@ -369,7 +367,8 @@ void main() {
     guest.session.user = null;
     await tester.pumpWidget(_wrap(guest, SimilarMaterials(productId: id(2))));
     await tester.pumpAndSettle();
-    final pub = guest.requests.lastWhere((r) => r.url.path.endsWith('/similar'));
+    final pub =
+        guest.requests.lastWhere((r) => r.url.path.endsWith('/similar'));
     expect(pub.url.path, '/api/v2/catalog/products/${id(2)}/similar');
     expect(pub.headers['Authorization'], isNull);
   });
@@ -381,8 +380,7 @@ void main() {
     final epoch = fixture.session.addressEpoch;
     fixture.session.chooseAddress({...fixture.address});
     expect(fixture.session.addressEpoch, epoch);
-    fixture.session
-        .chooseAddress({...fixture.address, 'line2': 'Near gate'});
+    fixture.session.chooseAddress({...fixture.address, 'line2': 'Near gate'});
     expect(fixture.session.addressEpoch, epoch + 1);
     fixture.session.chooseAddress(
         {...fixture.address, 'line2': 'Near gate', 'gpsConsent': true});

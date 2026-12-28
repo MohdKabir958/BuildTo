@@ -477,7 +477,10 @@ class CustomerFixture {
       ];
       data = {'version': version, 'items': cartItems};
     } else if (path == '/api/v2/orders') {
-      data = {'items': [order], 'nextCursor': null};
+      data = {
+        'items': [order],
+        'nextCursor': null
+      };
     } else if (path == '/api/v2/orders/${id(9)}') {
       data = order;
     } else if (path == '/api/v2/checkouts') {
@@ -525,7 +528,11 @@ class CustomerFixture {
     } else if (path == '/api/v2/me/wishlist') {
       data = [];
     } else if (path == '/api/v2/me/notifications') {
-      data = {'items': notifications, 'nextCursor': null, 'unreadCount': unreadCount};
+      data = {
+        'items': notifications,
+        'nextCursor': null,
+        'unreadCount': unreadCount
+      };
     } else if (path == '/api/v2/support/contact') {
       data = {
         'configured': true,

@@ -466,7 +466,6 @@ class SplyzoStrings {
       'पता बदल गया, इसलिए सेव GPS लोकेशन हट जाएगी।',
       'Address badal gaya, isliye saved GPS location hat jayegi.');
 
-
   // Batch 7: units, status, notices, COD, banner, reorder, GPS consent.
   String get hourUnit => _pick('hr', 'घंटा', 'ghanta');
   String get minuteUnit => _pick('min', 'मिनट', 'minute');
@@ -474,12 +473,11 @@ class SplyzoStrings {
   String get statusSuffix => _pick('status', 'स्थिति', 'status');
   String get statusUnknown =>
       _pick('Status update', 'स्थिति की सूचना', 'Status ki suchna');
-  String get viewSupport =>
-      _pick('View support', 'मदद देखें', 'Madad dekho');
+  String get viewSupport => _pick('View support', 'मदद देखें', 'Madad dekho');
   String get viewSuggestion =>
       _pick('View suggestion', 'सुझाव देखें', 'Sujhav dekho');
-  String get continueCheckout => _pick(
-      'Continue checkout', 'ऑर्डर आगे बढ़ाएं', 'Order aage badhao');
+  String get continueCheckout =>
+      _pick('Continue checkout', 'ऑर्डर आगे बढ़ाएं', 'Order aage badhao');
   String get loadMore => _pick('Load more', 'और देखें', 'Aur dekho');
   String get retry => _pick('Retry', 'फिर कोशिश करें', 'Phir try karo');
   String get bannerTitle => _pick('Building materials from trusted suppliers',
@@ -488,8 +486,8 @@ class SplyzoStrings {
       'India’s trusted building materials marketplace',
       'भारत का भरोसेमंद सामान बाज़ार',
       'Bharat ka bharosemand samaan bazaar');
-  String get bannerTrustVerified => _pick('Verified suppliers',
-      'जांचे हुए दुकानदार', 'Check kiye dukaan-daar');
+  String get bannerTrustVerified => _pick(
+      'Verified suppliers', 'जांचे हुए दुकानदार', 'Check kiye dukaan-daar');
   String get bannerTrustDelivery =>
       _pick('On-time delivery', 'समय पर डिलीवरी', 'Samay par delivery');
   String get bannerSemantics => _pick(
@@ -506,9 +504,10 @@ class SplyzoStrings {
       'Supplier offers. Clear pricing. Site delivery.',
       'दुकानदार रेट। साफ दाम। साइट डिलीवरी।',
       'Dukaan-daar rate. Saaf daam. Site delivery.');
-  String get codTitle => _pick('Cash on delivery', 'डिलीवरी पर कैश',
-      'Delivery par cash');
-  String get codNoCashDue => _pick('No cash due for this supplier',
+  String get codTitle =>
+      _pick('Cash on delivery', 'डिलीवरी पर कैश', 'Delivery par cash');
+  String get codNoCashDue => _pick(
+      'No cash due for this supplier',
       'इस दुकानदार को कैश नहीं देना है',
       'Is dukaan-daar ko cash nahi dena hai');
   String codPayAmount(String amount) => _pick(
@@ -523,8 +522,8 @@ class SplyzoStrings {
       '$amount cash payment confirmed',
       '$amount कैश पेमेंट पक्का है',
       '$amount cash payment pakka hai');
-  String get supportReplyTitle =>
-      _pick('Support replied', 'मदद टीम ने जवाब दिया', 'Madad team ne jawab diya');
+  String get supportReplyTitle => _pick(
+      'Support replied', 'मदद टीम ने जवाब दिया', 'Madad team ne jawab diya');
   String get supportReplyBody => _pick('Support sent you a message.',
       'मदद टीम ने संदेश भेजा है।', 'Madad team ne message bheja hai.');
   String get supportAssignedTitle => _pick('Support is on your case',
@@ -539,12 +538,12 @@ class SplyzoStrings {
       'मदद टीम को आपका जवाब चाहिए', 'Madad team ko aapka jawab chahiye');
   String get supportWaitingBody => _pick('Open support and reply.',
       'मदद खोलकर जवाब दें।', 'Madad kholkar jawab do.');
-  String get supportResolvedTitle =>
-      _pick('Support case solved', 'आपकी बात हल हो गई', 'Aapki baat hal ho gayi');
-  String get supportResolvedBody => _pick('Please check the reply.',
-      'कृपया जवाब देखें।', 'Jawab dekho.');
-  String get supportClosedTitle =>
-      _pick('Support case closed', 'मदद बात बंद हो गई', 'Madad baat band ho gayi');
+  String get supportResolvedTitle => _pick(
+      'Support case solved', 'आपकी बात हल हो गई', 'Aapki baat hal ho gayi');
+  String get supportResolvedBody =>
+      _pick('Please check the reply.', 'कृपया जवाब देखें।', 'Jawab dekho.');
+  String get supportClosedTitle => _pick(
+      'Support case closed', 'मदद बात बंद हो गई', 'Madad baat band ho gayi');
   String get supportClosedBody => _pick('This support case is closed.',
       'यह मदद बात बंद है।', 'Ye madad baat band hai.');
   String get refundApprovedTitle =>
@@ -561,15 +560,16 @@ class SplyzoStrings {
       'Bank mein paise aane ka samay alag ho sakta hai.');
   String get refundPendingTitle =>
       _pick('Refund is processing', 'रिफंड चल रहा है', 'Refund chal raha hai');
-  String get refundPendingBody => _pick('Please wait for bank credit.',
+  String get refundPendingBody => _pick(
+      'Please wait for bank credit.',
       'बैंक में पैसे आने का इंतज़ार करें।',
       'Bank mein paise aane ka intezaar karo.');
   String get refundReviewTitle => _pick('Refund needs checking',
       'रिफंड की जांच चाहिए', 'Refund ki check chahiye');
   String get refundReviewBody => _pick('Support will update you.',
       'मदद टीम सूचना देगी।', 'Madad team suchna degi.');
-  String get sourcingNewTitle => _pick('Suggestion received',
-      'सुझाव मिल गया', 'Sujhav mil gaya');
+  String get sourcingNewTitle =>
+      _pick('Suggestion received', 'सुझाव मिल गया', 'Sujhav mil gaya');
   String get sourcingNewBody => _pick('Our team got your request.',
       'हमारी टीम को आपकी मांग मिली।', 'Hamari team ko aapki maang mili.');
   String get sourcingReviewTitle => _pick('Suggestion is being checked',
@@ -582,20 +582,18 @@ class SplyzoStrings {
       'Open your suggestion to see the material.',
       'सामान देखने के लिए सुझाव खोलें।',
       'Samaan dekhne ke liye sujhav kholo.');
-  String get sourcingDeclinedTitle => _pick('Suggestion closed',
-      'सुझाव बंद हो गया', 'Sujhav band ho gaya');
-  String get sourcingDeclinedBody => _pick(
-      'We could not find this material.',
-      'यह सामान नहीं मिल पाया।',
-      'Ye samaan nahi mil paya.');
-  String get sourcingDuplicateTitle => _pick('Suggestion checked',
-      'सुझाव जांच लिया', 'Sujhav check kar liya');
+  String get sourcingDeclinedTitle =>
+      _pick('Suggestion closed', 'सुझाव बंद हो गया', 'Sujhav band ho gaya');
+  String get sourcingDeclinedBody => _pick('We could not find this material.',
+      'यह सामान नहीं मिल पाया।', 'Ye samaan nahi mil paya.');
+  String get sourcingDuplicateTitle =>
+      _pick('Suggestion checked', 'सुझाव जांच लिया', 'Sujhav check kar liya');
   String get sourcingDuplicateBody => _pick(
       'This matches an earlier suggestion.',
       'यह पहले के सुझाव जैसा है।',
       'Ye pehle ke sujhav jaisa hai.');
-  String get reorderReplaceTitle => _pick('Replace your cart?',
-      'टोकरी बदल दें?', 'Tokri badal dein?');
+  String get reorderReplaceTitle =>
+      _pick('Replace your cart?', 'टोकरी बदल दें?', 'Tokri badal dein?');
   String get reorderReplaceBody => _pick(
       'Your full cart will be removed. Only this order’s items will stay. Current prices will apply.',
       'पूरी टोकरी हट जाएगी। सिर्फ इस ऑर्डर का सामान रहेगा। आज का रेट लगेगा।',
@@ -610,18 +608,55 @@ class SplyzoStrings {
       'Save GPS location with this address',
       'इस पते के साथ GPS लोकेशन सेव करें',
       'Is pate ke saath GPS location save karo');
-  String get gpsRecapture => _pick('Take location again',
-      'लोकेशन फिर लें', 'Location phir lo');
-  String get gpsDropWarning => _pick(
-      'Saved GPS location will be removed.',
-      'सेव GPS लोकेशन हट जाएगी।',
-      'Save GPS location hat jayegi.');
+  String get gpsRecapture =>
+      _pick('Take location again', 'लोकेशन फिर लें', 'Location phir lo');
+  String get gpsDropWarning => _pick('Saved GPS location will be removed.',
+      'सेव GPS लोकेशन हट जाएगी।', 'Save GPS location hat jayegi.');
 
   /// Short month name in the chosen language (digits stay Latin).
   String monthShort(int month) {
-    const en = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-    const hi = ['जन','फ़र','मार्च','अप्रै','मई','जून','जुला','अग','सित','अक्टू','नव','दिस'];
-    const hg = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    const en = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec'
+    ];
+    const hi = [
+      'जन',
+      'फ़र',
+      'मार्च',
+      'अप्रै',
+      'मई',
+      'जून',
+      'जुला',
+      'अग',
+      'सित',
+      'अक्टू',
+      'नव',
+      'दिस'
+    ];
+    const hg = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec'
+    ];
     final i = (month - 1).clamp(0, 11);
     return _pick(en[i], hi[i], hg[i]);
   }
@@ -631,28 +666,40 @@ class SplyzoStrings {
   String statusLabel(String status) {
     final code = status.trim().toUpperCase();
     return switch (code) {
-      'PENDING' || 'PLACED' || 'CREATED' || 'NEW' => _pick(
-          'Waiting', 'इंतज़ार में', 'Intezaar mein'),
+      'PENDING' ||
+      'PLACED' ||
+      'CREATED' ||
+      'NEW' =>
+        _pick('Waiting', 'इंतज़ार में', 'Intezaar mein'),
       'OPEN' || 'ACTIVE' => _pick('Open', 'खुला है', 'Khula hai'),
-      'IN_PROGRESS' || 'UNDER_REVIEW' || 'PROCESSING' => _pick(
-          'Checking', 'जांच चल रही है', 'Check chal rahi hai'),
-      'WAITING_CUSTOMER' => _pick(
-          'Your reply needed', 'आपका जवाब चाहिए', 'Aapka jawab chahiye'),
-      'ACCEPTED' || 'APPROVED' || 'CONFIRMED' => _pick(
-          'Accepted', 'मान लिया', 'Maan liya'),
+      'IN_PROGRESS' ||
+      'UNDER_REVIEW' ||
+      'PROCESSING' =>
+        _pick('Checking', 'जांच चल रही है', 'Check chal rahi hai'),
+      'WAITING_CUSTOMER' =>
+        _pick('Your reply needed', 'आपका जवाब चाहिए', 'Aapka jawab chahiye'),
+      'ACCEPTED' ||
+      'APPROVED' ||
+      'CONFIRMED' =>
+        _pick('Accepted', 'मान लिया', 'Maan liya'),
       'PACKED' => _pick('Packed', 'पैक हो गया', 'Pack ho gaya'),
       'DISPATCHED' || 'SHIPPED' => _pick(
           'Sent for delivery', 'डिलीवरी के लिए भेजा', 'Delivery ke liye bheja'),
-      'OUT_FOR_DELIVERY' => _pick(
-          'Coming today', 'आज आ रहा है', 'Aaj aa raha hai'),
+      'OUT_FOR_DELIVERY' =>
+        _pick('Coming today', 'आज आ रहा है', 'Aaj aa raha hai'),
       'DELIVERED' => _pick('Delivered', 'पहुंच गया', 'Pahunch gaya'),
-      'PARTIALLY_DELIVERED' || 'PARTIALLY_FULFILLED' => _pick(
-          'Part delivered', 'कुछ पहुंच गया', 'Kuch pahunch gaya'),
-      'FULFILLED' || 'COMPLETED' || 'RESOLVED' || 'SUCCEEDED' => _pick(
-          'Done', 'हो गया', 'Ho gaya'),
+      'PARTIALLY_DELIVERED' ||
+      'PARTIALLY_FULFILLED' =>
+        _pick('Part delivered', 'कुछ पहुंच गया', 'Kuch pahunch gaya'),
+      'FULFILLED' ||
+      'COMPLETED' ||
+      'RESOLVED' ||
+      'SUCCEEDED' =>
+        _pick('Done', 'हो गया', 'Ho gaya'),
       'CANCELLED' => _pick('Cancelled', 'रद्द हो गया', 'Cancel ho gaya'),
-      'REJECTED' || 'DECLINED' => _pick(
-          'Not accepted', 'मना हो गया', 'Mana ho gaya'),
+      'REJECTED' ||
+      'DECLINED' =>
+        _pick('Not accepted', 'मना हो गया', 'Mana ho gaya'),
       'FAILED' => _pick('Failed', 'नहीं हुआ', 'Nahi hua'),
       'CLOSED' => _pick('Closed', 'बंद है', 'Band hai'),
       'ARCHIVED' => _pick('Old', 'पुराना', 'Purana'),
@@ -665,12 +712,13 @@ class SplyzoStrings {
       'COD_DUE' => codTitle,
       'COD_RECORDED_UNVERIFIED' => _pick(
           'Cash checking pending', 'कैश जांच बाकी है', 'Cash check baaki hai'),
-      'COD_VERIFIED' => _pick(
-          'Cash confirmed', 'कैश पक्का है', 'Cash pakka hai'),
-      'AUTHORIZED' => _pick(
-          'Payment checking', 'पेमेंट जांच चल रही है', 'Payment check chal rahi hai'),
-      'CAPTURED_NEEDS_REVIEW' || 'MANUAL_REVIEW' => _pick(
-          'Checking needed', 'जांच चाहिए', 'Check chahiye'),
+      'COD_VERIFIED' =>
+        _pick('Cash confirmed', 'कैश पक्का है', 'Cash pakka hai'),
+      'AUTHORIZED' => _pick('Payment checking', 'पेमेंट जांच चल रही है',
+          'Payment check chal rahi hai'),
+      'CAPTURED_NEEDS_REVIEW' ||
+      'MANUAL_REVIEW' =>
+        _pick('Checking needed', 'जांच चाहिए', 'Check chahiye'),
       'PROCESSED' => _pick('Sent', 'भेज दिया', 'Bhej diya'),
       'REQUESTED' => _pick('Asked', 'मांग भेजी', 'Maang bheji'),
       'RETURNED' => _pick('Returned', 'वापस हो गया', 'Wapas ho gaya'),
@@ -680,7 +728,8 @@ class SplyzoStrings {
           ? code
               .toLowerCase()
               .split('_')
-              .map((w) => w.isEmpty ? w : '${w[0].toUpperCase()}${w.substring(1)}')
+              .map((w) =>
+                  w.isEmpty ? w : '${w[0].toUpperCase()}${w.substring(1)}')
               .join(' ')
           : statusUnknown,
     };

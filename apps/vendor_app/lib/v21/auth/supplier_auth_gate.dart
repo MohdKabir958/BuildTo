@@ -336,9 +336,8 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
                               TextButton(
                                 onPressed: () =>
                                     unawaited(_setLanguage(_languageRetry!)),
-                                child: Text(
-                                    SplyzoStrings(_languageRetry!)
-                                        .retryConnection),
+                                child: Text(SplyzoStrings(_languageRetry!)
+                                    .retryConnection),
                               ),
                             IconButton(
                               tooltip: SplyzoStrings(_language).close,
@@ -364,62 +363,65 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
         home: _needsLanguagePicker
             ? _SupplierLanguagePicker(onPick: _setLanguage)
             : _setupFailure == null
-            ? AnimatedBuilder(
-                animation: _controller!,
-                builder: (context, _) {
-                  final controller = _controller!;
-                  final canView = controller.sessionKey != null &&
-                      (controller.stage == SupplierAccessStage.authorized ||
-                          controller.stage == SupplierAccessStage.noSupplier);
-                  final homeReady =
-                      controller.stage == SupplierAccessStage.authorized &&
-                          controller.activeSupplier != null;
-                  if (_applicationsOpen && _returnHomeOnApproval && homeReady) {
-                    _applicationsOpen = false;
-                    _returnHomeOnApproval = false;
-                  }
-                  if (_applicationsOpen && canView) {
-                    return SupplierOnboardingFlow(
-                      key: ValueKey(controller.sessionKey),
-                      controller: controller,
-                      api: controller.applications,
-                      registrationProgress: _registrationProgress,
-                      leaveWhenApproved: _returnHomeOnApproval,
-                      onApproved: _departAfterApproval,
-                      onClose: () => setState(() {
+                ? AnimatedBuilder(
+                    animation: _controller!,
+                    builder: (context, _) {
+                      final controller = _controller!;
+                      final canView = controller.sessionKey != null &&
+                          (controller.stage == SupplierAccessStage.authorized ||
+                              controller.stage ==
+                                  SupplierAccessStage.noSupplier);
+                      final homeReady =
+                          controller.stage == SupplierAccessStage.authorized &&
+                              controller.activeSupplier != null;
+                      if (_applicationsOpen &&
+                          _returnHomeOnApproval &&
+                          homeReady) {
                         _applicationsOpen = false;
                         _returnHomeOnApproval = false;
-                        _approvalDepartureStarted = false;
-                        _registrationProgress.clear();
-                      }),
-                    );
-                  }
-                  return _SupplierAccessView(
-                    controller: controller,
-                    openApplications: () => setState(() {
-                      _returnHomeOnApproval =
-                          controller.stage != SupplierAccessStage.authorized;
-                      _approvalDepartureStarted = false;
-                      _applicationsOpen = true;
-                    }),
-                  );
-                },
-              )
-            : _AccessScaffold(
-                title: SplyzoStrings(_language).secureSetupTitle,
-                subtitle: SplyzoStrings(_language).secureSetupBody,
-                icon: Icons.admin_panel_settings_outlined,
-                actions: [
-                  _AccessAction(
-                    SplyzoStrings(_language).retrySetup,
-                    Icons.refresh_rounded,
-                    () => setState(() {
-                      _setupFailure = null;
-                      _initController();
-                    }),
+                      }
+                      if (_applicationsOpen && canView) {
+                        return SupplierOnboardingFlow(
+                          key: ValueKey(controller.sessionKey),
+                          controller: controller,
+                          api: controller.applications,
+                          registrationProgress: _registrationProgress,
+                          leaveWhenApproved: _returnHomeOnApproval,
+                          onApproved: _departAfterApproval,
+                          onClose: () => setState(() {
+                            _applicationsOpen = false;
+                            _returnHomeOnApproval = false;
+                            _approvalDepartureStarted = false;
+                            _registrationProgress.clear();
+                          }),
+                        );
+                      }
+                      return _SupplierAccessView(
+                        controller: controller,
+                        openApplications: () => setState(() {
+                          _returnHomeOnApproval = controller.stage !=
+                              SupplierAccessStage.authorized;
+                          _approvalDepartureStarted = false;
+                          _applicationsOpen = true;
+                        }),
+                      );
+                    },
+                  )
+                : _AccessScaffold(
+                    title: SplyzoStrings(_language).secureSetupTitle,
+                    subtitle: SplyzoStrings(_language).secureSetupBody,
+                    icon: Icons.admin_panel_settings_outlined,
+                    actions: [
+                      _AccessAction(
+                        SplyzoStrings(_language).retrySetup,
+                        Icons.refresh_rounded,
+                        () => setState(() {
+                          _setupFailure = null;
+                          _initController();
+                        }),
+                      ),
+                    ],
                   ),
-                ],
-              ),
       ),
     );
   }

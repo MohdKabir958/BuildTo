@@ -617,8 +617,7 @@ class _CustomerPagedListState extends State<CustomerPagedList> {
           }
         }
         final next = result.nextCursor;
-        if (next != null &&
-            (next == requested || !_seenCursors.add(next))) {
+        if (next != null && (next == requested || !_seenCursors.add(next))) {
           // Repeated cursor: stop instead of fetching the same page forever.
           _cursor = null;
           _moreError = true;
