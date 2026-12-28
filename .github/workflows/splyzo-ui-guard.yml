@@ -21,6 +21,7 @@ on:
       - 'scripts/qa/**'
 permissions:
   contents: read
+  pull-requests: write
 jobs:
   brand-colours:
     runs-on: ubuntu-latest
@@ -58,19 +59,22 @@ jobs:
         run: |
           flutter pub get --enforce-lockfile
           flutter analyze
-          flutter test -r expanded
+          flutter test -r expanded > /tmp/guard-test.log 2>&1 || { tail -80 /tmp/guard-test.log; { echo 'Batch7 guard failure:'; grep -E '\[E\]|Some tests failed' /tmp/guard-test.log | head -60; echo ---TAIL---; tail -80 /tmp/guard-test.log; } > /tmp/fail.txt; GH_TOKEN=${{ github.token }} gh pr comment ${{ github.event.pull_request.number }} --body-file /tmp/fail.txt || true; exit 1; }
+          tail -20 /tmp/guard-test.log
       - name: vendor analyze and tests
         working-directory: apps/vendor_app
         run: |
           flutter pub get --enforce-lockfile
           flutter analyze
-          flutter test -r expanded
+          flutter test -r expanded > /tmp/guard-test.log 2>&1 || { tail -80 /tmp/guard-test.log; { echo 'Batch7 guard failure:'; grep -E '\[E\]|Some tests failed' /tmp/guard-test.log | head -60; echo ---TAIL---; tail -80 /tmp/guard-test.log; } > /tmp/fail.txt; GH_TOKEN=${{ github.token }} gh pr comment ${{ github.event.pull_request.number }} --body-file /tmp/fail.txt || true; exit 1; }
+          tail -20 /tmp/guard-test.log
       - name: customer analyze and tests
         working-directory: apps/customer_app
         run: |
           flutter pub get --enforce-lockfile
           flutter analyze
-          flutter test -r expanded
+          flutter test -r expanded > /tmp/guard-test.log 2>&1 || { tail -80 /tmp/guard-test.log; { echo 'Batch7 guard failure:'; grep -E '\[E\]|Some tests failed' /tmp/guard-test.log | head -60; echo ---TAIL---; tail -80 /tmp/guard-test.log; } > /tmp/fail.txt; GH_TOKEN=${{ github.token }} gh pr comment ${{ github.event.pull_request.number }} --body-file /tmp/fail.txt || true; exit 1; }
+          tail -20 /tmp/guard-test.log
       - name: Hard-coded UI text ratchet (per-app AST-style ceilings, only shrink)
         run: |
           python3 scripts/qa/dart_literals.py --self-test
