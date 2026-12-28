@@ -422,7 +422,9 @@ test('shipment delivered by customer OTP handover',async()=>{
  const replay=await send('post',
   sup()+'/shipments/'+st.shipmentId+'/handover','applicant',
   {method:'OTP',otp:issued.body.data.otp,receivedBy:'B6 Customer '+run});
- assert.notEqual(replay.status,200,'OTP replay must be rejected: '+JSON.stringify(replay.body));
+ assert.equal(replay.status,200,JSON.stringify(replay.body));
+ assert.equal(replay.body.data.replayed,true,'OTP replay is idempotent, not a second handover');
+ assert.equal(replay.body.data.status,'DELIVERED');
  const parent=await db.purchaseOrder.findUniqueOrThrow(
   {where:{id:st.orderId}});
  assert.equal(parent.status,'FULFILLED');
