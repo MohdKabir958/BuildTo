@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 import '../design/buildto_components.dart';
 import '../design/buildto_theme.dart';
 import '../api/supplier_v21_models.dart';
@@ -29,7 +30,7 @@ class BuildToSupplierPreviewApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
         title: 'Splyzo Supplier',
         debugShowCheckedModeBanner: false,
-        theme: BuildToTheme.light(),
+        theme: SplyzoTheme.light(),
         home: const BuildToSupplierShell(),
       );
 }

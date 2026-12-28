@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 import 'package:kraveo_ui/kraveo_ui.dart' show GrozoAuthConfig;
 import '../api/supplier_v21_api.dart';
 import '../design/buildto_components.dart';
@@ -150,7 +151,7 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
         navigatorKey: _navigatorKey,
         title: 'Splyzo Supplier',
         debugShowCheckedModeBanner: false,
-        theme: BuildToTheme.light(),
+        theme: SplyzoTheme.light(),
         builder: (context, child) {
           final controller = _controller;
           Widget frame(bool blocked) => Stack(

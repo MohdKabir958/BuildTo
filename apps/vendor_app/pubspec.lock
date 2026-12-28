@@ -852,6 +852,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.10.2"
+  splyzo_ui:
+    dependency: "direct main"
+    description:
+      path: "../../packages/splyzo_ui"
+      relative: true
+    source: path
+    version: "1.0.0"
   stack_trace:
     dependency: transitive
     description:
