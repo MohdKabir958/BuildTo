@@ -10,7 +10,6 @@ on:
       - '.github/workflows/buildto-v21-delivery.yml'
 permissions:
   contents: read
-  pull-requests: write
 jobs:
   delivery:
     runs-on: ubuntu-latest
@@ -54,9 +53,6 @@ jobs:
       - name: Build isolated V2.1 API
         run: npm run build:v21
       - name: All HTTP, RBAC, catalog, geospatial and PostgreSQL tests
-        run: |
-          npm run test:v21:api > /tmp/test.log 2>&1 || { grep -B2 -A25 "not ok" /tmp/test.log | head -c 9000 > /tmp/err.txt; gh pr comment 141 --repo MohdKabir958/BuildTo --body-file /tmp/err.txt || true; exit 1; }
-        env:
-          GH_TOKEN: ${{ github.token }}
+        run: npm run test:v21:api
       - name: Verify current backend TypeScript without emitting files
         run: npx tsc --noEmit -p v21/tsconfig.json

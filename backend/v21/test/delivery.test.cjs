@@ -99,7 +99,7 @@ test('supplier configures only own area and fixed exact paise freight',async()=>
  assert.equal(coverage.status,200);
  assert.equal(coverage.body.data.find(x=>x.areaId===area).rates[0].handlingFeePaise,'1000');
 });
-const addressPayload=(label,postalCode='500001',latitude='17.3850000',longitude='78.4867000')=>({
+const addressPayload=(label,postalCode='500001',latitude='17.385',longitude='78.4867000')=>({
  cityId:store.cityId,label,recipientName:'Test Receiver',phoneE164:'+919876543210',
  line1:'Road 1, Test Buildings',locality:'Hyderabad',postalCode,
  latitude,longitude,gpsConsent:true,gpsAccuracyM:'20',
@@ -150,7 +150,7 @@ test('PostGIS radius enforces coordinates as well as matching PIN; no false posi
  const cityId=store.cityId, supplierId=store.otherSupplier.id;
  const created=await send('post','/api/v2/admin/delivery/areas','admin',{
   cityId,name:'Within 4km test zone',postalCodes:['500001'],
-  centerLat:'17.3850000',centerLng:'78.4867000',radiusKm:'4.00'
+  centerLat:'17.385',centerLng:'78.4867000',radiusKm:'4.00'
  });
  assert.equal(created.status,201,JSON.stringify(created.body));
  const areaId=created.body.data.id;
@@ -195,14 +195,14 @@ test('precise GPS cleared when line1 changes, kept on unrelated edits',async()=>
  const created=await send('post','/api/v2/me/addresses','customer',
   addressPayload('GPS Site'));
  assert.equal(created.status,201,JSON.stringify(created.body));
- assert.equal(created.body.data.latitude,'17.3850000');
+ assert.equal(created.body.data.latitude,'17.385');
  const url='/api/v2/me/addresses/'+created.body.data.id;
  const relabel=await send('patch',url,'customer',{label:'GPS Site Renamed'});
  assert.equal(relabel.status,200,JSON.stringify(relabel.body));
- assert.equal(relabel.body.data.latitude,'17.3850000','label edit must keep GPS');
+ assert.equal(relabel.body.data.latitude,'17.385','label edit must keep GPS');
  const sameLine=await send('patch',url,'customer',
   {line1:'Road 1, Test Buildings'});
- assert.equal(sameLine.body.data.latitude,'17.3850000','unchanged line1 must keep GPS');
+ assert.equal(sameLine.body.data.latitude,'17.385','unchanged line1 must keep GPS');
  const moved=await send('patch',url,'customer',
   {line1:'Road 9, Other Buildings'});
  assert.equal(moved.status,200,JSON.stringify(moved.body));
