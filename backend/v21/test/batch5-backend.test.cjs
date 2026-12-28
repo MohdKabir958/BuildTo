@@ -244,8 +244,9 @@ test('checkout delivery requested/confirmed/revoked notices, stale confirm skipp
   quoteId:quote2.id,supplierId:st.supplier.id,
   confirmedByUserId:users.fulfillment.id,confirmedAt:new Date(),
   deliveryFrom:new Date(Date.now()+86400000),
-  deliveryUntil:new Date(Date.now()+90000000),
-  revokedAt:new Date(),revokedByUserId:users.fulfillment.id}});
+  deliveryUntil:new Date(Date.now()+90000000)}});
+ await db.checkoutDeliveryConfirmation.update({where:{id:conf2.id},
+  data:{revokedAt:new Date(),revokedByUserId:users.fulfillment.id}});
  await db.outboxEvent.create({data:{
   eventKey:'checkout-delivery-confirmed:'+conf2.id,
   eventType:'CHECKOUT_DELIVERY_CONFIRMED',
@@ -495,6 +496,9 @@ test('invalid settings snapshot fails closed for accept and expiry',async()=>{
 });
 
 test('atomic reorder replaces cart or leaves it unchanged',async()=>{
+ // Restock: earlier concurrency/expiry probes consumed the fixture balance.
+ await db.inventoryBalance.update({where:{id:st.balance.id},
+  data:{onHandQty:{increment:qty('10')}}});
  const order=st.codOrder;
  const cart0=await send('get','/api/v2/cart','customer');
  const version=cart0.body.data.version;
