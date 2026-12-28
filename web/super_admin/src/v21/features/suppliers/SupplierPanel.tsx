@@ -3,7 +3,7 @@ import type {FormEvent} from 'react';
 import {AlertCircle,ArrowRight,Building2,CheckCircle2,ClipboardCheck,FileCheck2,FileWarning,RefreshCw,Search,ShieldAlert,ShieldCheck,XCircle} from 'lucide-react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
-import {mergePage} from '../../lib/pagination';
+import {mergePage,TruncationBanner} from '../../lib/pagination';
 
 type Approval='DRAFT'|'PENDING'|'UNDER_REVIEW'|'CHANGES_REQUESTED'|'APPROVED'|'REJECTED'|'SUSPENDED';
 type Supplier={
@@ -210,8 +210,8 @@ export function SupplierPanel({currentAdminId,initialId}:{currentAdminId:string;
       <td className="px-4 py-4"><span className={`inline-flex rounded-full border px-3 py-1 text-xs font-bold ${statusColor(s.approval)}`}>{statusLabel(s.approval)}</span></td>
       <td className="px-5 py-4 text-right"><button type="button" className="v21-outline-button ml-auto" onClick={()=>{setSelectedId(s.id);setReview(null);}}>View details <ArrowRight size={16}/></button></td>
      </tr>)}</tbody>
-    </table>{filteredItems.length===0&&!loading&&<p className="px-5 py-8 text-sm text-slate-500">{search?'No suppliers match this search.':'No suppliers match this approval status.'}</p>}
-    {cursor&&<button type="button" disabled={loading} onClick={()=>void load(false,cursor)} className="mt-4 rounded-lg border px-4 py-2 text-sm font-semibold disabled:opacity-50">Load more</button>}
+    </table>{filteredItems.length===0&&!loading&&<p className="px-5 py-8 text-sm text-slate-500">{search?(cursor?'No loaded suppliers match this search. More applications are not loaded yet — load more below.':'No suppliers match this search.'):'No suppliers match this approval status.'}</p>}
+    {cursor&&<><TruncationBanner shown={items.length} label="supplier applications"/>{search.trim()&&<p role="status" className="mt-2 text-xs font-semibold text-amber-900">Search above only checks the {items.length} loaded applications, not the full queue.</p>}<button type="button" disabled={loading} onClick={()=>void load(false,cursor)} className="mt-4 rounded-lg border px-4 py-2 text-sm font-semibold disabled:opacity-50">Load more applications</button></>}
     </div>}
    </div>
   </section>

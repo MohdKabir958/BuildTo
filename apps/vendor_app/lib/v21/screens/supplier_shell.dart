@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:splyzo_ui/splyzo_ui.dart';
 import '../design/buildto_components.dart';
+import '../language/supplier_language_saver.dart';
 import '../design/buildto_theme.dart';
 import '../api/supplier_v21_models.dart';
 import '../dashboard/supplier_dashboard_repository.dart';
@@ -87,6 +87,7 @@ class BuildToSupplierShell extends StatefulWidget {
 class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
   BuildToSupplierTab selected = BuildToSupplierTab.home;
   SplyzoLanguage? _localLanguage;
+  SplyzoLanguage? _savedLocalLanguage;
   String? _highlightOrderId;
   int _languageGeneration = 0;
   final _bellKey = GlobalKey<SupplierNotificationBellState>();
@@ -162,19 +163,17 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
       onChanged(picked);
       return;
     }
-    // Standalone shell (no app scope): persist with the same key and
-    // revert-on-failure rule as the auth gate, never local-only.
-    final previous = _localLanguage;
+    // Standalone shell (no app scope): persist through the same shared
+    // serialized saver and revert-on-failure rule as the auth gate,
+    // never local-only. Last pick wins; failures stay visible.
     final generation = ++_languageGeneration;
     setState(() => _localLanguage = picked);
     try {
-      final prefs = await SharedPreferences.getInstance();
-      if (!await prefs.setString('splyzo_supplier_language', picked.code)) {
-        throw StateError('language save returned false');
-      }
+      await supplierLanguageSaver.save(picked);
+      _savedLocalLanguage = picked;
     } catch (_) {
       if (!mounted || generation != _languageGeneration) return;
-      setState(() => _localLanguage = previous);
+      setState(() => _localLanguage = _savedLocalLanguage);
       ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(SplyzoStrings(picked).languageSaveFailed)));
     }
@@ -632,10 +631,9 @@ class _HomeTab extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 24),
-          const BuildToSectionHeading(
-            title: 'Manage your business',
-            subtitle:
-                'Each workspace connects to your own authorized supplier account.',
+          BuildToSectionHeading(
+            title: context.splyzo.manageBusiness,
+            subtitle: context.splyzo.manageBusinessHelp,
           ),
           const SizedBox(height: 14),
           LayoutBuilder(
@@ -648,29 +646,29 @@ class _HomeTab extends StatelessWidget {
                 childAspectRatio: columns == 1 ? 2.35 : 1.33,
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
-                children: const [
+                children: [
                   _ActionTile(
                     icon: Icons.receipt_long_rounded,
-                    title: 'Orders',
-                    subtitle: 'Fulfillment queue',
+                    title: context.splyzo.orders,
+                    subtitle: context.splyzo.fulfillmentQueue,
                     accent: BuildToPalette.orange,
                   ),
                   _ActionTile(
                     icon: Icons.inventory_2_outlined,
-                    title: 'Listings',
-                    subtitle: 'Products & pricing',
+                    title: context.splyzo.products,
+                    subtitle: context.splyzo.productsPricing,
                     accent: BuildToPalette.blue,
                   ),
                   _ActionTile(
                     icon: Icons.warehouse_outlined,
-                    title: 'Inventory',
-                    subtitle: 'Warehouses & stock',
+                    title: context.splyzo.stock,
+                    subtitle: context.splyzo.warehousesStock,
                     accent: BuildToPalette.success,
                   ),
                   _ActionTile(
                     icon: Icons.request_quote_outlined,
-                    title: 'RFQs',
-                    subtitle: 'Quotes & requests',
+                    title: context.splyzo.quotes,
+                    subtitle: context.splyzo.quotesRequests,
                     accent: BuildToPalette.navy,
                   ),
                 ],

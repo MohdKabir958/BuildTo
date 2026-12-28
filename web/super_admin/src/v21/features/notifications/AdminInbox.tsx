@@ -18,8 +18,9 @@ const ROUTES:readonly (readonly [string,SectionId,AdminDeepLink['kind']])[]=[
 ];
 /** Strict: exact known prefix + single UUID segment. Malformed links
  * (extra segments, query, traversal, non-UUID) navigate nowhere. */
+export const MAX_DEEP_LINK_LENGTH=160;
 export function parseAdminDeepLink(deepLink:unknown):AdminDeepLink|null{
- if(typeof deepLink!=='string')return null;
+ if(typeof deepLink!=='string'||deepLink.length>MAX_DEEP_LINK_LENGTH)return null;
  for(const [prefix,section,kind] of ROUTES){
   if(!deepLink.startsWith(prefix))continue;
   const id=deepLink.slice(prefix.length);
@@ -30,6 +31,31 @@ export function parseAdminDeepLink(deepLink:unknown):AdminDeepLink|null{
 
 type Notice={id:string;title:string;body:string;deepLink:string;readAt:string|null;createdAt:string};
 type InboxPage={items:Notice[];nextCursor:string|null;unreadCount:number};
+
+const isRecord=(v:unknown):v is Record<string,unknown>=>
+ typeof v==='object'&&v!==null&&!Array.isArray(v);
+const validDate=(v:unknown):v is string=>
+ typeof v==='string'&&v.length<=40&&Number.isFinite(Date.parse(v));
+/** Strict notice shape: a malformed row is a contract break, never rendered
+ * with invented fields. deepLink stays raw here; navigation allowlists it. */
+export function parseNotice(value:unknown):Notice{
+ if(!isRecord(value)||typeof value.id!=='string'||!UUID.test(value.id)||
+  typeof value.title!=='string'||typeof value.body!=='string'||
+  typeof value.deepLink!=='string'||
+  !(value.readAt===null||validDate(value.readAt))||!validDate(value.createdAt))
+  throw new Error('Invalid notification response');
+ // Overlong link: keep the row, drop the link (navigates nowhere).
+ return {id:value.id,title:value.title,body:value.body,
+  deepLink:value.deepLink.length>MAX_DEEP_LINK_LENGTH?'':value.deepLink,
+  readAt:value.readAt as string|null,createdAt:value.createdAt};
+}
+/** Mark-read succeeds only on the exact backend shape {id,read:true} for
+ * this notice. Anything else must not flip the UI to read. */
+export function parseMarkRead(value:unknown,noticeId:string):void{
+ if(!isRecord(value)||value.id!==noticeId||value.read!==true||
+  Object.keys(value).some(k=>k!=='id'&&k!=='read'))
+  throw new Error('Invalid mark-read response');
+}
 
 export function AdminInbox({role,onOpen}:{role:AdminRole;onOpen:(link:AdminDeepLink)=>void}){
  const api=useOptionalV21Api();
@@ -46,9 +72,10 @@ export function AdminInbox({role,onOpen}:{role:AdminRole;onOpen:(link:AdminDeepL
   if(!api)return null;
   const path='/api/v2/me/notifications'+(next?'?cursor='+encodeURIComponent(next):'');
   const response=await api.get<InboxPage>(path);
-  const page=asPage<Notice>(response.data);
+  const page=asPage<unknown>(response.data);
   const count=(response.data as InboxPage)?.unreadCount;
-  return{...page,unreadCount:typeof count==='number'&&count>=0?count:0};
+  if(!Number.isSafeInteger(count)||count<0)throw new Error('Invalid unread count');
+  return{items:page.items.map(parseNotice),nextCursor:page.nextCursor,unreadCount:count};
  },[api]);
 
  const poll=useCallback(async()=>{
@@ -90,19 +117,28 @@ export function AdminInbox({role,onOpen}:{role:AdminRole;onOpen:(link:AdminDeepL
   finally{setLoading(false);}
  }
  async function openNotice(notice:Notice){
-  if(!notice.readAt){
-   try{
-    await api!.write('POST','/api/v2/me/notifications/'+encodeURIComponent(notice.id)+'/read',{});
-    setItems(old=>old.map(n=>n.id===notice.id?{...n,readAt:new Date().toISOString()}:n));
-    setUnread(old=>Math.max(0,old-1));
-   }catch{/* opening the record matters more than the read flag */}
-  }
+  // Permission + allowlist first: a notice this role cannot open (or with a
+  // malformed link) must not be marked read as a side effect of tapping it.
   const link=parseAdminDeepLink(notice.deepLink);
   if(!link){setPermission('This notification link is not a recognised admin record, so nothing was opened.');return;}
   if(!canViewSection(role,link.section)){
    setPermission('Your '+role+' role cannot open the '+link.section+' section. Ask an owner or operations admin to review this.');
    return;
   }
+  if(!notice.readAt){
+   try{
+    const response=await api!.write('POST','/api/v2/me/notifications/'+encodeURIComponent(notice.id)+'/read',{});
+    parseMarkRead(response.data,notice.id);
+    setItems(old=>old.map(n=>n.id===notice.id?{...n,readAt:new Date().toISOString()}:n));
+    setUnread(old=>Math.max(0,old-1));
+   }catch{
+    // No silent success: stay unread, say so, and do not navigate on a
+    // response we could not verify.
+    setPermission('This notification could not be marked as read, so it was not opened. Try again.');
+    return;
+   }
+  }
+  setPermission('');
   setOpen(false);
   onOpen(link);
  }
@@ -138,7 +174,7 @@ export function AdminInbox({role,onOpen}:{role:AdminRole;onOpen:(link:AdminDeepL
            {!notice.readAt&&<span className="shrink-0 rounded-full bg-[#174C86] px-2 py-0.5 text-[11px] font-bold text-white">New</span>}
           </span>
           <span className="mt-1 block text-xs leading-5 text-slate-600">{notice.body}</span>
-          <span className="mt-1 block text-[11px] text-slate-400">{new Date(notice.createdAt).toLocaleString()}{link?' · Opens '+link.section:''}</span>
+          <span className="mt-1 block text-[11px] text-slate-400">{new Date(notice.createdAt).toLocaleString()}{link?(canViewSection(role,link.section)?' · Opens '+link.section:' · '+link.section+' (no access for your role)'):''}</span>
          </button>
         </li>;
        })}</ul>}

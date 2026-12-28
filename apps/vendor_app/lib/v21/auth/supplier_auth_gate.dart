@@ -12,6 +12,7 @@ import 'supplier_clerk_port.dart';
 import 'supplier_release_policy.dart';
 import '../onboarding/supplier_onboarding_flow.dart';
 import '../onboarding/supplier_registration_wizard.dart';
+import '../language/supplier_language_saver.dart';
 
 /// Opt-in staging experience. Android's official native Clerk UI authenticates,
 /// but only /me and /suppliers/:id/access can unlock a supplier workspace.
@@ -47,9 +48,12 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
   String? _languageError;
   SplyzoLanguage? _languageRetry;
   int _languageGeneration = 0;
+  // Last language confirmed persisted; failures revert here, not to an
+  // optimistic pick that may itself have failed to save.
+  SplyzoLanguage _savedLanguage = SplyzoLanguage.english;
   bool get _pickerEnabled =>
       widget.promptForLanguage ?? (widget.controller == null);
-  static const _languageKey = 'splyzo_supplier_language';
+  static const _languageKey = supplierLanguageKey;
   Timer? _launchTimer;
   bool _launchArtworkPaintScheduled = false;
 
@@ -132,6 +136,7 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
           _languageReady = true;
           if (valid) {
             _language = SplyzoLanguage.fromCode(code);
+            _savedLanguage = _language;
             _needsLanguagePicker = false;
           } else {
             // First launch or corrupt saved value: ask before welcome,
@@ -194,7 +199,6 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
   }
 
   Future<void> _setLanguage(SplyzoLanguage language) async {
-    final previous = _language;
     final wasPicker = _needsLanguagePicker;
     final generation = ++_languageGeneration;
     setState(() {
@@ -204,19 +208,20 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
       _languageRetry = null;
     });
     try {
-      final prefs = await SharedPreferences.getInstance();
-      if (!await prefs.setString(_languageKey, language.code)) {
-        throw StateError('language save returned false');
-      }
+      // Serialized: a slow earlier write cannot overwrite this pick, and
+      // this write cannot be overwritten by an earlier one. Last pick wins.
+      await supplierLanguageSaver.save(language);
+      _savedLanguage = language;
       if (mounted && generation == _languageGeneration) {
         setState(() => _languageError = null);
       }
     } catch (error) {
       debugPrint('Splyzo language save failed: $error');
       // Revert to the language that is actually saved; a newer pick wins.
+      // The error banner (with retry) stays visible until dismissed/retried.
       if (mounted && generation == _languageGeneration) {
         setState(() {
-          _language = previous;
+          _language = _savedLanguage;
           _needsLanguagePicker = wasPicker;
           _languageRetry = language;
           _languageError = SplyzoStrings(language).languageSaveFailed;

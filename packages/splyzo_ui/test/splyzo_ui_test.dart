@@ -148,10 +148,37 @@ void main() {
     expect(find.text('Cement'), findsOneWidget);
   });
 
+  test('SerializedLanguageSaver: last pick wins, failure does not block',
+      () async {
+    final written = <String>[];
+    final gates = {
+      for (final l in SplyzoLanguage.values) l.code: Completer<void>(),
+    };
+    final saver = SerializedLanguageSaver((language) async {
+      await gates[language.code]!.future;
+      if (language == SplyzoLanguage.hindi) throw StateError('disk full');
+      written.add(language.code);
+    });
+    // Pick Hindi (slow, will fail), then Hinglish, then English.
+    final hindiSave = saver.save(SplyzoLanguage.hindi);
+    final hinglishSave = saver.save(SplyzoLanguage.hinglish);
+    final englishSave = saver.save(SplyzoLanguage.english);
+    // Completing later writes first must not let them run out of order.
+    gates['en']!.complete();
+    gates['hinglish']!.complete();
+    await Future<void>.delayed(Duration.zero);
+    expect(written, isEmpty);
+    gates['hi']!.complete();
+    await expectLater(hindiSave, throwsStateError);
+    await hinglishSave;
+    await englishSave;
+    expect(written, ['hinglish', 'en']);
+  });
+
   test('missing translation check all languages', () {
     for (final lang in SplyzoLanguage.values) {
       final values = SplyzoStrings(lang).allValues;
-      expect(values.length, 256, reason: 'allValues must list every string');
+      expect(values.length, 262, reason: 'allValues must list every string');
       for (final v in values) {
         expect(v.trim(), isNotEmpty,
             reason: '${lang.code} missing translation');
@@ -413,9 +440,9 @@ void main() {
     gates['en']!.complete();
     await Future<void>.delayed(Duration.zero);
     gates['hinglish']!.complete();
-    expect(await first, isFalse);
-    expect(await second, isFalse);
-    expect(await third, isTrue);
+    await first;
+    await second;
+    await third;
     expect(written, ['hi', 'en', 'hinglish']);
   });
 
@@ -427,7 +454,7 @@ void main() {
     });
     await expectLater(
         saver.save(SplyzoLanguage.hindi), throwsA(isA<StateError>()));
-    expect(await saver.save(SplyzoLanguage.english), isTrue);
+    await saver.save(SplyzoLanguage.english);
     expect(calls, 2);
   });
 }

@@ -3,7 +3,7 @@ import type {FormEvent} from 'react';
 import {MapPin,TicketPercent} from 'lucide-react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
-import {asPage,TruncationBanner} from '../../lib/pagination';
+import {cappedPage,TruncationBanner} from '../../lib/pagination';
 import {AvailabilityReviewPanel} from './AvailabilityReviewPanel';
 import {MerchandisingPanel} from './MerchandisingPanel';
 import {BestSellingPanel,ReturnPolicyPanel} from './BestSellingReturnPolicyPanel';
@@ -34,6 +34,8 @@ export function DeliveryAdminPanel(){
  const [areas,setAreas]=useState<Zone[]>([]);
  const [promos,setPromos]=useState<Promo[]>([]);
  const [promosTruncated,setPromosTruncated]=useState(false);
+ const [citiesTruncated,setCitiesTruncated]=useState(false);
+ const [areasTruncated,setAreasTruncated]=useState(false);
  const [selectedCity,setSelectedCity]=useState('');
  const [loading,setLoading]=useState(true);
  const [pending,setPending]=useState<string[]>(['cities','promotions','system']);
@@ -58,8 +60,9 @@ export function DeliveryAdminPanel(){
    finally{if(!signal?.aborted)setPending(old=>old.filter(x=>x!==kind));}
   };
   await Promise.all([
-   run('cities',async()=>{const c=await api.get<City[]>('/api/v2/admin/delivery/cities',signal);if(!Array.isArray(c.data))throw new Error('Invalid city response');if(!signal?.aborted)setCities(c.data);}),
-   run('promotions',async()=>{const p=await api.get<unknown>('/api/v2/admin/promotions',signal);const page=asPage<Promo>(p.data);if(!signal?.aborted){setPromos(page.items);setPromosTruncated(page.nextCursor!==null);}}),
+   // Cities/areas/promotions are bare arrays capped server-side (300/300/100).
+   run('cities',async()=>{const c=await api.get<unknown>('/api/v2/admin/delivery/cities',signal);const page=cappedPage<City>(c.data,300);if(!signal?.aborted){setCities(page.items);setCitiesTruncated(page.truncated);}}),
+   run('promotions',async()=>{const p=await api.get<unknown>('/api/v2/admin/promotions',signal);const page=cappedPage<Promo>(p.data,100);if(!signal?.aborted){setPromos(page.items);setPromosTruncated(page.truncated);}}),
    run('system',async()=>{const system=await api.get<{apiVersion?:unknown;capabilities?:unknown}>('/api/v2/system',signal);if(!signal?.aborted){const caps=system.data?.apiVersion==='v2'&&Array.isArray(system.data.capabilities)?system.data.capabilities:[];setAvailabilitySupported(caps.includes('availability.admin-review'));setMerchandisingSupported(caps.includes('home.merchandising-admin'));setRankingSupported(caps.includes('home.best-selling-admin'));setPolicySupported(caps.includes('returns.policy-admin'));}})
   ]);
   if(!signal?.aborted)setLoading(false);
@@ -68,9 +71,9 @@ export function DeliveryAdminPanel(){
   setAreas([]);setReadErrors(old=>({...old,zones:''}));setAreasLoading(Boolean(cityId));
   if(!cityId)return;
   try{
-   const response=await api.get<Zone[]>('/api/v2/admin/delivery/areas?cityId='+encodeURIComponent(cityId),signal);
-   if(!Array.isArray(response.data))throw new Error('Invalid delivery area response');
-   if(!signal?.aborted)setAreas(response.data);
+   const response=await api.get<unknown>('/api/v2/admin/delivery/areas?cityId='+encodeURIComponent(cityId),signal);
+   const page=cappedPage<Zone>(response.data,300);
+   if(!signal?.aborted){setAreas(page.items);setAreasTruncated(page.truncated);}
   }catch(e){if(!signal?.aborted)setReadErrors(old=>({...old,zones:msg(e)}));}
   finally{if(!signal?.aborted)setAreasLoading(false);}
  },[api]);
@@ -128,6 +131,7 @@ export function DeliveryAdminPanel(){
      <label className="text-xs font-bold">State code<input required pattern="[A-Za-z]{2}" maxLength={2} value={state} onChange={e=>setState(e.target.value)} className={cls+' mt-1'}/></label>
      <button disabled={busy} type="submit" className="self-end rounded-lg bg-[#174C86] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Add city</button>
     </form>
+    {citiesTruncated&&<TruncationBanner maybe shown={cities.length} label="cities"/>}
     <ul className="divide-y">{cities.map(c=><li key={c.id} className="flex flex-wrap items-center justify-between gap-3 py-4 text-sm"><span><b>{c.name}</b> · {c.code} · {c.stateCode}</span><span>{c.active?'Active':'Inactive'} <button type="button" onClick={()=>setConfirm({type:'city',id:c.id,active:c.active,name:c.name})} className="ml-3 rounded-lg border px-3 py-2 font-bold">{c.active?'Deactivate':'Activate'}</button></span></li>)}</ul>
    </>}
    {tab==='zones'&&<>
@@ -137,6 +141,7 @@ export function DeliveryAdminPanel(){
      <label className="text-xs font-bold">PIN codes (comma separated)<input required value={pins} onChange={e=>setPins(e.target.value)} placeholder="500001,500002" className={cls+' mt-1'}/></label>
      <button disabled={busy} className="self-end rounded-lg bg-[#174C86] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Add inactive zone</button>
     </form>}
+    {areasTruncated&&<TruncationBanner maybe shown={areas.length} label="delivery zones for this city"/>}
     {areas.map(a=><div key={a.id} className="flex flex-wrap items-center justify-between gap-3 border-b py-4 text-sm"><div><b>{a.name}</b><p className="text-xs text-slate-500">PIN {a.postalCodes.join(', ')}{a.radiusKm?' · Radius '+a.radiusKm+' km':''}</p></div><div>{a.active?'Active':'Inactive'} <button type="button" className="ml-3 rounded-lg border px-3 py-2 font-semibold" onClick={()=>setConfirm({type:'area',id:a.id,active:a.active,name:a.name})}>{a.active?'Deactivate':'Activate'}</button></div></div>)}
     {areasLoading&&<p role="status">Loading delivery zones…</p>}{readErrors.zones&&<p role="alert">{readErrors.zones} <button type="button" disabled={busy||areasLoading} onClick={()=>void loadAreas(selectedCity)} className="underline">Retry zones</button></p>}{selectedCity&&!areasLoading&&!readErrors.zones&&areas.length===0&&<p className="text-sm text-slate-500">No configured zones for this city yet.</p>}
    </>}
@@ -158,7 +163,7 @@ export function DeliveryAdminPanel(){
      <label className="text-xs font-bold">End (local time)<input required type="datetime-local" value={end} onChange={e=>setEnd(e.target.value)} className={cls+' mt-1'}/></label>
      <button disabled={busy} className="self-end rounded-lg bg-[#174C86] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Create inactive promotion</button>
     </form>
-    {promosTruncated&&<TruncationBanner shown={promos.length} label="promotions"/>}
+    {promosTruncated&&<TruncationBanner maybe shown={promos.length} label="promotions"/>}
     <ul className="divide-y">{promos.map(p=><li key={p.id} className="flex flex-wrap items-center justify-between gap-3 py-4 text-sm"><div><b>{p.title}</b> · {p.code}<p className="text-xs text-slate-500">{p.type} · {p.startsAt.slice(0,10)} – {p.endsAt.slice(0,10)} · {p.active?'Active':'Inactive'}</p></div><button type="button" className="rounded-lg border px-3 py-2 font-semibold" onClick={()=>setConfirm({type:'promo',id:p.id,active:p.active,name:p.title})}>{p.active?'Deactivate':'Activate'}</button></li>)}</ul>
    </>}
   </>}

@@ -78,4 +78,4 @@ jobs:
       - name: Hard-coded UI text ratchet (per-app AST-style ceilings, only shrink)
         run: |
           python3 scripts/qa/dart_literals.py --self-test
-          python3 scripts/qa/dart_literals.py customer=472 vendor=599
+          python3 scripts/qa/dart_literals.py customer=472 vendor=594
