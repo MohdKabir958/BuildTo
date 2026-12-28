@@ -11,6 +11,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  pull-requests: write
 concurrency:
   group: splyzo-customer-staging-apk-${{ github.ref }}
   cancel-in-progress: true
@@ -39,10 +40,13 @@ jobs:
         run: flutter pub get --enforce-lockfile
       - name: Analyze V2.1 customer and run V2.1 tests
         working-directory: apps/customer_app
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           flutter analyze --no-pub --no-fatal-infos lib/v21 test/v21
-          flutter test --no-pub test/v21
+          flutter test --no-pub test/v21 > /tmp/apk-test.log 2>&1 || { tail -80 /tmp/apk-test.log; { echo 'Batch7 staging apk test failure:'; tail -80 /tmp/apk-test.log; } > /tmp/fail.txt; python3 -c "import json,os,urllib.request; req=urllib.request.Request('https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/issues/${{ github.event.pull_request.number }}/comments',data=json.dumps({'body':open('/tmp/fail.txt').read()}).encode(),headers={'Authorization':'Bearer '+os.environ['GH_TOKEN']}); urllib.request.urlopen(req)" || true; exit 1; }
+          tail -20 /tmp/apk-test.log
       - name: Build customer V2.1 staging APK for ARM64
         working-directory: apps/customer_app
         run: |
