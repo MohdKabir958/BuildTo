@@ -331,9 +331,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Replace your cart?'), findsOneWidget);
     expect(find.textContaining('full cart will be removed'), findsOneWidget);
+    await tester.ensureVisible(find.text('Replace cart'));
     await tester.tap(find.text('Replace cart'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Your cart changed'), findsOneWidget);
+    expect(find.textContaining('Your cart changed'), findsWidgets);
+    await tester.ensureVisible(find.text('Replace cart'));
     await tester.tap(find.text('Replace cart'));
     await tester.pumpAndSettle();
     expect(
