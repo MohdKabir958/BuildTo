@@ -59,13 +59,31 @@ BEGIN
    RAISE EXCEPTION 'Verified refund is immutable' USING ERRCODE='23514';
   END IF;
   IF OLD."providerRefundRef" IS NOT NULL AND NEW."providerRefundRef" IS DISTINCT FROM OLD."providerRefundRef" THEN
-   RAISE EXCEPTION 'Refund provider identity is immutable' USING ERRCODE='23514';
+   IF OLD.status<>'MANUAL_REVIEW' OR NEW.status<>'SUCCEEDED' OR NEW."providerRefundRef" IS NULL OR NOT EXISTS(
+    SELECT 1 FROM "RefundProviderReference" ref WHERE ref."providerRef"=NEW."providerRefundRef"
+     AND ref."refundId"=NEW.id AND ref."supersedesRef"=OLD."providerRefundRef"
+     AND ref."reviewNote" IS NOT NULL AND ref."reviewerId" IS NOT NULL
+   ) THEN RAISE EXCEPTION 'Refund provider identity is immutable without verified recovery evidence' USING ERRCODE='23514'; END IF;
   END IF;
   IF OLD.status='REQUESTED' AND NEW.status NOT IN ('REQUESTED','APPROVED','REJECTED') OR
     OLD.status='APPROVED' AND NEW.status NOT IN ('APPROVED','PROCESSING','SUCCEEDED','MANUAL_REVIEW') OR
     OLD.status='PROCESSING' AND NEW.status NOT IN ('PROCESSING','SUCCEEDED','MANUAL_REVIEW') OR
-    OLD.status IN ('REJECTED','FAILED','MANUAL_REVIEW') AND NEW.status<>OLD.status THEN
+    OLD.status IN ('REJECTED','FAILED') AND NEW.status<>OLD.status OR
+    OLD.status='MANUAL_REVIEW' AND NEW.status NOT IN ('MANUAL_REVIEW','PROCESSING','SUCCEEDED') THEN
    RAISE EXCEPTION 'Invalid refund status transition' USING ERRCODE='23514';
+  END IF;
+  IF OLD.status='MANUAL_REVIEW' AND NEW.status<>OLD.status THEN
+   IF OLD."providerRefundRef" IS NULL OR NEW."providerRefundRef" IS NULL
+      OR OLD."approvedById" IS NULL OR NEW."approvedById" IS DISTINCT FROM OLD."approvedById"
+      OR NEW."approvedAt" IS DISTINCT FROM OLD."approvedAt" THEN
+    RAISE EXCEPTION 'Manual refund recovery requires same approved provider reference' USING ERRCODE='23514';
+   END IF;
+   IF NEW.status='SUCCEEDED' AND NOT EXISTS (
+      SELECT 1 FROM "LedgerJournal" j WHERE j."referenceKey"='refund:processed:'||NEW.id::text
+      AND j."postedAt" IS NOT NULL AND j."eventType"='RAZORPAY_REFUND_PROCESSED_MEMORANDUM'
+      AND (SELECT coalesce(sum(l."debitPaise"),0) FROM "LedgerLine" l WHERE l."journalId"=j.id)=NEW."amountPaise"
+      AND (SELECT coalesce(sum(l."creditPaise"),0) FROM "LedgerLine" l WHERE l."journalId"=j.id)=NEW."amountPaise"
+   ) THEN RAISE EXCEPTION 'Refund recovery requires posted journal' USING ERRCODE='23514'; END IF;
   END IF;
  END IF;
  RETURN NEW;
