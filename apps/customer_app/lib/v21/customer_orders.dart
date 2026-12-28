@@ -33,17 +33,84 @@ String customerPaymentLabel(String status, String orderStatus) =>
       _ => status.isEmpty ? 'Payment status unavailable' : label(status),
     };
 
+
+/// COD cash row for one supplier child: pay / recorded / verified /
+/// no-cash-due, localised, exact BigInt money. Hidden when the child
+/// carries no COD fields at all.
+class CodChildRow extends StatelessWidget {
+  const CodChildRow(this.child, {super.key});
+  final Data child;
+  @override
+  Widget build(BuildContext context) {
+    final strings = SplyzoLanguageScope.of(context);
+    final status = field(child, 'codStatus').toUpperCase();
+    BigInt amount(String key) =>
+        BigInt.tryParse('${child[key] ?? ''}') ?? BigInt.zero;
+    final due = amount('codCollectionDuePaise');
+    final obligation = amount('codObligationAmountPaise');
+    final recordedAmount = amount('codRecordedPaise');
+    final verifiedAmount = amount('codVerifiedPaise');
+    final verified = child['codVerified'] == true ||
+        verifiedAmount > BigInt.zero ||
+        status.contains('VERIFIED');
+    final recorded = child['codRecorded'] == true ||
+        recordedAmount > BigInt.zero ||
+        status.contains('RECORDED');
+    final hasCod = status.isNotEmpty ||
+        child.containsKey('codCollectionDuePaise') ||
+        child.containsKey('codObligationAmountPaise') ||
+        child.containsKey('codRecorded') ||
+        child.containsKey('codVerified');
+    if (!hasCod) return const SizedBox.shrink();
+    final String text;
+    final IconData icon;
+    if (verified) {
+      final value = verifiedAmount > BigInt.zero
+          ? verifiedAmount
+          : (obligation > BigInt.zero ? obligation : due);
+      text = strings.codVerifiedAmount(money(value));
+      icon = Icons.check_circle_outline;
+    } else if (recorded) {
+      final value = recordedAmount > BigInt.zero
+          ? recordedAmount
+          : (obligation > BigInt.zero ? obligation : due);
+      text = strings.codRecordedAmount(money(value));
+      icon = Icons.schedule_rounded;
+    } else if (due > BigInt.zero) {
+      text = strings.codPayAmount(money(due));
+      icon = Icons.payments_outlined;
+    } else {
+      text = strings.codNoCashDue;
+      icon = Icons.money_off_outlined;
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 18, color: green),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(text,
+                style: const TextStyle(fontWeight: FontWeight.w700)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class OrdersPage extends StatelessWidget {
   const OrdersPage({super.key});
   @override
   Widget build(BuildContext context) {
     final s = CustomerScope.of(context);
     return SignedIn(
-      child: RemotePage<List<Data>>(
-        load: s.api.orders,
-        builder: (orders, reload) => ListView(
-          padding: const EdgeInsets.all(22),
-          physics: const AlwaysScrollableScrollPhysics(),
+      child: CustomerPagedList(
+        key: ValueKey(s.epoch),
+        loadPage: (cursor) => s.api.ordersPage(cursor: cursor),
+        header: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
               SplyzoLanguageScope.of(context).yourOrders,
@@ -55,77 +122,69 @@ class OrdersPage extends StatelessWidget {
               style: TextStyle(color: muted),
             ),
             const SizedBox(height: 24),
-            if (orders.isEmpty)
-              const EmptyState(
-                'Your first order awaits',
-                'Orders placed from your cart or an accepted quotation will appear here.',
-              ),
-            ...orders.map(
-              (o) => Padding(
-                padding: const EdgeInsets.only(bottom: 14),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(22),
-                  onTap: () => push(context, OrderPage(field(o, 'id'))),
-                  child: Panel(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(
-                              Icons.inventory_2_outlined,
-                              color: accent,
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                shortOrderNumber(o),
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            ),
-                            const Icon(Icons.arrow_forward_rounded, size: 18),
-                          ],
+          ],
+        ),
+        empty: const EmptyState(
+          'Your first order awaits',
+          'Orders placed from your cart or an accepted quotation will appear here.',
+        ),
+        itemBuilder: (o) => Padding(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(22),
+            onTap: () => push(context, OrderPage(field(o, 'id'))),
+            child: Panel(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.inventory_2_outlined,
+                        color: accent,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          shortOrderNumber(o),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
-                        const SizedBox(height: 16),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            StatusPill(field(o, 'status')),
-                            Text(customerPaymentLabel(
-                                field(o, 'paymentStatus'), field(o, 'status'))),
-                          ],
-                        ),
-                        const SizedBox(height: 18),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                '${rows(o['suppliers']).length} supplier orders',
-                                style: const TextStyle(
-                                  color: muted,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ),
-                            Text(
-                              money(o['totalPaise']),
-                              style: const TextStyle(
-                                fontSize: 21,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
+                      ),
+                      const Icon(Icons.arrow_forward_rounded, size: 18),
+                    ],
                   ),
-                ),
+                  const SizedBox(height: 16),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      StatusPill(field(o, 'status')),
+                      Text(customerPaymentLabel(
+                          field(o, 'paymentStatus'), field(o, 'status'))),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${rows(o['suppliers']).length} supplier orders',
+                          style: const TextStyle(color: muted, fontSize: 12),
+                        ),
+                      ),
+                      Text(
+                        money(o['totalPaise']),
+                        style: const TextStyle(
+                            fontSize: 21, fontWeight: FontWeight.w800),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -475,6 +534,7 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                           ],
                         );
                       }),
+                      CodChildRow(child),
                       const SizedBox(height: 14),
                       ...rows(child['items']).map(
                         (i) => Padding(
@@ -628,10 +688,8 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
             const SizedBox(height: 10),
             if (['FULFILLED', 'CLOSED', 'CANCELLED'].contains(orderStatus))
               ActionButton('Review items for reorder', () async {
-                // Atomic reorder: preview/check EVERY item first and mutate
-                // nothing unless all can be added. If applying still fails
-                // midway (race), roll the cart back to its snapshot so the
-                // user never gets a silently partial reorder.
+                // Atomic server reorder replaces the WHOLE cart or leaves
+                // it unchanged — no client preview/rollback dance.
                 final addressId = s.address?['id']?.toString() ?? '';
                 if (addressId.isEmpty) {
                   throw const CustomerProblem(
@@ -641,153 +699,70 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                 final addressEpoch = s.addressEpoch;
                 bool scopeCurrent() =>
                     s.epoch == epoch && s.addressEpoch == addressEpoch;
-                // Aggregate duplicate listings into one target quantity.
-                final wanted = <String, Data>{};
-                for (final child in suppliers) {
-                  for (final item in rows(child['items'])) {
-                    final listingId = field(item, 'listingId');
-                    final quantity = field(item, 'quantity');
-                    if (listingId.isEmpty ||
-                        !RegExp(r'^\d+(?:\.\d{1,3})?$').hasMatch(quantity) ||
-                        scaled(quantity, 3) <= BigInt.zero) {
-                      throw const CustomerProblem(
-                          'Some items from this order cannot be reordered. '
-                          'Nothing was added to your cart.');
-                    }
-                    final existing = wanted[listingId];
-                    wanted[listingId] = {
-                      'listingId': listingId,
-                      'name': field(item, 'name', 'Material'),
-                      'unitCode': field(item, 'unitCode'),
-                      'quantity': existing == null
-                          ? quantity
-                          : decimal(
-                              scaled(field(existing, 'quantity'), 3) +
-                                  scaled(quantity, 3),
-                              3),
-                    };
-                  }
-                }
-                if (wanted.isEmpty) {
+                final items = <String>[
+                  for (final child in suppliers)
+                    for (final item in rows(child['items']))
+                      '• ${field(item, 'name', 'Material')} — '
+                          '${field(item, 'quantity')} ${field(item, 'unitCode')}',
+                ];
+                if (items.isEmpty) {
                   throw const CustomerProblem(
                       'This order has no items to reorder.');
                 }
-                final cart = await api.cart();
-                if (!scopeCurrent()) return;
-                final original = <String, String>{
-                  for (final line in rows(cart))
-                    if (field(line, 'listingId').isNotEmpty)
-                      field(line, 'listingId'): field(line, 'quantity'),
-                };
-                // Preview: availability for all items, no mutation yet.
-                // Legacy backends without the availability endpoint rely
-                // on the rollback below instead of blocking reorder.
-                final canPreview =
-                    await api.supports('catalog.offer-availability');
-                if (!scopeCurrent()) return;
-                final unavailable = <String>[];
-                for (final item
-                    in canPreview ? wanted.values : const <Data>[]) {
-                  try {
-                    final current = await api.offerAvailability(
-                      field(item, 'listingId'),
-                      addressId,
-                      field(item, 'quantity'),
-                    );
-                    if (current['canAdd'] != true) {
-                      unavailable.add(field(item, 'name'));
-                    }
-                  } on CustomerProblem {
-                    unavailable.add(field(item, 'name'));
-                  }
-                  if (!scopeCurrent()) return;
-                }
-                if (!context.mounted) return;
-                if (unavailable.isNotEmpty) {
-                  await showDialog<void>(
-                    context: context,
-                    builder: (d) => AlertDialog(
-                      title: Text(SplyzoLanguageScope.of(d).cannotReorderTitle),
-                      content: SingleChildScrollView(
-                        child: Text(
-                            'These items are not available for your address '
-                            'at the ordered quantity:\n'
-                            '${unavailable.map((n) => '• $n').join('\n')}\n\n'
-                            'Nothing was added to your cart.'),
-                      ),
-                      actions: [
-                        FilledButton(
-                            onPressed: () => Navigator.pop(d),
-                            child: Text(SplyzoLanguageScope.of(d).ok)),
-                      ],
-                    ),
-                  );
-                  return;
-                }
-                final ok = await showDialog<bool>(
-                      context: context,
-                      builder: (d) => AlertDialog(
-                        title:
-                            Text(SplyzoLanguageScope.of(d).addMaterialsTitle),
-                        content: SingleChildScrollView(
-                          child: Text(
-                              '${wanted.values.map((i) => '• ${field(i, 'name')} — ${field(i, 'quantity')} ${field(i, 'unitCode')}').join('\n')}\n\n'
-                              'Current prices will apply. Matching cart '
-                              'quantities will be replaced.'),
+                Future<bool> confirmReplace(Data cart, {bool changed = false}) async {
+                  final strings = SplyzoLanguageScope.of(context);
+                  final currentCount = rows(cart).length;
+                  return await showDialog<bool>(
+                        context: context,
+                        builder: (d) => AlertDialog(
+                          title: Text(strings.reorderReplaceTitle),
+                          content: SingleChildScrollView(
+                            child: Text(
+                                '${items.join('\n')}\n\n'
+                                '${changed ? '${strings.reorderCartChangedBody}\n\n' : ''}'
+                                '${strings.reorderReplaceBody}'
+                                '${currentCount == 0 ? '' : '\n($currentCount)' }'),
+                          ),
+                          actions: [
+                            TextButton(
+                                onPressed: () => Navigator.pop(d, false),
+                                child: Text(strings.goBack)),
+                            FilledButton(
+                                onPressed: () => Navigator.pop(d, true),
+                                child: Text(strings.reorderReplaceButton)),
+                          ],
                         ),
-                        actions: [
-                          TextButton(
-                              onPressed: () => Navigator.pop(d, false),
-                              child: Text(SplyzoLanguageScope.of(d).goBack)),
-                          FilledButton(
-                              onPressed: () => Navigator.pop(d, true),
-                              child: Text(SplyzoLanguageScope.of(d).addAll)),
-                        ],
-                      ),
-                    ) ??
-                    false;
-                if (!ok || !context.mounted || !scopeCurrent()) return;
-                var current = cart;
-                final applied = <String>[];
+                      ) ??
+                      false;
+                }
+
+                // Fresh cart before confirming: the version we send is
+                // the one the user just saw.
+                var cart = await api.cart();
+                if (!context.mounted || !scopeCurrent()) return;
+                if (cart['version'] is! int) {
+                  throw const CustomerProblem(
+                      'Could not check your cart. Please try again.');
+                }
+                if (!await confirmReplace(cart)) return;
+                if (!context.mounted || !scopeCurrent()) return;
                 try {
-                  for (final item in wanted.values) {
-                    if (!scopeCurrent()) {
-                      throw const CustomerProblem(
-                          'Delivery address changed during reorder.');
-                    }
-                    current = await api.setLine(
-                      field(item, 'listingId'),
-                      field(item, 'quantity'),
-                      current['version'] as int,
-                      addressId: addressId,
-                    );
-                    applied.add(field(item, 'listingId'));
+                  await api.reorder(widget.id,
+                      expectedVersion: cart['version'] as int,
+                      addressId: addressId);
+                } on CustomerProblem catch (problem) {
+                  if (problem.code != 'CART_VERSION_CONFLICT') rethrow;
+                  // Cart changed under us: re-fetch and re-confirm once.
+                  cart = await api.cart();
+                  if (!context.mounted || !scopeCurrent()) return;
+                  if (cart['version'] is! int ||
+                      !await confirmReplace(cart, changed: true)) {
+                    return;
                   }
-                } catch (error) {
-                  // Roll back every applied line to the snapshot.
-                  var rolledBack = true;
-                  for (final listingId in applied.reversed) {
-                    try {
-                      final previous = original[listingId];
-                      current = previous == null
-                          ? await api.removeLine(
-                              listingId, current['version'] as int)
-                          : await api.setLine(
-                              listingId,
-                              previous,
-                              current['version'] as int,
-                              addressId: addressId,
-                            );
-                    } catch (_) {
-                      rolledBack = false;
-                    }
-                  }
-                  throw CustomerProblem(rolledBack
-                      ? 'Reorder could not be completed, so your cart was '
-                          'left unchanged. Please check and try again.'
-                      : 'Reorder could not be completed and your cart '
-                          'could not be fully restored. Please check your '
-                          'cart before ordering.');
+                  if (!context.mounted || !scopeCurrent()) return;
+                  await api.reorder(widget.id,
+                      expectedVersion: cart['version'] as int,
+                      addressId: addressId);
                 }
                 if (context.mounted) push(context, const CartPage());
               }, tonal: true),
@@ -1725,55 +1700,55 @@ class RefundsPage extends StatelessWidget {
   final String id;
   @override
   Widget build(BuildContext c) {
-    final api = CustomerScope.of(c).api;
-    return RemotePage<List<Data>>(
-      title: 'Refund status',
-      load: () async => rows(await api.call('/api/v2/orders/$id/refunds')),
-      builder: (list, reload) => ListView(
-        padding: const EdgeInsets.all(22),
-        children: [
-          const Text(
-            'Refunds are shown when recorded by the payment and reconciliation workflow. Return approval does not mean a refund is complete.',
-            style: TextStyle(color: muted),
-          ),
-          if (list.isEmpty)
-            const EmptyState(
-              'No refunds recorded',
-              'Contact support if you need help with a payment or return.',
+    final s = CustomerScope.of(c);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Refund status')),
+      body: CustomerPagedList(
+        key: ValueKey('${s.epoch}|$id'),
+        loadPage: (cursor) => s.api.refundsPage(id, cursor: cursor),
+        header: const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Refunds are shown when recorded by the payment and reconciliation workflow. Return approval does not mean a refund is complete.',
+              style: TextStyle(color: muted),
             ),
-          ...list.map(
-            (r) => Padding(
-              padding: const EdgeInsets.only(top: 15),
-              child: Panel(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    StatusPill(field(r, 'status')),
-                    const SizedBox(height: 15),
-                    Text(
-                      money(r['amountPaise']),
-                      style: Theme.of(c).textTheme.headlineSmall,
-                    ),
-                    const SizedBox(height: 10),
-                    Text(field(r, 'reason')),
-                    if (r['customerBankCredit'] == 'NOT_VERIFIED')
-                      const Text(
-                        'Bank credit awaiting confirmation',
-                        style: TextStyle(fontSize: 12, color: muted),
-                      ),
-                    if (r['providerRefundId'] != null)
-                      SelectableText('Reference: ${r['providerRefundId']}'),
-                    if (r['providerCompletedAt'] != null)
-                      Text(
-                        'Processed by payment provider: ${field(r, 'providerCompletedAt').split('T').first}',
-                        style: const TextStyle(fontSize: 12, color: muted),
-                      ),
-                  ],
+          ],
+        ),
+        empty: const EmptyState(
+          'No refunds recorded',
+          'Contact support if you need help with a payment or return.',
+        ),
+        itemBuilder: (r) => Padding(
+          padding: const EdgeInsets.only(top: 15),
+          child: Panel(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                StatusPill(field(r, 'status')),
+                const SizedBox(height: 15),
+                Text(
+                  money(r['amountPaise']),
+                  style: Theme.of(c).textTheme.headlineSmall,
                 ),
-              ),
+                const SizedBox(height: 10),
+                Text(field(r, 'reason')),
+                if (r['customerBankCredit'] == 'NOT_VERIFIED')
+                  const Text(
+                    'Bank credit awaiting confirmation',
+                    style: TextStyle(fontSize: 12, color: muted),
+                  ),
+                if (r['providerRefundId'] != null)
+                  SelectableText('Reference: ${r['providerRefundId']}'),
+                if (r['providerCompletedAt'] != null)
+                  Text(
+                    'Processed by payment provider: ${field(r, 'providerCompletedAt').split('T').first}',
+                    style: const TextStyle(fontSize: 12, color: muted),
+                  ),
+              ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }

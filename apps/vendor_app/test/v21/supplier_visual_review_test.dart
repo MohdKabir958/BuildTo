@@ -145,7 +145,7 @@ void main() {
           PrivateEvidenceLinkSheet(upload: (bytes, mime) async => supplier),
       '11-notifications': SupplierNotificationsView(
           repository: SupplierNotificationsRepository(client),
-          onOpenTarget: (_) {}),
+          onOpenTarget: (_, __) {}),
     };
     for (final screen in screens.entries) {
       final boundaryKey = GlobalKey();

@@ -76,11 +76,15 @@ function summarize(row:ProductRow,priced=false){
   fromPackSize:best?.listing.packSize.toString()??null,fromMinimumQuantity:best?.listing.minOrderQty.toString()??null,
   fromPriceTaxInclusive:best?.listing.taxInclusive??null,fromPriceTaxRateBps:best?.listing.taxRateBps??null};
 }
-async function optionCounts(tx:Tx,rows:ProductRow[],ids:string[],now:Date,supplierId?:string){
+async function optionCounts(tx:Tx,rows:ProductRow[],_ids:string[],now:Date){
+ // Family option count is unfiltered by search/category/supplier (Batch 7):
+ // filtering to one sibling or one supplier must not collapse optionCount
+ // to 1 and let ADD bypass the option choice. All active categories count.
  const families=[...new Set(rows.map(x=>x.familyId).filter((x):x is string=>x!==null&&x!==undefined))];
  const result=new Map<string,number>();
  if(families.length){
-  const groups=await tx.product.groupBy({by:['familyId'],where:{...visibleProductWhere(ids),familyId:{in:families},listings:{some:discoveredListing(now,supplierId)}},_count:{_all:true}});
+  const allIds=await activeCategoryIds(tx);
+  const groups=await tx.product.groupBy({by:['familyId'],where:{...visibleProductWhere(allIds),familyId:{in:families},listings:{some:discoveredListing(now)}},_count:{_all:true}});
   for(const g of groups)if(g.familyId)result.set(g.familyId,g._count._all);
  }
  return result;
@@ -166,7 +170,7 @@ export async function publicProducts(db:PrismaClient,params:ProductQuery){
    ]}]}:{}),
    ...(params.cursor?{id:{gt:params.cursor}}:{})},
    select:productSelect(now,params.supplierId),orderBy:{id:'asc'},take:26});
-  const page=products.slice(0,25),counts=await optionCounts(tx,page,ids,now,params.supplierId);
+  const page=products.slice(0,25),counts=await optionCounts(tx,page,ids,now);
   return {items:page.map(row=>card(row,counts)),nextCursor:products.length>25?page[24].id:null};
  });
 }
@@ -257,6 +261,7 @@ export async function areaProductCards(tx:Tx,selection:AreaProductSelection[],no
    listingVersion:l.version,unitCode:l.unitCode,packSize:l.packSize.toString(),
    minOrderQty:l.minOrderQty.toString(),maxOrderQty:l.maxOrderQty?.toString()??null,stepQty:l.stepQty.toString(),
    unitPrice:comparablePrice(l)?.toString()??null,taxInclusive:l.taxInclusive,taxRateBps:l.taxRateBps,
+   priceTiers:listingDTO(l).priceTiers,priceTiersTruncated:l.priceTiers.length>30,
    deliveryMode:'FLAT' as const,stockStatus:'SUFFICIENT' as const
   }));
   return {...summary,availabilityScope:'DELIVERY_AREA' as const,
@@ -285,7 +290,7 @@ export async function addressOfferDTOs(tx:Tx,selection:AddressOfferSelection[],n
   const price=comparablePrice(l);
   return {id:l.id,listingId:l.id,productId:l.productId,supplierId:l.supplierId,
    supplierName:s.supplierName,unitPrice:price?.toString()??null,
-   mrpPaise:l.mrpPaise?.toString()??null,priceTiers:listingDTO(l).priceTiers,
+   mrpPaise:l.mrpPaise?.toString()??null,priceTiers:listingDTO(l).priceTiers,priceTiersTruncated:l.priceTiers.length>30,
    taxRateBps:l.taxRateBps,taxInclusive:l.taxInclusive,
    unitCode:l.unitCode,packSize:l.packSize.toString(),
    minOrderQty:l.minOrderQty.toString(),stepQty:l.stepQty.toString(),

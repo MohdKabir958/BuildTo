@@ -33,32 +33,47 @@ class SupplierDashboardRepository {
       if (canReadInvitations) client.get('$base/rfqs'),
     ]);
 
+    // Backend default pagination {items, nextCursor}; legacy bare arrays
+    // are one exhausted page. Counts are honest lower bounds ("N+") while
+    // a nextCursor remains — never presented as exact totals.
+    ({Object? items, bool more}) page(Object? data) {
+      if (data is List) return (items: data, more: data.length == 100);
+      if (data is Map<String, dynamic>) {
+        return (items: data['items'], more: data['nextCursor'] != null);
+      }
+      return (items: data, more: false);
+    }
+
+    final orderPage = page(responses[0].data);
+    final listingPage = page(responses[1].data);
+    final warehousePage = page(responses[2].data);
+    final invitationPage = canReadInvitations ? page(responses[3].data) : null;
     final orders = dashboardRecords(
-      responses[0].data,
+      orderPage.items,
       DashboardOrder.fromJson,
       (DashboardOrder order) => order.id,
     );
     final listings = dashboardRecords(
-      responses[1].data,
+      listingPage.items,
       (value) => DashboardListing.fromJson(value, supplierId),
       (DashboardListing listing) => listing.id,
     );
     final warehouses = dashboardRecords(
-      responses[2].data,
+      warehousePage.items,
       (value) => DashboardWarehouse.fromJson(value, supplierId),
       (DashboardWarehouse warehouse) => warehouse.id,
     );
     final invitations = canReadInvitations
         ? dashboardRecords(
-            responses[3].data,
+            invitationPage!.items,
             DashboardInvitation.fromJson,
             (DashboardInvitation invitation) => invitation.id,
           )
         : null;
 
-    final orderLimit = orders.length == 100;
-    final listingLimit = listings.length == 100;
-    final warehouseLimit = warehouses.length == 100;
+    final orderLimit = orderPage.more;
+    final listingLimit = listingPage.more;
+    final warehouseLimit = warehousePage.more;
     return SupplierDashboardSnapshot(
       supplierId: supplierId,
       refreshedAt: DateTime.now().toUtc(),
@@ -84,7 +99,7 @@ class SupplierDashboardRepository {
       openInvitations: invitations == null
           ? null
           : DashboardCount(invitations.length,
-              bounded: invitations.length == 100),
+              bounded: invitationPage!.more),
       recentOrders: List.unmodifiable(orders.take(5)),
     );
   }

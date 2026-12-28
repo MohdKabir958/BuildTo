@@ -3,6 +3,7 @@ import {ApiError} from './errors';
 import {requireAdminPermission,isUuid} from './permissions';
 import {serializable} from './transaction';
 import {cancelSupplierChild} from './order-cancellation';
+import {codChildFields} from './cod-child';
 const STATUSES=['PLACED','CONFIRMED','PARTIALLY_FULFILLED','PARTIALLY_CANCELLED','FULFILLED','CANCELLED','CLOSED'] as const;
 type Status=typeof STATUSES[number];
 
@@ -92,7 +93,7 @@ export async function adminOrderDetail(db:PrismaClient,actor:string,orderId:stri
    where:{purchaseOrderId:orderId,
     ...(childCursor?{OR:[{createdAt:{gt:childCursor.createdAt}},
      {createdAt:childCursor.createdAt,id:{gt:childCursor.id}}]}:{})},
-   select:{id:true,supplierId:true,status:true,totalPaise:true,subtotalPaise:true,
+   select:{id:true,supplierId:true,status:true,totalPaise:true,subtotalPaise:true,codRecordedPaise:true,codVerifiedPaise:true,
     deliveryPaise:true,createdAt:true,supplier:{select:{displayName:true}}},
    orderBy:[{createdAt:'asc'},{id:'asc'}],take:100});
   children.push(...batch);
@@ -138,7 +139,7 @@ export async function adminOrderDetail(db:PrismaClient,actor:string,orderId:stri
    cursor={createdAt:last.createdAt,id:last.id};
   }
  }
- const payments=[];let payCursor:{createdAt:Date;id:string}|null=null;
+ const payments:any[]=[];let payCursor:{createdAt:Date;id:string}|null=null;
  for(;;){
   const batch:any[]=await db.paymentAttempt.findMany({
    where:{purchaseOrderId:orderId,
@@ -157,6 +158,7 @@ export async function adminOrderDetail(db:PrismaClient,actor:string,orderId:stri
   deliveryPaise:number(row.deliveryPaise),discountPaise:number(row.discountPaise),
   supplierOrders:children.map(s=>({
    id:s.id,supplierId:s.supplierId,supplierName:s.supplier.displayName,status:s.status,
+   ...codChildFields(s,payments),
    totalPaise:number(s.totalPaise),subtotalPaise:number(s.subtotalPaise),deliveryPaise:number(s.deliveryPaise),
    items:(itemsByChild.get(s.id)??[]).map(i=>({
     id:i.id,sku:i.skuSnapshot,name:i.nameSnapshot,quantity:i.quantity.toString(),unitCode:i.unitCode,

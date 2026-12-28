@@ -71,11 +71,11 @@ export function registerMedia(app:Express,db:PrismaClient,auth:RequestHandler,st
   const productId=uuid(req.params.productId,'productId'),id=uuid(req.params.mediaId,'mediaId'),actor=res.locals.principal.id;
   const o=record(req.body,['position']),position=integer(o.position,'position',0,11);
   const data=await serializable(db,async tx=>{
-   await requireAdminPermission(tx,actor,'CATALOG_APPROVE');
+   const access=await requireAdminPermission(tx,actor,'CATALOG_APPROVE');
    const asset=await tx.mediaAsset.findFirst({where:{id,ownerUserId:actor,purpose:'CATALOG_IMAGE',mimeType:'image/png',catalogReviewStatus:{not:'REJECTED'},OR:[{productId:null},{productId}]}});
    if(!asset||!await tx.product.findUnique({where:{id:productId}}))throw new ApiError(404,'NOT_FOUND','Image or product unavailable.');
    await tx.mediaAsset.update({where:{id},data:{productId,position,catalogReviewStatus:'APPROVED'}});
-   await tx.auditEvent.create({data:{actorUserId:actor,actorRole:'ADMIN_CATALOG',action:'PRODUCT_IMAGE_LINKED',entityType:'Product',entityId:productId,afterState:{mediaId:id,position}}});
+   await tx.auditEvent.create({data:{actorUserId:actor,actorRole:'ADMIN_'+access.role,action:'PRODUCT_IMAGE_LINKED',entityType:'Product',entityId:productId,afterState:{mediaId:id,position}}});
    return {id,position,url:'/api/v2/catalog/images/'+id};
   });res.json({data,requestId:res.locals.requestId});
  }catch(e){next(e);}});

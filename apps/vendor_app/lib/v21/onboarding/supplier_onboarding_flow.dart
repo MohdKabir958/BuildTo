@@ -391,7 +391,7 @@ class _SupplierOnboardingFlowState extends State<SupplierOnboardingFlow> {
       body: SafeArea(
           child: BuildToPageWidth(
               child: loading
-                  ? const Center(child: CircularProgressIndicator())
+                  ? const Center(child: BuildToLoadingIndicator())
                   : RefreshIndicator(
                       onRefresh: load,
                       child: ListView(

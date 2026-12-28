@@ -133,7 +133,7 @@ test('fixture: approved supplier, warehouse stock, separate personnel and unpaid
  }});
  const view=await send('get',sup()+'/orders','fulfillment');
  assert.equal(view.status,200,JSON.stringify(view.body));
- assert.equal(view.body.data[0].id,st.child.id);
+ assert.equal(view.body.data.items[0].id,st.child.id);
  assert.equal((await send('get',sup()+'/orders','outsider')).status,404);
 });
 test('unpaid order cannot be accepted or shipped; only authenticated COD selection confirms',async()=>{

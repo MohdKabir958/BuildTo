@@ -47,7 +47,7 @@ export async function issueReturnCreditNote(db:PrismaClient,userId:string,
  if(!isObject(body)||Object.keys(body).length)
   throw new ApiError(400,'CREDIT_NOTE_SERVER_PRICED','Credit-note amounts are never client supplied.');
  return serializable(db,async tx=>{
-  await requireSupplierPermission(tx,userId,supplierId,'INVOICE_ISSUE');
+  const access=await requireSupplierPermission(tx,userId,supplierId,'INVOICE_ISSUE');
   const source=await tx.returnRequest.findFirst({where:{
    id:returnId,supplierOrder:{supplierId}
   },select:{id:true,status:true,reason:true,createdAt:true,supplierOrderId:true,
@@ -195,7 +195,7 @@ export async function issueReturnCreditNote(db:PrismaClient,userId:string,
    }
   },select:creditSelect});
   await tx.auditEvent.create({data:{entityType:'TaxInvoice',entityId:credit.id,
-   actorUserId:userId,actorSupplierId:supplierId,actorRole:'SUPPLIER_FINANCE',
+   actorUserId:userId,actorSupplierId:supplierId,actorRole:'SUPPLIER_'+access.role,
    action:'FULL_RETURN_GST_CREDIT_NOTE_ISSUED',
    afterState:{returnRequestId:returnId,originalInvoiceId:origin.id,
     creditNoteId:credit.id,amountPaise:credit.totalPaise.toString()}}});

@@ -53,33 +53,34 @@ async function lockSupplier(tx:Prisma.TransactionClient,id:string){
 }
 async function reviewer(tx:Prisma.TransactionClient,actor:string,id:string){
  await tx.$queryRaw(Prisma.sql`SELECT "userId" FROM "AdminMembership" WHERE "userId"=${actor}::uuid FOR SHARE`);
- await requireAdminPermission(tx,actor,'SUPPLIER_APPROVE');
+ const access=await requireAdminPermission(tx,actor,'SUPPLIER_APPROVE');
  const related=await tx.supplierMember.findUnique({where:{supplierId_userId:{supplierId:id,userId:actor}}});
  if(related)no('INDEPENDENT_SUPPLIER_REVIEW_REQUIRED','Supplier personnel cannot review their own application.',403);
+ return access;
 }
-async function audit(tx:Prisma.TransactionClient,actor:string,id:string,action:string,before:Prisma.InputJsonObject,after:Prisma.InputJsonObject){
+async function audit(tx:Prisma.TransactionClient,actor:string,id:string,action:string,before:Prisma.InputJsonObject,after:Prisma.InputJsonObject,role:string){
  await tx.auditEvent.create({data:{
-  actorUserId:actor,actorRole:'ADMIN_OPERATIONS',action,entityType:'Supplier',entityId:id,
+  actorUserId:actor,actorRole:'ADMIN_'+role,action,entityType:'Supplier',entityId:id,
   beforeState:before,afterState:after
  }});
 }
 // In-app notifications only (no push/SMS claim). Simple words for supplier/admin.
-async function notifyUsers(tx:Prisma.TransactionClient,userIds:string[],title:string,body:string,supplierId:string){
+async function notifyUsers(tx:Prisma.TransactionClient,userIds:string[],title:string,body:string,supplierId:string,eventType='SUPPLIER_APPLICATION_UPDATED',decision?:string){
  const unique=[...new Set(userIds)];
  if(!unique.length)return;
  await tx.notification.createMany({data:unique.map(userId=>({
   userId,kind:'SYSTEM' as const,title,body,
-  deepLink:'/supplier-applications/'+supplierId,payload:{supplierId}}))});
+  deepLink:'/supplier-applications/'+supplierId,payload:{supplierId,eventType,...(decision?{decision}:{})}}))});
 }
 async function notifyAdmins(tx:Prisma.TransactionClient,title:string,body:string,supplierId:string){
  const admins=await tx.adminMembership.findMany({
   where:{active:true,revokedAt:null,role:{in:['OWNER','OPERATIONS']}},select:{userId:true},take:100});
  await notifyUsers(tx,admins.map(a=>a.userId),title,body,supplierId);
 }
-async function notifyOwners(tx:Prisma.TransactionClient,supplierId:string,title:string,body:string){
+async function notifyOwners(tx:Prisma.TransactionClient,supplierId:string,title:string,body:string,decision?:string){
  const owners=await tx.supplierMember.findMany({
   where:{supplierId,role:'OWNER',revokedAt:null},select:{userId:true},take:20});
- await notifyUsers(tx,owners.map(o=>o.userId),title,body,supplierId);
+ await notifyUsers(tx,owners.map(o=>o.userId),title,body,supplierId,'SUPPLIER_APPLICATION_DECISION',decision);
 }
 export async function submitSupplierApplication(db:PrismaClient,actor:string,input:unknown){
  const d=obj(input);only(d,['slug','legalName','displayName','contactEmail','contactPhone','gstRegistration','gstin','billingAddress']);
@@ -328,7 +329,7 @@ export async function reviewSupplierDocument(db:PrismaClient,actor:string,id:str
  if(d.decision!=='VERIFIED'&&d.decision!=='REJECTED')no('INVALID_DECISION','Choose VERIFIED or REJECTED.');
  const why=reason(d.reason);
  return serializable(db,async tx=>{
-  await lockSupplier(tx,id);await reviewer(tx,actor,id);
+  await lockSupplier(tx,id);const access=await reviewer(tx,actor,id);
   const supplier=await tx.supplier.findUniqueOrThrow({where:{id},select:{approval:true}});
   if(!['PENDING','UNDER_REVIEW','CHANGES_REQUESTED','REJECTED'].includes(supplier.approval))
    no('DOCUMENT_LOCKED','Document review is closed.',409);
@@ -339,7 +340,7 @@ export async function reviewSupplierDocument(db:PrismaClient,actor:string,id:str
    status:d.decision as 'VERIFIED'|'REJECTED',reviewNote:why,verifiedById:actor
   }});
   await audit(tx,actor,id,'SUPPLIER_DOCUMENT_REVIEWED',
-   {documentId,status:old.status},{documentId,status:saved.status,reason:why});
+   {documentId,status:old.status},{documentId,status:saved.status,reason:why},access.role);
   return {id:saved.id,status:saved.status,reviewNote:saved.reviewNote};
  });
 }
@@ -353,7 +354,7 @@ export async function reviewSupplierApplication(db:PrismaClient,actor:string,id:
  if(decision==='CHANGES_REQUESTED'&&d.supplierFeedback===undefined)no('SUPPLIER_FEEDBACK_REQUIRED','Tell the supplier what to correct.');
  const supplierFeedback=d.supplierFeedback===undefined?null:text(d.supplierFeedback,'supplier feedback',8,400);
  return serializable(db,async tx=>{
-  await lockSupplier(tx,id);await reviewer(tx,actor,id);
+  await lockSupplier(tx,id);const access=await reviewer(tx,actor,id);
   const old=await tx.supplier.findUniqueOrThrow({where:{id}});
   const transitions:Record<string,readonly State[]>={
    PENDING:['UNDER_REVIEW','CHANGES_REQUESTED','APPROVED','REJECTED'],
@@ -394,18 +395,18 @@ export async function reviewSupplierApplication(db:PrismaClient,actor:string,id:
   await audit(tx,actor,id,'SUPPLIER_APPROVAL_CHANGED',
    {approval:old.approval},{approval:decision,reason:why,
     ...(supplierFeedback?{supplierFeedback}:{}),
-    stagingUnverifiedDocumentsBypass:stagingDocumentBypassUsed});
+    stagingUnverifiedDocumentsBypass:stagingDocumentBypassUsed},access.role);
   const notice:Record<string,[string,string]>={
    CHANGES_REQUESTED:['Sudhaar chahiye','Admin ne kuch sudhaar manga hai. App me dekh ke theek karke dobara bhejo.'],
    APPROVED:['Dukaan approve ho gayi','Ab aap product list kar sakte hain.'],
    REJECTED:['Application approve nahi hui','Wajah app me dekho, theek karke dobara bhej sakte ho.'],
    SUSPENDED:['Dukaan roki gayi','Admin se sampark karo.'],
   };
-  if(notice[decision])await notifyOwners(tx,id,notice[decision][0],notice[decision][1]);
+  if(notice[decision])await notifyOwners(tx,id,notice[decision][0],notice[decision][1],decision);
   if(stagingDocumentBypassUsed)
    await audit(tx,actor,id,'STAGING_SUPPLIER_APPROVAL_WITHOUT_DOCUMENTS',
     {approval:old.approval},{approval:decision,reason:why,
-     testOnly:true,productionVerificationNotCompleted:true});
+     testOnly:true,productionVerificationNotCompleted:true},access.role);
   return summary(saved);
  });
 }

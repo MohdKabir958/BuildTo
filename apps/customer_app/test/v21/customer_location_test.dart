@@ -78,14 +78,14 @@ void main() {
       promptForLocation: true,
     ));
     await tester.pumpAndSettle();
-    expect(find.text('Location required'), findsOneWidget);
+    expect(find.text('Use your location?'), findsOneWidget);
     expect(find.text('Use current location'), findsOneWidget);
     expect(find.text('Search delivery location'), findsOneWidget);
     await tester.tap(find.text('Browse for now'));
     await tester.pumpAndSettle();
     fixture.session.chooseHomeArea(id(80));
     await tester.pumpAndSettle();
-    expect(find.text('Location required'), findsNothing);
+    expect(find.text('Use your location?'), findsNothing);
   });
 
   testWidgets('existing selected address skips startup prompt', (tester) async {
@@ -97,7 +97,7 @@ void main() {
       promptForLocation: true,
     ));
     await tester.pumpAndSettle();
-    expect(find.text('Location required'), findsNothing);
+    expect(find.text('Use your location?'), findsNothing);
     expect(fixture.session.address?['id'], fixture.address['id']);
   });
 

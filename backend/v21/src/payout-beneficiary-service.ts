@@ -19,11 +19,12 @@ function dto(a:any){
   externalPayoutExecutionOnly:true};
 }
 async function check(tx:Tx,userId:string,supplierId:string){
- await requireAdminPermission(tx,userId,'FINANCE_MANAGE');
+ const access=await requireAdminPermission(tx,userId,'FINANCE_MANAGE');
  const membership=await tx.supplierMember.findUnique({where:{
   supplierId_userId:{supplierId,userId}},select:{active:true,revokedAt:true}});
  if(membership?.active&&!membership.revokedAt)
   throw new ApiError(403,'PAYOUT_INDEPENDENT_FINANCE_REQUIRED','Supplier personnel cannot approve their own payout destination.');
+ return access;
 }
 function crossCheck(legalName:string,account:PayoutFundAccount,validation:PayoutValidation){
  if(validation.fundAccountId!==account.id||
@@ -32,9 +33,9 @@ function crossCheck(legalName:string,account:PayoutFundAccount,validation:Payout
   throw new ApiError(409,'PAYOUT_BENEFICIARY_NAME_MISMATCH',
    'Bank-validated registered name must match the approved supplier legal name.');
 }
-async function audit(tx:Tx,userId:string,accountId:string,action:string,data:Prisma.InputJsonObject){
+async function audit(tx:Tx,userId:string,accountId:string,action:string,data:Prisma.InputJsonObject,role:string){
  await tx.auditEvent.create({data:{entityType:'SupplierPayoutAccount',entityId:accountId,
-  actorUserId:userId,actorRole:'ADMIN_FINANCE',action,afterState:data}});
+  actorUserId:userId,actorRole:'ADMIN_'+role,action,afterState:data}});
  await publishOutbox(tx,{eventKey:'payout-beneficiary:'+randomUUID(),
   eventType:action,aggregateType:'SupplierPayoutAccount',
   aggregateId:accountId,payload:{accountId}});
@@ -54,7 +55,7 @@ export async function registerBeneficiary(db:PrismaClient,userId:string,
  const [fund,valid]=await Promise.all([
   gateway.fetchFundAccount(data.fundAccountId),gateway.fetchValidation(data.validationId)]);
  return serializable(db,async tx=>{
-  await check(tx,userId,supplierId);
+  const access=await check(tx,userId,supplierId);
   await tx.$queryRaw(Prisma.sql`SELECT id FROM "Supplier" WHERE id=${supplierId}::uuid FOR UPDATE`);
   const supplier=await tx.supplier.findUnique({where:{id:supplierId},
    select:{legalName:true,approval:true,suspendedAt:true}});
@@ -79,7 +80,7 @@ export async function registerBeneficiary(db:PrismaClient,userId:string,
    registeredById:userId,active:false},select:accountSelect});
   await audit(tx,userId,created.id,'PAYOUT_BENEFICIARY_PENDING_APPROVAL',{
    supplierId,fundAccountId:fund.id,validationId:valid.id,
-   last4:fund.last4,fullBankAccountStored:false});
+   last4:fund.last4,fullBankAccountStored:false},access.role);
   return {beneficiary:dto(created),replayed:false};
  });
 }
@@ -98,7 +99,7 @@ export async function approveBeneficiary(db:PrismaClient,userId:string,
   gateway.fetchFundAccount(before.providerTokenRef),
   gateway.fetchValidation(before.validationRef)]);
  return serializable(db,async tx=>{
-  await check(tx,userId,before.supplierId);
+  const access=await check(tx,userId,before.supplierId);
   await tx.$queryRaw(Prisma.sql`SELECT id FROM "Supplier" WHERE id=${before.supplierId}::uuid FOR UPDATE`);
   const [supplier,current]=await Promise.all([
    tx.supplier.findUnique({where:{id:before.supplierId},
@@ -129,7 +130,7 @@ export async function approveBeneficiary(db:PrismaClient,userId:string,
    data:{active:true,approvedById:userId,verifiedAt:new Date()},select:accountSelect});
   await audit(tx,userId,accountId,'PAYOUT_BENEFICIARY_INDEPENDENTLY_VERIFIED',{
    fundAccountId:fund.id,validationId:valid.id,last4:fund.last4,
-   fullBankAccountStored:false,bankValidationStatus:'active'});
+   fullBankAccountStored:false,bankValidationStatus:'active'},access.role);
   return {beneficiary:dto(approved),replayed:false};
  });
 }

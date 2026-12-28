@@ -8,7 +8,9 @@ import {publishOutbox} from './outbox';
 import {priceCheckout,lockedCartSnapshot,PricedCheckout} from './checkout-pricing';
 import {recordOrderPromotion} from './promotion-service';
 import {commissionPaise} from './commission-policy';
-import {parseSettingsSnapshot} from './marketplace-settings';
+import {resolveSettingsSnapshot} from './marketplace-settings';
+import {codChildFields} from './cod-child';
+import {assertPageFlag,parseLimit} from './pagination';
 import {holdOrderItemStock,releaseOrderItemStock} from './inventory-reservations';
 import {checkoutInput,placementInput,uuid} from './checkout-validation';
 import {confirmationDTO,requireAcceptedDelivery} from './checkout-delivery';
@@ -20,13 +22,18 @@ const quoteSelect={
  taxPaise:true,deliveryPaise:true,totalPaise:true,status:true,expiresAt:true,createdAt:true
 } as const;
 function quoteDTO(quote:any){
+ const snap=quote.quoteSnapshot&&typeof quote.quoteSnapshot==='object'&&!Array.isArray(quote.quoteSnapshot)?quote.quoteSnapshot:null;
+ const resolved=resolveSettingsSnapshot(snap?{marketplaceSettings:snap.marketplaceSettings}:null);
+ const breakdown=snap?(()=>{const {marketplaceSettings:_drop,...rest}=snap;return rest;})():quote.quoteSnapshot;
  return {id:quote.id,addressId:quote.addressId,siteId:quote.siteId,
+  settingsSnapshotState:resolved.kind==='valid'?'VALID':resolved.kind==='absent'?'ABSENT':'INVALID',
+  marketplaceSettings:resolved.snapshot,
   cartVersion:quote.cartVersion,status:quote.status,
   expiresAt:quote.expiresAt.toISOString(),
   subtotalPaise:quote.subtotalPaise.toString(),
   discountPaise:quote.discountPaise.toString(),taxPaise:quote.taxPaise.toString(),
   deliveryPaise:quote.deliveryPaise.toString(),totalPaise:quote.totalPaise.toString(),
-  breakdown:quote.quoteSnapshot,deliveryConfirmations:quote.deliveryConfirmations.map(confirmationDTO)};
+  breakdown,deliveryConfirmations:quote.deliveryConfirmations.map(confirmationDTO)};
 }
 const orderSelect={
  id:true,publicNumber:true,customerId:true,checkoutQuoteId:true,status:true,
@@ -48,11 +55,19 @@ const orderSelect={
 function orderDTO(o:any){
  const expiry=o.supplierOrders.flatMap((s:any)=>s.items.flatMap((i:any)=>
   i.reservations.map((r:any)=>r.expiresAt?.toISOString()).filter(Boolean))).sort()[0]??null;
+ // Live children only: cancelled/rejected children and voided COD attempts
+ // must not make a dead order look COD_VERIFIED/COD_DUE, and COD status
+ // requires at least one live child.
+ const live=o.supplierOrders.filter((s:any)=>!['CANCELLED','REJECTED'].includes(s.status));
+ const codSelected=o.payments.some((p:any)=>p.provider==='MANUAL'&&p.paymentMethod==='COD'&&!['FAILED','CANCELLED'].includes(p.status));
+ const resolved=resolveSettingsSnapshot(o.addressSnapshot);
+ const rawSnap=o.addressSnapshot&&typeof o.addressSnapshot==='object'&&!Array.isArray(o.addressSnapshot)?o.addressSnapshot:null;
+ const addressSnapshot=rawSnap?(()=>{const {marketplaceSettings:_drop,...rest}=rawSnap;return rest;})():o.addressSnapshot;
  return {
   id:o.id,publicNumber:o.publicNumber,checkoutQuoteId:o.checkoutQuoteId,
-  status:o.status,paymentStatus:o.payments.some((p:any)=>p.provider==='MANUAL'&&p.paymentMethod==='COD')
-    ?(o.supplierOrders.every((s:any)=>s.codVerifiedPaise===s.totalPaise)?'COD_VERIFIED'
-      :o.supplierOrders.some((s:any)=>s.codRecordedPaise>0n)?'COD_RECORDED_UNVERIFIED':'COD_DUE')
+  status:o.status,paymentStatus:codSelected&&live.length
+    ?(live.every((s:any)=>s.codVerifiedPaise===s.totalPaise)?'COD_VERIFIED'
+      :live.some((s:any)=>s.codRecordedPaise>0n)?'COD_RECORDED_UNVERIFIED':'COD_DUE')
     :o.payments.some((p:any)=>p.status==='CAPTURED')
     ?(['CONFIRMED','PARTIALLY_CANCELLED','PARTIALLY_FULFILLED','FULFILLED'].includes(o.status)?'CAPTURED':'CAPTURED_NEEDS_REVIEW')
     :o.payments.some((p:any)=>p.status==='AUTHORIZED')?'AUTHORIZED'
@@ -61,15 +76,13 @@ function orderDTO(o:any){
   reservationExpiresAt:expiry,placedAt:o.placedAt.toISOString(),
   subtotalPaise:o.subtotalPaise.toString(),discountPaise:o.discountPaise.toString(),
   taxPaise:o.taxPaise.toString(),deliveryPaise:o.deliveryPaise.toString(),
-  totalPaise:o.totalPaise.toString(),addressSnapshot:o.addressSnapshot,
-  marketplaceSettings:parseSettingsSnapshot(
-   o.addressSnapshot&&typeof o.addressSnapshot==='object'&&!Array.isArray(o.addressSnapshot)
-    ?(o.addressSnapshot as any).marketplaceSettings:null),
+  totalPaise:o.totalPaise.toString(),addressSnapshot,
+  settingsSnapshotState:resolved.kind==='valid'?'VALID':resolved.kind==='absent'?'ABSENT':'INVALID',
+  marketplaceSettings:resolved.snapshot,
   suppliers:o.supplierOrders.map((s:any)=>({
    id:s.id,supplierId:s.supplierId,sourceQuoteId:s.sourceQuoteId,status:s.status,
+   ...codChildFields(s,o.payments),
    supplierName:s.supplier?.displayName??null,reviewStatus:s.reviews?.[0]?.status??null,
-   // Contact after order: phone is shared only once the supplier has
-   // accepted (CONFIRMED or later), never while pending/rejected/cancelled.
    supplierContact:['CONFIRMED','PACKING','READY','DISPATCHED','PARTIALLY_DELIVERED','DELIVERED'].includes(s.status)
     ?{name:s.supplier?.displayName??null,phone:s.supplier?.contactPhone??null}:null,
    deliveryWindow:s.deliveryConfirmation
@@ -91,7 +104,7 @@ function orderDTO(o:any){
 }
 export async function outbox(tx:Tx,entityId:string,userId:string,eventType:string){
  await tx.auditEvent.create({data:{
-  actorUserId:userId,actorRole:'CUSTOMER_ORDER',action:eventType,
+  actorUserId:userId,actorRole:'CUSTOMER',action:eventType,
   entityType:'PurchaseOrder',entityId
  }});
  await publishOutbox(tx,{eventKey:'order:'+randomUUID(),eventType,
@@ -146,10 +159,23 @@ async function ensureOrder(db:PrismaClient,userId:string,id:string){
  if(!row)throw new ApiError(404,'NOT_FOUND','Order not found.');
  return orderDTO(row);
 }
-export async function listCustomerOrders(db:PrismaClient,userId:string){
- const rows=await db.purchaseOrder.findMany({where:{customerId:userId},
-  select:orderSelect,orderBy:{placedAt:'desc'},take:100});
- return rows.map(orderDTO);
+export async function listCustomerOrders(db:PrismaClient,userId:string,
+ q?:{page?:unknown;cursor?:unknown;limit?:unknown}){
+ assertPageFlag(q?.page);
+ const limit=parseLimit(q?.limit,25,100,'Customer order');
+ let anchor:{id:string;placedAt:Date}|null=null;
+ if(q?.cursor!==undefined){
+  if(typeof q.cursor!=='string')throw new ApiError(400,'INVALID_CURSOR','Invalid cursor.');
+  anchor=await db.purchaseOrder.findFirst({where:{customerId:userId,id:q.cursor},
+   select:{id:true,placedAt:true}});
+  if(!anchor)throw new ApiError(404,'NOT_FOUND','Order cursor not found.');
+ }
+ const rows=await db.purchaseOrder.findMany({where:{customerId:userId,
+  ...(anchor?{OR:[{placedAt:{lt:anchor.placedAt}},
+   {placedAt:anchor.placedAt,id:{lt:anchor.id}}]}:{})},
+  select:orderSelect,orderBy:[{placedAt:'desc'},{id:'desc'}],take:limit+1});
+ const items=rows.slice(0,limit).map(orderDTO);
+ return {items,nextCursor:rows.length>limit?rows[limit-1].id:null};
 }
 export async function getCustomerOrder(db:PrismaClient,userId:string,id:string){
  uuid(id,'orderId');

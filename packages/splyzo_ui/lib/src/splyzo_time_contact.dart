@@ -119,25 +119,32 @@ class SplyzoContactActions extends StatelessWidget {
 }
 
 /// "2 hr 5 min" / "45 min" / "30 sec" — digits stay Latin in every language
-/// so a low-literacy user can match them with the clock.
-String splyzoDurationText(Duration left) {
-  if (left.isNegative || left == Duration.zero) return '0 min';
-  if (left.inMinutes < 1) return '${left.inSeconds} sec';
-  if (left.inMinutes < 60) return '${left.inMinutes} min';
+/// so a low-literacy user can match them with the clock. Units localise
+/// through [strings]; the no-strings form keeps English units.
+String splyzoDurationText(Duration left, [SplyzoStrings? strings]) {
+  final s = strings ?? const SplyzoStrings(SplyzoLanguage.english);
+  if (left.isNegative || left == Duration.zero) return '0 ${s.minuteUnit}';
+  if (left.inMinutes < 1) return '${left.inSeconds} ${s.secondUnit}';
+  if (left.inMinutes < 60) return '${left.inMinutes} ${s.minuteUnit}';
   final hours = left.inHours;
   final minutes = left.inMinutes % 60;
-  return minutes == 0 ? '$hours hr' : '$hours hr $minutes min';
+  return minutes == 0
+      ? '$hours ${s.hourUnit}'
+      : '$hours ${s.hourUnit} $minutes ${s.minuteUnit}';
 }
 
 String splyzoCountdownText(
     DateTime deadline, SplyzoStrings strings, DateTime now) {
   final left = deadline.difference(now);
   if (left.isNegative || left == Duration.zero) return strings.timeOver;
-  return splyzoDurationText(left);
+  return splyzoDurationText(left, strings);
 }
 
-/// Live countdown chip. [label] is the simple prefix, e.g. acceptTimeLeft.
-/// Stops ticking once the deadline passes; calls [onExpired] once.
+/// Live countdown chip. [label] is the simple prefix, e.g. acceptTimeLeft;
+/// empty label falls back to the localised "Time left". Restarts ticking
+/// when [deadline] changes (even after expiry cancelled the timer), calls
+/// [onExpired] once per deadline, and announces expiry / under-15-minutes
+/// through a live region (not every second).
 class SplyzoCountdown extends StatefulWidget {
   const SplyzoCountdown({
     super.key,
@@ -145,6 +152,7 @@ class SplyzoCountdown extends StatefulWidget {
     required this.label,
     this.onExpired,
     this.now,
+    this.chipKey,
   });
 
   final DateTime deadline;
@@ -154,6 +162,9 @@ class SplyzoCountdown extends StatefulWidget {
   /// Test clock override.
   final DateTime Function()? now;
 
+  /// Key for the visible chip (adapters keep their historic key).
+  final Key? chipKey;
+
   @override
   State<SplyzoCountdown> createState() => _SplyzoCountdownState();
 }
@@ -161,15 +172,21 @@ class SplyzoCountdown extends StatefulWidget {
 class _SplyzoCountdownState extends State<SplyzoCountdown> {
   Timer? _timer;
   bool _expiredNotified = false;
+  bool _urgentAnnounced = false;
 
   DateTime get _now => widget.now?.call() ?? DateTime.now();
 
-  @override
-  void initState() {
-    super.initState();
+  void _start() {
+    _timer?.cancel();
+    _expiredNotified = false;
+    _urgentAnnounced = false;
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       setState(() {});
+      final left = widget.deadline.difference(_now);
+      if (!left.isNegative && left > Duration.zero && left.inMinutes < 15) {
+        _urgentAnnounced = true;
+      }
       if (!_expiredNotified && !widget.deadline.isAfter(_now)) {
         _expiredNotified = true;
         _timer?.cancel();
@@ -179,9 +196,15 @@ class _SplyzoCountdownState extends State<SplyzoCountdown> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    _start();
+  }
+
+  @override
   void didUpdateWidget(SplyzoCountdown old) {
     super.didUpdateWidget(old);
-    if (old.deadline != widget.deadline) _expiredNotified = false;
+    if (old.deadline != widget.deadline) _start();
   }
 
   @override
@@ -196,14 +219,19 @@ class _SplyzoCountdownState extends State<SplyzoCountdown> {
     final left = widget.deadline.difference(_now);
     final over = left.isNegative || left == Duration.zero;
     final urgent = !over && left.inMinutes < 15;
+    final prefix = widget.label.isEmpty ? strings.timeLeft : widget.label;
     final text = over
         ? strings.timeOver
-        : '${widget.label}: ${splyzoDurationText(left)}';
+        : '$prefix: ${splyzoDurationText(left, strings)}';
+    // Announce only the two moments that matter; a live region that
+    // changes every second would talk over the user.
+    final announce = over || urgent || _urgentAnnounced;
     return Semantics(
       label: text,
+      liveRegion: announce,
       child: ExcludeSemantics(
         child: Container(
-          key: const Key('splyzo-countdown'),
+          key: widget.chipKey ?? const Key('splyzo-countdown'),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           decoration: BoxDecoration(
             color: over || urgent
@@ -244,21 +272,6 @@ class _SplyzoCountdownState extends State<SplyzoCountdown> {
   }
 }
 
-const _months = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-];
-
 String _istTime(DateTime ist) {
   final hour24 = ist.hour;
   final suffix = hour24 < 12 ? 'AM' : 'PM';
@@ -274,7 +287,7 @@ String _istDay(DateTime ist, DateTime nowIst, SplyzoStrings strings) {
   final diff = day.difference(today).inDays;
   if (diff == 0) return strings.today;
   if (diff == 1) return strings.tomorrow;
-  return '${ist.day} ${_months[ist.month - 1]}';
+  return '${ist.day} ${strings.monthShort(ist.month)}';
 }
 
 /// Human delivery window in IST: "Tomorrow, 10:00 AM – 12:00 PM".

@@ -3,6 +3,7 @@ import type {FormEvent} from 'react';
 import {Layers3,PackageCheck,RefreshCw} from 'lucide-react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
+import {asPage,mergePage,TruncationBanner} from '../../lib/pagination';
 import {CategorySetupPanel} from './CategorySetupPanel';
 import {ProductSetupPanel} from './ProductSetupPanel';
 import {GalleryAdminPanel} from './GalleryAdminPanel';
@@ -34,6 +35,7 @@ export function CatalogAdminPanel(){
  const [sourcingSupported,setSourcingSupported]=useState(false);
  const [brands,setBrands]=useState<Brand[]>([]);
  const [products,setProducts]=useState<Product[]>([]);
+ const [listingsTruncated,setListingsTruncated]=useState(false);
  const [listings,setListings]=useState<Listing[]>([]);
  const [units,setUnits]=useState<Unit[]>([]);
  const [page,setPage]=useState<Record<'categories'|'brands'|'products',string|null>>({categories:null,brands:null,products:null});
@@ -74,7 +76,7 @@ export function CatalogAdminPanel(){
    run('categories',()=>pageRead<Category>('categories',setCategories)),
    run('brands',()=>pageRead<Brand>('brands',setBrands)),
    run('products',()=>pageRead<Product>('products',setProducts)),
-   run('listings',async()=>{const r=await api.get<Listing[]>('/api/v2/admin/catalog/listings/pending',signal);if(!Array.isArray(r.data))throw new Error('Invalid listings');if(!signal?.aborted)setListings(r.data);}),
+   run('listings',async()=>{const r=await api.get<unknown>('/api/v2/admin/catalog/listings/pending',signal);const page=asPage<Listing>(r.data);if(!signal?.aborted){setListings(page.items);setListingsTruncated(page.nextCursor!==null);}}),
    run('units',async()=>{const r=await api.get<Unit[]>('/api/v2/catalog/units',signal);if(!Array.isArray(r.data))throw new Error('Invalid units');if(!signal?.aborted)setUnits(r.data);}),
    run('system',async()=>{const r=await api.get<{apiVersion?:unknown;capabilities?:unknown}>('/api/v2/system',signal);if(!signal?.aborted){
     const caps=r.data?.apiVersion==='v2'&&Array.isArray(r.data.capabilities)?r.data.capabilities:[];
@@ -91,10 +93,14 @@ export function CatalogAdminPanel(){
   try{
    const next=await api.get<Page<Category|Brand|Product>>('/api/v2/admin/catalog/'+kind+'?limit=50&cursor='+encodeURIComponent(page[kind]!));
    if(!Array.isArray(next.data.items))throw new Error('Invalid page');
-   if(kind==='categories')setCategories(prev=>[...prev,...next.data.items as Category[]]);
-   if(kind==='brands')setBrands(prev=>[...prev,...next.data.items as Brand[]]);
-   if(kind==='products')setProducts(prev=>[...prev,...next.data.items as Product[]]);
-   setPage(p=>({...p,[kind]:next.data.nextCursor}));
+   const requested=page[kind]!;
+   const apply=<T extends {id:string}>(setter:(fn:(prev:T[])=>T[])=>void)=>{
+    setter(prev=>{const merged=mergePage(prev,next.data as unknown as Page<T>,requested);
+     setPage(p=>({...p,[kind]:merged.nextCursor}));return merged.items;});
+   };
+   if(kind==='categories')apply<Category>(setCategories);
+   if(kind==='brands')apply<Brand>(setBrands);
+   if(kind==='products')apply<Product>(setProducts);
   }catch(e){setError(err(e));}finally{setBusy(false);}
  }
  async function write(action:()=>Promise<unknown>,message:string){
@@ -161,6 +167,7 @@ export function CatalogAdminPanel(){
      {tab==='products'&&<table className={table}><thead><tr className="border-b text-xs uppercase text-slate-500"><th className="pb-2">Product</th><th>Category / brand</th><th>Status</th><th className="text-right">Action</th></tr></thead><tbody>
       {products.map(p=><tr key={p.id} className="border-b border-slate-100"><td className="py-3"><b>{p.name}</b><span className="block text-xs text-slate-500">{p.code} · HSN {p.hsnCode||'not set'}</span></td><td>{p.categoryName} / {p.brandName||'Unbranded'}</td><td>{p.active?'Published':'Inactive'}</td><td className="text-right"><button type="button" onClick={()=>setConfirm({kind:'product',id:p.id,name:p.name,active:p.active})} className="rounded-lg border px-3 py-2 text-xs font-semibold">{p.active?'Deactivate':'Publish'}</button></td></tr>)}</tbody></table>}
      {tab==='listings'&&offerModerationSupported&&<OfferModerationPanel/>}
+     {tab==='listings'&&!offerModerationSupported&&listingsTruncated&&<TruncationBanner shown={listings.length} label="pending listings"/>}
      {tab==='listings'&&!offerModerationSupported&&<table className={table}><thead><tr className="border-b text-xs uppercase text-slate-500"><th className="pb-2">Listing</th><th>Exact unit price</th><th>Version</th><th className="text-right">Moderation</th></tr></thead><tbody>
       {listings.map(l=><tr key={l.id} className="border-b border-slate-100"><td className="py-3"><b>{l.sku}</b><span className="block text-xs text-slate-500">Supplier {l.supplierId.slice(0,8)}… · {l.unitCode}</span></td><td>INR {l.unitPrice} / {l.unitCode}</td><td>{l.version}</td><td className="space-x-2 text-right">{(['APPROVE','REJECT'] as const).map(decision=><button type="button" key={decision} className="rounded-lg border px-3 py-2 text-xs font-bold" onClick={()=>setConfirm({kind:'listing',id:l.id,name:l.sku,version:l.version,decision})}>{decision==='APPROVE'?'Approve':'Reject'}</button>)}</td></tr>)}</tbody></table>}
      {((tab==='brands'&&brands.length===0)||(tab==='products'&&products.length===0)||(tab==='listings'&&!offerModerationSupported&&listings.length===0))&&

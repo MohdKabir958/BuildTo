@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'supplier_catalog_models.dart';
 import 'supplier_catalog_repository.dart';
+import '../design/buildto_components.dart';
 
 class SupplierExactProductPicker extends StatefulWidget {
   const SupplierExactProductPicker(
@@ -96,7 +97,7 @@ class _SupplierExactProductPickerState
                   debounce = Timer(const Duration(milliseconds: 300),
                       () => unawaited(load()));
                 }),
-            if (loading) const LinearProgressIndicator(),
+            if (loading) const BuildToLoadingBar(),
             if (error != null)
               TextButton(
                   onPressed: () => unawaited(load()), child: Text(error!)),

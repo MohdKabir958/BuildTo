@@ -38,9 +38,9 @@ async function lockParent(tx:Tx,id:string){
   SELECT id FROM "PurchaseOrder" WHERE id=${id}::uuid FOR UPDATE`);
  if(!rows.length)throw new ApiError(404,'NOT_FOUND','Purchase order unavailable.');
 }
-async function audit(tx:Tx,entity:string,entityId:string,userId:string,action:string,afterState?:Prisma.InputJsonObject){
+async function audit(tx:Tx,entity:string,entityId:string,userId:string,action:string,role:string,afterState?:Prisma.InputJsonObject){
  await tx.auditEvent.create({data:{entityType:entity,entityId,
-  actorUserId:userId,actorRole:'ADMIN_FINANCE',action,
+  actorUserId:userId,actorRole:'ADMIN_'+role,action,
   ...(afterState?{afterState}:{})}});
  await publishOutbox(tx,{eventKey:'finance:'+randomUUID(),eventType:action,
   aggregateType:entity,aggregateId:entityId,payload:{entityId}});
@@ -137,7 +137,7 @@ export async function createSettlementDraft(db:PrismaClient,userId:string,key:st
  const r=await executeIdempotently(db,{actorId:userId,scope:'finance:settlement:'+supplierId,
   requestKey:key,requestPayload:raw,expiresAt:new Date(Date.now()+86400000),
   execute:async tx=>{
-   await requireAdminPermission(tx,userId,'FINANCE_MANAGE');
+   const access=await requireAdminPermission(tx,userId,'FINANCE_MANAGE');
    const supplier=await tx.supplier.findFirst({where:{
     id:supplierId,approval:'APPROVED',suspendedAt:null},select:{id:true}});
    if(!supplier)throw new ApiError(404,'NOT_FOUND','Approved supplier unavailable.');
@@ -166,7 +166,7 @@ export async function createSettlementDraft(db:PrismaClient,userId:string,key:st
      grossPaise:s.totalPaise,commissionPaise:s.platformFeePaise,
      refundPaise:0n,adjustmentPaise:0n,netPaise:s.totalPaise-s.platformFeePaise}))}
    },select:{id:true}});
-   await audit(tx,'Settlement',settlement.id,userId,'SETTLEMENT_DRAFT_ON_HOLD',
+   await audit(tx,'Settlement',settlement.id,userId,'SETTLEMENT_DRAFT_ON_HOLD',access.role,
     {supplierId,orderCount:ids.length,bankReconciliation:'NOT_VERIFIED'});
    return {result:settlement.id,resultRef:settlement.id,responseCode:201};
   }});
@@ -251,7 +251,7 @@ export async function approveSettlement(db:PrismaClient,userId:string,settlement
  const input=body(raw,['bankStatementReference']);
  const bankStatementReference=text(input.bankStatementReference,12,120,'bank_statement_reference');
  return serializable(db,async tx=>{
-  await requireAdminPermission(tx,userId,'FINANCE_MANAGE');
+  const access=await requireAdminPermission(tx,userId,'FINANCE_MANAGE');
   const current=await tx.settlement.findUnique({where:{id:settlementId},select:{
    id:true,supplierId:true,status:true,periodStart:true,periodEnd:true,createdAt:true,
    grossPaise:true,commissionPaise:true,payablePaise:true,
@@ -334,7 +334,7 @@ export async function approveSettlement(db:PrismaClient,userId:string,settlement
    status:'APPROVED',approvedById:userId
   }});
   // This is a human ATTESTATION, not bank integration verification.
-  await audit(tx,'Settlement',settlementId,userId,'SETTLEMENT_RECONCILIATION_ATTESTED',
+  await audit(tx,'Settlement',settlementId,userId,'SETTLEMENT_RECONCILIATION_ATTESTED',access.role,
    {supplierId:current.supplierId,bankStatementReference,bankEvidenceType:'HUMAN_ATTESTED',
     gatewayBankVerified:false,payoutExecuted:false});
   return {id:settlementId,status:'APPROVED',payoutState:'NOT_DISBURSED' as const,
@@ -347,7 +347,7 @@ export async function cancelHeldSettlement(db:PrismaClient,userId:string,settlem
  const input=body(raw,['reason']);
  const reason=text(input.reason,12,200,'reason');
  return serializable(db,async tx=>{
-  await requireAdminPermission(tx,userId,'FINANCE_MANAGE');
+  const access=await requireAdminPermission(tx,userId,'FINANCE_MANAGE');
   const current=await tx.settlement.findUnique({where:{id:settlementId},
    select:{status:true,supplierId:true,transfers:{select:{id:true}}}});
   if(!current)throw new ApiError(404,'NOT_FOUND','Settlement unavailable.');
@@ -355,14 +355,14 @@ export async function cancelHeldSettlement(db:PrismaClient,userId:string,settlem
   if(current.status!=='ON_HOLD'||current.transfers.length)
    throw new ApiError(409,'SETTLEMENT_CANNOT_CANCEL','Approved or processing settlements require formal reversal.');
   await tx.settlement.update({where:{id:settlementId},data:{status:'CANCELLED'}});
-  await audit(tx,'Settlement',settlementId,userId,'SETTLEMENT_DRAFT_CANCELLED',{reason});
+  await audit(tx,'Settlement',settlementId,userId,'SETTLEMENT_DRAFT_CANCELLED',access.role,{reason});
   return {id:settlementId,status:'CANCELLED',replayed:false};
  });
 }
 export async function recognizeCodCommission(db:PrismaClient,userId:string,supplierOrderId:string){
  uuid(supplierOrderId);
  return serializable(db,async tx=>{
-  await requireAdminPermission(tx,userId,'FINANCE_MANAGE');
+  const access=await requireAdminPermission(tx,userId,'FINANCE_MANAGE');
   const child=await tx.supplierOrder.findFirst({where:{id:supplierOrderId},
    select:{id:true,purchaseOrderId:true,supplierId:true}});
   if(!child)throw new ApiError(404,'NOT_FOUND','Supplier order unavailable.');
@@ -417,7 +417,7 @@ export async function recognizeCodCommission(db:PrismaClient,userId:string,suppl
    offsetPaise:0n,status:'OPEN',journalReference:ref
   },select:{id:true}});
   await audit(tx,'SupplierCommissionReceivable',receivable.id,userId,
-   'COD_COMMISSION_RECOGNIZED',{supplierId:order.supplierId,
+   'COD_COMMISSION_RECOGNIZED',access.role,{supplierId:order.supplierId,
     supplierOrderId,bankCashReceived:false,offsetPaise:'0'});
   return {id:receivable.id,supplierOrderId,
    amountPaise:order.platformFeePaise.toString(),status:'OPEN',replayed:false};

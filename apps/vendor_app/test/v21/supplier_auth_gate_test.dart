@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kraveo_ui/kraveo_ui.dart' show ClerkIdentity;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:vendor_app/v21/api/supplier_v21_api.dart';
 import 'package:vendor_app/v21/auth/supplier_auth_controller.dart';
 import 'package:vendor_app/v21/auth/supplier_auth_gate.dart';
@@ -455,4 +456,52 @@ void main() {
       }
     },
   );
+
+  testWidgets('first screen is language picker when no saved code',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final clerk = UiClerk();
+    final controller = makeController(clerk);
+    addTearDown(() {
+      controller.dispose();
+      clerk.state.dispose();
+    });
+    await pumpPhone(
+        tester,
+        BuildToSupplierV21App(controller: controller, promptForLanguage: true),
+        const Size(393, 852));
+    expect(find.byKey(const Key('first-launch-language-hi')), findsOneWidget);
+    expect(find.text('Welcome to Splyzo Supplier'), findsNothing);
+    await tester.tap(find.byKey(const Key('first-launch-language-hi')));
+    await tester.pumpAndSettle();
+    expect(find.text('Splyzo दुकानदार में स्वागत है'), findsOneWidget);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('splyzo_supplier_language'), 'hi');
+  });
+
+  testWidgets('saved hi skips picker; corrupt code shows picker',
+      (tester) async {
+    SharedPreferences.setMockInitialValues(
+        {'splyzo_supplier_language': 'hi'});
+    final clerk = UiClerk();
+    final controller = makeController(clerk);
+    addTearDown(() {
+      controller.dispose();
+      clerk.state.dispose();
+    });
+    await pumpPhone(
+        tester,
+        BuildToSupplierV21App(controller: controller, promptForLanguage: true),
+        const Size(393, 852));
+    expect(find.byKey(const Key('first-launch-language-hi')), findsNothing);
+    expect(find.text('Splyzo दुकानदार में स्वागत है'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    SharedPreferences.setMockInitialValues(
+        {'splyzo_supplier_language': 'xx-corrupt'});
+    await pumpPhone(
+        tester,
+        BuildToSupplierV21App(controller: controller, promptForLanguage: true),
+        const Size(393, 852));
+    expect(find.byKey(const Key('first-launch-language-en')), findsOneWidget);
+  });
 }

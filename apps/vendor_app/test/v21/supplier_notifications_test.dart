@@ -71,6 +71,45 @@ void main() {
         SupplierDeepLinkTarget.none);
     expect(supplierDeepLinkTarget('https://evil.example/x'),
         SupplierDeepLinkTarget.none);
+    // Strict UUID single segment only.
+    expect(supplierDeepLinkParse('/supplier/orders/$_orderId').id, _orderId);
+    expect(supplierDeepLinkTarget('/supplier/orders/not-a-uuid'),
+        SupplierDeepLinkTarget.none);
+    expect(supplierDeepLinkTarget('/supplier/orders/$_orderId/extra'),
+        SupplierDeepLinkTarget.none);
+    expect(supplierDeepLinkTarget('/supplier/orders/$_orderId?x=1'),
+        SupplierDeepLinkTarget.none);
+    expect(supplierDeepLinkParse('/supplier-applications/$_orderId').target,
+        SupplierDeepLinkTarget.applications);
+  });
+
+  test('badge cap 0/99/100', () {
+    expect(supplierBadgeLabel(0), '');
+    expect(supplierBadgeLabel(99), '99');
+    expect(supplierBadgeLabel(100), '99+');
+  });
+
+  test('COD and application notices are localized, not server English', () {
+    SupplierNotification notice(String event) => SupplierNotification(
+          id: _noticeId,
+          title: 'Server English title',
+          body: 'Server English body',
+          deepLink: '/supplier/orders/$_orderId',
+          payload: {'eventType': event},
+          createdAt: DateTime.utc(2026),
+        );
+    const hindi = SplyzoStrings(SplyzoLanguage.hindi);
+    for (final event in [
+      'COD_CHILD_CANCELLATION_OBLIGATION',
+      'COD_COLLECTION_DISPUTED',
+      'COD_COLLECTION_INDEPENDENTLY_VERIFIED',
+      'SUPPLIER_APPLICATION_APPROVED',
+      'SUPPLIER_APPLICATION_CHANGES_REQUESTED',
+    ]) {
+      final text = supplierNotificationText(notice(event), hindi);
+      expect(text.title, isNot('Server English title'), reason: event);
+      expect(text.body, isNot('Server English body'), reason: event);
+    }
   });
 
   test('order DTO parses acceptBy, window, contact, canReject', () {
@@ -112,12 +151,16 @@ void main() {
     final api = _api(seen);
     addTearDown(api.close);
     SupplierDeepLinkTarget? opened;
+    String? openedId;
     await tester.pumpWidget(MaterialApp(
       home: SplyzoLanguageScope(
         language: SplyzoLanguage.hinglish,
         child: SupplierNotificationsView(
           repository: SupplierNotificationsRepository(api),
-          onOpenTarget: (target) => opened = target,
+          onOpenTarget: (target, id) {
+            opened = target;
+            openedId = id;
+          },
         ),
       ),
     ));
@@ -126,6 +169,7 @@ void main() {
     await tester.tap(find.text('Naya order! Jaldi accept karo.'));
     await tester.pumpAndSettle();
     expect(opened, SupplierDeepLinkTarget.orders);
+    expect(openedId, _orderId);
     expect(seen.any((r) => r.method == 'POST' && r.url.path.endsWith('/read')),
         isTrue);
   });

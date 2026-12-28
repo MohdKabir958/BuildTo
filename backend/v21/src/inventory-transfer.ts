@@ -24,7 +24,7 @@ export async function transferStock(db:PrismaClient,actor:string,supplierId:stri
   actorId:actor,scope:'transfer:'+supplierId,requestKey:key,requestPayload:input,
   expiresAt:new Date(Date.now()+86400_000),
   execute:async tx=>{
-   await lockSupplierInventory(tx,actor,supplierId);
+   const access=await lockSupplierInventory(tx,actor,supplierId);
    const warehouses=await tx.warehouse.findMany({where:{
     id:{in:[fromWarehouseId,toWarehouseId]},supplierId,active:true
    },select:{id:true}});
@@ -74,7 +74,7 @@ export async function transferStock(db:PrismaClient,actor:string,supplierId:stri
     referenceKey:pairRef+':in',actorUserId:actor,reason,
    }});
    await tx.auditEvent.create({data:{
-    actorUserId:actor,actorRole:'SUPPLIER_INVENTORY',action:'STOCK_TRANSFERRED',
+    actorUserId:actor,actorRole:'SUPPLIER_'+access.role,action:'STOCK_TRANSFERRED',
     entityType:'InventoryBalance',entityId:src.id,
    }});
    return {result:movement.id,resultRef:movement.id,responseCode:201};

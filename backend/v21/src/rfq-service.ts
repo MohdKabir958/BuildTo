@@ -55,8 +55,8 @@ function isOpen(r:{status:string;responseDueAt:Date|null}){
  if(r.responseDueAt&&r.responseDueAt.getTime()<=Date.now())
   throw new ApiError(409,'RFQ_DEADLINE_PASSED','RFQ response deadline has passed.');
 }
-async function event(tx:Tx,rfqId:string,actor:string,action:string) {
- await tx.auditEvent.create({data:{actorUserId:actor,actorRole:'RFQ_WORKFLOW',
+async function event(tx:Tx,rfqId:string,actor:string,action:string,actorRole='CUSTOMER') {
+ await tx.auditEvent.create({data:{actorUserId:actor,actorRole,
   action,entityType:'Rfq',entityId:rfqId}});
  await publishOutbox(tx,{eventKey:'rfq:'+randomUUID(),eventType:action,
   aggregateType:'Rfq',aggregateId:rfqId,payload:{rfqId}});
@@ -123,7 +123,7 @@ export async function requestStockedRevision(db:PrismaClient,userId:string,rfqId
   if(supplier?.approval!=='APPROVED'||supplier.suspendedAt)throw new ApiError(409,'SUPPLIER_UNAVAILABLE','Supplier is no longer approved.');
   const previous=await tx.auditEvent.findFirst({where:{entityType:'SupplierQuote',entityId:quoteId,action:'RFQ_STOCKED_REVISION_REQUESTED'},select:{id:true}});
   if(!previous){
-   await tx.auditEvent.create({data:{actorUserId:userId,actorRole:'RFQ_WORKFLOW',action:'RFQ_STOCKED_REVISION_REQUESTED',entityType:'SupplierQuote',entityId:quoteId}});
+   await tx.auditEvent.create({data:{actorUserId:userId,actorRole:'CUSTOMER',action:'RFQ_STOCKED_REVISION_REQUESTED',entityType:'SupplierQuote',entityId:quoteId}});
    await publishOutbox(tx,{eventKey:'rfq:revision:'+quoteId,eventType:'RFQ_STOCKED_REVISION_REQUESTED',aggregateType:'Rfq',aggregateId:rfqId,payload:{rfqId,quoteId,supplierId:quote.supplierId}});
   }
   return {rfqId,quoteId,revisionRequested:true};
@@ -204,7 +204,7 @@ async function supplierGrant(tx:Tx,userId:string,supplierId:string) {
  await tx.$queryRaw(Prisma.sql`SELECT "supplierId" FROM "SupplierMember"
   WHERE "supplierId"=${supplierId}::uuid AND "userId"=${userId}::uuid FOR SHARE`);
  await tx.$queryRaw(Prisma.sql`SELECT id FROM "Supplier" WHERE id=${supplierId}::uuid FOR SHARE`);
- await requireSupplierPermission(tx,userId,supplierId,'RFQ_QUOTE');
+ return requireSupplierPermission(tx,userId,supplierId,'RFQ_QUOTE');
 }
 export async function submitSupplierQuote(db:PrismaClient,userId:string,supplierId:string,
  rfqId:string,payload:unknown,key:string) {
@@ -214,7 +214,7 @@ export async function submitSupplierQuote(db:PrismaClient,userId:string,supplier
   actorId:userId,scope:'rfq-quote:'+supplierId+':'+rfqId,
   requestKey:key,requestPayload:payload,expiresAt:new Date(Date.now()+86400000),
   execute:async tx=>{
-  await supplierGrant(tx,userId,supplierId);
+  const access=await supplierGrant(tx,userId,supplierId);
   const r=await lockedRfq(tx,rfqId);
   isOpen(r);
   const invitation=await tx.rfqInvitation.findUnique({where:{rfqId_supplierId:{rfqId,supplierId}}});
@@ -266,7 +266,7 @@ export async function submitSupplierQuote(db:PrismaClient,userId:string,supplier
     unitPrice:x.unitPrice,taxRateBps:x.taxRateBps,lineTotalPaise:x.lineTotalPaise
    }))}
   },select:quoteSelect});
-  await event(tx,rfqId,userId,'RFQ_QUOTE_SUBMITTED');
+  await event(tx,rfqId,userId,'RFQ_QUOTE_SUBMITTED','SUPPLIER_'+access.role);
   return {result:quote.id,resultRef:quote.id,responseCode:201};
   }
  });

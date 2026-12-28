@@ -43,6 +43,7 @@ export interface ChildCancelResult{
   * audit + outbox record finance is notified from. */
  codObligationAmountPaise:string|null;
  codCollectionDuePaise:string|null;
+ codStatus:'VOID'|'NOT_COD';
 }
 
 async function lockParent(tx:Tx,id:string){
@@ -77,7 +78,7 @@ export async function cancelSupplierChild(tx:Tx,cmd:ChildCancelCommand):Promise<
    refundRequestId:refund?.id??null,
    refundAmountPaise:refund?refund.amountPaise.toString():null,replayed:true,
    codObligationAmountPaise:codPayment?child.totalPaise.toString():null,
-   codCollectionDuePaise:codPayment?'0':null};
+   codCollectionDuePaise:codPayment?'0':null,codStatus:codPayment?'VOID':'NOT_COD'};
  }
  if(child.status!=='PENDING_ACCEPTANCE'||child.shipments.length)
   throw new ApiError(409,'ORDER_STATE_CONFLICT',
@@ -163,7 +164,7 @@ export async function cancelSupplierChild(tx:Tx,cmd:ChildCancelCommand):Promise<
  return {id:child.id,status:cmd.toStatus,parentStatus:status,
   refundRequestId,refundAmountPaise,replayed:false,
   codObligationAmountPaise,
-  codCollectionDuePaise:codPayment?'0':null};
+  codCollectionDuePaise:codPayment?'0':null,codStatus:codPayment?'VOID':'NOT_COD'};
 }
 
 /** Accept deadline for one order: funding anchor + snapshot minutes.

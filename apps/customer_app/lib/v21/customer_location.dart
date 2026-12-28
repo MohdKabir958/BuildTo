@@ -227,7 +227,7 @@ class _DeliveryLocationDialogState extends State<DeliveryLocationDialog> {
                   Text(
                       searching
                           ? 'Choose delivery location'
-                          : 'Location required',
+                          : SplyzoLanguageScope.of(context).gpsTitle,
                       textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.headlineSmall),
                   const SizedBox(height: 10),
@@ -402,6 +402,23 @@ class _DeliveryLocationDialogState extends State<DeliveryLocationDialog> {
                                 'We check delivery availability after you confirm your full address.',
                                 style: TextStyle(color: muted, fontSize: 12),
                               ),
+                              if (latitude != null) ...[
+                                SwitchListTile(
+                                  key: const Key('gps-consent-switch'),
+                                  contentPadding: EdgeInsets.zero,
+                                  title: Text(SplyzoLanguageScope.of(context)
+                                      .gpsConsentSwitch),
+                                  value: gpsConsent,
+                                  onChanged: (v) =>
+                                      setState(() => gpsConsent = v),
+                                ),
+                                if (!gpsConsent)
+                                  Text(
+                                    SplyzoLanguageScope.of(context)
+                                        .gpsDropWarning,
+                                    style: const TextStyle(color: muted),
+                                  ),
+                              ],
                               const SizedBox(height: 12),
                               FilledButton(
                                 onPressed: submit,

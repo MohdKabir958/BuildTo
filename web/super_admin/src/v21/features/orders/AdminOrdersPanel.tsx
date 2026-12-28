@@ -2,6 +2,7 @@ import {useCallback,useEffect,useState} from 'react';
 import {ClipboardList,RefreshCw,Search,ShieldCheck} from 'lucide-react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
+import {mergePage} from '../../lib/pagination';
 
 type Order={id:string;publicNumber:string;status:string;currency:string;totalPaise:string;placedAt:string;
  supplierOrders:{id:string;supplierId:string;supplierName:string;status:string}[]};
@@ -26,7 +27,7 @@ const rupees=(paise:string)=>{
 };
 const time=(value:string|null)=>value?new Date(value).toLocaleString():'—';
 
-export function AdminOrdersPanel(){
+export function AdminOrdersPanel({initialId}:{initialId?:string}={}){
  const api=useV21Api();
  const [status,setStatus]=useState<string>('ALL');
  const [number,setNumber]=useState('');
@@ -34,7 +35,7 @@ export function AdminOrdersPanel(){
  const [items,setItems]=useState<Order[]>([]);
  const [cursor,setCursor]=useState<string|null>(null);
  const [loading,setLoading]=useState(true);
- const [detailId,setDetailId]=useState('');
+ const [detailId,setDetailId]=useState(initialId??'');
  const [detail,setDetail]=useState<Detail|null>(null);
  const [detailLoading,setDetailLoading]=useState(false);
  const [error,setError]=useState('');
@@ -52,11 +53,14 @@ export function AdminOrdersPanel(){
    const response=await api.get<OrderPage>('/api/v2/admin/orders?'+q,signal);
    if(!Array.isArray(response.data.items)||!(response.data.nextCursor===null||typeof response.data.nextCursor==='string'))
     throw new Error('Invalid order list response');
-   if(!signal?.aborted){setItems(old=>reset?response.data.items:[...old,...response.data.items]);setCursor(response.data.nextCursor);}
+   if(!signal?.aborted){
+    if(reset){setItems(response.data.items);setCursor(response.data.nextCursor);}
+    else setItems(old=>{const merged=mergePage(old,response.data,next??null);setCursor(merged.nextCursor);return merged.items;});
+   }
   }catch(e){if(!signal?.aborted)setError(msg(e));}
   finally{if(!signal?.aborted)setLoading(false);}
  },[api,status,search]);
- useEffect(()=>{const c=new AbortController();setDetailId('');setDetail(null);void load(true,undefined,c.signal);return ()=>c.abort();},[load]);
+ useEffect(()=>{const c=new AbortController();void load(true,undefined,c.signal);return ()=>c.abort();},[load]);
  useEffect(()=>{
   if(!detailId)return;
   const c=new AbortController();setDetailLoading(true);setDetail(null);
@@ -71,10 +75,13 @@ export function AdminOrdersPanel(){
   if(reason.length<12||reason.length>200){setError('Give a clear cancellation reason (12–200 characters).');return;}
   setCancelling(true);setError('');setNotice('');
   try{
-   const r=await api.write<{status:string;parentStatus:string;refundRequestId:string|null;refundAmountPaise:string|null;reassign?:string}>(
+   const r=await api.write<{status:string;parentStatus:string;refundRequestId:string|null;refundAmountPaise:string|null;reassign?:string;
+    codCollectionVoided?:boolean;codVoidedAmountPaise?:string|null;codCollectionStatus?:string|null}>(
     'POST','/api/v2/admin/orders/'+encodeURIComponent(detail.id)+'/supplier-orders/'+encodeURIComponent(cancelTarget.id)+'/cancel',{reason});
    setCancelTarget(null);setCancelReason('');
-   setNotice('Supplier order cancelled. '+(r.data.refundRequestId
+   setNotice('Supplier order cancelled. '+(r.data.codCollectionVoided
+    ?'COD collection voided'+(r.data.codVoidedAmountPaise?' ('+rupees(r.data.codVoidedAmountPaise)+')':'')+': do not collect cash for this order. '
+    :'')+(r.data.refundRequestId
     ?'Captured money reserved as refund request for independent finance approval ('+rupees(r.data.refundAmountPaise??'0')+'); no automatic refund was sent. '
     :'No captured payment, so no refund request was created. ')
     +(r.data.reassign??'Customer must place a new order with another supplier.'));

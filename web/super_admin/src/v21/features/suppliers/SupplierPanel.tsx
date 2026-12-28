@@ -3,6 +3,7 @@ import type {FormEvent} from 'react';
 import {AlertCircle,ArrowRight,Building2,CheckCircle2,ClipboardCheck,FileCheck2,FileWarning,RefreshCw,Search,ShieldAlert,ShieldCheck,XCircle} from 'lucide-react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
+import {mergePage} from '../../lib/pagination';
 
 type Approval='DRAFT'|'PENDING'|'UNDER_REVIEW'|'CHANGES_REQUESTED'|'APPROVED'|'REJECTED'|'SUSPENDED';
 type Supplier={
@@ -74,13 +75,13 @@ const allowed=(value:Approval):readonly string[]=>({
 })[value];
 const date=(value:string|null)=>value?new Date(value).toLocaleString():'—';
 
-export function SupplierPanel({currentAdminId}:{currentAdminId:string}){
+export function SupplierPanel({currentAdminId,initialId}:{currentAdminId:string;initialId?:string}){
  const api=useV21Api();
  const [status,setStatus]=useState<Approval|'ALL'>('PENDING');
  const [search,setSearch]=useState('');
  const [items,setItems]=useState<Supplier[]>([]);
  const [cursor,setCursor]=useState<string|null>(null);
- const [selectedId,setSelectedId]=useState('');
+ const [selectedId,setSelectedId]=useState(initialId??'');
  const [detail,setDetail]=useState<Detail|null>(null);
  const [busy,setBusy]=useState(false);
  const [loading,setLoading]=useState(true);
@@ -118,8 +119,8 @@ export function SupplierPanel({currentAdminId}:{currentAdminId:string}){
    if(!Array.isArray(response.data.items)||!(response.data.nextCursor===null||typeof response.data.nextCursor==='string'))
     throw new Error('Invalid supplier list response');
    if(!signal?.aborted){
-    setItems(old=>reset?response.data.items:[...old,...response.data.items]);
-    setCursor(response.data.nextCursor);
+    if(reset){setItems(response.data.items);setCursor(response.data.nextCursor);}
+    else setItems(old=>{const merged=mergePage(old,response.data,next??null);setCursor(merged.nextCursor);return merged.items;});
    }
   }catch(e){if(!signal?.aborted)setError(message(e));}
   finally{if(!signal?.aborted)setLoading(false);}
@@ -135,10 +136,12 @@ export function SupplierPanel({currentAdminId}:{currentAdminId:string}){
   finally{if(!signal?.aborted)setDetailLoading(false);}
  },[api]);
  useEffect(()=>{
-  const controller=new AbortController();setSelectedId('');setDetail(null);setReview(null);
+  const controller=new AbortController();
+  if(!initialId){setSelectedId('');setDetail(null);}
+  setReview(null);
   void load(true,undefined,controller.signal);
   return ()=>controller.abort();
- },[load]);
+ },[load,initialId]);
  useEffect(()=>{
   if(!selectedId)return;
   const controller=new AbortController();
@@ -190,7 +193,7 @@ export function SupplierPanel({currentAdminId}:{currentAdminId:string}){
     </div>
     <div className="min-w-[185px]">
      <label htmlFor="supplier-state" className="mb-2 block text-xs font-semibold text-slate-600">Approval status</label>
-     <select id="supplier-state" value={status} onChange={e=>setStatus(e.target.value as Approval|'ALL')} className="v21-input">
+     <select id="supplier-state" value={status} onChange={e=>{setSelectedId('');setDetail(null);setStatus(e.target.value as Approval|'ALL');}} className="v21-input">
       <option value="ALL">All suppliers</option>
       {STATUSES.map(v=><option value={v} key={v}>{statusLabel(v)}</option>)}
      </select>

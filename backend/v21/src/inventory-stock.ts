@@ -24,7 +24,7 @@ export async function lockSupplierInventory(tx:Tx,actor:string,supplierId:string
  await tx.$queryRaw(Prisma.sql`SELECT "supplierId" FROM "SupplierMember"
    WHERE "supplierId"=${supplierId}::uuid AND "userId"=${actor}::uuid FOR SHARE`);
  await tx.$queryRaw(Prisma.sql`SELECT id FROM "Supplier" WHERE id=${supplierId}::uuid FOR SHARE`);
- await requireSupplierPermission(tx,actor,supplierId,'INVENTORY_WRITE');
+ return requireSupplierPermission(tx,actor,supplierId,'INVENTORY_WRITE');
 }
 export async function listWarehouses(db:PrismaClient,actor:string,supplierId:string) {
  uuid(supplierId,'supplierId');
@@ -41,12 +41,12 @@ export async function createWarehouse(db:PrismaClient,actor:string,supplierId:st
   name:requiredString(o.name,'name',150),
   address:o.address===undefined?undefined:(o.address===null?Prisma.DbNull:warehouseAddress(o.address)!),active:false};
  return serializable(db,async tx=>{
-  await lockSupplierInventory(tx,actor,supplierId);
+  const access=await lockSupplierInventory(tx,actor,supplierId);
   const row=await tx.warehouse.create({data,select:{
    id:true,supplierId:true,code:true,name:true,address:true,active:true
   }});
   await tx.auditEvent.create({data:{
-   actorUserId:actor,actorRole:'SUPPLIER_INVENTORY',action:'WAREHOUSE_CREATED',
+   actorUserId:actor,actorRole:'SUPPLIER_'+access.role,action:'WAREHOUSE_CREATED',
    entityType:'Warehouse',entityId:row.id,
   }});
   return warehouseDTO(row);
@@ -62,7 +62,7 @@ export async function changeWarehouse(db:PrismaClient,actor:string,supplierId:st
  if(o.active!==undefined)data.active=boolean(o.active,'active');
  if(o.address!==undefined)data.address=o.address===null?Prisma.DbNull:warehouseAddress(o.address)!;
  return serializable(db,async tx=>{
-  await lockSupplierInventory(tx,actor,supplierId);
+  const access=await lockSupplierInventory(tx,actor,supplierId);
   const old=await tx.warehouse.findFirst({where:{id:warehouseId,supplierId},select:{id:true,active:true}});
   if(!old)throw new ApiError(404,'NOT_FOUND','Warehouse not found.');
   if(data.active===false&&old.active) {
@@ -75,7 +75,7 @@ export async function changeWarehouse(db:PrismaClient,actor:string,supplierId:st
    id:true,supplierId:true,code:true,name:true,address:true,active:true
   }});
   await tx.auditEvent.create({data:{
-   actorUserId:actor,actorRole:'SUPPLIER_INVENTORY',action:'WAREHOUSE_UPDATED',
+   actorUserId:actor,actorRole:'SUPPLIER_'+access.role,action:'WAREHOUSE_UPDATED',
    entityType:'Warehouse',entityId:row.id,
   }});
   return warehouseDTO(row);
@@ -117,7 +117,7 @@ export async function adjustStock(db:PrismaClient,actor:string,supplierId:string
   actorId:actor,scope:'stock:'+supplierId,requestKey:key,requestPayload:input,
   expiresAt:new Date(Date.now()+24*3600_000),
   execute:async tx=>{
-   await lockSupplierInventory(tx,actor,supplierId);
+   const access=await lockSupplierInventory(tx,actor,supplierId);
    // Lock supplier-scoped warehouse/listing before creating a balance.
    const warehouse=await tx.warehouse.findFirst({where:{id:command.warehouseId,supplierId},
     select:{id:true,active:true}});
@@ -156,7 +156,7 @@ export async function adjustStock(db:PrismaClient,actor:string,supplierId:string
     referenceKey,reason:command.reason,actorUserId:actor
    },select:{id:true}});
    await tx.auditEvent.create({data:{
-    actorUserId:actor,actorRole:'SUPPLIER_INVENTORY',action:'STOCK_'+command.kind,
+    actorUserId:actor,actorRole:'SUPPLIER_'+access.role,action:'STOCK_'+command.kind,
     entityType:'InventoryBalance',entityId:balance.id,
    }});
    return {result:movement.id,resultRef:movement.id,responseCode:201};

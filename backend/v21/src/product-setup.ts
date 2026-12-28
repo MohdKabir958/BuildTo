@@ -88,10 +88,10 @@ export async function createFamily(db:PrismaClient,actor:string,input:unknown){
  const o=record(input,['code','name','categoryId','brandId']);
  const data={code:code(o.code,'code',80),name:requiredString(o.name,'name',240),categoryId:uuid(o.categoryId,'categoryId'),brandId:o.brandId==null?null:uuid(o.brandId,'brandId'),active:false};
  return serializable(db,async tx=>{
-  await manager(tx,actor);await validateCategory(tx,data.categoryId);
+  const access=await manager(tx,actor);await validateCategory(tx,data.categoryId);
   if(data.brandId&&!await tx.brand.findUnique({where:{id:data.brandId}}))throw new ApiError(422,'BRAND_NOT_FOUND','Choose an existing brand.');
   const f=await tx.productFamily.create({data,select:familySelect});
-  await tx.auditEvent.create({data:{actorUserId:actor,actorRole:'ADMIN_CATALOG',entityType:'ProductFamily',entityId:f.id,action:'CATALOG_FAMILY_CREATED',afterState:f}});
+  await tx.auditEvent.create({data:{actorUserId:actor,actorRole:'ADMIN_'+access.role,entityType:'ProductFamily',entityId:f.id,action:'CATALOG_FAMILY_CREATED',afterState:f}});
   return f;
  });
 }
@@ -101,12 +101,12 @@ export async function updateFamily(db:PrismaClient,actor:string,id:string,input:
  if(o.name!==undefined)data.name=requiredString(o.name,'name',240);
  if(o.active!==undefined)data.active=boolean(o.active,'active');
  return serializable(db,async tx=>{
-  await manager(tx,actor);await tx.$queryRaw`SELECT id FROM "ProductFamily" WHERE id=${id}::uuid FOR UPDATE`;
+  const access=await manager(tx,actor);await tx.$queryRaw`SELECT id FROM "ProductFamily" WHERE id=${id}::uuid FOR UPDATE`;
   const old=await tx.productFamily.findUnique({where:{id},select:familySelect});if(!old)throw new ApiError(404,'NOT_FOUND','Family not found.');
   if(data.active===true)await validateCategory(tx,old.categoryId);
   if(data.active===false&&await tx.product.count({where:{familyId:id,active:true}}))throw new ApiError(409,'FAMILY_IN_USE','Archive active product options first.');
   const f=await tx.productFamily.update({where:{id},data,select:familySelect});
-  await tx.auditEvent.create({data:{actorUserId:actor,actorRole:'ADMIN_CATALOG',entityType:'ProductFamily',entityId:f.id,action:'CATALOG_FAMILY_UPDATED',beforeState:old,afterState:f}});
+  await tx.auditEvent.create({data:{actorUserId:actor,actorRole:'ADMIN_'+access.role,entityType:'ProductFamily',entityId:f.id,action:'CATALOG_FAMILY_UPDATED',beforeState:old,afterState:f}});
   return f;
  });
 }

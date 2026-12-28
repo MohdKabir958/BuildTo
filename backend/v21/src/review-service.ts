@@ -105,7 +105,7 @@ export async function moderateReview(db:PrismaClient,adminId:string,reviewId:str
  if(typeof decision!=='string'||!['PUBLISH','REJECT','HIDE'].includes(decision))
   throw new ApiError(400,'INVALID_REVIEW_DECISION','Use PUBLISH, REJECT or HIDE.');
  return serializable(db,async tx=>{
-  await requireAdminPermission(tx,adminId,'SUPPORT_MANAGE');
+  const access=await requireAdminPermission(tx,adminId,'SUPPORT_MANAGE');
   const found=await tx.review.findUnique({where:{id:reviewId},
    select:{supplierId:true,status:true,supplierOrder:{select:{purchaseOrderId:true}}}});
   if(!found)throw new ApiError(404,'NOT_FOUND','Review not found.');
@@ -125,7 +125,7 @@ export async function moderateReview(db:PrismaClient,adminId:string,reviewId:str
    throw new ApiError(409,'REVIEW_MODERATION_CONFLICT','Review cannot make that moderation transition.');
   const row=await tx.review.update({where:{id:reviewId},
    data:{status:target as 'PUBLISHED'|'REJECTED'|'HIDDEN'},select:fields});
-  await audit(tx,reviewId,adminId,'ADMIN_REVIEW_'+target,'ADMIN_SUPPORT');
+  await audit(tx,reviewId,adminId,'ADMIN_REVIEW_'+target,'ADMIN_'+access.role);
   return {review:dto(row),replayed:false};
  });
 }

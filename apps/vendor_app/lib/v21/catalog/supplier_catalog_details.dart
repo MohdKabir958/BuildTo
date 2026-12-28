@@ -291,7 +291,7 @@ class _SupplierListingDetailsState extends State<SupplierListingDetails> {
               key: const Key('catalog-detail-error'),
               style: const TextStyle(color: BuildToPalette.danger)),
         ],
-        if (busy) const Center(child: CircularProgressIndicator()),
+        if (busy) const Center(child: BuildToLoadingIndicator()),
       ],
     ));
   }

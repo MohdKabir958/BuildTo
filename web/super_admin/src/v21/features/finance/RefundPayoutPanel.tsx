@@ -3,6 +3,7 @@ import type {FormEvent} from 'react';
 import {Landmark,RefreshCw,ShieldCheck} from 'lucide-react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
+import {asPage,mergePage,TruncationBanner} from '../../lib/pagination';
 
 type Candidate={id:string;supplierId:string;supplierOrderId:string;status:string;createdAt:string;supplierTotalPaise:string;
  creditNote:null|{id:string;kind:string;status:string;totalPaise:string;originalInvoiceLinked:boolean};fullRefundEligible:false;eligibilityNote:string};
@@ -29,10 +30,14 @@ const money=(paise:string)=>{
  return '₹'+(n/100n).toLocaleString('en-IN')+'.'+(n%100n).toString().padStart(2,'0');
 };
 const cls='v21-input';
-export function RefundPayoutPanel(){
+export function RefundPayoutPanel({initialRefundId}:{initialRefundId?:string}={}){
  const api=useV21Api();
  const [tab,setTab]=useState<'refunds'|'payouts'|'beneficiaries'>('refunds');
  const [refunds,setRefunds]=useState<Refund[]>([]);
+ const [refundCursor,setRefundCursor]=useState<string|null>(null);
+ const [payoutsTruncated,setPayoutsTruncated]=useState(false);
+ const [supplierCursor,setSupplierCursor]=useState<string|null>(null);
+ const [supplierSearch,setSupplierSearch]=useState('');
  const [candidates,setCandidates]=useState<Candidate[]>([]);
  const [candidateCursor,setCandidateCursor]=useState<string|null>(null);
  const [payouts,setPayouts]=useState<Payout[]>([]);
@@ -51,25 +56,47 @@ export function RefundPayoutPanel(){
   setLoading(true);setError('');
   try{
    const [r,c,p,reportResponse,s]=await Promise.all([
-    api.get<Refund[]>('/api/v2/admin/finance/refunds',signal),
+    api.get<unknown>('/api/v2/admin/finance/refunds',signal),
     api.get<{items:Candidate[];nextCursor:string|null}>('/api/v2/admin/finance/refund-candidates?limit=25',signal),
-    api.get<Payout[]>('/api/v2/admin/finance/payouts',signal),
+    api.get<unknown>('/api/v2/admin/finance/payouts',signal),
     api.get<Report>('/api/v2/admin/finance/payouts-reconciliation',signal),
     api.get<{items:Supplier[];nextCursor:string|null}>('/api/v2/admin/finance/suppliers?limit=50',signal)
    ]);
-   if(!Array.isArray(r.data)||!Array.isArray(c.data.items)||!Array.isArray(p.data)||!Array.isArray(reportResponse.data.payouts)||!Array.isArray(s.data.items))
+   const refundPage=asPage<Refund>(r.data);
+   const payoutPage=asPage<Payout>(p.data);
+   if(!Array.isArray(c.data.items)||!Array.isArray(reportResponse.data.payouts)||!Array.isArray(s.data.items))
     throw new Error('Invalid financial data');
    if(!signal?.aborted){
-    setRefunds(r.data);setCandidates(c.data.items);setCandidateCursor(c.data.nextCursor);
-    setPayouts(p.data);setReport(reportResponse.data);setSuppliers(s.data.items);
+    setRefunds(refundPage.items);setRefundCursor(refundPage.nextCursor);
+    setCandidates(c.data.items);setCandidateCursor(c.data.nextCursor);
+    setPayouts(payoutPage.items);setPayoutsTruncated(payoutPage.nextCursor!==null);
+    setReport(reportResponse.data);setSuppliers(s.data.items);setSupplierCursor(s.data.nextCursor);
    }
   }catch(e){if(!signal?.aborted)setError(errors(e));}
   finally{if(!signal?.aborted)setLoading(false);}
  },[api]);
+ async function moreRefunds(){
+  if(!refundCursor||busy||loading)return;
+  const requested=refundCursor;
+  setBusy(true);setError('');
+  try{const r=await api.get<unknown>('/api/v2/admin/finance/refunds?cursor='+encodeURIComponent(requested));
+   const page=asPage<Refund>(r.data);
+   setRefunds(old=>{const merged=mergePage(old,page,requested);setRefundCursor(merged.nextCursor);return merged.items;});
+  }catch(e){setError(errors(e));}finally{setBusy(false);}
+ }
+ async function moreSuppliers(){
+  if(!supplierCursor||busy||loading)return;
+  const requested=supplierCursor;
+  setBusy(true);setError('');
+  try{const r=await api.get<{items:Supplier[];nextCursor:string|null}>('/api/v2/admin/finance/suppliers?limit=50&cursor='+encodeURIComponent(requested));
+   if(!Array.isArray(r.data.items))throw new Error('Invalid supplier page');
+   setSuppliers(old=>{const merged=mergePage(old,r.data,requested);setSupplierCursor(merged.nextCursor);return merged.items;});
+  }catch(e){setError(errors(e));}finally{setBusy(false);}
+ }
  async function moreCandidates(){
   if(!candidateCursor||busy||loading)return;
   setBusy(true);setError('');
-  try{const r=await api.get<{items:Candidate[];nextCursor:string|null}>('/api/v2/admin/finance/refund-candidates?limit=25&cursor='+encodeURIComponent(candidateCursor));if(!Array.isArray(r.data.items)||r.data.nextCursor===candidateCursor)throw new Error('Invalid candidate page');setCandidates(old=>[...old,...r.data.items.filter(x=>!old.some(y=>y.id===x.id))]);setCandidateCursor(r.data.nextCursor);}catch(e){setError(errors(e));}finally{setBusy(false);}
+  try{const r=await api.get<{items:Candidate[];nextCursor:string|null}>('/api/v2/admin/finance/refund-candidates?limit=25&cursor='+encodeURIComponent(candidateCursor));if(!Array.isArray(r.data.items)||r.data.nextCursor===candidateCursor)throw new Error('Invalid candidate page');setCandidates(old=>{const merged=mergePage(old,r.data,candidateCursor);setCandidateCursor(merged.nextCursor);return merged.items;});}catch(e){setError(errors(e));}finally{setBusy(false);}
  }
  const loadSupplier=useCallback(async(id:string,signal?:AbortSignal)=>{
   if(!id){setBanks([]);setSettlements([]);return;}
@@ -151,7 +178,8 @@ export function RefundPayoutPanel(){
      </article>)}{candidates.length===0&&<p className="text-sm text-slate-500">No received return candidates in this page.</p>}</div>
      {candidateCursor&&<button type="button" disabled={busy||loading} className="v21-outline-button" onClick={()=>void moreCandidates()}>Load more refund candidates</button>}
      <h3 className="mt-6 font-bold">Refund requests and provider verification</h3>
-     <div className="mt-3 space-y-3">{refunds.map(r=><article key={r.id} className="rounded-xl border p-4 text-sm"><div className="flex flex-wrap items-center justify-between gap-3"><div>
+     {initialRefundId&&!refunds.some(r=>r.id===initialRefundId)&&<p role="status" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Opened from a notification for refund {initialRefundId}. It is not in this page yet — load more refunds to reach it.</p>}
+     <div className="mt-3 space-y-3">{refunds.map(r=><article key={r.id} aria-current={r.id===initialRefundId||undefined} className={'rounded-xl border p-4 text-sm '+(r.id===initialRefundId?'border-[#174C86] bg-[#f2f7ff] ring-1 ring-[#174C86]':'')}><div className="flex flex-wrap items-center justify-between gap-3"><div>
       <b>{r.status} · {money(r.amountPaise)}</b>
       <p className="mt-1 text-xs text-slate-500">Refund {r.id.slice(0,8)}… · Razorpay {r.providerRefundId||'not linked'}</p>
       <p className="mt-1 text-xs text-amber-900">Bank credit: NOT VERIFIED {r.providerCompletedAt?'· provider processed '+new Date(r.providerCompletedAt).toLocaleString():''}</p></div>
@@ -159,7 +187,9 @@ export function RefundPayoutPanel(){
       <div className="flex flex-wrap gap-2">{r.status==='REQUESTED'&&<button type="button" onClick={()=>setAction({type:'refundApprove',id:r.id,label:'Refund '+r.id,providerRef:'',secondRef:'',selectedBank:''})} className="rounded-lg border px-3 py-2 text-xs font-bold">Second finance approval</button>}
        {(['APPROVED','PROCESSING','SUCCEEDED'].includes(r.status)||(r.status==='MANUAL_REVIEW'&&!!r.providerRefundId))&&<button type="button" onClick={()=>setAction({type:'refundReconcile',id:r.id,label:'Refund '+r.id,providerRef:r.providerRefundId||'',secondRef:'',selectedBank:'',manualReview:r.status==='MANUAL_REVIEW'})} className="rounded-lg border px-3 py-2 text-xs font-bold" >{r.status==='MANUAL_REVIEW'?'Review and recheck recorded refund':'Check provider status'}</button>}{r.status==='MANUAL_REVIEW'&&r.providerRefundId&&<button type="button" disabled={busy} onClick={()=>setAction({type:'refundReconcile',id:r.id,label:'Refund '+r.id,providerRef:'',secondRef:'',selectedBank:'',manualReview:true,replacementOf:r.providerRefundId!})} className="rounded-lg border px-3 py-2 text-sm font-bold">Reconcile processed replacement evidence</button>}</div></div>
      </article>)}{refunds.length===0&&<p className="text-sm text-slate-500">No refund requests awaiting finance review.</p>}</div>
-     <p className="mt-3 text-xs text-slate-500">Refund queue is bounded to 100 records. Do not infer total count from the visible page.</p>
+     {refundCursor
+      ?<button type="button" disabled={busy||loading} className="v21-outline-button mt-3" onClick={()=>void moreRefunds()}>Load more refunds</button>
+      :<p className="mt-3 text-xs text-slate-500">All refund requests in the queue are loaded.</p>}
     </>}
     {tab==='payouts'&&<>
      <div className="mt-5 rounded-xl bg-slate-50 p-4 text-sm">
@@ -172,12 +202,21 @@ export function RefundPayoutPanel(){
       <div className="flex flex-wrap gap-2">{['PENDING','PROCESSING'].includes(p.status)&&<button type="button" onClick={()=>setAction({type:'payoutReconcile',id:p.id,label:'Payout '+p.id,providerRef:p.providerPayoutId||'',secondRef:'',selectedBank:''})} className="rounded-lg border px-3 py-2 text-xs font-bold">GET provider status</button>}
        {p.status==='SUCCEEDED'&&!report?.payouts.find(x=>x.id===p.id)?.bankStatementAttested&&<button type="button" onClick={()=>setAction({type:'bankAttest',id:p.id,label:'Payout '+p.id,providerRef:'',secondRef:'',selectedBank:''})} className="rounded-lg border px-3 py-2 text-xs font-bold">Independent bank attestation</button>}</div></div>
      </article>)}{payouts.length===0&&<p className="text-sm text-slate-500">No payout intents in the current review queue.</p>}</div>
-     <p className="mt-3 text-xs text-slate-500">This queue shows up to 100 pending/processing/failed payouts; provider SUCCEEDED records may appear only in reconciliation report.</p>
+     {payoutsTruncated&&<TruncationBanner shown={payouts.length} label="payouts"/>}
+     <p className="mt-3 text-xs text-slate-500">Provider SUCCEEDED records may appear only in the reconciliation report.</p>
     </>}
     {tab==='beneficiaries'&&<>
-     <label className="mt-5 block text-sm font-bold">Supplier<select className={cls+' mt-2'} value={supplier} onChange={e=>setSupplier(e.target.value)}>
-      <option value="">Select supplier</option>{suppliers.map(s=><option value={s.id} key={s.id}>{s.displayName} · {s.approval}</option>)}
+     <label className="mt-5 block text-sm font-bold">Search suppliers<input className={cls+' mt-2'} value={supplierSearch}
+      onChange={e=>setSupplierSearch(e.target.value)} placeholder="Supplier name" maxLength={80}/></label>
+     <label className="mt-3 block text-sm font-bold">Supplier<select className={cls+' mt-2'} value={supplier} onChange={e=>setSupplier(e.target.value)}>
+      <option value="">Select supplier</option>{suppliers
+        .filter(s=>s.id===supplier||s.displayName.toLowerCase().includes(supplierSearch.trim().toLowerCase()))
+        .map(s=><option value={s.id} key={s.id}>{s.displayName} · {s.approval}</option>)}
      </select></label>
+     {supplierCursor&&<div className="mt-2 flex flex-wrap items-center gap-2">
+      <button type="button" disabled={busy||loading} className="v21-outline-button" onClick={()=>void moreSuppliers()}>Load more suppliers</button>
+      <span className="text-xs text-slate-500">{suppliers.length} suppliers loaded; more are available, so a supplier beyond the first page is reachable here.</span>
+     </div>}
      {supplier&&<>
       <button type="button" onClick={()=>setAction({type:'bankRegister',id:supplier,label:'Validate bank beneficiary for selected supplier',providerRef:'',secondRef:'',selectedBank:''})} className="mt-4 rounded-lg border px-4 py-2 text-sm font-semibold">Register provider-validated beneficiary</button>
       <h3 className="mt-5 font-bold">Masked verified beneficiary records</h3>
