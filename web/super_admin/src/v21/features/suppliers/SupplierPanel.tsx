@@ -4,7 +4,7 @@ import {AlertCircle,ArrowRight,Building2,CheckCircle2,ClipboardCheck,FileCheck2,
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
 
-type Approval='DRAFT'|'PENDING'|'UNDER_REVIEW'|'APPROVED'|'REJECTED'|'SUSPENDED';
+type Approval='DRAFT'|'PENDING'|'UNDER_REVIEW'|'CHANGES_REQUESTED'|'APPROVED'|'REJECTED'|'SUSPENDED';
 type Supplier={
  id:string;slug:string;displayName:string;legalName:string;approval:Approval;
  gstRegistration:string;gstin:string|null;verifiedAt:string|null;suspendedAt:string|null;createdAt:string;
@@ -23,7 +23,7 @@ type Detail=Supplier&{
 type Page={items:Supplier[];nextCursor:string|null};
 type Review={type:'supplier'|'document';decision:string;documentId?:string;reason:string;supplierFeedback?:string};
 
-const STATUSES:readonly Approval[]=['PENDING','UNDER_REVIEW','APPROVED','REJECTED','SUSPENDED'];
+const STATUSES:readonly Approval[]=['PENDING','UNDER_REVIEW','CHANGES_REQUESTED','APPROVED','REJECTED','SUSPENDED'];
 export const supplierReviewMessage=(error:unknown):string=>{
  if(!(error instanceof V21ApiError)) return 'The request failed. Check your connection and retry.';
  switch(error.code){
@@ -47,9 +47,10 @@ export const supplierReviewMessage=(error:unknown):string=>{
 };
 const message=supplierReviewMessage;
 const statusLabel=(value:string)=>value.replace(/_/g,' ').toLowerCase().replace(/\b\w/g,c=>c.toUpperCase());
+const decisionLabel=(v:string)=>v==='CHANGES_REQUESTED'?'Sudhaar maango (Ask correction)':statusLabel(v);
 const statusColor=(value:string)=>value==='APPROVED'||value==='VERIFIED'
  ?'border-emerald-200 bg-emerald-50 text-emerald-800'
- :value==='PENDING'||value==='UNDER_REVIEW'||value==='UPLOADED'
+ :value==='PENDING'||value==='UNDER_REVIEW'||value==='CHANGES_REQUESTED'||value==='UPLOADED'
  ?'border-amber-200 bg-amber-50 text-amber-800'
  :value==='REJECTED'||value==='SUSPENDED'
  ?'border-rose-200 bg-rose-50 text-rose-800'
@@ -67,8 +68,8 @@ const requiredEvidence=(detail:Detail):{type:string;label:string;verified:boolea
  });
 };
 const allowed=(value:Approval):readonly string[]=>({
- DRAFT:[],PENDING:['UNDER_REVIEW','APPROVED','REJECTED'],
- UNDER_REVIEW:['APPROVED','REJECTED'],REJECTED:['UNDER_REVIEW'],
+ DRAFT:[],PENDING:['UNDER_REVIEW','CHANGES_REQUESTED','APPROVED','REJECTED'],
+ UNDER_REVIEW:['CHANGES_REQUESTED','APPROVED','REJECTED'],CHANGES_REQUESTED:['UNDER_REVIEW'],REJECTED:['UNDER_REVIEW'],
  APPROVED:['SUSPENDED'],SUSPENDED:['UNDER_REVIEW']
 })[value];
 const date=(value:string|null)=>value?new Date(value).toLocaleString():'—';
@@ -147,7 +148,7 @@ export function SupplierPanel({currentAdminId}:{currentAdminId:string}){
  const self=detail?.owners.some(owner=>owner.userId===currentAdminId) ?? false;
  async function submitReview(event:FormEvent<HTMLFormElement>){
   event.preventDefault();if(!detail||!review||busy||review.reason.trim().length<8)return;
-  const publicFeedback=detail.reviewPolicy?.supplierFeedback===true&&review.type==='supplier'&&review.decision==='REJECTED';
+  const publicFeedback=detail.reviewPolicy?.supplierFeedback===true&&review.type==='supplier'&&['REJECTED','CHANGES_REQUESTED'].includes(review.decision);
   if(publicFeedback&&(review.supplierFeedback??'').trim().length<8)return;
   setBusy(true);setError('');setInfo('');setLastRequestId('');
   try{
@@ -199,10 +200,10 @@ export function SupplierPanel({currentAdminId}:{currentAdminId:string}){
    {info&&!selectedId&&<div role="status" className="mt-4 flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900"><CheckCircle2 size={18}/>{info}</div>}
    {loading&&items.length===0?<p role="status" className="mt-6 text-sm text-slate-500">Loading supplier applications…</p>:
     <div className="mt-5 overflow-x-auto rounded-2xl border border-slate-200"><table className="w-full min-w-[560px] text-left text-sm">
-     <thead><tr className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase tracking-wider text-slate-500"><th scope="col" className="px-5 py-4">Supplier</th><th scope="col" className="px-4 py-4">GST</th><th scope="col" className="px-4 py-4">Status</th><th scope="col" className="px-5 py-4 text-right">Action</th></tr></thead>
+     <thead><tr className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase tracking-wider text-slate-500"><th scope="col" className="px-5 py-4">Supplier</th><th scope="col" className="px-4 py-4">Applied (oldest first)</th><th scope="col" className="px-4 py-4">GST</th><th scope="col" className="px-4 py-4">Status</th><th scope="col" className="px-5 py-4 text-right">Action</th></tr></thead>
      <tbody>{filteredItems.map(s=><tr key={s.id} className={`border-b border-slate-100 transition hover:bg-[#f5f8fd] ${selectedId===s.id?'bg-[#eff5ff]':''}`}>
       <td className="px-5 py-4"><div className="font-bold text-[#173251]">{s.displayName}</div><div className="mt-1 text-xs text-slate-500">{s.legalName}</div><div className="mt-1 font-mono text-[10px] text-slate-400">{s.slug}</div></td>
-      <td className="px-4 py-4"><span className="text-xs font-semibold text-slate-700">{statusLabel(s.gstRegistration)}</span></td>
+      <td className="px-4 py-4 text-xs text-slate-600">{date(s.createdAt)}</td><td className="px-4 py-4"><span className="text-xs font-semibold text-slate-700">{statusLabel(s.gstRegistration)}</span></td>
       <td className="px-4 py-4"><span className={`inline-flex rounded-full border px-3 py-1 text-xs font-bold ${statusColor(s.approval)}`}>{statusLabel(s.approval)}</span></td>
       <td className="px-5 py-4 text-right"><button type="button" className="v21-outline-button ml-auto" onClick={()=>{setSelectedId(s.id);setReview(null);}}>View details <ArrowRight size={16}/></button></td>
      </tr>)}</tbody>
@@ -282,7 +283,7 @@ export function SupplierPanel({currentAdminId}:{currentAdminId:string}){
         const disabled=decision==='APPROVED'&&!approvalReady;
         return <button type="button" key={decision} disabled={disabled} title={disabled?'Verify all required evidence before approval':undefined}
          onClick={()=>{setError('');setReview({type:'supplier',decision,reason:''});}}
-         className={`v21-outline-button ${decision==='APPROVED'?'border-emerald-300 text-emerald-800':''} disabled:cursor-not-allowed disabled:opacity-50`}>{decision==='APPROVED'&&stagingTestApproval?'Approve (test only)':statusLabel(decision)}</button>;
+         className={`v21-outline-button ${decision==='APPROVED'?'border-emerald-300 text-emerald-800':''} disabled:cursor-not-allowed disabled:opacity-50`}>{decision==='APPROVED'&&stagingTestApproval?'Approve (test only)':decisionLabel(decision)}</button>;
        })}
       </div>
       {!approvalReady&&allowed(detail.approval).includes('APPROVED')&&<p className="mt-3 flex items-center gap-2 text-xs font-semibold text-amber-800"><ShieldAlert size={15}/> Approve is disabled until all required evidence is verified.</p>}
@@ -290,12 +291,12 @@ export function SupplierPanel({currentAdminId}:{currentAdminId:string}){
     {error&&<div role="alert" className="mt-6 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900"><div className="flex items-start gap-3"><AlertCircle size={19} className="mt-0.5 shrink-0"/><div><p className="font-extrabold">Review was not saved</p><p className="mt-1 leading-6">{error}</p>{lastRequestId&&<p className="mt-2 text-xs text-rose-700">Support reference: {lastRequestId}</p>}</div></div></div>}
     {info&&<div role="status" className="mt-6 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900"><CheckCircle2 size={18} className="mr-2 inline"/> {info}</div>}
     {review&&<form onSubmit={e=>void submitReview(e)} className="mt-6 rounded-2xl border border-[#b8ceee] bg-[#f4f8ff] p-6">
-     <p className="font-extrabold text-[#163765]">{review.type==='supplier'?'Supplier':'Document'} decision: {statusLabel(review.decision)}</p>
+     <p className="font-extrabold text-[#163765]">{review.type==='supplier'?'Supplier':'Document'} decision: {decisionLabel(review.decision)}</p>
      <p className="mt-2 text-sm text-slate-600">{review.type==='supplier'&&review.decision==='APPROVED'&&stagingTestApproval?'Staging testing mode: your approval will bypass document checks and be flagged as unverified in the audit log.':'This action will be recorded in the audit log. Verify the business evidence before confirming.'}</p>
      <label htmlFor="review-reason" className="mt-4 block text-sm font-semibold">Mandatory audit reason (8–400 characters)</label>
      <textarea id="review-reason" value={review.reason} onChange={e=>setReview({...review,reason:e.target.value})} rows={3} maxLength={400} minLength={8} required placeholder="Explain the evidence reviewed and the reason for this decision…" className="v21-input mt-2 min-h-[110px] w-full resize-y p-3 text-sm"/>
-     {detail.reviewPolicy?.supplierFeedback===true&&review.type==='supplier'&&review.decision==='REJECTED'&&<><label htmlFor="supplier-feedback" className="mt-4 block text-sm font-semibold">Feedback visible to supplier (8–400 characters)</label><textarea id="supplier-feedback" value={review.supplierFeedback??''} onChange={e=>setReview({...review,supplierFeedback:e.target.value})} minLength={8} maxLength={400} required rows={3} placeholder="Explain what the applicant must correct; do not include private notes." className="v21-input mt-2 w-full p-3 text-sm"/></>}
-     <div className="mt-4 flex flex-wrap gap-3"><button type="submit" disabled={busy||review.reason.trim().length<8||(detail.reviewPolicy?.supplierFeedback===true&&review.type==='supplier'&&review.decision==='REJECTED'&&(review.supplierFeedback??'').trim().length<8)||(review.type==='supplier'&&review.decision==='APPROVED'&&!approvalReady)} className="v21-primary-button disabled:opacity-50">{busy?'Saving review…':'Confirm reviewed decision'}</button>
+     {detail.reviewPolicy?.supplierFeedback===true&&review.type==='supplier'&&['REJECTED','CHANGES_REQUESTED'].includes(review.decision)&&<><label htmlFor="supplier-feedback" className="mt-4 block text-sm font-semibold">Feedback visible to supplier (8–400 characters)</label><textarea id="supplier-feedback" value={review.supplierFeedback??''} onChange={e=>setReview({...review,supplierFeedback:e.target.value})} minLength={8} maxLength={400} required rows={3} placeholder="Explain what the applicant must correct; do not include private notes." className="v21-input mt-2 w-full p-3 text-sm"/></>}
+     <div className="mt-4 flex flex-wrap gap-3"><button type="submit" disabled={busy||review.reason.trim().length<8||(detail.reviewPolicy?.supplierFeedback===true&&review.type==='supplier'&&['REJECTED','CHANGES_REQUESTED'].includes(review.decision)&&(review.supplierFeedback??'').trim().length<8)||(review.type==='supplier'&&review.decision==='APPROVED'&&!approvalReady)} className="v21-primary-button disabled:opacity-50">{busy?'Saving review…':'Confirm reviewed decision'}</button>
       <button type="button" onClick={()=>setReview(null)} className="v21-outline-button">Cancel</button></div>
     </form>}
    </>}

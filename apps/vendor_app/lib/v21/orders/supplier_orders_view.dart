@@ -398,7 +398,7 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
                                           ? null
                                           : () => unawaited(accept(order)),
                                   icon: const Icon(Icons.check_circle_outline),
-                                  label: const Text('Accept order')),
+                                  label: Text(context.splyzo.acceptOrder)),
                               const SizedBox(height: 8),
                               OutlinedButton(
                                   onPressed:

@@ -99,6 +99,13 @@ class SplyzoStrings {
         'Bhasha ki pasand save nahi hui.',
       );
 
+  String get languageLoadFailed => _pick(
+        'Language choice could not be loaded.',
+        'भाषा की पसंद लोड नहीं हुई।',
+        'Bhasha ki pasand load nahi hui.',
+      );
+  String get close => _pick('Close', 'बंद करें', 'Band karo');
+
   /// Every user-facing string, for missing-translation CI checks.
   List<String> get allValues => [
         home,
@@ -128,10 +135,13 @@ class SplyzoStrings {
         deliveryAreas,
         returnsReviews,
         finance,
+        financeHelp,
         addProduct,
         searchProducts,
         acceptOrder,
         languageSaveFailed,
+        languageLoadFailed,
+        close,
       ];
 
   String get documentChecklist => _pick(
@@ -150,6 +160,9 @@ class SplyzoLanguageScope extends InheritedWidget {
   });
   final SplyzoLanguage language;
   final ValueChanged<SplyzoLanguage>? onLanguageChanged;
+
+  static SplyzoLanguageScope? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<SplyzoLanguageScope>();
 
   static SplyzoLanguage languageOf(BuildContext context) =>
       context
