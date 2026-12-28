@@ -231,13 +231,15 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
                               tooltip: 'Supplier account actions',
                               onSelected: (value) {
                                 if (value == 'language') _chooseLanguage();
-                                if (value == 'refresh')
+                                if (value == 'refresh') {
                                   widget.onRefresh?.call();
+                                }
                                 if (value == 'switch') {
                                   widget.onSwitchSupplier?.call();
                                 }
-                                if (value == 'signout')
+                                if (value == 'signout') {
                                   widget.onSignOut?.call();
+                                }
                                 if (value == 'applications') {
                                   widget.onOpenApplications?.call();
                                 }
@@ -246,10 +248,10 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
                                 PopupMenuItem(
                                   value: 'language',
                                   child: Text(
-                                      '${strings.language}: ${language.label}'),
+                                      '${strings.languageLabel}: ${language.label}'),
                                 ),
                                 if (widget.onRefresh != null)
-                                  const PopupMenuItem(
+                                  PopupMenuItem(
                                     value: 'refresh',
                                     child: Text(strings.refresh),
                                   ),
@@ -260,12 +262,12 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
                                     child: Text('Switch supplier'),
                                   ),
                                 if (widget.onOpenApplications != null)
-                                  const PopupMenuItem(
+                                  PopupMenuItem(
                                     value: 'applications',
                                     child: Text(strings.applications),
                                   ),
                                 if (widget.onSignOut != null)
-                                  const PopupMenuItem(
+                                  PopupMenuItem(
                                     value: 'signout',
                                     child: Text(strings.signOut),
                                   ),

@@ -35,7 +35,7 @@ class SplyzoStrings {
   String get more => _pick('More', 'और', 'Aur');
   String get quotes => _pick('Price requests', 'रेट मांग', 'Rate maang');
   String get profile => _pick('My shop', 'मेरी दुकान', 'Meri dukaan');
-  String get language => _pick('Language', 'भाषा', 'Bhasha');
+  String get languageLabel => _pick('Language', 'भाषा', 'Bhasha');
   String get chooseLanguage =>
       _pick('Choose language', 'भाषा चुनें', 'Bhasha chunein');
   String get newOrders => _pick('new orders', 'नए ऑर्डर', 'naye order');
