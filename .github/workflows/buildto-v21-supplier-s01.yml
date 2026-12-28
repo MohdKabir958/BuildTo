@@ -36,7 +36,7 @@ jobs:
         run: flutter analyze --no-pub lib/v21 test/v21
       - name: Run responsive widget and API contract tests
         working-directory: apps/vendor_app
-        run: flutter test --no-pub --concurrency=2 test/v21 2>&1 | tee /tmp/flutter-test.log; test ${PIPESTATUS[0]} -eq 0 || { { echo 'Batch7 vendor flutter failure:'; grep -E 'EXCEPTION|Test failed|Error:|error:|Expected:|Actual:' /tmp/flutter-test.log | head -60; } > /tmp/fail.txt; GH_TOKEN=${{ github.token }} gh pr comment ${{ github.event.pull_request.number }} --body-file /tmp/fail.txt || true; exit 1; }
+        run: flutter test --no-pub --concurrency=2 test/v21 2>&1 | tee /tmp/flutter-test.log; test ${PIPESTATUS[0]} -eq 0 || { { echo 'Batch7 vendor flutter failure:'; grep -E '\[E\]|Some tests failed' /tmp/flutter-test.log | head -60; echo ---TAIL---; tail -60 /tmp/flutter-test.log; } > /tmp/fail.txt; GH_TOKEN=${{ github.token }} gh pr comment ${{ github.event.pull_request.number }} --body-file /tmp/fail.txt || true; exit 1; }
       - name: Build authenticated Supplier bundle
         working-directory: apps/vendor_app
         run: flutter build bundle --debug --no-pub --dart-define=BUILDTO_SUPPLIER_V21=true
