@@ -246,7 +246,7 @@ export async function receiveRazorpayEvent(db:PrismaClient,event:VerifiedGateway
   const attempt=await tx.paymentAttempt.findUniqueOrThrow({where:{id:found.id}});
   const order=await tx.purchaseOrder.findUniqueOrThrow({where:{id:found.purchaseOrderId},
    select:{id:true,customerId:true,status:true,totalPaise:true,currency:true,
-    supplierOrders:{select:{items:{select:{
+    supplierOrders:{select:{id:true,supplierId:true,items:{select:{
      listingId:true,quantity:true,reservations:{select:{id:true,quantity:true,state:true,expiresAt:true,orderItemId:true,balanceId:true}}
     }}}}}});
   if(payment.amount!==attempt.amountPaise||payment.amount!==order.totalPaise||
