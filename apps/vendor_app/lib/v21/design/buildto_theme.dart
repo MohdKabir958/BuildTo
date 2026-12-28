@@ -1,21 +1,22 @@
 import 'package:flutter/material.dart';
 
-/// Splyzo supplier design tokens, grounded in the 16-screen approved PDF.
-/// Primary and accent exactly match branding/brand.json; supporting tokens
-/// are centralized pending stakeholder visual sign-off on raster mock fidelity.
+/// Splyzo supplier design tokens. Fresh Green skin (Kabir decision
+/// 2026-12-28) migrated from the TechGetSolution UI repos into the shared
+/// packages/splyzo_ui package. Token names are kept so existing screens
+/// keep their layout and logic; only the skin values change.
 abstract final class BuildToPalette {
-  static const navy = Color(0xFF0B2D67);
-  static const navyDeep = Color(0xFF061B3B);
-  static const blue = Color(0xFF126AA2);
-  static const sky = Color(0xFFEAF6FF);
-  static const orange = Color(0xFFF15A24);
-  static const canvas = Color(0xFFF5F8FC);
+  static const navy = Color(0xFF147A38); // Fresh Green primaryDark
+  static const navyDeep = Color(0xFF1B3320); // Fresh Green textDark
+  static const blue = Color(0xFF1E9E4A); // Fresh Green primary
+  static const sky = Color(0xFFE3F5E5); // Fresh Green mintSoft
+  static const orange = Color(0xFFFF7A00); // Fresh Green orange
+  static const canvas = Color(0xFFF6FBF3); // Fresh Green background
   static const white = Color(0xFFFFFFFF);
-  static const ink = Color(0xFF0C2240);
-  static const muted = Color(0xFF4C5E78);
-  static const outline = Color(0xFFDCE5F0);
-  static const success = Color(0xFF087945);
-  static const successTint = Color(0xFFE7F7EE);
+  static const ink = Color(0xFF1B3320);
+  static const muted = Color(0xFF5F7263);
+  static const outline = Color(0xFFDCEEDC);
+  static const success = Color(0xFF147A38);
+  static const successTint = Color(0xFFE3F5E5);
   static const warning = Color(0xFF9A5800);
   static const warningTint = Color(0xFFFFF3D9);
   static const danger = Color(0xFFB52633);
@@ -39,9 +40,9 @@ abstract final class BuildToSpace {
 abstract final class BuildToTheme {
   static ThemeData light() {
     final scheme = ColorScheme.fromSeed(
-      seedColor: BuildToPalette.navy,
+      seedColor: BuildToPalette.blue,
       brightness: Brightness.light,
-      primary: BuildToPalette.navy,
+      primary: BuildToPalette.blue,
       onPrimary: BuildToPalette.white,
       secondary: BuildToPalette.orange,
       onSecondary: BuildToPalette.navyDeep,
@@ -109,7 +110,7 @@ abstract final class BuildToTheme {
         style: ElevatedButton.styleFrom(
           minimumSize:
               const Size(BuildToSpace.minTapTarget, BuildToSpace.minTapTarget),
-          backgroundColor: BuildToPalette.navy,
+          backgroundColor: BuildToPalette.orange,
           foregroundColor: BuildToPalette.white,
           shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(BuildToSpace.fieldRadius)),
@@ -121,8 +122,8 @@ abstract final class BuildToTheme {
         style: OutlinedButton.styleFrom(
           minimumSize:
               const Size(BuildToSpace.minTapTarget, BuildToSpace.minTapTarget),
-          foregroundColor: BuildToPalette.navy,
-          side: const BorderSide(color: BuildToPalette.navy),
+          foregroundColor: BuildToPalette.blue,
+          side: const BorderSide(color: BuildToPalette.outline),
           shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(BuildToSpace.fieldRadius)),
           textStyle: const TextStyle(

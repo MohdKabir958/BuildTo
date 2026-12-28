@@ -90,7 +90,7 @@ void main() {
       ))),
     ));
     expect(find.text('Approval pending'), findsOneWidget);
-    expect(BuildToPalette.navy, const Color(0xFF0B2D67));
+    expect(BuildToPalette.navy, const Color(0xFF147A38)); // Fresh Green primaryDark
     expect(tester.takeException(), isNull);
   });
 
