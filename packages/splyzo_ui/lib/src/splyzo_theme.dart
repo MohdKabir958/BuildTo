@@ -110,10 +110,11 @@ abstract final class SplyzoTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: SplyzoColors.mintSoft.withValues(alpha: 0.65),
-        hintStyle:
-            const TextStyle(color: SplyzoColors.textGrey, fontSize: 14),
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        hintStyle: const TextStyle(color: SplyzoColors.textGrey, fontSize: 14),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 14,
+        ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(SplyzoSpace.fieldRadius),
           borderSide: BorderSide.none,
@@ -124,8 +125,7 @@ abstract final class SplyzoTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(SplyzoSpace.fieldRadius),
-          borderSide:
-              const BorderSide(color: SplyzoColors.orange, width: 1.6),
+          borderSide: const BorderSide(color: SplyzoColors.orange, width: 1.6),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(SplyzoSpace.fieldRadius),
@@ -166,8 +166,7 @@ abstract final class SplyzoTheme {
       chipTheme: ChipThemeData(
         backgroundColor: Colors.white,
         selectedColor: SplyzoColors.primary,
-        labelStyle:
-            const TextStyle(color: SplyzoColors.primary, fontSize: 13),
+        labelStyle: const TextStyle(color: SplyzoColors.primary, fontSize: 13),
         side: const BorderSide(color: SplyzoColors.border),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       ),
@@ -198,7 +197,10 @@ abstract final class SplyzoTheme {
         backgroundColor: SplyzoColors.orange,
         foregroundColor: Colors.white,
       ),
-      dividerTheme: const DividerThemeData(color: SplyzoColors.border, space: 1),
+      dividerTheme: const DividerThemeData(
+        color: SplyzoColors.border,
+        space: 1,
+      ),
     );
   }
 }

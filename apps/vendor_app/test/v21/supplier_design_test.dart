@@ -90,7 +90,8 @@ void main() {
       ))),
     ));
     expect(find.text('Approval pending'), findsOneWidget);
-    expect(BuildToPalette.navy, const Color(0xFF147A38)); // Fresh Green primaryDark
+    // Fresh Green primaryDark (Kabir decision 2026-12-28).
+    expect(BuildToPalette.navy, const Color(0xFF147A38));
     expect(tester.takeException(), isNull);
   });
 

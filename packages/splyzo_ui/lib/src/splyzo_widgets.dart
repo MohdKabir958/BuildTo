@@ -16,8 +16,9 @@ class SplyzoResponsiveBody extends StatelessWidget {
   Widget build(BuildContext context) {
     return Center(
       child: ConstrainedBox(
-        constraints:
-            const BoxConstraints(maxWidth: SplyzoSpace.maxContentWidth),
+        constraints: const BoxConstraints(
+          maxWidth: SplyzoSpace.maxContentWidth,
+        ),
         child: Padding(
           padding: padding ?? const EdgeInsets.all(SplyzoSpace.md),
           child: child,
@@ -110,8 +111,14 @@ class SplyzoStatusChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (Color bg, Color fg) = switch (tone) {
-      SplyzoStatusTone.success => (SplyzoColors.mintSoft, SplyzoColors.primaryDark),
-      SplyzoStatusTone.warning => (SplyzoColors.warningTint, SplyzoColors.warning),
+      SplyzoStatusTone.success => (
+          SplyzoColors.mintSoft,
+          SplyzoColors.primaryDark,
+        ),
+      SplyzoStatusTone.warning => (
+          SplyzoColors.warningTint,
+          SplyzoColors.warning,
+        ),
       SplyzoStatusTone.danger => (SplyzoColors.dangerTint, SplyzoColors.danger),
       SplyzoStatusTone.accent => (SplyzoColors.accentSoft, SplyzoColors.orange),
       SplyzoStatusTone.neutral => (Colors.white, SplyzoColors.textGrey),
@@ -160,13 +167,17 @@ class SplyzoEmptyState extends StatelessWidget {
             child: Icon(icon, color: SplyzoColors.primary, size: 28),
           ),
           const SizedBox(height: 14),
-          Text(title,
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.titleMedium),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
           const SizedBox(height: 6),
-          Text(message,
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodySmall),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
           if (actionLabel != null && onAction != null) ...[
             const SizedBox(height: 16),
             SplyzoPrimaryButton(label: actionLabel!, onPressed: onAction),
@@ -230,13 +241,18 @@ class SplyzoQuantityStepper extends StatelessWidget {
             onPressed: quantity > min ? () => onChanged(quantity - 1) : null,
             icon: const Icon(Icons.remove, color: Colors.white, size: 18),
           ),
-          Text('$quantity',
-              style: const TextStyle(
-                  color: Colors.white, fontWeight: FontWeight.w800)),
+          Text(
+            '$quantity',
+            style: const TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
           IconButton(
             tooltip: 'Increase quantity',
-            onPressed:
-                (max == null || quantity < max!) ? () => onChanged(quantity + 1) : null,
+            onPressed: (max == null || quantity < max!)
+                ? () => onChanged(quantity + 1)
+                : null,
             icon: const Icon(Icons.add, color: Colors.white, size: 18),
           ),
         ],
@@ -272,10 +288,8 @@ class _SplyzoShimmerBoxState extends State<SplyzoShimmerBox>
   Widget build(BuildContext context) {
     return AnimatedBuilder(
       animation: _controller,
-      builder: (context, child) => Opacity(
-        opacity: 0.45 + (_controller.value * 0.4),
-        child: child,
-      ),
+      builder: (context, child) =>
+          Opacity(opacity: 0.45 + (_controller.value * 0.4), child: child),
       child: Container(
         height: widget.height,
         width: widget.width,
@@ -303,7 +317,11 @@ class SplyzoGradientCard extends StatelessWidget {
         gradient: SplyzoColors.freshGradient,
         borderRadius: BorderRadius.circular(SplyzoSpace.cardRadius),
         boxShadow: const [
-          BoxShadow(color: SplyzoColors.shadow, blurRadius: 16, offset: Offset(0, 6)),
+          BoxShadow(
+            color: SplyzoColors.shadow,
+            blurRadius: 16,
+            offset: Offset(0, 6),
+          ),
         ],
       ),
       child: child,

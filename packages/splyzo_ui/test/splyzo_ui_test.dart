@@ -13,8 +13,9 @@ void main() {
     expect(theme.useMaterial3, isTrue);
   });
 
-  testWidgets('shared widgets render and stepper reports changes',
-      (tester) async {
+  testWidgets('shared widgets render and stepper reports changes', (
+    tester,
+  ) async {
     var quantity = 1;
     await tester.pumpWidget(
       MaterialApp(
@@ -25,9 +26,13 @@ void main() {
               children: [
                 const SplyzoSectionTitle(title: 'Orders', subtitle: 'Today'),
                 const SplyzoStatusChip(
-                    label: 'Pending', tone: SplyzoStatusTone.warning),
+                  label: 'Pending',
+                  tone: SplyzoStatusTone.warning,
+                ),
                 const SplyzoEmptyState(
-                    title: 'No orders yet', message: 'New orders appear here.'),
+                  title: 'No orders yet',
+                  message: 'New orders appear here.',
+                ),
                 SplyzoQuantityStepper(
                   quantity: quantity,
                   onChanged: (value) => setState(() => quantity = value),
