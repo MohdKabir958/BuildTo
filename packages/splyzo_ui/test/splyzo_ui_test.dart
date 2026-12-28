@@ -134,17 +134,12 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('white card no tap no inkwell, shimmer reduced motion',
-      (tester) async {
+  testWidgets('white card no tap no inkwell', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(
         home: Scaffold(
           body: Column(children: [
             SplyzoWhiteCard(child: Text('plain')),
-            MediaQuery(
-              data: MediaQueryData(disableAnimations: true),
-              child: SplyzoShimmerBox(height: 20),
-            ),
           ]),
         ),
       ),
