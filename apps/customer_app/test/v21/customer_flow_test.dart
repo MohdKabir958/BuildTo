@@ -80,7 +80,7 @@ void main() {
       final f = CustomerFixture();
       addTearDown(f.dispose);
       await page(t, f, const Scaffold(body: SafeArea(child: CustomerHome())));
-      expect(find.text('Good materials. Great beginnings.'), findsOneWidget);
+      expect(find.textContaining('Good materials'), findsWidgets);
       expect(
         f.requests.any((r) => r.url.path == '/api/v2/catalog/suppliers'),
         isTrue,

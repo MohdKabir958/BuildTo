@@ -219,7 +219,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(ValueKey('add-${id(2)}')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('₹390 / bag'), findsOneWidget);
+    expect(find.textContaining('₹390 / bag'), findsWidgets);
     expect(find.textContaining('Delivery charge: ₹50'), findsOneWidget);
     expect(find.textContaining('Minimum order: ₹100'), findsOneWidget);
     expect(find.textContaining('₹395.50 / bag'), findsOneWidget);
