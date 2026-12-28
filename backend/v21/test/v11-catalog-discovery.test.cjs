@@ -56,7 +56,7 @@ test('parent includes descendants, approved category image is served and hidden 
 test('product detail counts physical options separately from sellers and never advertises stockless or future price',async()=>{
  const result=await api.get(path+'/products/'+f.a.id);assert.equal(result.status,200,JSON.stringify(result.body));
  const p=result.body.data;assert.equal(p.familyId,f.family.id);assert.equal(p.optionCount,2);assert.equal(p.supplierCount,2);assert.equal(p.offerCount,2);
- assert.equal(p.netWeightKg,'10');assert.equal(p.fromPrice,'50');assert.equal(p.fromListingId,f.good.id);assert.equal(p.stockStatus,'SUFFICIENT');assert.equal(p.availabilityScope,'STOCK_ONLY');
+ assert.equal(p.netWeightKg,'10');assert.equal(p.fromPrice,null);assert.equal(p.fromListingId,null);assert.equal(p.priceStatus,'ADDRESS_REQUIRED');assert.equal(p.canAdd,false);assert.equal(p.stockStatus,'SUFFICIENT');assert.equal(p.availabilityScope,'STOCK_ONLY');
  assert.equal(p.attributeDefinitions[0].label,'Grade');
  const options=await api.get(path+'/products/'+f.a.id+'/options');assert.equal(options.status,200);assert.deepEqual(new Set(options.body.data.items.map(x=>x.id)),new Set([f.a.id,f.b.id]));
  const offers=await api.get(path+'/products/'+f.a.id+'/offers');assert.equal(offers.status,200);assert.deepEqual(new Set(offers.body.data.items.map(x=>x.id)),new Set([f.cheap.id,f.good.id]));
@@ -77,7 +77,7 @@ test('S03 search by physical weight, combined name, visible code and Unicode',as
 });
 test('incompatible pack bases require explicit offer choice instead of an artificial minimum',async()=>{
  const another=await listing(f.s1,f.a,f.unit,'30','2');await stock(f.s1,another,'20');
- const r=await api.get(path+'/products/'+f.a.id);assert.equal(r.status,200);assert.equal(r.body.data.fromPrice,null);assert.equal(r.body.data.fromListingId,null);assert.equal(r.body.data.priceStatus,'CHOOSE_OFFER');assert.equal(r.body.data.optionCount,2);
+ const r=await api.get(path+'/products/'+f.a.id);assert.equal(r.status,200);assert.equal(r.body.data.fromPrice,null);assert.equal(r.body.data.fromListingId,null);assert.equal(r.body.data.priceStatus,'ADDRESS_REQUIRED');assert.equal(r.body.data.canAdd,false);assert.equal(r.body.data.optionCount,2);
  await db.productFamily.update({where:{id:f.family.id},data:{active:false}});
  assert.equal((await api.get(path+'/products/'+f.a.id)).status,404);
  assert.equal((await api.get(path+'/products/'+f.a.id+'/offers')).body.data.items.length,0);

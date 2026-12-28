@@ -387,3 +387,130 @@ test('reserveStock locks balances: concurrent checkouts cannot oversell',async()
  const after=await db.inventoryBalance.findUniqueOrThrow({where:{id:st.balance.id}});
  assert.ok(after.reservedQty.lte(after.onHandQty));
 });
+
+test('no-address catalog hides price/ADD; address+supplier filter scopes offers',async()=>{
+ const pub=await api.get('/api/v2/catalog/products?supplierId='+st.supplier.id);
+ assert.equal(pub.status,200,JSON.stringify(pub.body));
+ assert.ok(pub.body.data.items.length>=1);
+ for(const item of pub.body.data.items){
+  assert.equal(item.fromPrice,null);assert.equal(item.canAdd,false);
+  assert.equal(item.priceStatus,'ADDRESS_REQUIRED');}
+ const offers=await api.get('/api/v2/catalog/products/'+
+  pub.body.data.items[0].id+'/offers');
+ for(const offer of offers.body.data.items){
+  assert.equal(offer.unitPrice,null);assert.equal(offer.canAdd,false);}
+ // Make supplier eligible at customer PIN: flat rate + open schedule.
+ const area=await db.serviceArea.findFirstOrThrow(
+  {where:{cityId:st.city.id,active:true}});
+ await db.supplierDeliveryRate.create({data:{supplierId:st.supplier.id,
+  areaId:area.id,active:true,baseFeePaise:5000n,handlingFeePaise:0n,
+  perKmPaise:0n,perTonneKmPaise:0n,perCubicMetreKmPaise:0n}});
+ await db.supplierOperatingSchedule.create({data:{supplierId:st.supplier.id,
+  revision:1,timezone:'Asia/Kolkata',reviewStatus:'APPROVED',
+  effectiveFrom:new Date(Date.now()-86400000),
+  weeklyHours:Array.from({length:7},()=>[[0,1440]]),exceptions:{}}});
+ const scoped=await send('get','/api/v2/me/catalog/products?addressId='+
+  st.address.id+'&supplierId='+st.supplier.id,'customer');
+ assert.equal(scoped.status,200,JSON.stringify(scoped.body));
+ assert.ok(scoped.body.data.items.length>=1);
+ const card=scoped.body.data.items[0];
+ assert.equal(card.availabilityScope,'DELIVERY_AREA');
+ assert.ok(card.eligibleOffers.length>=1);
+ assert.equal(card.eligibleOffers[0].supplierName,'Batch5 Supplier');
+ assert.equal(card.eligibleOffers[0].deliveryFeePaise,'5000');
+ // Wrong supplier filter returns nothing; other PIN address returns nothing.
+ const wrong=await send('get','/api/v2/me/catalog/products?addressId='+
+  st.address.id+'&supplierId='+id(),'customer');
+ assert.equal(wrong.body.data.items.length,0);
+ const otherPin=await db.address.create({data:{userId:users.customer.id,
+  cityId:st.city.id,label:'Other',recipientName:'Customer One',
+  phoneE164:'+919876543210',line1:'Far',locality:'Elsewhere',
+  postalCode:'211001'}});
+ const far=await send('get','/api/v2/me/catalog/products?addressId='+
+  otherPin.id,'customer');
+ assert.equal(far.body.data.items.length,0);
+ // Supplier filter endpoint only lists eligible suppliers for this address.
+ const suppliers=await send('get','/api/v2/me/catalog/suppliers?addressId='+
+  st.address.id,'customer');
+ assert.ok(suppliers.body.data.items.some(x=>x.id===st.supplier.id));
+ const farSuppliers=await send('get','/api/v2/me/catalog/suppliers?addressId='+
+  otherPin.id,'customer');
+ assert.equal(farSuppliers.body.data.items.length,0);
+ // Cursor from one scope cannot be replayed in another scope.
+ const staleCursor=Buffer.from(JSON.stringify({addressId:st.address.id,
+  supplierId:null,categoryId:null,search:null,id:card.id})).toString('base64url');
+ const replay=await send('get','/api/v2/me/catalog/products?addressId='+
+  st.address.id+'&supplierId='+st.supplier.id+'&cursor='+staleCursor,'customer');
+ assert.equal(replay.status,400);
+ assert.equal(replay.body.error.code,'INVALID_CURSOR');
+});
+
+test('GPS requires consent/fresh/accuracy and clears on PIN change',async()=>{
+ const base={cityId:st.city.id,label:'GPS Site',recipientName:'Customer One',
+  phoneE164:'+919876543210',line1:'Plot 9',locality:'Bamrauli',
+  postalCode:'211012',latitude:'25.4358000',longitude:'81.8463000'};
+ const noConsent=await send('post','/api/v2/me/addresses','customer',
+  {...base,gpsAccuracyM:'20',gpsCapturedAt:new Date().toISOString()});
+ assert.equal(noConsent.status,400);
+ assert.equal(noConsent.body.error.code,'GPS_CONSENT_REQUIRED');
+ const stale=await send('post','/api/v2/me/addresses','customer',
+  {...base,gpsConsent:true,gpsAccuracyM:'20',
+   gpsCapturedAt:new Date(Date.now()-25*3600000).toISOString()});
+ assert.equal(stale.body.error.code,'GPS_STALE');
+ const vague=await send('post','/api/v2/me/addresses','customer',
+  {...base,gpsConsent:true,gpsAccuracyM:'900',
+   gpsCapturedAt:new Date().toISOString()});
+ assert.equal(vague.body.error.code,'GPS_ACCURACY_TOO_LOW');
+ const ok=await send('post','/api/v2/me/addresses','customer',
+  {...base,gpsConsent:true,gpsAccuracyM:'20',
+   gpsCapturedAt:new Date().toISOString()});
+ assert.equal(ok.status,201,JSON.stringify(ok.body));
+ assert.equal(ok.body.data.gpsConsent,true);
+ assert.equal(ok.body.data.gpsAccuracyM,'20');
+ const moved=await send('patch','/api/v2/me/addresses/'+ok.body.data.id,
+  'customer',{postalCode:'211001'});
+ assert.equal(moved.status,200,JSON.stringify(moved.body));
+ assert.equal(moved.body.data.latitude,null);
+ assert.equal(moved.body.data.gpsConsent,false);
+});
+
+test('invalid settings snapshot fails closed for accept and expiry',async()=>{
+ const order=await makeOrder({funding:'CAPTURED',
+  placedAt:new Date(Date.now()-4*3600000),
+  fundingAt:new Date(Date.now()-3*3600000)});
+ await db.purchaseOrder.update({where:{id:order.parent.id},
+  data:{addressSnapshot:{...snapshot(),marketplaceSettings:{bogus:true}}}});
+ const accept=await send('post',sup()+'/orders/'+order.child.id+'/accept',
+  'fulfillment',{});
+ assert.equal(accept.status,409);
+ assert.equal(accept.body.error.code,'MARKETPLACE_SETTINGS_SNAPSHOT_INVALID');
+ await recoverExpiredAcceptance(db,10);
+ const child=await db.supplierOrder.findUniqueOrThrow(
+  {where:{id:order.child.id}});
+ assert.equal(child.status,'PENDING_ACCEPTANCE');
+});
+
+test('atomic reorder replaces cart or leaves it unchanged',async()=>{
+ const order=st.codOrder;
+ const cart0=await send('get','/api/v2/cart','customer');
+ const version=cart0.body.data.version;
+ const ok=await send('post','/api/v2/orders/'+order.parent.id+'/reorder',
+  'customer',{expectedVersion:version,addressId:st.address.id});
+ assert.equal(ok.status,200,JSON.stringify(ok.body));
+ assert.equal(ok.body.data.version,version+1);
+ assert.equal(ok.body.data.items.length,1);
+ assert.equal(ok.body.data.items[0].listingId,st.listing.id);
+ const conflict=await send('post','/api/v2/orders/'+order.parent.id+'/reorder',
+  'customer',{expectedVersion:version,addressId:st.address.id});
+ assert.equal(conflict.status,409);
+ // Supplier cannot deliver to other PIN: cart must stay exactly as-is.
+ const farAddress=await db.address.findFirstOrThrow(
+  {where:{userId:users.customer.id,postalCode:'211001',deletedAt:null},
+   orderBy:{createdAt:'asc'}});
+ const fail=await send('post','/api/v2/orders/'+order.parent.id+'/reorder',
+  'customer',{expectedVersion:version+1,addressId:farAddress.id});
+ assert.equal(fail.status,422,JSON.stringify(fail.body));
+ const cartAfter=await send('get','/api/v2/cart','customer');
+ assert.equal(cartAfter.body.data.version,version+1);
+ assert.equal(cartAfter.body.data.items.length,1);
+});

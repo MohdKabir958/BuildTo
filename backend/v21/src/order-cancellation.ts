@@ -133,9 +133,15 @@ export async function acceptByFor(tx:Tx,order:{
 }):Promise<Date|null>{
  const anchor=fundingAnchor(order.payments,order.totalPaise);
  if(!anchor)return null;
- const snap=parseSettingsSnapshot(order.addressSnapshot&&
+ const rawSnapshot=order.addressSnapshot&&
   typeof order.addressSnapshot==='object'&&!Array.isArray(order.addressSnapshot)
-  ?(order.addressSnapshot as Record<string,unknown>).marketplaceSettings:null);
+  ?(order.addressSnapshot as Record<string,unknown>).marketplaceSettings:undefined;
+ const snap=parseSettingsSnapshot(rawSnapshot??null);
+ // A present-but-invalid snapshot fails closed: never silently fall back to
+ // current settings for accept or expiry-cancel decisions.
+ if(rawSnapshot!==undefined&&rawSnapshot!==null&&!snap)
+  throw new ApiError(409,'MARKETPLACE_SETTINGS_SNAPSHOT_INVALID',
+   'Order settings snapshot is invalid. Contact support.');
  let minutes=snap?.acceptDeadlineMinutes;
  if(minutes===undefined){
   try{minutes=(await requireMarketplaceSettings(tx)).acceptDeadlineMinutes;}
@@ -176,7 +182,8 @@ export async function recoverExpiredAcceptance(db:PrismaClient,limit=10){
    });
    if(done)cancelled++;else skipped++;
   }catch(err){
-   if(err instanceof ApiError&&['ORDER_STATE_CONFLICT','FINANCIAL_ADJUSTMENT_REQUIRED'].includes(err.code)){
+   if(err instanceof ApiError&&['ORDER_STATE_CONFLICT','FINANCIAL_ADJUSTMENT_REQUIRED',
+      'MARKETPLACE_SETTINGS_SNAPSHOT_INVALID'].includes(err.code)){
     skipped++;continue;
    }
    throw err;

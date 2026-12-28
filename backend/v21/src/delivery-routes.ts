@@ -43,6 +43,8 @@ export function registerProtectedDelivery(app:Express,db:PrismaClient,auth:Reque
  app.get(a,auth,handlers((_req,res)=>listMyAddresses(db,who(res))));
  app.get(a+'/:addressId/areas',auth,handlers((req,res)=>addressAreas(db,who(res),req.params.addressId)));
  app.get('/api/v2/me/catalog/nearby-suppliers',auth,handlers((req,res)=>nearbySuppliers(db,who(res),req.query.addressId,req.query.categoryId,req.query.search,req.query.cursor)));
+ // Supplier filter chips: only suppliers eligible at this address.
+ app.get('/api/v2/me/catalog/suppliers',auth,handlers((req,res)=>nearbySuppliers(db,who(res),req.query.addressId,req.query.categoryId,req.query.search,req.query.cursor)));
  app.post(a,auth,handlers((req,res)=>addMyAddress(db,who(res),req.body),true));
  app.patch(a+'/:addressId',auth,handlers((req,res)=>updateMyAddress(db,who(res),req.params.addressId,req.body)));
  app.delete(a+'/:addressId',auth,handlers((req,res)=>deleteMyAddress(db,who(res),req.params.addressId)));

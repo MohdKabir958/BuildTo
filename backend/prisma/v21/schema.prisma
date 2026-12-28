@@ -453,6 +453,12 @@ model Address {
   postalCode    String    @db.VarChar(6)
   latitude      Decimal?  @db.Decimal(10,7)
   longitude     Decimal?  @db.Decimal(10,7)
+  // Batch 5 GPS privacy: coordinates are stored only with explicit consent,
+  // a fresh capture time and a bounded accuracy; cleared when PIN/locality/
+  // city changes without a new capture.
+  gpsAccuracyM  Decimal?  @db.Decimal(10,3)
+  gpsCapturedAt DateTime? @db.Timestamptz(3)
+  gpsConsentAt  DateTime? @db.Timestamptz(3)
   // PostGIS delivery site location derived from validated coordinates, not client WKT.
   geoPoint      Unsupported("geography(Point,4326)")?
   instructions  String?

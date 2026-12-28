@@ -60,7 +60,7 @@ export function registerPublicCatalog(app:Express,db:PrismaClient) {
  }));
 }
 export function registerProtectedCatalog(app:Express,db:PrismaClient,auth:RequestHandler) {
- app.get('/api/v2/me/catalog/products',auth,handlers((req,res)=>addressProducts(db,owned(res),req.query.addressId,queryString(req.query.search,'search'),queryString(req.query.categoryId,'categoryId'),queryString(req.query.cursor,'cursor'))));
+ app.get('/api/v2/me/catalog/products',auth,handlers((req,res)=>addressProducts(db,owned(res),req.query.addressId,queryString(req.query.search,'search'),queryString(req.query.categoryId,'categoryId'),queryString(req.query.cursor,'cursor'),queryString(req.query.supplierId,'supplierId'))));
  const a='/api/v2/admin/catalog';
  const listQuery=(req:Request)=>{
   const cursor=queryString(req.query.cursor,'cursor');

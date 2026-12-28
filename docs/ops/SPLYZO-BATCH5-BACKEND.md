@@ -70,3 +70,38 @@ now requires `vehicleClass IS NULL`, and supplier coverage reports
 `reserveStock` locks candidate inventory balance rows (`FOR UPDATE`, stable
 warehouse order) before computing availability, so concurrent checkouts
 cannot plan against the same unreserved quantity.
+
+## Neo PR137/130/138 corrections (backend part)
+
+- **No-address price/ADD leak closed**: public catalog products/detail/
+  options/similar/offers/listings and wishlist return `fromPrice/unitPrice:
+  null`, `priceStatus: ADDRESS_REQUIRED`, `canAdd: false`,
+  `requiresAddress: true`. Price only on address-scoped surfaces
+  (`/me/catalog/products`, home featured/deals/best-selling).
+- **Supplier filter**: `GET /me/catalog/products?addressId=&supplierId=`
+  (cursor bound to address+supplier+category+search; replay in another
+  scope = 400 INVALID_CURSOR) and `GET /me/catalog/suppliers?addressId=`
+  lists only suppliers eligible at that address. Address cards'
+  `eligibleOffers` now carry `supplierName`, `deliveryFeePaise`,
+  `minimumPaise` for the ADD nearby-eligible sheet.
+- **GPS privacy** (migration `20261228_splyzo_batch5_address_gps`):
+  coordinates require `gpsConsent: true`, `gpsAccuracyM <= 500`, fresh
+  `gpsCapturedAt` (<=24h, not future). PIN/locality/city change without a
+  new capture clears GPS; soft-delete clears GPS; pre-existing coordinates
+  without consent evidence were cleared by the migration.
+- **Snapshot invalid fails closed**: present-but-invalid
+  `marketplaceSettings` snapshot -> accept 409
+  `MARKETPLACE_SETTINGS_SNAPSHOT_INVALID`, expiry sweep skips (no cancel,
+  no refund) instead of falling back to current settings.
+- **Atomic reorder**: `POST /orders/{orderId}/reorder`
+  `{expectedVersion, addressId}` replaces the cart in one transaction
+  after per-line address eligibility recheck; any failure leaves the cart
+  unchanged (422), version conflict 409.
+
+## UI parts for next UI PR (not in this backend PR)
+
+Stale catalog reset on address change; ADD nearby-eligible sheet UI (data
+ready above); GPS capture UI sending accuracy/consent/capturedAt + clear
+on permission revoke; language body/first-launch picker; busy/pending
+distinct states; support/notifications/COD inbox deepLink wiring;
+Fresh Green banner contrast + screenshots.

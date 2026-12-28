@@ -391,7 +391,7 @@
     "/api/v2/catalog/products": {
       "get": {
         "operationId": "listPublicProducts",
-        "summary": "List active products, 25 per page",
+        "summary": "List active products, 25 per page. No address: price hidden (ADDRESS_REQUIRED), canAdd=false",
         "parameters": [
           {
             "name": "categoryId",
@@ -456,7 +456,7 @@
     "/api/v2/catalog/listings": {
       "get": {
         "operationId": "listPublicListings",
-        "summary": "Discover only published supplier listings and price tiers (no stock promise)",
+        "summary": "Discover only published supplier listings and price tiers (no stock promise) No address: price hidden, canAdd=false.",
         "parameters": [
           {
             "name": "productId",
@@ -2304,7 +2304,7 @@
       },
       "post": {
         "operationId": "createAddress",
-        "summary": "Create a delivery address",
+        "summary": "Create a delivery address GPS coordinates require gpsConsent=true, gpsAccuracyM<=500, fresh gpsCapturedAt (<=24h); PIN/locality/city change without new capture clears GPS.",
         "security": [
           {
             "clerkBearer": []
@@ -2397,7 +2397,7 @@
     "/api/v2/me/addresses/{addressId}": {
       "patch": {
         "operationId": "updateAddress",
-        "summary": "Edit only my own address",
+        "summary": "Edit only my own address GPS coordinates require gpsConsent=true, gpsAccuracyM<=500, fresh gpsCapturedAt (<=24h); PIN/locality/city change without new capture clears GPS.",
         "security": [
           {
             "clerkBearer": []
@@ -15370,7 +15370,7 @@
     },
     "/api/v2/me/catalog/products": {
       "get": {
-        "summary": "Address-scoped catalog products",
+        "summary": "Address-scoped catalog products; only suppliers eligible at this PIN/address now. Optional supplierId filter; cursor bound to address+supplier+category+search. eligibleOffers carry supplierName/deliveryFeePaise/minimumPaise for ADD sheet",
         "parameters": [
           {
             "name": "addressId",
@@ -15380,11 +15380,149 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "supplierId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "categoryId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
           "200": {
             "description": "Eligible products"
+          }
+        }
+      }
+    },
+    "/api/v2/me/catalog/suppliers": {
+      "get": {
+        "summary": "Supplier filter list: only suppliers eligible at this address now",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "addressId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "categoryId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Eligible suppliers"
+          }
+        }
+      }
+    },
+    "/api/v2/orders/{orderId}/reorder": {
+      "post": {
+        "summary": "Atomic reorder: replace cart with past order lines after address eligibility recheck; cart unchanged on any failure",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "expectedVersion",
+                  "addressId"
+                ],
+                "properties": {
+                  "expectedVersion": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "addressId": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Replaced cart"
+          },
+          "409": {
+            "description": "Cart version conflict"
+          },
+          "422": {
+            "description": "Reorder unavailable; cart unchanged"
           }
         }
       }
