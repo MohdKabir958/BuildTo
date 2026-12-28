@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 import 'package:splyzo_ui/splyzo_ui.dart';
 
 import 'customer_fixture.dart';
@@ -39,6 +40,18 @@ Future<void> _reveal(WidgetTester tester, Finder target) async {
           .first);
   await tester.ensureVisible(target);
   await tester.pumpAndSettle();
+}
+
+class _FailingPrefsStore extends SharedPreferencesStorePlatform {
+  @override
+  Future<Map<String, Object>> getAll() async => <String, Object>{};
+  @override
+  Future<bool> setValue(String valueType, String key, Object value) async =>
+      false;
+  @override
+  Future<bool> remove(String key) async => true;
+  @override
+  Future<bool> clear() async => true;
 }
 
 void main() {
@@ -434,17 +447,11 @@ void main() {
       (tester) async {
     final fixture = CustomerFixture();
     addTearDown(fixture.dispose);
+    final previousStore = SharedPreferencesStorePlatform.instance;
+    SharedPreferencesStorePlatform.instance = _FailingPrefsStore();
     SharedPreferences.resetStatic();
-    const channel = MethodChannel('plugins.flutter.io/shared_preferences');
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel,
-        (call) async {
-      if (call.method == 'getAll') return <String, Object>{};
-      if (call.method.startsWith('set')) return false;
-      return true;
-    });
     addTearDown(() {
-      tester.binding.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, null);
+      SharedPreferencesStorePlatform.instance = previousStore;
       SharedPreferences.resetStatic();
     });
     await tester.pumpWidget(SplyzoCustomerApp(
