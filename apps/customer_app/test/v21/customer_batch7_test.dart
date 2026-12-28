@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:customer_app/v21/customer_api.dart';
-import 'package:customer_app/v21/customer_app.dart';
 import 'package:customer_app/v21/customer_catalog.dart';
 import 'package:customer_app/v21/customer_design.dart';
 import 'package:customer_app/v21/customer_location.dart';
