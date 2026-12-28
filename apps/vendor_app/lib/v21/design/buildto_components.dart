@@ -1,22 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:kraveo_ui/kraveo_ui.dart' show BrandConfig;
-import 'buildto_theme.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 
-/// Shared Splyzo supplier design primitives for S01–S13.
+/// Adapter only (Neo B4): canonical widgets live in packages/splyzo_ui.
+/// Old names kept for existing screens; no duplicate implementation here.
 class BuildToBrandMark extends StatelessWidget {
   const BuildToBrandMark({super.key, this.compact = false});
   final bool compact;
-
   @override
   Widget build(BuildContext context) => Semantics(
         label: BrandConfig.name,
-        child: Image.asset(
-          BrandConfig.logoAsset,
-          package: 'kraveo_ui',
-          width: compact ? 48 : 64,
-          height: compact ? 48 : 64,
-          fit: BoxFit.contain,
-        ),
+        child: Image.asset(BrandConfig.logoAsset,
+            package: 'kraveo_ui',
+            width: compact ? 48 : 64,
+            height: compact ? 48 : 64,
+            fit: BoxFit.contain),
       );
 }
 
@@ -27,11 +25,9 @@ class BuildToCard extends StatelessWidget {
       this.padding = const EdgeInsets.all(16)});
   final Widget child;
   final EdgeInsetsGeometry padding;
-
   @override
-  Widget build(BuildContext context) => Card(
-        child: Padding(padding: padding, child: child),
-      );
+  Widget build(BuildContext context) =>
+      SplyzoWhiteCard(padding: padding, child: child);
 }
 
 class BuildToPrimaryButton extends StatelessWidget {
@@ -45,27 +41,9 @@ class BuildToPrimaryButton extends StatelessWidget {
   final IconData? icon;
   final VoidCallback? onPressed;
   final bool busy;
-
   @override
-  Widget build(BuildContext context) => ElevatedButton(
-        onPressed: busy ? null : onPressed,
-        child: busy
-            ? const SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(
-                    strokeWidth: 2, color: BuildToPalette.white))
-            : Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                    if (icon != null) ...[
-                      Icon(icon, size: 18),
-                      const SizedBox(width: 8)
-                    ],
-                    Flexible(child: Text(label, textAlign: TextAlign.center)),
-                  ]),
-      );
+  Widget build(BuildContext context) => SplyzoPrimaryButton(
+      label: label, icon: icon, onPressed: onPressed, busy: busy);
 }
 
 enum BuildToStatus { success, pending, warning, danger, neutral }
@@ -75,85 +53,26 @@ class BuildToStatusChip extends StatelessWidget {
       {super.key, required this.label, required this.status});
   final String label;
   final BuildToStatus status;
-
   @override
-  Widget build(BuildContext context) {
-    final (background, foreground, icon) = switch (status) {
-      BuildToStatus.success => (
-          BuildToPalette.successTint,
-          BuildToPalette.success,
-          Icons.check_circle_outline
-        ),
-      BuildToStatus.pending => (
-          BuildToPalette.pendingTint,
-          BuildToPalette.pending,
-          Icons.schedule_rounded
-        ),
-      BuildToStatus.warning => (
-          BuildToPalette.warningTint,
-          BuildToPalette.warning,
-          Icons.info_outline
-        ),
-      BuildToStatus.danger => (
-          BuildToPalette.dangerTint,
-          BuildToPalette.danger,
-          Icons.error_outline
-        ),
-      BuildToStatus.neutral => (
-          BuildToPalette.canvas,
-          BuildToPalette.muted,
-          Icons.remove_circle_outline
-        ),
-    };
-    return Semantics(
-        label: '$label status',
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-          decoration: BoxDecoration(
-              color: background, borderRadius: BorderRadius.circular(50)),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(icon, color: foreground, size: 15),
-            const SizedBox(width: 5),
-            Flexible(
-                child: Text(label,
-                    style: TextStyle(
-                      color: foreground,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 12,
-                    ))),
-          ]),
-        ));
-  }
+  Widget build(BuildContext context) => SplyzoStatusChip(
+        label: label,
+        tone: switch (status) {
+          BuildToStatus.success => SplyzoStatusTone.success,
+          BuildToStatus.pending => SplyzoStatusTone.pending,
+          BuildToStatus.warning => SplyzoStatusTone.warning,
+          BuildToStatus.danger => SplyzoStatusTone.danger,
+          BuildToStatus.neutral => SplyzoStatusTone.neutral,
+        },
+      );
 }
 
 class BuildToSectionHeading extends StatelessWidget {
   const BuildToSectionHeading({super.key, required this.title, this.subtitle});
   final String title;
   final String? subtitle;
-
   @override
-  Widget build(BuildContext context) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(children: [
-            Container(
-                height: 20,
-                width: 4,
-                decoration: BoxDecoration(
-                  color: BuildToPalette.orange,
-                  borderRadius: BorderRadius.circular(4),
-                )),
-            const SizedBox(width: 9),
-            Expanded(
-                child:
-                    Text(title, style: Theme.of(context).textTheme.titleLarge)),
-          ]),
-          if (subtitle != null) ...[
-            const SizedBox(height: 5),
-            Text(subtitle!, style: Theme.of(context).textTheme.bodySmall),
-          ],
-        ],
-      );
+  Widget build(BuildContext context) =>
+      SplyzoSectionTitle(title: title, subtitle: subtitle);
 }
 
 class BuildToStatePanel extends StatelessWidget {
@@ -170,68 +89,29 @@ class BuildToStatePanel extends StatelessWidget {
   final IconData icon;
   final String? actionLabel;
   final VoidCallback? onAction;
-
   @override
   Widget build(BuildContext context) => BuildToCard(
-          child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 20),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Container(
-            width: 64,
-            height: 64,
-            decoration: const BoxDecoration(
-                color: BuildToPalette.sky, shape: BoxShape.circle),
-            child: Icon(icon, size: 30, color: BuildToPalette.navy),
-          ),
-          const SizedBox(height: 14),
-          Text(title,
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: 8),
-          Text(message,
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyMedium),
-          if (actionLabel != null && onAction != null) ...[
-            const SizedBox(height: 16),
-            BuildToPrimaryButton(label: actionLabel!, onPressed: onAction),
-          ],
-        ]),
-      ));
+        child: SplyzoEmptyState(
+            title: title,
+            message: message,
+            icon: icon,
+            actionLabel: actionLabel,
+            onAction: onAction),
+      );
 }
 
 class BuildToPageWidth extends StatelessWidget {
   const BuildToPageWidth({super.key, required this.child});
   final Widget child;
-
   @override
-  Widget build(BuildContext context) => Center(
-        child: ConstrainedBox(
-          constraints:
-              const BoxConstraints(maxWidth: BuildToSpace.maxContentWidth),
-          child: child,
-        ),
-      );
+  Widget build(BuildContext context) =>
+      SplyzoResponsiveBody(padding: EdgeInsets.zero, child: child);
 }
 
 /// Read-only skeleton never presents fake order or financial values.
-class BuildToSkeleton extends StatefulWidget {
+class BuildToSkeleton extends StatelessWidget {
   const BuildToSkeleton({super.key, this.height = 72});
   final double height;
   @override
-  State<BuildToSkeleton> createState() => _BuildToSkeletonState();
-}
-
-class _BuildToSkeletonState extends State<BuildToSkeleton> {
-  @override
-  Widget build(BuildContext context) => Semantics(
-        label: 'Loading',
-        child: ExcludeSemantics(
-            child: Container(
-          height: widget.height,
-          decoration: BoxDecoration(
-            color: BuildToPalette.outline.withValues(alpha: .5),
-            borderRadius: BorderRadius.circular(BuildToSpace.cardRadius),
-          ),
-        )),
-      );
+  Widget build(BuildContext context) => SplyzoShimmerBox(height: height);
 }

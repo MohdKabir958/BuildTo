@@ -3,10 +3,10 @@ import type {AdminRole} from './adminSession';
 
 // Presentation restriction only. Backend independently checks AdminMembership on each request.
 const VIEWS:Readonly<Record<AdminRole,readonly SectionId[]>>={
- OWNER:['overview','suppliers','catalog','delivery','orders','support','finance','team','audit'],
+ OWNER:['overview','suppliers','catalog','delivery','orders','support','finance','team','audit','settings'],
  OPERATIONS:['overview','suppliers','delivery','orders','support'],
  CATALOG:['overview','catalog'],
- FINANCE:['overview','finance'],
+ FINANCE:['overview','finance','settings'],
  SUPPORT:['overview','orders','support'],
  AUDITOR:['overview','audit'],
 };

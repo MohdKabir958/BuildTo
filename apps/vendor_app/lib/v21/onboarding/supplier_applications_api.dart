@@ -70,14 +70,15 @@ class SupplierApplicationsApi {
     return result;
   }
 
-  Future<void> resubmit(String supplierId, String correctionNote) async {
+  Future<void> resubmit(String supplierId, String correctionNote,
+      {Map<String, Object?> edits = const {}}) async {
     if (!_uuid.hasMatch(supplierId)) {
       throw const FormatException('Invalid supplier application ID');
     }
     final response = await client.request(
       'POST',
       '/api/v2/me/supplier-applications/$supplierId',
-      body: {'correctionNote': correctionNote},
+      body: {'correctionNote': correctionNote, ...edits},
     );
     final result =
         SupplierApplicationSummary.fromJson(response.requireObject());

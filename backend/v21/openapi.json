@@ -1,7 +1,7 @@
 {
   "openapi": "3.0.3",
   "info": {
-    "title": "Buildto V2 API — Foundation",
+    "title": "Buildto V2 API \u2014 Foundation",
     "version": "0.24.0",
     "description": "Buildto V2.1 staging candidate: full modular construction materials marketplace, controlled COD/capture, GST and full-return credit notes, supplier ledger and payout reconciliation. Migration, auth and finance release gates remain mandatory. No automatic merchant refunds, payout bank transfers, bank-statement API reconciliation or production cutover is enabled. Private uploads, product images, owned projects/sites, supplier RFQ freight, content and encrypted device registration are additive capabilities; external execution remains gated."
   },
@@ -11369,6 +11369,7 @@
                 "DRAFT",
                 "PENDING",
                 "UNDER_REVIEW",
+                "CHANGES_REQUESTED",
                 "APPROVED",
                 "REJECTED",
                 "SUSPENDED"
@@ -15186,6 +15187,101 @@
           }
         }
       }
+    },
+    "/api/v2/admin/marketplace-settings": {
+      "get": {
+        "summary": "Read dynamic marketplace settings (COD, support, accept deadline)",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Settings with defaults when unconfigured"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      },
+      "put": {
+        "summary": "Update dynamic marketplace settings (owner only, audited)",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "codEnabled",
+                  "codLimitPaise",
+                  "supportPhone",
+                  "supportWhatsapp",
+                  "acceptDeadlineMinutes",
+                  "expectedVersion",
+                  "reason"
+                ],
+                "properties": {
+                  "codEnabled": {
+                    "type": "boolean"
+                  },
+                  "codLimitPaise": {
+                    "type": "integer",
+                    "nullable": true,
+                    "minimum": 0
+                  },
+                  "supportPhone": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "supportWhatsapp": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "acceptDeadlineMinutes": {
+                    "type": "integer",
+                    "minimum": 5,
+                    "maximum": 1440
+                  },
+                  "expectedVersion": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 300
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated settings"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "409": {
+            "description": "Version conflict"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -15535,7 +15631,7 @@
           "specification": {
             "type": "object",
             "maxProperties": 24,
-            "description": "Flat scalar values; keys match ^[a-z][A-Za-z0-9_]{0,39}$. Category definitions enforce active keys, required fields, nonblank TEXT, BOOLEAN, safe INTEGER, DECIMAL within ±1e12 and exact CHOICE membership. Categories without definitions accept legacy finite scalar values. OAS 3.0.3 cannot express dynamic keys or category-dependent constraints; server validates them.",
+            "description": "Flat scalar values; keys match ^[a-z][A-Za-z0-9_]{0,39}$. Category definitions enforce active keys, required fields, nonblank TEXT, BOOLEAN, safe INTEGER, DECIMAL within \u00b11e12 and exact CHOICE membership. Categories without definitions accept legacy finite scalar values. OAS 3.0.3 cannot express dynamic keys or category-dependent constraints; server validates them.",
             "additionalProperties": {
               "oneOf": [
                 {
