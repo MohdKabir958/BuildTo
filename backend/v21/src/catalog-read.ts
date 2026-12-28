@@ -263,6 +263,38 @@ export async function areaProductCards(tx:Tx,selection:AreaProductSelection[],no
  });
 }
 
+export type AddressOfferSelection={listingId:string;supplierName:string|null;
+ deliveryFeePaise:string;minimumPaise:string;areaId:string};
+// Address-scoped product offers: eligibility (service area, cheapest flat
+// rate, open hours, stock >= minimum, approved listing) is already proven by
+// the caller's orderableAddressCtes query; this only shapes the allowlisted
+// DTO. unitPrice is the comparable tier price at minOrderQty, identical to
+// eligibleOffers on address catalog cards. Strict allowlist: no supplier
+// contact phone, legal name, or stock quantity ever leaves here.
+export async function addressOfferDTOs(tx:Tx,selection:AddressOfferSelection[],now:Date){
+ if(!selection.length)return [];
+ const rows=await tx.supplierListing.findMany({where:{id:{in:selection.map(x=>x.listingId)}},select:listingSelect(now)});
+ const byId=new Map(rows.map(row=>[row.id,row]));
+ return selection.map(s=>{
+  const l=byId.get(s.listingId);
+  if(!l)throw new ApiError(503,'HOME_CATALOG_UNAVAILABLE','Catalog changed. Retry.');
+  const price=comparablePrice(l);
+  return {id:l.id,listingId:l.id,productId:l.productId,supplierId:l.supplierId,
+   supplierName:s.supplierName,unitPrice:price?.toString()??null,
+   mrpPaise:l.mrpPaise?.toString()??null,priceTiers:listingDTO(l).priceTiers,
+   taxRateBps:l.taxRateBps,taxInclusive:l.taxInclusive,
+   unitCode:l.unitCode,packSize:l.packSize.toString(),
+   minOrderQty:l.minOrderQty.toString(),stepQty:l.stepQty.toString(),
+   maxOrderQty:l.maxOrderQty?.toString()??null,
+   deliveryFeePaise:s.deliveryFeePaise,minimumPaise:s.minimumPaise,
+   deliveryMode:'FLAT' as const,areaId:s.areaId,
+   stockStatus:'SUFFICIENT' as const,storeStatus:'OPEN' as const,
+   serviceability:'SERVICEABLE' as const,availabilityScope:'DELIVERY_AREA' as const,
+   canAdd:price!==null,eta:null,requiresDeliveryConfirmation:true,
+   version:l.version,listingVersion:l.version};
+ });
+}
+
 export async function featuredProductCards(tx:Tx,selection:FeaturedSelection[],now:Date){
  try{return (await areaProductCards(tx,selection,now)).map((card,i)=>({...card,placementId:selection[i].placementId,displayOrder:selection[i].displayOrder}));}
  catch(e){if(e instanceof ApiError&&e.code==='HOME_CATALOG_UNAVAILABLE')throw new ApiError(503,'FEATURED_UNAVAILABLE','Featured catalog changed. Retry.');throw e;}

@@ -2407,38 +2407,64 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
 
   Future<void> moreOffers() async {
     if (offersLoading) return;
-    // Address-eligible offers from the catalog card are the only priced
-    // offers; public offers hide price/ADD by design (Batch 5 backend).
-    final eligible = rows(widget.product['eligibleOffers'])
-        .where((o) => field(o, 'listingId').isNotEmpty)
-        .toList();
-    if (eligible.isNotEmpty && offers.isEmpty) {
-      setState(() {
-        for (final offer in eligible) {
-          offers.add({
-            ...offer,
-            'id': field(offer, 'listingId'),
-            'productId': field(widget.product, 'id'),
-          });
-        }
-        if (selectedOffer == null && offers.length == 1) {
-          selectedOffer = field(offers.single, 'id');
-        }
-      });
-      return;
-    }
     final scope = CustomerScope.of(context);
+    final addressId = scope.address == null ? '' : field(scope.address!, 'id');
+    // With a delivery address, always fetch fresh address-scoped offers:
+    // eligibleOffers copied onto the catalog card can be stale (stock,
+    // hours, rate or address may have changed since the card loaded).
+    // Guests (no address) keep the previous behaviour; public offers hide
+    // price/ADD by design. A legacy backend has no address offers endpoint,
+    // so it also keeps the previous card/legacy path.
+    final addressScoped = addressId.isNotEmpty && !widget.legacy;
+    if (!addressScoped) {
+      final eligible = rows(widget.product['eligibleOffers'])
+          .where((o) => field(o, 'listingId').isNotEmpty)
+          .toList();
+      if (eligible.isNotEmpty && offers.isEmpty) {
+        setState(() {
+          for (final offer in eligible) {
+            offers.add({
+              ...offer,
+              'id': field(offer, 'listingId'),
+              'productId': field(widget.product, 'id'),
+            });
+          }
+          if (selectedOffer == null && offers.length == 1) {
+            selectedOffer = field(offers.single, 'id');
+          }
+        });
+        return;
+      }
+    }
     final epoch = scope.epoch;
     final productId = field(widget.product, 'id');
     final wanted = widget.initialOfferId;
+    // The page is only valid for the account+address it was fetched under.
+    bool stillCurrent() {
+      if (!mounted) return false;
+      final current = CustomerScope.of(context);
+      final currentAddress =
+          current.address == null ? '' : field(current.address!, 'id');
+      return current.epoch == epoch && currentAddress == addressId;
+    }
+
+    Future<Data> fetchPage(String? cursor) async {
+      if (addressScoped) {
+        return scope.api
+            .addressProductOfferPage(productId, addressId, cursor: cursor);
+      }
+      if (widget.legacy) {
+        return {'items': await scope.api.offers(productId)};
+      }
+      return scope.api.productOfferPage(productId, cursor: cursor);
+    }
+
     setState(() {
       offersLoading = true;
       offersFailed = false;
     });
     try {
-      final Data page = widget.legacy
-          ? {'items': await scope.api.offers(productId)}
-          : await scope.api.productOfferPage(productId, cursor: offerCursor);
+      final Data page = await fetchPage(offerCursor);
       final items = [...rows(page)];
       var next = page['nextCursor']?.toString();
       final seen = <String>{};
@@ -2448,12 +2474,11 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
           !offers.any((o) => o['id'] == wanted) &&
           next != null &&
           seen.add(next)) {
-        final result =
-            await scope.api.productOfferPage(productId, cursor: next);
+        final result = await fetchPage(next);
         items.addAll(rows(result));
         next = result['nextCursor']?.toString();
       }
-      if (!mounted || scope.epoch != epoch) return;
+      if (!stillCurrent()) return;
       setState(() {
         for (final offer in items) {
           if (offer['productId'] == widget.product['id'] &&
@@ -2473,12 +2498,20 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
         }
       });
     } catch (_) {
-      if (mounted && scope.epoch == epoch) {
+      if (stillCurrent()) {
         setState(() => offersFailed = true);
       }
     } finally {
-      if (mounted && scope.epoch == epoch) {
+      if (mounted) {
+        final stale = !stillCurrent();
         setState(() => offersLoading = false);
+        // Account/address changed mid-fetch: the queued reload was blocked
+        // by offersLoading, so fetch again under the new scope.
+        if (stale) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) moreOffers();
+          });
+        }
       }
     }
   }

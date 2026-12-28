@@ -2,8 +2,8 @@ import {Prisma,PrismaClient} from '../../generated/buildto-v21';
 import {ApiError} from './errors';
 import {uuid} from './catalog-validation';
 import {serializable} from './transaction';
-import {activeCategoryIds} from './catalog-visibility';
-import {areaProductCards,type AreaProductSelection} from './catalog-read';
+import {activeCategoryIds,visibleProductWhere} from './catalog-visibility';
+import {areaProductCards,addressOfferDTOs,type AreaProductSelection,type AddressOfferSelection} from './catalog-read';
 import {orderableAddressCtes} from './home-eligibility';
 
 // Address-scoped catalog: only suppliers who can deliver to this address now.
@@ -69,5 +69,55 @@ export async function addressProducts(db:PrismaClient,userId:string,addressInput
   const page=rows.slice(0,25),cards=await areaProductCards(tx,page,now);
   const last=page[page.length-1];
   return {addressId,supplierId,items:cards,nextCursor:rows.length>25&&last?Buffer.from(JSON.stringify({addressId,supplierId,categoryId,search,id:last.productId})).toString('base64url'):null};
+ });
+}
+
+// Address-scoped offers for one product: the priced, orderable counterpart of
+// the public offers page (which hides price/ADD). Eligibility is identical to
+// addressProducts eligible_offers — same orderableAddressCtes (service-area
+// PIN/geo, cheapest flat rate, open hours) plus approved listing and stock
+// >= minimum — so an offer here is exactly an offer the catalog card showed,
+// freshly checked instead of trusted from a stale card. Owned-address 404 is
+// checked first, then cursor scope, then product visibility; a visible
+// product with no eligible offers is 200 with an empty page.
+export async function addressProductOffers(db:PrismaClient,userId:string,productInput:unknown,addressInput:unknown,cursorInput?:string){
+ const productId=uuid(productInput,'productId').toLowerCase();
+ const addressId=uuid(addressInput,'addressId').toLowerCase();
+ const now=new Date();
+ return serializable(db,async tx=>{
+  if(!await tx.address.findFirst({where:{id:addressId,userId,deletedAt:null},select:{id:true}}))
+   throw new ApiError(404,'NOT_FOUND','Delivery address not found.');
+  let after:string|null=null;
+  if(cursorInput){
+   try{const c=JSON.parse(Buffer.from(cursorInput,'base64url').toString('utf8'));
+    // Cursor is bound to address+product: replaying it under another
+    // address or product must restart paging, never leak the old scope.
+    if(c.addressId!==addressId||c.productId!==productId)throw new Error('cursor');
+    after=uuid(c.id,'cursor').toLowerCase();
+   }catch{throw new ApiError(400,'INVALID_CURSOR','Invalid cursor for this delivery location.');}
+  }
+  const ids=await activeCategoryIds(tx);
+  const product=ids.length?await tx.product.findFirst({
+   where:{...visibleProductWhere(ids),id:productId},select:{id:true}}):null;
+  if(!product)throw new ApiError(404,'NOT_FOUND','Catalog product not found.');
+  const rows=await tx.$queryRaw<AddressOfferSelection[]>`
+  WITH ${orderableAddressCtes(userId,addressId,null,now)}
+  SELECT l.id::text AS "listingId",s."displayName" AS "supplierName",
+   (rate."baseFeePaise"+rate."handlingFeePaise")::text AS "deliveryFeePaise",
+   r."minimumPaise"::text AS "minimumPaise",r."areaId"::text AS "areaId"
+  FROM "SupplierListing" l
+  JOIN open_rates r ON r."supplierId"=l."supplierId"
+  JOIN "Supplier" s ON s.id=l."supplierId"
+  JOIN "SupplierDeliveryRate" rate ON rate.id=r."rateId"
+  JOIN "UnitOfMeasure" u ON u.code=l."unitCode" AND u.active
+  WHERE l."productId"=${productId}::uuid
+   AND (${after}::uuid IS NULL OR l.id>${after}::uuid)
+   AND l.active AND l.status='APPROVED' AND l."publishedAt"<=${now} AND l."deletedAt" IS NULL
+   AND l."minOrderQty">0 AND l."packSize">0 AND l."stepQty">0 AND l."unitPrice">0
+   AND (SELECT SUM(b."onHandQty"-b."reservedQty") FROM "InventoryBalance" b JOIN "Warehouse" w ON w.id=b."warehouseId" AND w.active AND w."supplierId"=l."supplierId" WHERE b."listingId"=l.id)>=l."minOrderQty"
+  ORDER BY l.id LIMIT 51`;
+  const page=rows.slice(0,50),items=await addressOfferDTOs(tx,page,now);
+  const last=page[page.length-1];
+  return {addressId,productId,items,nextCursor:rows.length>50&&last?Buffer.from(JSON.stringify({addressId,productId,id:last.listingId})).toString('base64url'):null};
  });
 }
