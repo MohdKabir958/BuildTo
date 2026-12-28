@@ -10,6 +10,8 @@ import 'customer_reference_auth.dart';
 import 'customer_orders.dart';
 import 'customer_rfq.dart';
 import 'customer_sourcing.dart';
+import 'customer_location.dart';
+import 'customer_checkout.dart';
 export 'customer_rfq.dart';
 
 class ProfilePage extends StatelessWidget {
@@ -349,8 +351,13 @@ String indianMobileDigits(String input) {
 }
 
 class AddressEditor extends StatefulWidget {
-  const AddressEditor({super.key, this.address, this.initialLocation});
+  const AddressEditor(
+      {super.key,
+      this.address,
+      this.initialLocation,
+      this.locationLookup = lookupCurrentDeliveryLocation});
   final Data? address, initialLocation;
+  final LocationLookup locationLookup;
   @override
   State<AddressEditor> createState() => _AddressEditorState();
 }
@@ -361,6 +368,29 @@ class _AddressEditorState extends State<AddressEditor> {
   String? city;
   bool defaultAddress = false;
   bool removeGps = false;
+  bool gpsConsent = false;
+  Data? recapturedGps;
+  String? recaptureSnapshot;
+  bool recapturing = false;
+
+  String get _locationSnapshot => [
+        city ?? '',
+        controls['line1']?.text.trim() ?? '',
+        controls['line2']?.text.trim() ?? '',
+        controls['locality']?.text.trim() ?? '',
+        controls['postalCode']?.text.trim() ?? '',
+      ].join('|');
+
+  bool get _hasGps =>
+      recapturedGps != null ||
+      widget.address?['gpsConsent'] == true ||
+      (widget.initialLocation?['gpsConsent'] == true &&
+          widget.initialLocation?['latitude'] != null);
+
+  bool get _gpsWillDrop =>
+      widget.address?['gpsConsent'] == true &&
+      (removeGps || _gpsStale || !gpsConsent) &&
+      recapturedGps == null;
 
   /// True when location fields no longer match the address the saved GPS
   /// was captured for; the coordinates are then stale and must be cleared.
@@ -371,6 +401,7 @@ class _AddressEditorState extends State<AddressEditor> {
         field(original, key).trim() != current.trim();
     return city != original['cityId']?.toString() ||
         differs('line1', controls['line1']?.text ?? '') ||
+        differs('line2', controls['line2']?.text ?? '') ||
         differs('locality', controls['locality']?.text ?? '') ||
         differs('postalCode', controls['postalCode']?.text ?? '');
   }
@@ -396,6 +427,35 @@ class _AddressEditorState extends State<AddressEditor> {
     }
     city = (widget.address ?? widget.initialLocation)?['cityId']?.toString();
     defaultAddress = widget.address?['isDefault'] == true;
+    gpsConsent = widget.address?['gpsConsent'] == true ||
+        widget.initialLocation?['gpsConsent'] == true;
+  }
+
+  Future<void> _recapture() async {
+    if (recapturing) return;
+    setState(() => recapturing = true);
+    try {
+      final found = await widget.locationLookup();
+      final accuracy = double.tryParse(field(found, 'gpsAccuracyM'));
+      if (accuracy == null || accuracy > 500) {
+        throw CustomerProblem(
+            SplyzoLanguageScope.of(context).gpsWeak);
+      }
+      if (!mounted) return;
+      setState(() {
+        recapturedGps = found;
+        removeGps = false;
+        gpsConsent = true;
+        recaptureSnapshot = _locationSnapshot;
+      });
+    } catch (e) {
+      if (mounted) {
+        notice(context,
+            e is CustomerProblem ? e.message : 'Could not find your location.');
+      }
+    } finally {
+      if (mounted) setState(() => recapturing = false);
+    }
   }
 
   @override
@@ -517,41 +577,52 @@ class _AddressEditorState extends State<AddressEditor> {
                   ),
                 ),
               ),
-              if (widget.address?['gpsConsent'] == true &&
-                  !removeGps &&
-                  !_gpsStale) ...[
-                Row(
-                  children: [
-                    const Icon(Icons.location_on_rounded,
-                        color: SplyzoColors.primaryText, size: 20),
-                    const SizedBox(width: 8),
-                    Expanded(child: Text(SplyzoLanguageScope.of(c).gpsSaved)),
-                    TextButton(
-                      onPressed: () => setState(() => removeGps = true),
-                      child: Text(SplyzoLanguageScope.of(c).gpsRemove),
-                    ),
-                  ],
+              if (_hasGps) ...[
+                SwitchListTile(
+                  key: const Key('address-gps-consent'),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(SplyzoLanguageScope.of(c).gpsConsentSwitch),
+                  subtitle: Text(SplyzoLanguageScope.of(c).gpsSaved),
+                  value: gpsConsent && !removeGps,
+                  onChanged: (v) => setState(() {
+                    gpsConsent = v;
+                    removeGps = !v;
+                  }),
                 ),
+                if (_gpsWillDrop)
+                  Row(
+                    children: [
+                      const Icon(Icons.location_off_outlined,
+                          color: muted, size: 20),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                            '${SplyzoLanguageScope.of(c).gpsDropWarning} ${SplyzoLanguageScope.of(c).gpsRemovedAddressChanged}'),
+                      ),
+                      if (removeGps && !_gpsStale)
+                        TextButton(
+                          onPressed: () => setState(() {
+                            removeGps = false;
+                            gpsConsent = true;
+                          }),
+                          child: Text(SplyzoLanguageScope.of(c).keepGps),
+                        ),
+                    ],
+                  ),
                 const SizedBox(height: 8),
               ],
-              if (widget.address?['gpsConsent'] == true &&
-                  (removeGps || _gpsStale)) ...[
-                Row(
-                  children: [
-                    const Icon(Icons.location_off_outlined,
-                        color: muted, size: 20),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                          SplyzoLanguageScope.of(c).gpsRemovedAddressChanged),
+              if (widget.address != null) ...[
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      key: const Key('address-gps-recapture'),
+                      onPressed: recapturing ? null : _recapture,
+                      icon: const Icon(Icons.my_location_rounded),
+                      label: Text(recapturing
+                          ? SplyzoLanguageScope.of(c).loading
+                          : SplyzoLanguageScope.of(c).gpsRecapture),
                     ),
-                    if (removeGps && !_gpsStale)
-                      TextButton(
-                        onPressed: () => setState(() => removeGps = false),
-                        child: Text(SplyzoLanguageScope.of(c).keepGps),
-                      ),
-                  ],
-                ),
+                  ),
                 const SizedBox(height: 8),
               ],
               SwitchListTile(
@@ -563,19 +634,41 @@ class _AddressEditorState extends State<AddressEditor> {
               const SizedBox(height: 14),
               ActionButton('Save address', () async {
                 if (!form.currentState!.validate()) return;
+                final recaptureStale = recapturedGps != null &&
+                    recaptureSnapshot != _locationSnapshot;
                 final body = <String, dynamic>{
                   'cityId': city,
                   'isDefault': defaultAddress,
                   for (final e in controls.entries)
-                    if (e.key != 'phoneE164' && e.value.text.trim().isNotEmpty)
+                    if (e.key != 'phoneE164' &&
+                        e.key != 'line2' &&
+                        e.value.text.trim().isNotEmpty)
                       e.key: e.value.text.trim(),
+                  // Explicit null clears a saved landmark.
+                  'line2': controls['line2']!.text.trim().isEmpty
+                      ? null
+                      : controls['line2']!.text.trim(),
                   'phoneE164':
                       '+91${indianMobileDigits(controls['phoneE164']!.text)}',
-                  if (removeGps || _gpsStale) ...{
-                    // Explicit clear: stale coordinates must not follow an
-                    // edited address (backend also clears GPS evidence).
-                    'latitude': null,
-                    'longitude': null,
+                  if (recapturedGps != null &&
+                      gpsConsent &&
+                      !recaptureStale) ...{
+                    'latitude': recapturedGps!['latitude'],
+                    'longitude': recapturedGps!['longitude'],
+                    'gpsConsent': true,
+                    'gpsAccuracyM': recapturedGps!['gpsAccuracyM'],
+                    'gpsCapturedAt': recapturedGps!['gpsCapturedAt'],
+                  } else if (removeGps ||
+                      _gpsStale ||
+                      !gpsConsent ||
+                      recaptureStale) ...{
+                    // Explicit clear: stale/unconsented coordinates must
+                    // not follow an edited address.
+                    if (widget.address?['gpsConsent'] == true ||
+                        recapturedGps != null) ...{
+                      'latitude': null,
+                      'longitude': null,
+                    },
                   } else if (widget.initialLocation?['latitude'] != null &&
                       widget.initialLocation?['gpsConsent'] == true &&
                       city == widget.initialLocation?['cityId']?.toString() &&
@@ -791,21 +884,74 @@ String? _deepLinkId(String deepLink, String prefix) {
   return _uuidPattern.hasMatch(id) ? id : null;
 }
 
+/// Checkout entry from a notice: fetch fresh cart + quote, verify the
+/// quote identity, then continue checkout with that quote. A placed
+/// quote goes to its order instead.
+class CheckoutEntryPage extends StatelessWidget {
+  const CheckoutEntryPage(this.quoteId, {super.key});
+  final String quoteId;
+  @override
+  Widget build(BuildContext context) {
+    final s = CustomerScope.of(context);
+    return RemotePage<Data>(
+      title: SplyzoLanguageScope.of(context).continueCheckout,
+      load: () async {
+        final results = await Future.wait([s.api.cart(), s.api.checkoutQuote(quoteId)]);
+        final cart = results[0], quote = results[1];
+        if (field(quote, 'id') != quoteId || cart['version'] is! int) {
+          throw const CustomerProblem(
+              'Could not verify this checkout. Please check your cart.');
+        }
+        return {'cart': cart, 'quote': quote};
+      },
+      builder: (data, reload) {
+        final cart = object(data['cart']);
+        final quote = object(data['quote']);
+        final placed = field(quote, 'placedOrderId');
+        if (_uuidPattern.hasMatch(placed)) return OrderPage(placed);
+        final open = field(quote, 'status') == 'OPEN';
+        return CheckoutPage(
+          cartVersion: cart['version'] as int,
+          initialQuote: open ? quote : null,
+          initialAddressId: field(quote, 'addressId').isEmpty
+              ? null
+              : field(quote, 'addressId'),
+          embedded: true,
+        );
+      },
+    );
+  }
+}
+
 /// Known customer deepLinks only; unknown links open nothing. When the
-/// payload also carries an id it must match the deepLink id.
-Widget? customerDeepLinkPage(String deepLink, Data payload) {
+/// payload also carries an id it must match the deepLink id. The button
+/// label names the actual target.
+({Widget page, String label})? customerDeepLinkTarget(
+    String deepLink, Data payload, SplyzoStrings strings) {
   final orderId = field(payload, 'orderId');
   final linkedOrder = _deepLinkId(deepLink, '/orders/');
   if (linkedOrder != null) {
     if (orderId.isNotEmpty && orderId != linkedOrder) return null;
-    return OrderPage(linkedOrder);
+    return (page: OrderPage(linkedOrder), label: strings.viewOrder);
   }
-  if (deepLink.startsWith('/checkouts/')) {
-    if (_deepLinkId(deepLink, '/checkouts/') == null) return null;
-    return _uuidPattern.hasMatch(orderId) ? OrderPage(orderId) : null;
+  final linkedSupport = _deepLinkId(deepLink, '/support/cases/');
+  if (linkedSupport != null) {
+    final caseId = field(payload, 'caseId');
+    if (caseId.isNotEmpty && caseId != linkedSupport) return null;
+    return (page: ConversationPage(linkedSupport), label: strings.viewSupport);
+  }
+  final linkedCheckout = _deepLinkId(deepLink, '/checkouts/');
+  if (linkedCheckout != null) {
+    // The payload quote must be the linked quote — never continue a
+    // different checkout than the notice was about.
+    if (field(payload, 'quoteId') != linkedCheckout) return null;
+    return (
+      page: CheckoutEntryPage(linkedCheckout),
+      label: strings.continueCheckout
+    );
   }
   if (deepLink.isEmpty && _uuidPattern.hasMatch(orderId)) {
-    return OrderPage(orderId);
+    return (page: OrderPage(orderId), label: strings.viewOrder);
   }
   final linkedSuggestion = _deepLinkId(deepLink, '/product-suggestions/');
   if (linkedSuggestion != null) {
@@ -813,16 +959,42 @@ Widget? customerDeepLinkPage(String deepLink, Data payload) {
     if (suggestionId.isNotEmpty && suggestionId != linkedSuggestion) {
       return null;
     }
-    return SuggestionDetailPage(linkedSuggestion);
+    return (
+      page: SuggestionDetailPage(linkedSuggestion),
+      label: strings.viewSuggestion
+    );
   }
   return null;
 }
 
+Widget? customerDeepLinkPage(String deepLink, Data payload) =>
+    customerDeepLinkTarget(
+            deepLink, payload, const SplyzoStrings(SplyzoLanguage.english))
+        ?.page;
+
 /// Simple localised title/body for known customer events (same pattern as
-/// supplier notifications); unknown events keep the server text as-is.
+/// supplier notifications); unknown events keep the server text as-is
+/// for English and a generic localised text otherwise.
 ({String title, String body}) customerNotificationText(
     Data notice, SplyzoStrings strings) {
-  return switch (field(object(notice['payload']), 'eventType')) {
+  final payload = object(notice['payload']);
+  var event = field(payload, 'eventType');
+  // Sourcing notices: eventType may be the bare status or SOURCING_<status>;
+  // older payloads carry only status.
+  if (event.startsWith('SOURCING_')) event = event.substring(9);
+  const sourcingStatuses = {
+    'NEW',
+    'UNDER_REVIEW',
+    'SOURCED',
+    'DECLINED',
+    'DUPLICATE'
+  };
+  if (!sourcingStatuses.contains(event) &&
+      field(notice, 'deepLink').startsWith('/product-suggestions/')) {
+    final status = field(payload, 'status');
+    if (sourcingStatuses.contains(status)) event = status;
+  }
+  return switch (event) {
     'ORDER_AWAITING_PAYMENT' => (
         title: strings.payPendingTitle,
         body: strings.payPendingBody
@@ -863,8 +1035,66 @@ Widget? customerDeepLinkPage(String deepLink, Data payload) {
         title: strings.supplierOrderCancelledTitle,
         body: strings.supplierOrderCancelledBody
       ),
-    // Unknown events carry English server copy; never show that as-is to
-    // a Hindi/Hinglish user (the deepLink button still opens the record).
+    // Support (6 customer events).
+    'ADMIN_SUPPORT_MESSAGE' => (
+        title: strings.supportReplyTitle,
+        body: strings.supportReplyBody
+      ),
+    'ADMIN_SUPPORT_ASSIGNED' => (
+        title: strings.supportAssignedTitle,
+        body: strings.supportAssignedBody
+      ),
+    'ADMIN_SUPPORT_IN_PROGRESS' => (
+        title: strings.supportWorkingTitle,
+        body: strings.supportWorkingBody
+      ),
+    'ADMIN_SUPPORT_WAITING_CUSTOMER' => (
+        title: strings.supportWaitingTitle,
+        body: strings.supportWaitingBody
+      ),
+    'ADMIN_SUPPORT_RESOLVED' => (
+        title: strings.supportResolvedTitle,
+        body: strings.supportResolvedBody
+      ),
+    'ADMIN_SUPPORT_CLOSED' => (
+        title: strings.supportClosedTitle,
+        body: strings.supportClosedBody
+      ),
+    // Refunds (4 customer events).
+    'REFUND_INDEPENDENTLY_APPROVED' => (
+        title: strings.refundApprovedTitle,
+        body: strings.refundApprovedBody
+      ),
+    'RAZORPAY_REFUND_PROCESSED_CONFIRMED' => (
+        title: strings.refundProcessedTitle,
+        body: strings.refundProcessedBody
+      ),
+    'RAZORPAY_REFUND_PENDING' => (
+        title: strings.refundPendingTitle,
+        body: strings.refundPendingBody
+      ),
+    'RAZORPAY_REFUND_MANUAL_REVIEW' => (
+        title: strings.refundReviewTitle,
+        body: strings.refundReviewBody
+      ),
+    // Sourcing / product suggestions.
+    'NEW' => (title: strings.sourcingNewTitle, body: strings.sourcingNewBody),
+    'UNDER_REVIEW' => (
+        title: strings.sourcingReviewTitle,
+        body: strings.sourcingReviewBody
+      ),
+    'SOURCED' => (
+        title: strings.sourcingSourcedTitle,
+        body: strings.sourcingSourcedBody
+      ),
+    'DECLINED' => (
+        title: strings.sourcingDeclinedTitle,
+        body: strings.sourcingDeclinedBody
+      ),
+    'DUPLICATE' => (
+        title: strings.sourcingDuplicateTitle,
+        body: strings.sourcingDuplicateBody
+      ),
     _ => strings.language == SplyzoLanguage.english
         ? (title: field(notice, 'title'), body: field(notice, 'body'))
         : (title: strings.notifications, body: strings.updatesHere),
@@ -968,10 +1198,17 @@ class _NotificationsPageState extends State<NotificationsPage> {
                           tonal: true,
                         ),
                         Builder(builder: (context) {
-                          final page = customerDeepLinkPage(
-                              field(n, 'deepLink'), object(n['payload']));
-                          if (page == null) return const SizedBox.shrink();
-                          return TextButton.icon(
+                          final target = customerDeepLinkTarget(
+                              field(n, 'deepLink'),
+                              object(n['payload']),
+                              SplyzoLanguageScope.of(context));
+                          if (target == null) return const SizedBox.shrink();
+                          final page = target.page;
+                          return Semantics(
+                            button: true,
+                            label:
+                                '${SplyzoLanguageScope.of(context).openUpdate}: ${target.label}',
+                            child: TextButton.icon(
                             onPressed: () async {
                               if (n['readAt'] == null) {
                                 try {
@@ -984,9 +1221,9 @@ class _NotificationsPageState extends State<NotificationsPage> {
                               }
                               if (context.mounted) push(context, page);
                             },
-                            icon: const Icon(Icons.arrow_forward_rounded),
-                            label:
-                                Text(SplyzoLanguageScope.of(context).viewOrder),
+                              icon: const Icon(Icons.arrow_forward_rounded),
+                              label: Text(target.label),
+                            ),
                           );
                         }),
                       ],
@@ -1070,20 +1307,28 @@ class _SupportContactActionsState extends State<SupportContactActions> {
   }
 }
 
-class SupportPage extends StatelessWidget {
+class SupportPage extends StatefulWidget {
   const SupportPage({super.key, this.orderId});
   final String? orderId;
   @override
+  State<SupportPage> createState() => _SupportPageState();
+}
+
+class _SupportPageState extends State<SupportPage> {
+  int _generation = 0;
+  @override
   Widget build(BuildContext c) {
     final s = CustomerScope.of(c);
+    final orderId = widget.orderId;
     return Scaffold(
       appBar: AppBar(title: Text(SplyzoLanguageScope.of(c).helpSupport)),
       body: SignedIn(
-        child: RemotePage<List<Data>>(
-          load: () async => rows(await s.api.call('/api/v2/support/cases',
-              query: {if (orderId != null) 'orderId': orderId!})),
-          builder: (list, reload) => ListView(
-            padding: const EdgeInsets.all(22),
+        child: CustomerPagedList(
+          key: ValueKey('${s.epoch}|$orderId|$_generation'),
+          loadPage: (cursor) =>
+              s.api.supportCasesPage(cursor: cursor, orderId: orderId),
+          header: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
                 'Let’s sort it out.',
@@ -1104,34 +1349,28 @@ class SupportPage extends StatelessWidget {
                     builder: (_) => NewSupportPage(orderId: orderId),
                   ),
                 );
-                reload();
+                if (mounted) setState(() => _generation++);
               }, icon: Icons.add),
               const Section('Your conversations'),
-              if (list.isEmpty)
-                const EmptyState(
-                  'No support requests',
-                  'We’re here whenever you need a hand.',
-                ),
-              ...list
-                  .where((p) => orderId == null || p['orderId'] == orderId)
-                  .map(
-                    (p) => Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: Panel(
-                        padding: 5,
-                        child: ListTile(
-                          title: Text(field(p, 'subject')),
-                          subtitle: Text(
-                            '${p['publicNumber']} · ${label(p['status'])}',
-                          ),
-                          trailing: const Icon(Icons.chevron_right),
-                          onTap: () =>
-                              push(c, ConversationPage(field(p, 'id'))),
-                        ),
-                      ),
-                    ),
-                  ),
             ],
+          ),
+          empty: const EmptyState(
+            'No support requests',
+            'We’re here whenever you need a hand.',
+          ),
+          itemBuilder: (p) => Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Panel(
+              padding: 5,
+              child: ListTile(
+                title: Text(field(p, 'subject')),
+                subtitle: Text(
+                  '${p['publicNumber']} · ${SplyzoLanguageScope.of(c).statusLabel(field(p, 'status'))}',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => push(c, ConversationPage(field(p, 'id'))),
+              ),
+            ),
           ),
         ),
       ),
@@ -1265,7 +1504,8 @@ class _ConversationPageState extends State<ConversationPage> {
                       setState(() => loadingEarlier = true);
                       try {
                         final page = object(await s.api.call(
-                          '/api/v2/support/cases/${widget.id}?before=${Uri.encodeQueryComponent(cursor)}',
+                          '/api/v2/support/cases/${widget.id}',
+                          query: {'before': cursor},
                         ));
                         if (!mounted || s.epoch != epoch) return;
                         if (field(page, 'id') != widget.id) {

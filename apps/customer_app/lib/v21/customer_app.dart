@@ -98,14 +98,17 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
   bool languageReady = false;
   bool needsLanguagePicker = false;
   bool _languageChosen = false;
+  int _languageGeneration = 0;
+  SplyzoLanguage? _failedLanguage;
   bool get _pickerEnabled =>
       widget.promptForLanguage ?? (widget.session == null);
 
   Future<void> loadLanguage() async {
+    final generation = _languageGeneration;
     try {
       final prefs = await SharedPreferences.getInstance();
       final saved = prefs.getString('splyzo_customer_language');
-      if (!mounted) return;
+      if (!mounted || generation != _languageGeneration) return;
       // Race guard: a slow load must never overwrite a language the user
       // already picked (e.g. in Profile) while it was in flight, which
       // also left the inbox/home briefly in the wrong language.
@@ -126,7 +129,7 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
         }
       });
     } catch (_) {
-      if (mounted) {
+      if (mounted && generation == _languageGeneration) {
         setState(() {
           languageReady = true;
           needsLanguagePicker = _pickerEnabled && !_languageChosen;
@@ -139,20 +142,29 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
 
   Future<void> setLanguage(SplyzoLanguage next) async {
     final previous = language;
+    final wasPicker = needsLanguagePicker;
+    final generation = ++_languageGeneration;
     _languageChosen = true;
     setState(() {
       language = next;
       languageError = null;
+      _failedLanguage = null;
       languageReady = true;
       needsLanguagePicker = false;
     });
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('splyzo_customer_language', next.code);
+      final saved =
+          await prefs.setString('splyzo_customer_language', next.code);
+      if (!saved) throw StateError('language save returned false');
     } catch (_) {
-      if (mounted) {
+      // A newer choice wins: never revert over it.
+      if (mounted && generation == _languageGeneration) {
         setState(() {
           language = previous;
+          // First-launch failure keeps the picker open for retry.
+          needsLanguagePicker = wasPicker;
+          _failedLanguage = next;
           languageError = SplyzoStrings(next).languageSaveFailed;
         });
       }
@@ -412,7 +424,15 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
       child: needsLanguagePicker && !showLaunchArtwork
           ? Stack(children: [
               app,
-              Positioned.fill(child: _LanguagePicker(onPick: setLanguage)),
+              Positioned.fill(
+                child: _LanguagePicker(
+                  onPick: setLanguage,
+                  error: languageError,
+                  onRetry: _failedLanguage == null
+                      ? null
+                      : () => setLanguage(_failedLanguage!),
+                ),
+              ),
             ])
           : languageError == null
               ? app
@@ -427,8 +447,22 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
                       borderRadius: BorderRadius.circular(12),
                       child: Padding(
                         padding: const EdgeInsets.all(12),
-                        child: Text(languageError!,
-                            style: const TextStyle(color: SplyzoColors.danger)),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(languageError!,
+                                  style: const TextStyle(
+                                      color: SplyzoColors.danger)),
+                            ),
+                            if (_failedLanguage != null)
+                              TextButton(
+                                key: const Key('language-save-retry'),
+                                onPressed: () =>
+                                    setLanguage(_failedLanguage!),
+                                child: Text(SplyzoStrings(language).retry),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -443,8 +477,10 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
 /// First-launch language picker: big, simple choices in each language's
 /// own script so a non-English user can recognise theirs in 5 seconds.
 class _LanguagePicker extends StatelessWidget {
-  const _LanguagePicker({required this.onPick});
+  const _LanguagePicker({required this.onPick, this.error, this.onRetry});
   final ValueChanged<SplyzoLanguage> onPick;
+  final String? error;
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) => Directionality(
@@ -467,6 +503,22 @@ class _LanguagePicker extends StatelessWidget {
                         style: TextStyle(
                             fontSize: 24, fontWeight: FontWeight.w800),
                       ),
+                      if (error != null) ...[
+                        const SizedBox(height: 16),
+                        Semantics(
+                          liveRegion: true,
+                          child: Text(error!,
+                              textAlign: TextAlign.center,
+                              style:
+                                  const TextStyle(color: SplyzoColors.danger)),
+                        ),
+                        if (onRetry != null)
+                          TextButton(
+                            key: const Key('language-picker-retry'),
+                            onPressed: onRetry,
+                            child: const Text('Retry / फिर कोशिश करें'),
+                          ),
+                      ],
                       const SizedBox(height: 24),
                       for (final lang in SplyzoLanguage.values) ...[
                         Semantics(

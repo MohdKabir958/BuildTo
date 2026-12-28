@@ -650,9 +650,17 @@ class CheckoutPage extends StatefulWidget {
     this.rfqId,
     this.acceptedQuoteId,
     this.deals = const [],
+    this.initialQuote,
+    this.initialAddressId,
+    this.embedded = false,
   });
   final int cartVersion;
   final String? rfqId, acceptedQuoteId;
+
+  /// Existing open quote to continue (e.g. delivery-confirmed notice).
+  final Data? initialQuote;
+  final String? initialAddressId;
+  final bool embedded;
   final List<Data> deals;
   @override
   State<CheckoutPage> createState() => _CheckoutPageState();
@@ -661,6 +669,12 @@ class CheckoutPage extends StatefulWidget {
 class _CheckoutPageState extends State<CheckoutPage> {
   Data? quote;
   String? addressId, siteId, siteName;
+  @override
+  void initState() {
+    super.initState();
+    quote = widget.initialQuote;
+    addressId = widget.initialAddressId;
+  }
   String previewKey = requestKey(), placeKey = requestKey();
   final promo = TextEditingController();
   bool applyDeals = true, deliveryAccepted = false, placing = false;
@@ -728,7 +742,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
   Widget build(BuildContext context) {
     final s = CustomerScope.of(context);
     return RemotePage<List<Data>>(
-      title: 'Checkout',
+      title: widget.embedded ? null : 'Checkout',
       load: s.api.addresses,
       builder: (addresses, reload) => ListView(
         padding: const EdgeInsets.all(22),

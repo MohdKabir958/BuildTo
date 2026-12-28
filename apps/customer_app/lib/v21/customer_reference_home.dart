@@ -51,63 +51,27 @@ class SplyzoReferenceBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final largeText = MediaQuery.textScalerOf(context).scale(14) / 14;
-    // Banner text is decorative marketing; one clear semantics label.
+    final strings = SplyzoLanguageScope.of(context);
+    // Intrinsic height (no fixed AspectRatio): text wraps and the banner
+    // grows at 320px / large text scales instead of overflowing.
     return Semantics(
-      label: auth
-          ? 'Splyzo. Building materials from trusted suppliers.'
-          : 'Splyzo. Building materials from trusted suppliers.',
-      child: ExcludeSemantics(child: _banner(context, largeText)),
-    );
-  }
-
-  Widget _banner(BuildContext context, double largeText) {
-    if (largeText > 1.3) {
-      return Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: SplyzoReferenceColors.deepBlue,
+      label: strings.bannerSemantics,
+      child: ExcludeSemantics(
+        child: ClipRRect(
           borderRadius: BorderRadius.circular(20),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              auth
-                  ? 'India’s Trusted Building Materials Marketplace'
-                  : 'Building Materials From Trusted Suppliers',
-              style: const TextStyle(
-                fontSize: 16,
-                color: Colors.white,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-            const SizedBox(height: 8),
-            const Text('Verified Suppliers · On-time Delivery',
-                style: TextStyle(color: Colors.white, fontSize: 12)),
-          ],
-        ),
-      );
-    }
-    return AspectRatio(
-      aspectRatio: (auth ? 2.7 : 3.0) / math.max(1.0, largeText),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(20),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final compact = constraints.maxWidth < 370;
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                const ColoredBox(color: SplyzoReferenceColors.deepBlue),
-                Positioned.fill(
-                  child: Image.asset(
-                    'assets/images/construction_hero_banner.jpg',
-                    fit: BoxFit.cover,
-                    alignment: Alignment.centerRight,
-                  ),
+          child: Stack(
+            children: [
+              const Positioned.fill(
+                  child: ColoredBox(color: SplyzoReferenceColors.deepBlue)),
+              Positioned.fill(
+                child: Image.asset(
+                  'assets/images/construction_hero_banner.jpg',
+                  fit: BoxFit.cover,
+                  alignment: Alignment.centerRight,
                 ),
-                const DecoratedBox(
+              ),
+              const Positioned.fill(
+                child: DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       colors: [
@@ -120,110 +84,63 @@ class SplyzoReferenceBanner extends StatelessWidget {
                     ),
                   ),
                 ),
-                Positioned(
-                  top: -30,
-                  bottom: -30,
-                  left: constraints.maxWidth * .60,
-                  child: Container(
-                    width: 5,
-                    decoration: const BoxDecoration(
-                      // accentOnFresh, not primaryText: green-on-green on the
-                      // primaryDark banner gradient had no contrast.
-                      color: SplyzoColors.accentOnFresh,
-                      borderRadius: BorderRadius.all(Radius.circular(14)),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      auth ? strings.bannerTitleAuth : strings.bannerTitle,
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w900,
+                        color: Colors.white,
+                        height: 1.25,
+                        letterSpacing: -.6,
+                      ),
                     ),
-                    transform: Matrix4.skewX(-.24),
-                  ),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 14,
+                      runSpacing: 8,
+                      children: [
+                        _trust(Icons.verified_user_outlined,
+                            strings.bannerTrustVerified),
+                        _trust(Icons.local_shipping_outlined,
+                            strings.bannerTrustDelivery),
+                      ],
+                    ),
+                  ],
                 ),
-                Padding(
-                  padding: EdgeInsets.all(compact ? 16 : 20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text.rich(
-                        TextSpan(
-                          children: auth
-                              ? const [
-                                  TextSpan(text: 'India’s Trusted\n'),
-                                  TextSpan(
-                                    text: 'Building Materials\n',
-                                    style: TextStyle(
-                                        color: SplyzoColors.accentOnFresh),
-                                  ),
-                                  TextSpan(text: 'Marketplace'),
-                                ]
-                              : const [
-                                  TextSpan(text: 'Building Materials\nFrom '),
-                                  TextSpan(
-                                    text: 'Trusted Suppliers',
-                                    style: TextStyle(
-                                        color: SplyzoColors.accentOnFresh),
-                                  ),
-                                ],
-                        ),
-                        maxLines: largeText > 1.3 ? null : (auth ? 3 : 2),
-                        style: TextStyle(
-                          fontSize: compact ? 16 : 20,
-                          fontWeight: FontWeight.w900,
-                          color: Colors.white,
-                          height: 1.25,
-                          letterSpacing: -.6,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      FittedBox(
-                        alignment: Alignment.centerLeft,
-                        fit: BoxFit.scaleDown,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.verified_user_outlined,
-                              size: compact ? 12 : 15,
-                              color: SplyzoColors.accentOnFresh,
-                            ),
-                            const SizedBox(width: 3),
-                            Text(
-                              'Verified Suppliers',
-                              style: TextStyle(
-                                fontSize: compact ? 7.5 : 9,
-                                color: Colors.white,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            SizedBox(width: compact ? 10 : 15),
-                            Icon(
-                              Icons.local_shipping_outlined,
-                              size: compact ? 14 : 17,
-                              color: SplyzoColors.accentOnFresh,
-                            ),
-                            const SizedBox(width: 3),
-                            Text(
-                              'On-time Delivery',
-                              style: TextStyle(
-                                fontSize: compact ? 7.5 : 9,
-                                color: Colors.white,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            );
-          },
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
+
+  Widget _trust(IconData icon, String text) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 16, color: SplyzoColors.accentOnFresh),
+          const SizedBox(width: 5),
+          Flexible(
+            child: Text(
+              text,
+              style: const TextStyle(
+                fontSize: 12,
+                color: Colors.white,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      );
 }
 
-/// A homepage announcement is optional, public, and explicitly published by
-/// an authorized content editor. It never applies a discount to a cart.
 class PublishedHomeAnnouncement extends StatefulWidget {
   const PublishedHomeAnnouncement({super.key});
 

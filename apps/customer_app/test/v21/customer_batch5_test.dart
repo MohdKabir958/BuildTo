@@ -27,8 +27,12 @@ Widget _wrap(CustomerFixture fixture, Widget child,
 void main() {
   test('deepLink resolver only opens known customer routes', () {
     expect(customerDeepLinkPage('/orders/${id(9)}', {}), isA<OrderPage>());
+    expect(customerDeepLinkPage('/checkouts/${id(10)}', {'quoteId': id(10)}),
+        isA<CheckoutEntryPage>());
     expect(customerDeepLinkPage('/checkouts/${id(10)}', {'orderId': id(9)}),
-        isA<OrderPage>());
+        isNull);
+    expect(customerDeepLinkPage('/support/cases/${id(16)}', {'caseId': id(16)}),
+        isA<ConversationPage>());
     expect(customerDeepLinkPage('https://evil.example/orders/x', {}), isNull);
     expect(customerDeepLinkPage('/supplier/orders/${id(9)}', {}), isNull);
   });
@@ -133,7 +137,7 @@ void main() {
     expect(result?.draft?.containsKey('gpsConsent'), isFalse);
   });
 
-  testWidgets('banner has one semantics label, no green-on-green text',
+  testWidgets('banner localized semantics label, no green-on-green text',
       (tester) async {
     final handle = tester.ensureSemantics();
     await tester.pumpWidget(const MaterialApp(
