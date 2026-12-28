@@ -196,7 +196,7 @@ export async function adminReviewReturn(db:PrismaClient,adminId:string,returnId:
   throw new ApiError(400,'INVALID_RETURN_DECISION','Use REVIEW, APPROVE, REJECT or RECOVER_RECEIPT.');
  const note=text(input.note,12,500);
  return serializable(db,async tx=>{
-  await requireAdminPermission(tx,adminId,'SUPPORT_MANAGE');
+  const access=await requireAdminPermission(tx,adminId,'SUPPORT_MANAGE');
   const found=await tx.returnRequest.findUnique({where:{id:returnId},
    select:{id:true,status:true,supplierOrder:{select:{purchaseOrderId:true,supplierId:true}}}});
   if(!found)throw new ApiError(404,'NOT_FOUND','Return not found.');
@@ -223,7 +223,7 @@ export async function adminReviewReturn(db:PrismaClient,adminId:string,returnId:
     throw new ApiError(409,'RETURN_FINANCIAL_RECORD_EXISTS','Existing financial evidence requires separate finance investigation; receipt cannot be reopened.');
    const status=receipt.items.some(i=>i.receivedQuantity?.gt(0))?'IN_TRANSIT':'APPROVED';
    await tx.returnRequest.update({where:{id:returnId},data:{status}});
-   await tx.auditEvent.create({data:{entityType:'ReturnRequest',entityId:returnId,actorUserId:adminId,actorRole:'ADMIN_SUPPORT',action:'LEGACY_RETURN_RECEIPT_REOPENED',beforeState:{status:'RECEIVED'},afterState:{status,note}}});
+   await tx.auditEvent.create({data:{entityType:'ReturnRequest',entityId:returnId,actorUserId:adminId,actorRole:'ADMIN_'+access.role,action:'LEGACY_RETURN_RECEIPT_REOPENED',beforeState:{status:'RECEIVED'},afterState:{status,note}}});
    await publishOutbox(tx,{eventKey:'return:'+randomUUID(),eventType:'LEGACY_RETURN_RECEIPT_REOPENED',aggregateType:'ReturnRequest',aggregateId:returnId,payload:{returnId}});
    return {id:returnId,status,financialStatus:'NOT_REFUNDED'};
   }
@@ -231,7 +231,7 @@ export async function adminReviewReturn(db:PrismaClient,adminId:string,returnId:
    throw new ApiError(409,'RETURN_ALREADY_DECIDED','Return has already been decided.');
   const next=decision==='REVIEW'?'UNDER_REVIEW':decision==='APPROVE'?'APPROVED':'REJECTED';
   await tx.returnRequest.update({where:{id:returnId},data:{status:next,resolutionNote:note}});
-  await event(tx,returnId,adminId,'RETURN_'+next,'ADMIN_SUPPORT');
+  await event(tx,returnId,adminId,'RETURN_'+next,'ADMIN_'+access.role);
   return {id:returnId,status:next,financialStatus:'NOT_REFUNDED'};
  });
 }
@@ -239,7 +239,7 @@ export async function adminReviewReturn(db:PrismaClient,adminId:string,returnId:
 export async function supplierReceiveReturn(db:PrismaClient,userId:string,supplierId:string,returnId:string,body:unknown){
  uuid(supplierId);uuid(returnId);
  return serializable(db,async tx=>{
-  await requireSupplierPermission(tx,userId,supplierId,'ORDERS_FULFILL');
+  const access=await requireSupplierPermission(tx,userId,supplierId,'ORDERS_FULFILL');
   const found=await tx.returnRequest.findFirst({where:{
    id:returnId,supplierOrder:{supplierId}
   },select:{id:true,status:true,supplierOrder:{select:{purchaseOrderId:true}}}});
@@ -278,8 +278,8 @@ export async function supplierReceiveReturn(db:PrismaClient,userId:string,suppli
   }
   const status=full?'RECEIVED':any?'IN_TRANSIT':'APPROVED';
   await tx.returnRequest.update({where:{id:returnId},data:{status}});
-  await tx.auditEvent.create({data:{entityType:'ReturnRequest',entityId:returnId,actorUserId:userId,actorRole:'SUPPLIER_FULFILLMENT',action:'SUPPLIER_RETURN_RECEIPT_LINES',afterState:{lines:input.lines as Prisma.InputJsonArray}}});
-  await event(tx,returnId,userId,full?'SUPPLIER_RETURN_PHYSICALLY_RECEIVED':'SUPPLIER_RETURN_RECEIPT_RECORDED','SUPPLIER_FULFILLMENT');
+  await tx.auditEvent.create({data:{entityType:'ReturnRequest',entityId:returnId,actorUserId:userId,actorRole:'SUPPLIER_'+access.role,action:'SUPPLIER_RETURN_RECEIPT_LINES',afterState:{lines:input.lines as Prisma.InputJsonArray}}});
+  await event(tx,returnId,userId,full?'SUPPLIER_RETURN_PHYSICALLY_RECEIVED':'SUPPLIER_RETURN_RECEIPT_RECORDED','SUPPLIER_'+access.role);
   return {id:returnId,status,replayed:!changed,financialStatus:'NOT_REFUNDED'};
  });
 }

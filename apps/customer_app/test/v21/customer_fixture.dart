@@ -51,6 +51,10 @@ class CustomerFixture {
       orderRefunds = [],
       orderReturns = [],
       orderInvoices = [];
+  List<Data> supportCases = [], notifications = [];
+  int unreadCount = 0;
+  bool reorderConflictOnce = false;
+  String? supportPreviousCursor;
 
   List<Data> projects = [], sites = [], suggestions = [];
   final policies = <String, Data>{};
@@ -124,6 +128,11 @@ class CustomerFixture {
         'id': id(10),
         'supplierId': id(6),
         'status': 'PENDING',
+        'codStatus': 'DUE',
+        'codCollectionDuePaise': '395000',
+        'codObligationAmountPaise': '395000',
+        'codRecorded': false,
+        'codVerified': false,
         'totalPaise': '395000',
         'items': [
           {
@@ -425,8 +434,53 @@ class CustomerFixture {
         }
       }
       data = record;
+    } else if (path == '/api/v2/orders/${id(9)}/reorder') {
+      if (reorderConflictOnce) {
+        reorderConflictOnce = false;
+        version++;
+        return http.Response(
+          jsonEncode({
+            'error': {
+              'code': 'CART_VERSION_CONFLICT',
+              'message': 'Refresh cart.',
+            },
+          }),
+          409,
+        );
+      }
+      if (body['expectedVersion'] != version) {
+        return http.Response(
+          jsonEncode({
+            'error': {
+              'code': 'CART_VERSION_CONFLICT',
+              'message': 'Refresh cart.',
+            },
+          }),
+          409,
+        );
+      }
+      version++;
+      cartItems = [
+        {
+          'listingId': id(12),
+          'quantity': '10',
+          'displayName': 'UltraTech Cement 50 kg',
+          'supplierId': id(6),
+          'supplierName': 'Shree Shyam Enterprises',
+          'unitCode': 'BAG',
+          'unitPrice': '390.00',
+          'available': true,
+          'minOrderQty': '10',
+          'stepQty': '5',
+          'maxOrderQty': '1000',
+        },
+      ];
+      data = {'version': version, 'items': cartItems};
     } else if (path == '/api/v2/orders') {
-      data = [order];
+      data = {
+        'items': [order],
+        'nextCursor': null
+      };
     } else if (path == '/api/v2/orders/${id(9)}') {
       data = order;
     } else if (path == '/api/v2/checkouts') {
@@ -454,12 +508,31 @@ class CustomerFixture {
             .toUtc()
             .toIso8601String(),
       };
+    } else if (path == '/api/v2/checkouts/${id(15)}') {
+      data = {
+        'id': id(15),
+        'status': 'OPEN',
+        'addressId': id(7),
+        'totalPaise': '395000',
+        'subtotalPaise': '390000',
+        'taxPaise': '0',
+        'deliveryPaise': '5000',
+        'discountPaise': '0',
+        'expiresAt': DateTime.now()
+            .add(const Duration(minutes: 10))
+            .toUtc()
+            .toIso8601String(),
+      };
     } else if (path == '/api/v2/checkouts/${id(15)}/place') {
       data = order;
     } else if (path == '/api/v2/me/wishlist') {
       data = [];
     } else if (path == '/api/v2/me/notifications') {
-      data = {'items': [], 'nextCursor': null, 'unreadCount': 0};
+      data = {
+        'items': notifications,
+        'nextCursor': null,
+        'unreadCount': unreadCount
+      };
     } else if (path == '/api/v2/support/contact') {
       data = {
         'configured': true,
@@ -467,13 +540,15 @@ class CustomerFixture {
         'supportWhatsapp': '+919876543210',
       };
     } else if (path == '/api/v2/support/cases') {
-      data =
-          r.method == 'GET' ? [] : {'id': id(16), 'subject': body['subject']};
+      data = r.method == 'GET'
+          ? {'items': supportCases, 'nextCursor': null}
+          : {'id': id(16), 'subject': body['subject']};
     } else if (path == '/api/v2/support/cases/${id(16)}') {
       data = {
         'id': id(16),
         'subject': 'Order delivery question',
         'status': 'OPEN',
+        'previousCursor': supportPreviousCursor,
         'messages': [
           {'authorId': id(1), 'body': 'Please confirm site delivery.'},
         ],
@@ -505,7 +580,7 @@ class CustomerFixture {
         path == '/api/v2/support/cases/${shipmentSupportCase!['id']}') {
       data = shipmentSupportCase;
     } else if (path == '/api/v2/orders/${id(9)}/refunds') {
-      data = orderRefunds;
+      data = {'items': orderRefunds, 'nextCursor': null};
     } else if (path == '/api/v2/orders/${id(9)}/returns') {
       data = orderReturns;
     } else if (path == '/api/v2/orders/${id(9)}/invoices') {

@@ -2,7 +2,7 @@
 
 ## What Batch 6 adds
 
-- **E2E staging gate** `backend/v21/test/batch6-e2e-staging-gate.test.cjs`:
+- **E2E staging gate** `backend/v21/test/batch6-integration-staging-gate.test.cjs`:
   admin creates dynamic city/PIN area (Prayagraj/Bamrauli 211012 in the
   fixture only — nothing hard-coded in app logic), supplier onboards,
   documents verified, admin approves, supplier delivery area + flat rate +
@@ -18,10 +18,11 @@
   suppliers only for that address (service area, cheapest flat rate, open
   hours, stock ≥ minimum), priced DTO, no supplier contact before order.
   Customer product page fetches this instead of stale card offers.
-- **Language deeper:** 191 strings (Hindi / Roman Hinglish / simple
+- **Language deeper:** 256 strings (Batch 7 count; was 198 at Batch 6 merge) (Hindi / Roman Hinglish / simple
   English). Vendor welcome/sign-in first screen and customer notification
-  re-wording localized. Hard-coded `Text('…')` ratchet in CI: ceiling 363,
-  must only shrink. Body text in catalog/workspace/orders/checkout/RFQ is
+  re-wording localized. Hard-coded UI-literal ratchet in CI (Batch 7): AST-style
+  counter `scripts/qa/dart_literals.py`, per-app ceilings customer 473 /
+  vendor 599, must only shrink. Body text in catalog/workspace/orders/checkout/RFQ is
   still partly English — not claimed complete.
 - **Push honesty:** FCM sending is NOT wired. No google-services.json, no
   Firebase init, no backend sender; `pushDeliveryEnabled:false`. Alerts are
@@ -29,8 +30,11 @@
   so no closed-app push claim is made. Real push needs Firebase project
   ownership decision + google-services.json in CI + backend sender.
 - **APK size:** staging customer/supplier workflows build profile APKs
-  (`--profile --tree-shake-icons --obfuscate --split-debug-info`) instead of
-  debug. Exact size is whatever the CI artifact reports.
+  (`--profile --tree-shake-icons --obfuscate --split-debug-info`); Batch 7
+  removed duplicate debug APK jobs, prints size MB + signer SHA-256 in the
+  artifact README, fails over 80 MB, uploads symbols. Builds are
+  debug-signed with an ephemeral CI key — uninstall before reinstall until
+  Kabir provides a shared staging keystore secret.
 
 ## UI replication status
 

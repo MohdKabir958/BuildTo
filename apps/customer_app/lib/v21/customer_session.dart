@@ -29,6 +29,28 @@ class NativeCustomerIdentity implements CustomerIdentity {
   Future<bool> signOut() => sessions.signOut();
 }
 
+/// Identity of a delivery location: any change (even same address id with
+/// edited line2/PIN/GPS/consent) makes address-scoped prices, offers and
+/// cart availability stale, so surfaces must reset.
+String addressLocationFingerprint(Data? a) {
+  if (a == null) return '';
+  String v(String key) => '${a[key] ?? ''}'.trim();
+  final city = v('cityId').isNotEmpty
+      ? v('cityId')
+      : (v('cityName').isNotEmpty ? v('cityName') : v('city'));
+  return [
+    v('id'),
+    city,
+    v('line1'),
+    v('line2'),
+    v('locality'),
+    v('postalCode'),
+    v('latitude'),
+    v('longitude'),
+    '${a['gpsConsent'] == true}',
+  ].join('|');
+}
+
 class CustomerSession extends ChangeNotifier {
   CustomerSession(
       {required this.api, required this.auth, FlutterSecureStorage? storage})
@@ -116,7 +138,12 @@ class CustomerSession extends ChangeNotifier {
         if (requestedEpoch != epoch) return;
         final matches = addresses.where((a) => a['id'] == addressId);
         if (matches.isNotEmpty) {
-          if (address?['id'] != matches.first['id']) addressEpoch++;
+          if (addressLocationFingerprint(address) !=
+              addressLocationFingerprint(matches.first)) {
+            addressEpoch++;
+            selectedDeals.clear();
+            homeAreaId = null;
+          }
           address = matches.first;
           for (final entry in object(saved['deals']).entries) {
             final deal = object(entry.value);
@@ -309,14 +336,8 @@ class CustomerSession extends ChangeNotifier {
   }
 
   void chooseAddress(Data? value) {
-    // Same id but edited city/locality/PIN is still a new delivery
-    // location: prices, eligibility and cart availability are stale.
-    bool locationDiffers(String key) =>
-        '${address?[key] ?? ''}' != '${value?[key] ?? ''}';
-    if (address?['id'] != value?['id'] ||
-        locationDiffers('cityId') ||
-        locationDiffers('locality') ||
-        locationDiffers('postalCode')) {
+    if (addressLocationFingerprint(address) !=
+        addressLocationFingerprint(value)) {
       addressEpoch++;
       selectedDeals.clear();
       homeAreaId = null;

@@ -31,6 +31,7 @@ jobs:
       DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/buildto_v21_test
       PGPASSWORD: postgres
       NODE_ENV: test
+      BUILDTO_V21_DELIVERY_OTP_HMAC_SECRET: ci-only-hmac-secret-0123456789abcdefghijklmnop
       BUILDTO_V21_BASELINE_CONFIRM: ci-test
     defaults:
       run:

@@ -90,34 +90,96 @@ class SplyzoPrimaryButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final enabled = !busy && onPressed != null;
     return Semantics(
       label: busy ? '$label, ${context.splyzo.loading}' : label,
       button: true,
-      child: ElevatedButton(
-        onPressed: busy ? null : onPressed,
-        child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (busy) ...[
-                const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(
-                        strokeWidth: 2, color: Colors.white)),
-                const SizedBox(width: 8)
-              ] else if (icon != null) ...[
-                Icon(icon, size: 18),
-                const SizedBox(width: 8)
-              ],
-              Flexible(child: Text(label, textAlign: TextAlign.center)),
-            ]),
+      enabled: enabled,
+      liveRegion: busy,
+      onTap: enabled ? onPressed : null,
+      child: ExcludeSemantics(
+        child: ElevatedButton(
+          onPressed: enabled ? onPressed : null,
+          child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (busy) ...[
+                  const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: Colors.white)),
+                  const SizedBox(width: 8)
+                ] else if (icon != null) ...[
+                  Icon(icon, size: 18),
+                  const SizedBox(width: 8)
+                ],
+                Flexible(child: Text(label, textAlign: TextAlign.center)),
+              ]),
+        ),
       ),
     );
   }
 }
 
 enum SplyzoStatusTone { neutral, success, pending, warning, danger, accent }
+
+/// Tone for a server status code. Pending is blue (distinct from amber
+/// warning); unknown codes are neutral, never green/success.
+SplyzoStatusTone splyzoStatusTone(String status) =>
+    switch (status.trim().toUpperCase()) {
+      'APPROVED' ||
+      'ACCEPTED' ||
+      'CONFIRMED' ||
+      'DELIVERED' ||
+      'FULFILLED' ||
+      'COMPLETED' ||
+      'RESOLVED' ||
+      'SUCCEEDED' ||
+      'CAPTURED' ||
+      'PAID' ||
+      'COD_VERIFIED' ||
+      'PROCESSED' ||
+      'SOURCED' ||
+      'ACTIVE' ||
+      'DEFAULT' =>
+        SplyzoStatusTone.success,
+      'PENDING' ||
+      'PLACED' ||
+      'CREATED' ||
+      'NEW' ||
+      'OPEN' ||
+      'IN_PROGRESS' ||
+      'UNDER_REVIEW' ||
+      'PROCESSING' ||
+      'WAITING_CUSTOMER' ||
+      'REQUESTED' ||
+      'SUBMITTED' ||
+      'AUTHORIZED' ||
+      'COD_DUE' ||
+      'COD_RECORDED_UNVERIFIED' =>
+        SplyzoStatusTone.pending,
+      'PARTIALLY_DELIVERED' ||
+      'PARTIALLY_FULFILLED' ||
+      'CAPTURED_NEEDS_REVIEW' ||
+      'MANUAL_REVIEW' ||
+      'ON_HOLD' ||
+      'DUPLICATE' =>
+        SplyzoStatusTone.warning,
+      'CANCELLED' ||
+      'REJECTED' ||
+      'DECLINED' ||
+      'FAILED' ||
+      'EXPIRED' =>
+        SplyzoStatusTone.danger,
+      'PACKED' ||
+      'DISPATCHED' ||
+      'SHIPPED' ||
+      'OUT_FOR_DELIVERY' =>
+        SplyzoStatusTone.accent,
+      _ => SplyzoStatusTone.neutral,
+    };
 
 class SplyzoStatusChip extends StatelessWidget {
   const SplyzoStatusChip({
@@ -164,7 +226,7 @@ class SplyzoStatusChip extends StatelessWidget {
         ),
     };
     return Semantics(
-      label: '$label status',
+      label: '$label ${context.splyzo.statusSuffix}',
       excludeSemantics: true,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
@@ -354,7 +416,7 @@ class _SplyzoShimmerBoxState extends State<SplyzoShimmerBox>
 
   @override
   Widget build(BuildContext context) => Semantics(
-        label: 'Loading',
+        label: context.splyzo.loading,
         child: ExcludeSemantics(child: _box(context)),
       );
 

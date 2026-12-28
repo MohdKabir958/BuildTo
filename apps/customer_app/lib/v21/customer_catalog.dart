@@ -180,7 +180,9 @@ class _CustomerHomeState extends State<CustomerHome> {
                                   right: 0,
                                   top: 0,
                                   bottom: 0,
-                                  width: 165,
+                                  width: MediaQuery.sizeOf(context).width < 370
+                                      ? 120
+                                      : 165,
                                   child: Image.asset(
                                     'assets/images/construction_hero_banner.jpg',
                                     fit: BoxFit.cover,
@@ -206,18 +208,21 @@ class _CustomerHomeState extends State<CustomerHome> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      const Text(
-                                        'BUILT FOR YOUR NEXT BIG THING',
-                                        style: TextStyle(
+                                      Text(
+                                        SplyzoLanguageScope.of(context)
+                                            .heroEyebrow
+                                            .toUpperCase(),
+                                        style: const TextStyle(
                                           color: SplyzoColors.accentSoft,
-                                          fontSize: 9,
+                                          fontSize: 11,
                                           fontWeight: FontWeight.w800,
                                           letterSpacing: 1.2,
                                         ),
                                       ),
                                       const SizedBox(height: 13),
-                                      const Text(
-                                        'Good materials.\nGreat beginnings.',
+                                      Text(
+                                        SplyzoLanguageScope.of(context)
+                                            .heroTitle,
                                         style: TextStyle(
                                           fontFamily:
                                               'packages/kraveo_ui/Bricolage',
@@ -228,11 +233,12 @@ class _CustomerHomeState extends State<CustomerHome> {
                                         ),
                                       ),
                                       const SizedBox(height: 12),
-                                      const Text(
-                                        'Source materials. Build with confidence.',
-                                        style: TextStyle(
+                                      Text(
+                                        SplyzoLanguageScope.of(context)
+                                            .heroBody,
+                                        style: const TextStyle(
                                           color: SplyzoColors.accentSoft,
-                                          fontSize: 11,
+                                          fontSize: 12,
                                           height: 1.7,
                                         ),
                                       ),
@@ -245,8 +251,8 @@ class _CustomerHomeState extends State<CustomerHome> {
                                         ),
                                         onPressed: () =>
                                             push(context, const RfqsPage()),
-                                        child: const Text(
-                                          'Get a bulk quote  ↗',
+                                        child: Text(
+                                          '${SplyzoLanguageScope.of(context).bulkQuote}  ↗',
                                         ),
                                       ),
                                     ],
@@ -257,19 +263,19 @@ class _CustomerHomeState extends State<CustomerHome> {
                           ),
                         ),
                         const SizedBox(height: 16),
-                        const Row(
+                        Wrap(
+                          spacing: 7,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            Icon(
+                            const Icon(
                               Icons.fact_check_outlined,
                               color: green,
                               size: 17,
                             ),
-                            SizedBox(width: 7),
-                            Expanded(
-                              child: Text(
-                                'Supplier offers. Clear pricing. Site delivery.',
-                                style: TextStyle(fontSize: 11, color: muted),
-                              ),
+                            Text(
+                              SplyzoLanguageScope.of(context).heroTrust,
+                              style:
+                                  const TextStyle(fontSize: 12, color: muted),
                             ),
                           ],
                         ),
@@ -1822,6 +1828,7 @@ Future<void> showAddSupplierSheet(BuildContext context, Data product) async {
       notice(context, strings.chooseAddressFirst);
       push(context, const AddressesPage());
     } else {
+      notice(context, strings.noNearbySupplier);
       push(context, ProductPage(product));
     }
     return;
@@ -2262,7 +2269,7 @@ class _ProductGalleryState extends State<ProductGallery> {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               IconButton(
-                tooltip: 'Previous photo',
+                tooltip: SplyzoLanguageScope.of(context).previousPhoto,
                 onPressed: index == 0
                     ? null
                     : () {
@@ -2305,7 +2312,7 @@ class _ProductGalleryState extends State<ProductGallery> {
                 ),
               ),
               IconButton(
-                tooltip: 'Next photo',
+                tooltip: SplyzoLanguageScope.of(context).nextPhoto,
                 onPressed: index + 1 == images.length
                     ? null
                     : () {
@@ -2369,8 +2376,14 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
       offerCursor = null;
       _quantities.clear();
       _cartError = null;
+      // Options are address-scoped too: drop the old page/cursor.
+      options = [widget.product];
+      optionCursor = null;
+      optionsFailed = false;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) moreOffers();
+        if (!mounted) return;
+        if (!widget.legacy) moreOptions();
+        moreOffers();
       });
       return;
     }
@@ -2898,7 +2911,8 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
                         child: Text(offersLoading
                             ? 'Loading offers…'
                             : 'Choose supplier'))
-                    : ActionButton('Add to cart', () async {
+                    : ActionButton(SplyzoLanguageScope.of(context).addToCart,
+                        () async {
                         setState(() => _cartError = null);
                         try {
                           await _addOfferToCart(
@@ -3294,7 +3308,7 @@ class _OfferCardState extends State<OfferCard> {
                 ),
               ),
               if (!widget.hideAddButton)
-                ActionButton('Add to cart',
+                ActionButton(SplyzoLanguageScope.of(context).addToCart,
                     () => _addOfferToCart(context, o, widget.product, quantity),
                     icon: Icons.shopping_bag_outlined),
             ],
@@ -3432,12 +3446,11 @@ class _SimilarMaterialsState extends State<SimilarMaterials> {
   }
 
   Future<Data> load() async {
-    final api = CustomerScope.of(context).api;
-    return object(await api.call(
-      '/api/v2/catalog/products/${widget.productId}/similar',
-      authenticated: false,
-      query: {if (cursor != null) 'cursor': cursor!},
-    ));
+    final scope = CustomerScope.of(context);
+    final addressId =
+        scope.signedIn ? (scope.address?['id'])?.toString() : null;
+    return scope.api.similarProducts(widget.productId,
+        addressId: addressId, cursor: cursor);
   }
 
   void reload() {

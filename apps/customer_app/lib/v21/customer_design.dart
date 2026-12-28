@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:splyzo_ui/splyzo_ui.dart';
 
@@ -149,6 +147,9 @@ class _ActionButtonState extends State<ActionButton> {
   bool busy = false;
   @override
   Widget build(BuildContext context) {
+    final strings = SplyzoLanguageScope.of(context);
+    // Busy keeps the real label (never swaps to a generic "Please wait"):
+    // the user must still know which action is running.
     final child = Row(
       mainAxisAlignment: MainAxisAlignment.center,
       mainAxisSize: MainAxisSize.min,
@@ -162,10 +163,11 @@ class _ActionButtonState extends State<ActionButton> {
         else if (widget.icon != null)
           Icon(widget.icon, size: 18),
         if (busy || widget.icon != null) const SizedBox(width: 10),
-        Flexible(child: Text(busy ? 'Please wait…' : widget.text)),
+        Flexible(child: Text(widget.text)),
       ],
     );
     Future<void> act() async {
+      if (busy || widget.action == null) return;
       setState(() => busy = true);
       try {
         await widget.action!();
@@ -185,15 +187,18 @@ class _ActionButtonState extends State<ActionButton> {
       }
     }
 
-    return widget.tonal
-        ? OutlinedButton(
-            onPressed: busy || widget.action == null ? null : act,
-            child: child,
-          )
-        : FilledButton(
-            onPressed: busy || widget.action == null ? null : act,
-            child: child,
-          );
+    final enabled = !busy && widget.action != null;
+    final button = widget.tonal
+        ? OutlinedButton(onPressed: enabled ? act : null, child: child)
+        : FilledButton(onPressed: enabled ? act : null, child: child);
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      liveRegion: busy,
+      label: busy ? '${widget.text}, ${strings.loading}' : widget.text,
+      onTap: enabled ? act : null,
+      child: ExcludeSemantics(child: button),
+    );
   }
 }
 
@@ -268,36 +273,15 @@ class Section extends StatelessWidget {
       );
 }
 
+/// Adapter over the canonical [SplyzoStatusChip]: localised label and
+/// tone from the shared status map; unknown codes stay neutral.
 class StatusPill extends StatelessWidget {
   const StatusPill(this.status, {super.key});
   final String status;
-  Color get tone => ['CANCELLED', 'REJECTED', 'FAILED'].contains(status)
-      ? SplyzoColors.danger
-      : [
-          'APPROVED',
-          'DELIVERED',
-          'FULFILLED',
-          'ACTIVE',
-          'DEFAULT',
-          'CAPTURED',
-          'COD_VERIFIED',
-          'PROCESSED',
-          'ACCEPTED',
-        ].contains(status)
-          ? green
-          : SplyzoColors.primaryDark;
   @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-          color: tone.withValues(alpha: .08),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Text(
-          label(status),
-          style:
-              TextStyle(color: tone, fontSize: 11, fontWeight: FontWeight.w700),
-        ),
+  Widget build(BuildContext context) => SplyzoStatusChip(
+        label: SplyzoLanguageScope.of(context).statusLabel(status),
+        tone: splyzoStatusTone(status),
       );
 }
 
@@ -544,9 +528,9 @@ Widget totals(Data d) => Column(
       ],
     );
 
-/// Quote countdown chip. Restarts cleanly when [deadline] changes (a fresh
-/// quote after expiry) and localises its units; digits stay Latin.
-class CustomerCountdown extends StatefulWidget {
+/// Quote countdown chip: adapter over the canonical [SplyzoCountdown]
+/// (restart on deadline change, localised units, live-region expiry).
+class CustomerCountdown extends StatelessWidget {
   const CustomerCountdown({
     super.key,
     required this.deadline,
@@ -557,108 +541,155 @@ class CustomerCountdown extends StatefulWidget {
   final String label;
   final VoidCallback? onExpired;
   @override
-  State<CustomerCountdown> createState() => _CustomerCountdownState();
+  Widget build(BuildContext context) => SplyzoCountdown(
+        deadline: deadline,
+        label: label,
+        onExpired: onExpired,
+        chipKey: const Key('customer-countdown'),
+      );
 }
 
-class _CustomerCountdownState extends State<CustomerCountdown> {
-  Timer? _timer;
-  bool _expiredNotified = false;
+/// Cursor-paged list with load-more: dedupes by id, refuses a repeated
+/// cursor (server bug must not loop forever), keeps loaded items on a
+/// load-more failure and offers retry. Key it by account epoch at the
+/// call site so another user's items never linger.
+class CustomerPagedList extends StatefulWidget {
+  const CustomerPagedList({
+    super.key,
+    required this.loadPage,
+    required this.itemBuilder,
+    this.header,
+    this.empty,
+    this.padding = const EdgeInsets.all(22),
+  });
+  final Future<CustomerPage> Function(String? cursor) loadPage;
+  final Widget Function(Data item) itemBuilder;
+  final Widget? header;
+  final Widget? empty;
+  final EdgeInsetsGeometry padding;
+  @override
+  State<CustomerPagedList> createState() => _CustomerPagedListState();
+}
 
-  void _start() {
-    _timer?.cancel();
-    _expiredNotified = false;
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!mounted) return;
-      setState(() {});
-      if (!_expiredNotified && !widget.deadline.isAfter(DateTime.now())) {
-        _expiredNotified = true;
-        _timer?.cancel();
-        widget.onExpired?.call();
-      }
-    });
-  }
+class _CustomerPagedListState extends State<CustomerPagedList> {
+  final items = <Data>[];
+  final _seenCursors = <String>{};
+  String? _cursor;
+  bool _loading = true;
+  bool _loadingMore = false;
+  String? _error;
+  bool _moreError = false;
+  int _generation = 0;
 
   @override
   void initState() {
     super.initState();
-    _start();
+    _load(first: true, initial: true);
   }
 
-  @override
-  void didUpdateWidget(CustomerCountdown old) {
-    super.didUpdateWidget(old);
-    // New deadline (re-checked price): restart ticking even if the old
-    // countdown had already expired and cancelled its timer.
-    if (old.deadline != widget.deadline) _start();
+  Future<void> _load({bool first = false, bool initial = false}) async {
+    if (_loadingMore) return;
+    final generation = ++_generation;
+    final requested = first ? null : _cursor;
+    if (!first && requested == null) return;
+    if (!initial) {
+      setState(() {
+        if (first) {
+          _loading = true;
+          _error = null;
+        } else {
+          _loadingMore = true;
+          _moreError = false;
+        }
+      });
+    }
+    try {
+      final result = await widget.loadPage(requested);
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        if (first) {
+          items.clear();
+          _seenCursors.clear();
+        }
+        for (final item in result.items) {
+          if (!items.any((x) => x['id'] != null && x['id'] == item['id'])) {
+            items.add(item);
+          }
+        }
+        final next = result.nextCursor;
+        if (next != null && (next == requested || !_seenCursors.add(next))) {
+          // Repeated cursor: stop instead of fetching the same page forever.
+          _cursor = null;
+          _moreError = true;
+        } else {
+          _cursor = next;
+        }
+        _loading = false;
+        _loadingMore = false;
+      });
+    } catch (e) {
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _loading = false;
+        _loadingMore = false;
+        if (first && items.isEmpty) {
+          _error = e is CustomerProblem
+              ? e.message
+              : 'Could not load. Please try again.';
+        } else {
+          _moreError = true;
+        }
+      });
+    }
   }
 
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
-  }
-
-  String _durationText(BuildContext context, Duration left) {
-    final language = SplyzoLanguageScope.languageOf(context);
-    final (hour, minute, second) = switch (language) {
-      SplyzoLanguage.hindi => ('घंटा', 'मिनट', 'सेकंड'),
-      SplyzoLanguage.hinglish => ('ghanta', 'minute', 'second'),
-      SplyzoLanguage.english => ('hr', 'min', 'sec'),
-    };
-    if (left.inMinutes < 1) return '${left.inSeconds} $second';
-    if (left.inMinutes < 60) return '${left.inMinutes} $minute';
-    final minutes = left.inMinutes % 60;
-    return minutes == 0
-        ? '${left.inHours} $hour'
-        : '${left.inHours} $hour $minutes $minute';
+  Future<void> _refresh() async {
+    _cursor = null;
+    await _load(first: true);
   }
 
   @override
   Widget build(BuildContext context) {
     final strings = SplyzoLanguageScope.of(context);
-    final left = widget.deadline.difference(DateTime.now());
-    final over = left.isNegative || left == Duration.zero;
-    final urgent = !over && left.inMinutes < 15;
-    final text = over
-        ? strings.timeOver
-        : '${widget.label}: ${_durationText(context, left)}';
-    return Semantics(
-      label: text,
-      child: ExcludeSemantics(
-        child: Container(
-          key: const Key('customer-countdown'),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          decoration: BoxDecoration(
-            color: over || urgent
-                ? SplyzoColors.dangerTint
-                : SplyzoColors.warningTint,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-                color: over || urgent
-                    ? SplyzoColors.danger
-                    : SplyzoColors.warning),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.timer_outlined,
-                  size: 16,
-                  color: over || urgent
-                      ? SplyzoColors.danger
-                      : SplyzoColors.warning),
-              const SizedBox(width: 5),
-              Flexible(
-                child: Text(text,
-                    style: TextStyle(
-                        color: over || urgent
-                            ? SplyzoColors.danger
-                            : SplyzoColors.warning,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 12)),
+    if (_loading && items.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    return RefreshIndicator(
+      onRefresh: _refresh,
+      child: ListView(
+        padding: widget.padding,
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: [
+          if (widget.header != null) widget.header!,
+          if (_error != null)
+            EmptyState(
+              strings.couldNotOpen,
+              _error!,
+              icon: Icons.cloud_off_outlined,
+              action: ActionButton(strings.retry, () => _load(first: true)),
+            )
+          else if (items.isEmpty && widget.empty != null)
+            widget.empty!,
+          for (final item in items) widget.itemBuilder(item),
+          if (_moreError)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: ActionButton(
+                strings.retry,
+                _cursor == null ? _refresh : () => _load(),
+                tonal: true,
               ),
-            ],
-          ),
-        ),
+            )
+          else if (_cursor != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: OutlinedButton(
+                key: const Key('customer-load-more'),
+                onPressed: _loadingMore ? null : () => _load(),
+                child: Text(_loadingMore ? strings.loading : strings.loadMore),
+              ),
+            ),
+        ],
       ),
     );
   }

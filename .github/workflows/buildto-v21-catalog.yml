@@ -10,6 +10,7 @@ on:
       - '.github/workflows/buildto-v21-catalog.yml'
 permissions:
   contents: read
+  pull-requests: write
 jobs:
   catalog:
     runs-on: ubuntu-latest
@@ -29,6 +30,7 @@ jobs:
       DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/buildto_v21_test
       PGPASSWORD: postgres
       NODE_ENV: test
+      BUILDTO_V21_DELIVERY_OTP_HMAC_SECRET: ci-only-hmac-secret-0123456789abcdefghijklmnop
       BUILDTO_V21_BASELINE_CONFIRM: ci-test
       BUILDTO_V21_ENV: local
     defaults:
@@ -53,6 +55,17 @@ jobs:
       - name: Compile standalone V2.1 API
         run: npm run build:v21
       - name: Run all foundation, identity, catalog and transactional tests
-        run: npm run test:v21:api
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          npm run test:v21:api > /tmp/api-test.log 2>&1
+          code=$?
+          tail -100 /tmp/api-test.log
+          if [ $code -ne 0 ]; then
+            { echo 'Batch7 backend failure tail:'; grep -E "^not ok|^# fail" /tmp/api-test.log | head -60; grep -A 25 "^not ok" /tmp/api-test.log | head -80; echo ---TAIL---; tail -60 /tmp/api-test.log; } > /tmp/fail.txt
+            gh pr comment ${{ github.event.pull_request.number }} --body-file /tmp/fail.txt || true
+          fi
+          exit $code
       - name: Verify current backend TypeScript without emitting files
         run: npx tsc --noEmit -p v21/tsconfig.json

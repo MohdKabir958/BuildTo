@@ -206,8 +206,8 @@ test('multi-supplier order placement is atomic, repeat-safe and never assumes pa
  const duplicate=await send('post','/api/v2/checkouts/'+quote.body.data.id+'/place','customer',command,key());
  assert.equal(duplicate.status,409);
  assert.equal((await send('get','/api/v2/orders/'+order.id,'otherCustomer')).status,404);
- assert.equal((await send('get','/api/v2/orders','otherCustomer')).body.data.length,0);
- assert.equal((await send('get','/api/v2/orders','customer')).body.data.length,1);
+ assert.equal((await send('get','/api/v2/orders','otherCustomer')).body.data.items.length,0);
+ assert.equal((await send('get','/api/v2/orders','customer')).body.data.items.length,1);
  assert.equal((await cart('customer')).items.length,0);
  const holds=await db.inventoryReservation.findMany({where:{
   orderItem:{supplierOrder:{purchaseOrderId:order.id}}

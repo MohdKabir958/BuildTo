@@ -23,11 +23,11 @@ async function manager(tx:Tx,userId:string,supplierId:string){
  uuid(supplierId,'supplierId');
  await tx.$queryRaw`SELECT "supplierId" FROM "SupplierMember" WHERE "supplierId"=${supplierId}::uuid AND "userId"=${userId}::uuid FOR SHARE`;
  await requireSupplierPermission(tx,userId,supplierId,'DELIVERY_MANAGE');await lockSupplier(tx,supplierId);
- await requireSupplierPermission(tx,userId,supplierId,'DELIVERY_MANAGE');
+ return requireSupplierPermission(tx,userId,supplierId,'DELIVERY_MANAGE');
 }
 async function admin(tx:Tx,userId:string){
  await tx.$queryRaw`SELECT "userId" FROM "AdminMembership" WHERE "userId"=${userId}::uuid FOR SHARE`;
- await requireAdminPermission(tx,userId,'SERVICE_AREA_MANAGE');
+ return requireAdminPermission(tx,userId,'SERVICE_AREA_MANAGE');
 }
 async function audit(tx:Tx,userId:string,kind:Kind,id:string,action:string,role:string){
  await tx.auditEvent.create({data:{actorUserId:userId,actorRole:role,action,entityType:kind==='schedules'?'SupplierOperatingSchedule':'SupplierOfferDeliverySla',entityId:id}});
@@ -50,13 +50,13 @@ async function offerRate(tx:Tx,supplierId:string,listingId:string,rateId:string,
 export async function submitAvailability(db:PrismaClient,userId:string,supplierId:string,kind:string,input:unknown,key?:string){
  const k=kindValue(kind);
  const create=async(tx:Tx)=>{
-  await manager(tx,userId,supplierId);
+  const access=await manager(tx,userId,supplierId);
   const now=new Date();
   if(k==='schedules'){
    const o=record(input,['weeklyHours','exceptions']);const hours=await validateHours(tx,o.weeklyHours,o.exceptions??{});
    const last=await tx.supplierOperatingSchedule.findFirst({where:{supplierId},orderBy:{revision:'desc'},select:{revision:true}});
    const row=await tx.supplierOperatingSchedule.create({data:{supplierId,revision:(last?.revision??0)+1,timezone:'Asia/Kolkata',...hours}});
-   await audit(tx,userId,k,row.id,'AVAILABILITY_SUBMITTED','SUPPLIER_DELIVERY');return row;
+   await audit(tx,userId,k,row.id,'AVAILABILITY_SUBMITTED','SUPPLIER_'+access.role);return row;
   }
   const o=record(input,['listingId','rateId','maxQuantity','dispatchMinMinutes','dispatchMaxMinutes','transitMinMinutes','transitMaxMinutes','validFrom','validUntil']);
   const listingId=uuid(o.listingId,'listingId'),rateId=uuid(o.rateId,'rateId');
@@ -68,7 +68,7 @@ export async function submitAvailability(db:PrismaClient,userId:string,supplierI
   if(!dispatchMaxMinutes&&!transitMaxMinutes||validUntil<=validFrom||validUntil<=now||rate.effectiveTo&&validUntil>rate.effectiveTo)invalid('Invalid delivery range or validity interval.');
   const last=await tx.supplierOfferDeliverySla.findFirst({where:{listingId,rateId},orderBy:{revision:'desc'},select:{revision:true}});
   const row=await tx.supplierOfferDeliverySla.create({data:{supplierId,listingId,rateId,revision:(last?.revision??0)+1,saleUnitCode:listing.unitCode,packSize:listing.packSize,maxQuantity,dispatchMinMinutes,dispatchMaxMinutes,transitMinMinutes,transitMaxMinutes,validFrom,validUntil}});
-  await audit(tx,userId,k,row.id,'AVAILABILITY_SUBMITTED','SUPPLIER_DELIVERY');return row;
+  await audit(tx,userId,k,row.id,'AVAILABILITY_SUBMITTED','SUPPLIER_'+access.role);return row;
  };
  if(key===undefined)return serializable(db,create);
  const saved=await executeIdempotently(db,{actorId:userId,scope:'availability:'+k+':'+supplierId,requestKey:key,requestPayload:input,expiresAt:new Date(Date.now()+7*86400000),execute:async tx=>{
@@ -97,7 +97,7 @@ export async function reviewAvailability(db:PrismaClient,userId:string,kind:stri
  const decision=o.decision;if(decision!=='APPROVED'&&decision!=='REJECTED')invalid('Choose APPROVED or REJECTED.');
  if(decision==='REJECTED'&&o.effectiveFrom!==undefined)invalid('Rejected schedules cannot become effective.');
  return serializable(db,async tx=>{
-  await admin(tx,userId);
+  const access=await admin(tx,userId);
   const row=k==='schedules'?await tx.supplierOperatingSchedule.findUnique({where:{id}}):await tx.supplierOfferDeliverySla.findUnique({where:{id}});
   if(!row)missing();
   await lockSupplier(tx,row.supplierId);
@@ -119,7 +119,7 @@ export async function reviewAvailability(db:PrismaClient,userId:string,kind:stri
     if(await tx.supplierOperatingSchedule.findFirst({where:{supplierId:row.supplierId,reviewStatus:'APPROVED',effectiveFrom}}))conflict('A reviewed schedule already starts at that exact time.');
    }
    const result=await tx.supplierOperatingSchedule.update({where:{id},data:{...data,effectiveFrom}});
-   await audit(tx,userId,k,id,'AVAILABILITY_'+decision,'ADMIN_DELIVERY');return result;
+   await audit(tx,userId,k,id,'AVAILABILITY_'+decision,'ADMIN_'+access.role);return result;
   }
   const sla=await tx.supplierOfferDeliverySla.findUniqueOrThrow({where:{id}});
   // The database also prevents changing the historic listing/unit identity.
@@ -132,7 +132,7 @@ export async function reviewAvailability(db:PrismaClient,userId:string,kind:stri
    if(await tx.supplierOfferDeliverySla.findFirst({where:{listingId:sla.listingId,rateId:sla.rateId,reviewStatus:'APPROVED',validFrom:{lt:sla.validUntil},validUntil:{gt:sla.validFrom}}}))conflict('Approved validity intervals must not overlap.');
   }
   const result=await tx.supplierOfferDeliverySla.update({where:{id},data});
-  await audit(tx,userId,k,id,'AVAILABILITY_'+decision,'ADMIN_DELIVERY');return result;
+  await audit(tx,userId,k,id,'AVAILABILITY_'+decision,'ADMIN_'+access.role);return result;
  });
 }
 

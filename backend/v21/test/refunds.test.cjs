@@ -228,8 +228,8 @@ test('Razorpay pending is never SUCCEEDED; processed posts one balanced immutabl
  assert.equal(await db.ledgerJournal.count({where:{referenceKey:'refund:processed:'+state.refund.id}}),1);
  const customer=await send('get','/api/v2/orders/'+state.online.purchaseOrder.id+'/refunds','customer');
  assert.equal(customer.status,200);
- assert.equal(customer.body.data[0].status,'SUCCEEDED');
- assert.equal(customer.body.data[0].customerBankCredit,'NOT_VERIFIED');
+ assert.equal(customer.body.data.items[0].status,'SUCCEEDED');
+ assert.equal(customer.body.data.items[0].customerBankCredit,'NOT_VERIFIED');
 });
 
 

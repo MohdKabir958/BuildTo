@@ -11,6 +11,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: splyzo-supplier-staging-apk-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build-supplier-test-apks:
     runs-on: ubuntu-latest
@@ -39,22 +42,8 @@ jobs:
         working-directory: apps/vendor_app
         run: |
           set -euo pipefail
-          dart format lib/v21 test/v21
-          # Export the canonical formatter output, including the design test, so formatting-only changes can be committed
-          # back to the feature branch instead of being silently modified only in CI.
-          for file in \
-            lib/v21/auth/supplier_auth_gate.dart \
-            lib/v21/delivery/supplier_delivery_view.dart \
-            lib/v21/inventory/supplier_inventory_view.dart \
-            lib/v21/shipments/supplier_shipments_repository.dart \
-            lib/v21/shipments/supplier_shipments_view.dart \
-            test/v21/supplier_design_test.dart; do
-            echo "SPLIZO_FORMAT_BEGIN:$file"
-            base64 -w0 "$file"
-            echo
-            echo "SPLIZO_FORMAT_END:$file"
-          done
-          flutter analyze --no-pub --no-fatal-infos lib/v21 test/v21
+          dart format --output=none --set-exit-if-changed lib/v21 test/v21
+          flutter analyze --no-pub lib/v21 test/v21
           flutter test --no-pub --concurrency=2 test/v21
       - name: Generate Splyzo launcher artwork
         run: |
@@ -83,24 +72,36 @@ jobs:
             --dart-define=BUILDTO_V21_API_BASE_URL=https://buildto-v21-staging.onrender.com
           cp build/app/outputs/flutter-apk/app-arm64-v8a-profile.apk \
             ../../build/splyzo-supplier-test/Splyzo-Supplier-Staging-ARM64.apk
+          mkdir -p ../../build/splyzo-supplier-test/symbols-${GITHUB_SHA}
+          cp -r build/symbols/. ../../build/splyzo-supplier-test/symbols-${GITHUB_SHA}/
       - name: SHA256 checksum, provenance and installation instructions
         run: |
           set -euo pipefail
           cd build/splyzo-supplier-test
           sha256sum *.apk > SHA256SUMS.txt
+          SIZE_BYTES=$(stat -c%s Splyzo-Supplier-Staging-ARM64.apk)
+          SIZE_MB=$((SIZE_BYTES / 1048576))
+          echo "APK size: ${SIZE_MB} MB (${SIZE_BYTES} bytes)"
+          if [ "$SIZE_MB" -gt 80 ]; then echo "APK over 80 MB ceiling"; exit 1; fi
+          SIGNER=$(keytool -printcert -jarfile Splyzo-Supplier-Staging-ARM64.apk 2>/dev/null | grep -m1 'SHA256:' || echo 'SHA256: unavailable')
+          CLERK_HOST=$(printf '%s' "${STAGING_CLERK_PUBLISHABLE_KEY#pk_test_}" | base64 -d 2>/dev/null | tr -d '$' || echo unknown)
           cat > README-INSTALL.txt <<EOF
           Splyzo Supplier Android V2.1 - ARM64 test APK (NOT Play Store releases)
           Source branch: ${GITHUB_REF_NAME}
           Commit: ${GITHUB_SHA}
-          Flutter: 3.44.9, Android profile signatures, ARM64 only.
+          Flutter: 3.44.9, profile build DEBUG-signed (ephemeral CI key): uninstall previous build before reinstall. ARM64 only.
+          APK size MB: ${SIZE_MB}
+          Signer ${SIGNER}
+          Clerk test instance host: ${CLERK_HOST}
+          Symbols in symbols-${GITHUB_SHA}/ in this artifact.
           
           Splyzo-Supplier-Staging-ARM64.apk
              Android package: in.buildto.supplier.staging
              Welcome-first supplier flow, full V2.1 screens, native Clerk SDK.
              Supports separate Sign in, Create account, and recovery actions.
              Real device E2E testing still required.
-             Full Flutter V2.1 screens, native Clerk SDK, real user-provided
-             Clerk publishable TEST key (informed-griffon-7675).
+             Full Flutter V2.1 screens, native Clerk SDK, Clerk TEST
+             publishable key for the instance host printed above.
              Live sign-in depends on an active configured Clerk test instance,
              Android OAuth redirect/settings (if needed) and test users.
              Viewing protected supplier data additionally requires a deployed

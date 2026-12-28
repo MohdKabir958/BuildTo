@@ -99,6 +99,10 @@ export async function addMyAddress(db:PrismaClient,userId:string,input:unknown) 
   await lockUser(tx,userId);
   await cityAvailable(tx,data.cityId);
   const count=await tx.address.count({where:{userId,deletedAt:null}});
+  // List is capped at 30; enforce the same cap on create so no saved
+  // address can silently fall off the list. Delete one to add another.
+  if(count>=30)throw new ApiError(422,'ADDRESS_LIMIT_REACHED',
+   'Address limit reached (30). Delete an old address first. / Pata seema poori ho gayi hai (30). Pehle purana pata delete karein.');
   const isDefault=data.isDefault||count===0;
   if(isDefault)await tx.address.updateMany({where:{userId,isDefault:true,deletedAt:null},data:{isDefault:false}});
   const row=await tx.address.create({data:{...data,userId,isDefault},select:selected});

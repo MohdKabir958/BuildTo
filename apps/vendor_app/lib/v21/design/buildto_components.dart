@@ -2,8 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:kraveo_ui/kraveo_ui.dart' show BrandConfig;
 import 'package:splyzo_ui/splyzo_ui.dart';
 
-import 'buildto_theme.dart';
-
 /// Adapter only (Neo B4): canonical widgets live in packages/splyzo_ui.
 /// Old names kept for existing screens; no duplicate implementation here.
 class BuildToBrandMark extends StatelessWidget {
@@ -44,36 +42,15 @@ class BuildToPrimaryButton extends StatelessWidget {
   final VoidCallback? onPressed;
   final bool busy;
   @override
-  Widget build(BuildContext context) {
-    // Neo B4: busy must retain the visible label (spinner replaces only the
-    // icon) and announce a localized busy state, not a bare spinner.
-    final button = ElevatedButton(
-      onPressed: busy ? null : onPressed,
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (busy)
-            const SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(
-                    strokeWidth: 2, color: Colors.white))
-          else if (icon != null)
-            Icon(icon, size: 18),
-          if (busy || icon != null) const SizedBox(width: 8),
-          Flexible(child: Text(label, textAlign: TextAlign.center)),
-        ],
-      ),
-    );
-    if (!busy) return button;
-    return Semantics(
-      button: true,
-      enabled: false,
-      label: '$label, ${context.splyzo.loading}',
-      child: ExcludeSemantics(child: button),
-    );
-  }
+  Widget build(BuildContext context) =>
+      // Canonical semantics (label retained while busy, localized busy
+      // suffix) live in SplyzoPrimaryButton; do not fork them here.
+      SplyzoPrimaryButton(
+        label: label,
+        icon: icon,
+        busy: busy,
+        onPressed: onPressed,
+      );
 }
 
 enum BuildToStatus { success, pending, warning, danger, neutral }
@@ -85,32 +62,8 @@ class BuildToStatusChip extends StatelessWidget {
   final BuildToStatus status;
   @override
   Widget build(BuildContext context) {
-    // Neo B5: pending is its own blue token, never the amber warning token.
-    if (status == BuildToStatus.pending) {
-      return Semantics(
-        label: '$label status',
-        excludeSemantics: true,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-          decoration: BoxDecoration(
-            color: BuildToPalette.pendingTint,
-            borderRadius: BorderRadius.circular(50),
-            border: Border.all(color: SplyzoColors.border),
-          ),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            const Icon(Icons.schedule_rounded,
-                color: BuildToPalette.pending, size: 15),
-            const SizedBox(width: 5),
-            Flexible(
-                child: Text(label,
-                    style: const TextStyle(
-                        color: BuildToPalette.pending,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700))),
-          ]),
-        ),
-      );
-    }
+    // Canonical chip for every tone (pending has its own blue token there);
+    // no local English "status" suffix is added here.
     return SplyzoStatusChip(
       label: label,
       tone: switch (status) {
@@ -172,4 +125,26 @@ class BuildToSkeleton extends StatelessWidget {
   final double height;
   @override
   Widget build(BuildContext context) => SplyzoShimmerBox(height: height);
+}
+
+/// Bare spinners must announce a localized loading state (live region),
+/// never appear as an unlabelled progress node to assistive tech.
+class BuildToLoadingIndicator extends StatelessWidget {
+  const BuildToLoadingIndicator({super.key});
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: context.splyzo.loading,
+        liveRegion: true,
+        child: const ExcludeSemantics(child: CircularProgressIndicator()),
+      );
+}
+
+class BuildToLoadingBar extends StatelessWidget {
+  const BuildToLoadingBar({super.key});
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: context.splyzo.loading,
+        liveRegion: true,
+        child: const ExcludeSemantics(child: LinearProgressIndicator()),
+      );
 }

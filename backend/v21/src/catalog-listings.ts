@@ -62,14 +62,14 @@ async function supplierCategory(tx:Tx,categoryId?:string){
 async function seller(tx:Tx,actorId:string,supplierId:string) {
  await tx.$queryRaw(Prisma.sql`SELECT "supplierId" FROM "SupplierMember" WHERE "userId"=${actorId}::uuid AND "supplierId"=${supplierId}::uuid FOR SHARE`);
  await tx.$queryRaw(Prisma.sql`SELECT id FROM "Supplier" WHERE id=${supplierId}::uuid FOR SHARE`);
- await requireSupplierPermission(tx,actorId,supplierId,'CATALOG_WRITE');
+ return requireSupplierPermission(tx,actorId,supplierId,'CATALOG_WRITE');
 }
 async function reviewer(tx:Tx,actorId:string) {
  await tx.$queryRaw(Prisma.sql`SELECT "userId" FROM "AdminMembership" WHERE "userId"=${actorId}::uuid FOR SHARE`);
- await requireAdminPermission(tx,actorId,'CATALOG_APPROVE');
+ return requireAdminPermission(tx,actorId,'CATALOG_APPROVE');
 }
-async function audit(tx:Tx,actor:string,entityId:string,action:string) {
- await tx.auditEvent.create({data:{actorUserId:actor,actorRole:action.startsWith('ADMIN')?'ADMIN_CATALOG':'SUPPLIER_CATALOG',
+async function audit(tx:Tx,actor:string,entityId:string,action:string,actorRole:string) {
+ await tx.auditEvent.create({data:{actorUserId:actor,actorRole,
   action,entityType:'SupplierListing',entityId}});
  await publishOutbox(tx,{eventKey:'catalog:'+randomUUID(),aggregateType:'SupplierListing',
   aggregateId:entityId,eventType:action,payload:{listingId:entityId}});
@@ -139,7 +139,7 @@ export async function createListing(db:PrismaClient,actorId:string,supplierId:st
   actorId,scope:'supplier-listing:'+supplierId,requestKey:key,requestPayload:payload,
   expiresAt:new Date(Date.now()+86_400_000),
   execute:async tx=>{
-   await seller(tx,actorId,supplierId);
+   const access=await seller(tx,actorId,supplierId);
    let resolvedProduct=productId,resolvedSku=data.sku as string|undefined;
    const imageUrl=data.imageUrl as string|undefined;
    if(!resolvedProduct){
@@ -152,7 +152,7 @@ export async function createListing(db:PrismaClient,actorId:string,supplierId:st
      description:data.description as string|undefined,specification:await validateTypedSpecs(tx,categoryId,(data.specification??{}) as Prisma.InputJsonObject),active:false,
     },select:{id:true}});
     await tx.auditEvent.create({data:{
-     actorUserId:actorId,actorSupplierId:supplierId,actorRole:'SUPPLIER_CATALOG',
+     actorUserId:actorId,actorSupplierId:supplierId,actorRole:'SUPPLIER_'+access.role,
      action:'SUPPLIER_PRODUCT_CREATED',entityType:'Product',entityId:product.id,
     }});
     resolvedProduct=product.id;
@@ -165,7 +165,7 @@ export async function createListing(db:PrismaClient,actorId:string,supplierId:st
    const created=await tx.supplierListing.create({data:{
     ...values,productId:resolvedProduct,sku:resolvedSku,
    },select:{id:true}});
-   await audit(tx,actorId,created.id,'SUPPLIER_LISTING_CREATED');
+   await audit(tx,actorId,created.id,'SUPPLIER_LISTING_CREATED','SUPPLIER_'+access.role);
    return {result:created.id,resultRef:created.id,responseCode:201};
   },
  });
@@ -183,7 +183,7 @@ export async function updateListing(db:PrismaClient,actorId:string,supplierId:st
  delete data.expectedVersion;
  delete data.imageUrl;
  return serial(db,async tx=>{
-  await seller(tx,actorId,supplierId);
+  const access=await seller(tx,actorId,supplierId);
   const row=await findListing(tx,supplierId,id);
   if(!['DRAFT','REJECTED','APPROVED','PENDING'].includes(row.status))
    throw new ApiError(409,'LISTING_LOCKED','Listing cannot be edited in this state.');
@@ -201,7 +201,7 @@ export async function updateListing(db:PrismaClient,actorId:string,supplierId:st
    await proposeCatalogImage(tx,imageUrl,supplierId,row.productId);
   }
   await casUpdate(tx,id,expectedVersion,normalized);
-  await audit(tx,actorId,id,'SUPPLIER_LISTING_UPDATED');
+  await audit(tx,actorId,id,'SUPPLIER_LISTING_UPDATED','SUPPLIER_'+access.role);
   const updated=await findListing(tx,supplierId,id);
   return listingDTO(updated);
  });
@@ -211,14 +211,14 @@ export async function submitListing(db:PrismaClient,actorId:string,supplierId:st
  const o=record(payload,['expectedVersion']);
  const version=integer(o.expectedVersion,'expectedVersion',0,2147483647);
  return serial(db,async tx=>{
-  await seller(tx,actorId,supplierId);
+  const access=await seller(tx,actorId,supplierId);
   const row=await findListing(tx,supplierId,id);
   if(row.version!==version)throw new ApiError(409,'LISTING_VERSION_CONFLICT','Refresh listing before submitting.');
   if(!['DRAFT','REJECTED'].includes(row.status))throw new ApiError(409,'INVALID_LISTING_STATE','Only draft or rejected listings can be submitted for review.');
   await assertCatalogReady(tx,row.productId,row.unitCode);
   if(row.unitPrice.lte(0))throw new ApiError(422,'INVALID_PUBLIC_PRICE','Publishable price must be positive.');
   await casUpdate(tx,id,version,{status:'PENDING',active:false,publishedAt:null});
-  await audit(tx,actorId,id,'SUPPLIER_LISTING_SUBMITTED');
+  await audit(tx,actorId,id,'SUPPLIER_LISTING_SUBMITTED','SUPPLIER_'+access.role);
   return listingDTO(await findListing(tx,supplierId,id));
  });
 }
@@ -238,7 +238,7 @@ export async function replacePriceTiers(db:PrismaClient,actorId:string,supplierI
    throw new ApiError(400,'INVALID_PRICE_TIERS','Higher quantities cannot increase the tier price.');
  }
  return serial(db,async tx=>{
-  await seller(tx,actorId,supplierId);
+  const access=await seller(tx,actorId,supplierId);
   const row=await findListing(tx,supplierId,id);
   if(row.version!==version)throw new ApiError(409,'LISTING_VERSION_CONFLICT','Refresh listing before replacing tiers.');
   if(!['DRAFT','REJECTED','APPROVED','PENDING'].includes(row.status))
@@ -262,7 +262,7 @@ export async function replacePriceTiers(db:PrismaClient,actorId:string,supplierI
   if(tiers.length)await tx.supplierPriceTier.createMany({data:tiers.map(t=>({
    listingId:id,minQty:t.minQty,pricePerUnit:t.pricePerUnit,active:publish,effectiveFrom:from,
   }))});
-  await audit(tx,actorId,id,'SUPPLIER_LISTING_TIERS_REPLACED');
+  await audit(tx,actorId,id,'SUPPLIER_LISTING_TIERS_REPLACED','SUPPLIER_'+access.role);
   return listingDTO(await findListing(tx,supplierId,id));
  });
 }
@@ -280,7 +280,7 @@ export async function reviewListing(db:PrismaClient,actor:string,id:string,paylo
   throw new ApiError(400,'INVALID_REVIEW','Invalid review decision.');
  const version=integer(o.expectedVersion,'expectedVersion',0,2147483647);
  return serial(db,async tx=>{
-  await reviewer(tx,actor);
+  const access=await reviewer(tx,actor);
   // Row lock serializes tier activation against the supplier's reprice attempt.
   await tx.$queryRaw(Prisma.sql`SELECT id FROM "SupplierListing" WHERE id=${id}::uuid FOR UPDATE`);
   const row=await tx.supplierListing.findUnique({where:{id},select});
@@ -318,7 +318,7 @@ export async function reviewListing(db:PrismaClient,actor:string,id:string,paylo
   if(decision!=='APPROVE')await tx.supplierPriceTier.updateMany({
    where:{listingId:id,active:true},data:{active:false}
   });
-  await audit(tx,actor,id,'ADMIN_LISTING_'+String(decision==='APPROVE'?'APPROVED':decision==='REJECT'?'REJECTED':'SUSPENDED'));
+  await audit(tx,actor,id,'ADMIN_LISTING_'+String(decision==='APPROVE'?'APPROVED':decision==='REJECT'?'REJECTED':'SUSPENDED'),'ADMIN_'+access.role);
   return listingDTO((await tx.supplierListing.findUniqueOrThrow({where:{id},select})));
  });
 }
@@ -331,7 +331,7 @@ export async function adminListingPage(db:PrismaClient,actor:string,status?:stri
  // Explicit status enum prevents unrestricted ORM filters.
  if(status&&!allowed.includes(status as typeof allowed[number]))throw new ApiError(400,'INVALID_LISTING_STATUS','Invalid listing status.');
  return serial(db,async tx=>{
-  await reviewer(tx,actor);
+  const access=await reviewer(tx,actor);
   const ids=await activeCategoryIds(tx);
   const rows=await tx.supplierListing.findMany({where:{deletedAt:null,...(status?{status:status as typeof allowed[number]}:{}),...(cursor?{id:{gt:cursor}}:{})},select:{...select,supplier:{select:{displayName:true,approval:true,suspendedAt:true,members:{where:{userId:actor},select:{userId:true}}}},unit:{select:{active:true}},product:{select:{name:true,code:true,imageUrl:true,active:true,categoryId:true,familyId:true,family:{select:{active:true}}}}},orderBy:{id:'asc'},take:51});
   return {items:await Promise.all(rows.slice(0,50).map(async row=>{

@@ -8,6 +8,7 @@ import '../catalog/catalog_search_sheet.dart';
 import '../catalog/supplier_catalog_repository.dart';
 import 'supplier_delivery_models.dart';
 import 'supplier_delivery_repository.dart';
+import '../design/buildto_components.dart';
 
 List<List<int>> parseOpeningWindows(String input) {
   if (input.trim().isEmpty) return [];
@@ -646,7 +647,7 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
                 busy || loading ? null : () => unawaited(submitPending()),
             child: const Text('Retry same revision'),
           ),
-        if (loading || busy) const LinearProgressIndicator(),
+        if (loading || busy) const BuildToLoadingBar(),
         if (!loading && historyVerified && rows.isEmpty)
           const Text('No revisions recorded.'),
         for (final row in rows)

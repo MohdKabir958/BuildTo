@@ -27,13 +27,13 @@ export async function configureFreightRate(db:PrismaClient,actor:string,supplier
   vehicleClass:requiredString(o.vehicleClass,'vehicleClass',70)};
  if(data.perTonneKmPaise>0n&&!data.weightCapacityKg||data.perCubicMetreKmPaise>0n&&!data.volumeCapacityM3)throw new ApiError(400,'FREIGHT_CAPACITY_REQUIRED','Weight and volume tariffs require matching capacities.');
  return serializable(db,async tx=>{
-  await requireSupplierPermission(tx,actor,supplierId,'DELIVERY_MANAGE');
+  const access=await requireSupplierPermission(tx,actor,supplierId,'DELIVERY_MANAGE');
   await tx.$queryRaw(Prisma.sql`SELECT "supplierId" FROM "SupplierServiceArea" WHERE "supplierId"=${supplierId}::uuid AND "areaId"=${areaId}::uuid FOR UPDATE`);
   const coverage=await tx.supplierServiceArea.findFirst({where:{supplierId,areaId,active:true,area:{active:true,city:{active:true}}}});
   if(!coverage)throw new ApiError(409,'COVERAGE_NOT_ACTIVE','Enable approved delivery coverage first.');
   await tx.$executeRaw(Prisma.sql`UPDATE "SupplierDeliveryRate" SET active=false,"effectiveTo"=GREATEST(NOW(),"effectiveFrom"+INTERVAL '1 millisecond') WHERE "supplierId"=${supplierId}::uuid AND "areaId"=${areaId}::uuid AND active=true`);
   const row=await tx.supplierDeliveryRate.create({data:{...data,supplierId,areaId,active:true}});
-  await tx.auditEvent.create({data:{actorUserId:actor,actorRole:'SUPPLIER_DELIVERY',entityType:'SupplierDeliveryRate',entityId:row.id,action:'FREIGHT_RATE_CONFIGURED'}});
+  await tx.auditEvent.create({data:{actorUserId:actor,actorRole:'SUPPLIER_'+access.role,entityType:'SupplierDeliveryRate',entityId:row.id,action:'FREIGHT_RATE_CONFIGURED'}});
   return {id:row.id,vehicleClass:row.vehicleClass,quoteRequired:true};
  });
 }

@@ -3,6 +3,7 @@ import type {FormEvent} from 'react';
 import {Banknote,Landmark,RefreshCw} from 'lucide-react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
+import {mergePage} from '../../lib/pagination';
 
 type Choice={id:string;displayName:string;approval:string;suspended:boolean};
 type Page<T>={items:T[];nextCursor:string|null};
@@ -22,9 +23,9 @@ const money=(v:string)=>{
 };
 const field='w-full rounded-lg border border-slate-300 p-2 text-sm';
 
-export function FinanceOperationsPanel(){
+export function FinanceOperationsPanel({initialCodId}:{initialCodId?:string}={}){
  const api=useV21Api();
- const [tab,setTab]=useState<'settlements'|'cod'|'journals'>('settlements');
+ const [tab,setTab]=useState<'settlements'|'cod'|'journals'>(initialCodId?'cod':'settlements');
  const [suppliers,setSuppliers]=useState<Choice[]>([]);
  const [supplierCursor,setSupplierCursor]=useState<string|null>(null);
  const [supplierId,setSupplierId]=useState('');
@@ -83,13 +84,13 @@ export function FinanceOperationsPanel(){
  async function moreSuppliers(){
   if(!supplierCursor||busy)return;setBusy(true);
   try{const x=await api.get<Page<Choice>>('/api/v2/admin/finance/suppliers?limit=25&cursor='+encodeURIComponent(supplierCursor));
-   setSuppliers(old=>[...old,...x.data.items]);setSupplierCursor(x.data.nextCursor);
+   setSuppliers(old=>{const merged=mergePage(old,x.data,supplierCursor);setSupplierCursor(merged.nextCursor);return merged.items;});
   }catch(e){setError(err(e));}finally{setBusy(false);}
  }
  async function moreCod(){
   if(!codCursor||busy)return;setBusy(true);
   try{const x=await api.get<Page<Receipt>>('/api/v2/admin/finance/cod?limit=25&status='+codStatus+'&cursor='+encodeURIComponent(codCursor));
-   setReceipts(old=>[...old,...x.data.items]);setCodCursor(x.data.nextCursor);
+   setReceipts(old=>{const merged=mergePage(old,x.data,codCursor);setCodCursor(merged.nextCursor);return merged.items;});
   }catch(e){setError(err(e));}finally{setBusy(false);}
  }
  function draft(e:FormEvent<HTMLFormElement>){
@@ -167,7 +168,8 @@ export function FinanceOperationsPanel(){
     {tab==='cod'&&<>
      <div className="mt-5 flex items-center gap-2"><Banknote size={18}/><p className="text-sm font-semibold">Recorded, supplier-held COD receipts awaiting independent finance verification</p></div>
      <label className="mt-3 block text-sm font-bold">Receipt status<select disabled={busy} className={field+' mt-1'} value={codStatus} onChange={e=>{setReceipts([]);setCodCursor(null);setAction(null);setCodStatus(e.target.value as 'RECORDED'|'DISPUTED');}}><option value="RECORDED">Awaiting verification</option><option value="DISPUTED">Disputed — investigation required</option></select></label>
-     <div className="mt-3 space-y-3">{receipts.map(c=><article key={c.id} className="flex flex-wrap justify-between gap-3 rounded-xl border p-4">
+     {initialCodId&&!receipts.some(c=>c.id===initialCodId)&&<p role="status" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Opened from a notification for COD receipt {initialCodId}. It is not in this queue page — check the other receipt status or load more receipts.</p>}
+     <div className="mt-3 space-y-3">{receipts.map(c=><article key={c.id} aria-current={c.id===initialCodId||undefined} className={'flex flex-wrap justify-between gap-3 rounded-xl border p-4 '+(c.id===initialCodId?'border-[#174C86] bg-[#f2f7ff] ring-1 ring-[#174C86]':'')}>
       <div><b className="text-sm">{c.receiptNumber} · {money(c.collectedPaise)}</b><p className="mt-1 text-xs text-slate-500">Supplier {c.supplierId.slice(0,8)}… · Recorded {new Date(c.receivedAt).toLocaleString()} · {c.status}</p></div>
       {c.status==='DISPUTED'?<div className="min-w-0 basis-full space-y-1 text-sm"><p><b>Reason:</b> {c.dispute?.reason??'No reason recorded (legacy dispute)'}</p><p className="break-all"><b>Review owner:</b> {c.dispute?.reviewerId??'Finance team — assignment required'}</p><p><b>Next action:</b> Finance must reconcile the receipt and delivery evidence with the supplier. If the original amount is independently confirmed, resolve using a new evidence reference. If the amount differs, leave disputed.</p><button type="button" disabled={busy} onClick={()=>setAction({kind:'codResolve',id:c.id,label:c.receiptNumber,reference:'',resolution:''})} className="v21-outline-button mt-2">Resolve with verified evidence</button></div>:<div className="flex flex-wrap gap-2"><button type="button" onClick={()=>setAction({kind:'codVerify',id:c.id,label:c.receiptNumber,reference:''})} className="rounded-lg border px-3 py-2 text-xs font-semibold">Verify evidence</button>
        <button type="button" onClick={()=>setAction({kind:'codDispute',id:c.id,label:c.receiptNumber,reference:''})} className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700">Dispute</button></div>}

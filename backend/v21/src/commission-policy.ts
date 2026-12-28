@@ -46,7 +46,7 @@ export async function setCommissionPolicy(db:PrismaClient,actorId:string,input:u
   throw new ApiError(400,'INVALID_COMMISSION_POLICY','Rate, expected version and audit reason are required.');
  const rateBps=d.rateBps as number,expectedVersion=d.expectedVersion as number;
  return serializable(db,async tx=>{
-  await requireAdminPermission(tx,actorId,'FINANCE_MANAGE');
+  const access=await requireAdminPermission(tx,actorId,'FINANCE_MANAGE');
   const old=await tx.appSetting.findUnique({where:{key:COMMISSION_POLICY_KEY}});
   if((old?.version??0)!==expectedVersion)
    throw new ApiError(409,'COMMISSION_POLICY_VERSION_CONFLICT','Commission policy changed. Reload and retry.');
@@ -62,7 +62,7 @@ export async function setCommissionPolicy(db:PrismaClient,actorId:string,input:u
    await tx.appSetting.create({data:{key:COMMISSION_POLICY_KEY,value,version:1,updatedBy:actorId}});
   }
   await tx.auditEvent.create({data:{
-   actorUserId:actorId,actorRole:'FINANCE',action:'COMMISSION_POLICY_UPDATED',
+   actorUserId:actorId,actorRole:'ADMIN_'+access.role,action:'COMMISSION_POLICY_UPDATED',
    entityType:'AppSetting',entityId:COMMISSION_POLICY_KEY,
    beforeState:old?{configured:true,version:old.version,rateBps:decode(old.value,old.version).rateBps,basis:'NET_MATERIALS'}:{configured:false,version:0,rateBps:null,basis:'NET_MATERIALS'},
    afterState:{configured:true,version:expectedVersion+1,rateBps,basis:'NET_MATERIALS',reason:(d.reason as string).trim()}

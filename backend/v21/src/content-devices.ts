@@ -29,11 +29,11 @@ export function registerContentDevices(app:Express,db:PrismaClient,auth:RequestH
   const title=requiredString(o.title,'title',200),body=(typeof o.body==='string'&&o.body.trim().length>0&&o.body.length<=30000&&!/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(o.body)?o.body:(()=>{throw new ApiError(400,'INVALID_CONTENT','Content body must be plain text up to 30000 characters.');})()),published=boolean(o.published,'published'),version=integer(o.expectedVersion,'expectedVersion',0,2147483646),reason=requiredString(o.reason,'reason',400);
   if(reason.length<8)throw new ApiError(400,'AUDIT_REASON_REQUIRED','Explain the content update.');
   const data=await serializable(db,async tx=>{
-   await requireAdminPermission(tx,actor,'SUPPORT_MANAGE');
+   const access=await requireAdminPermission(tx,actor,'SUPPORT_MANAGE');
    const old=await tx.contentPage.findUnique({where:{slug:id}});
    if((old?.version??0)!==version)throw new ApiError(409,'CONTENT_VERSION_CONFLICT','Refresh the content before updating.');
    const saved=await tx.contentPage.upsert({where:{slug:id},create:{slug:id,title,body,published},update:{title,body,published,version:{increment:1}},select:{slug:true,title:true,body:true,version:true,published:true}});
-   await tx.auditEvent.create({data:{actorUserId:actor,actorRole:'ADMIN_SUPPORT',entityType:'ContentPage',entityId:id,action:'CONTENT_UPDATED',afterState:{version:saved.version,published,reason}}});return saved;
+   await tx.auditEvent.create({data:{actorUserId:actor,actorRole:'ADMIN_'+access.role,entityType:'ContentPage',entityId:id,action:'CONTENT_UPDATED',afterState:{version:saved.version,published,reason}}});return saved;
   });res.json({data,requestId:res.locals.requestId});
  }catch(e){next(e);}});
  app.get('/api/v2/me/devices',auth,async(_req,res,next)=>{try{

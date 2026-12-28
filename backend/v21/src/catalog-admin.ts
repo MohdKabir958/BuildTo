@@ -13,10 +13,10 @@ type Tx=Prisma.TransactionClient;
 async function admin(tx:Tx,userId:string) {
   // Force a row lock so an in-flight revocation cannot overtake this mutation.
   await tx.$queryRaw(Prisma.sql`SELECT "userId" FROM "AdminMembership" WHERE "userId"=${userId}::uuid FOR SHARE`);
-  await requireAdminPermission(tx,userId,'CATALOG_APPROVE');
+  return requireAdminPermission(tx,userId,'CATALOG_APPROVE');
 }
-async function audit(tx:Tx,actorUserId:string,entityType:string,entityId:string,action:string) {
-  await tx.auditEvent.create({data:{actorUserId,actorRole:'ADMIN_CATALOG',action,entityType,entityId}});
+async function audit(tx:Tx,actorUserId:string,entityType:string,entityId:string,action:string,role:string) {
+  await tx.auditEvent.create({data:{actorUserId,actorRole:'ADMIN_'+role,action,entityType,entityId}});
   await publishOutbox(tx,{eventKey:'catalog:'+randomUUID(),aggregateType:entityType,
     aggregateId:entityId,eventType:action,payload:{entityId,entityType}});
 }
@@ -31,10 +31,10 @@ export async function createCategory(db:PrismaClient,actor:string,input:unknown)
    displayOrder:o.displayOrder===undefined?0:integer(o.displayOrder,'displayOrder',0,1000000),
  };
  return serial(db,async tx=>{
-   await admin(tx,actor);
+   const access=await admin(tx,actor);
    await validateCategoryGraph(tx,null,values.parentId,values.name,values.slug,true);
    const created=await tx.category.create({data:{...values,active:false},select:categorySetupSelect});
-   await audit(tx,actor,'Category',created.id,'CATALOG_CATEGORY_CREATED');
+   await audit(tx,actor,'Category',created.id,'CATALOG_CATEGORY_CREATED',access.role);
    return categorySetupDTO(created);
  });
 }
@@ -52,7 +52,7 @@ export async function updateCategory(db:PrismaClient,actor:string,id:string,inpu
  if(o.popularOrder!==undefined)data.popularOrder=o.popularOrder===null?null:integer(o.popularOrder,'popularOrder',0,1000000);
  if(o.imageId!==undefined)data.imageId=o.imageId===null?null:uuid(o.imageId,'imageId');
  return serial(db,async tx=>{
-   await admin(tx,actor);
+   const access=await admin(tx,actor);
    await tx.$executeRaw`SELECT pg_advisory_xact_lock(541922,1101)`;
    const cat=await tx.category.findUnique({where:{id},select:categorySetupSelect});
    if(!cat)throw new ApiError(404,'NOT_FOUND','Resource not found.');
@@ -67,7 +67,7 @@ export async function updateCategory(db:PrismaClient,actor:string,id:string,inpu
      if(products||children)throw new ApiError(409,'CATEGORY_IN_USE','Deactivate products and child categories first.');
    }
    const updated=await tx.category.update({where:{id},data,select:categorySetupSelect});
-   await tx.auditEvent.create({data:{actorUserId:actor,actorRole:'ADMIN_CATALOG',action:'CATALOG_CATEGORY_UPDATED',entityType:'Category',entityId:id,beforeState:categorySetupDTO(cat),afterState:categorySetupDTO(updated)}});
+   await tx.auditEvent.create({data:{actorUserId:actor,actorRole:'ADMIN_'+access.role,action:'CATALOG_CATEGORY_UPDATED',entityType:'Category',entityId:id,beforeState:categorySetupDTO(cat),afterState:categorySetupDTO(updated)}});
    await publishOutbox(tx,{eventKey:'catalog:'+randomUUID(),aggregateType:'Category',aggregateId:id,eventType:'CATALOG_CATEGORY_UPDATED',payload:{entityId:id,entityType:'Category'}});
    return categorySetupDTO(updated);
  });
@@ -76,9 +76,9 @@ export async function createBrand(db:PrismaClient,actor:string,input:unknown) {
  const o=record(input,['slug','name']);
  const data={slug:slug(o.slug,'slug',160),name:requiredString(o.name,'name',160)};
  return serial(db,async tx=>{
-   await admin(tx,actor);
+   const access=await admin(tx,actor);
    const row=await tx.brand.create({data,select:{id:true,slug:true,name:true}});
-   await audit(tx,actor,'Brand',row.id,'CATALOG_BRAND_CREATED');
+   await audit(tx,actor,'Brand',row.id,'CATALOG_BRAND_CREATED',access.role);
    return row;
  });
 }
@@ -104,7 +104,7 @@ export async function createProduct(db:PrismaClient,actor:string,input:unknown) 
    active:false,
  };
  return serial(db,async tx=>{
-   await admin(tx,actor);
+   const access=await admin(tx,actor);
    await validateCategory(tx,data.categoryId);
    if(data.familyId)await validateFamily(tx,data.familyId,data.categoryId,data.brandId,false);
    await validateOption(tx,data.familyId,data.optionKey,data.optionLabel);
@@ -112,7 +112,7 @@ export async function createProduct(db:PrismaClient,actor:string,input:unknown) 
    if(data.brandId && !(await tx.brand.findUnique({where:{id:data.brandId},select:{id:true}})))
      throw new ApiError(422,'BRAND_NOT_FOUND','Brand does not exist.');
    const row=await tx.product.create({data,select:productSetupSelect});
-   await audit(tx,actor,'Product',row.id,'CATALOG_PRODUCT_CREATED');
+   await audit(tx,actor,'Product',row.id,'CATALOG_PRODUCT_CREATED',access.role);
    return productSetupDTO(row);
  });
 }
@@ -133,7 +133,7 @@ export async function updateProduct(db:PrismaClient,actor:string,id:string,input
  if(o.netWeightKg!==undefined)data.netWeightKg=o.netWeightKg===null?null:exactDecimal(o.netWeightKg,'netWeightKg',15,3,true);
  if(o.active!==undefined)data.active=boolean(o.active,'active');
  return serial(db,async tx=>{
-   await admin(tx,actor);
+   const access=await admin(tx,actor);
    await tx.$queryRaw`SELECT id FROM "Product" WHERE id=${id}::uuid FOR UPDATE`;
    const previous=await tx.product.findUnique({where:{id},select:productSetupSelect});
    if(!previous)throw new ApiError(404,'NOT_FOUND','Resource not found.');
@@ -148,7 +148,7 @@ export async function updateProduct(db:PrismaClient,actor:string,id:string,input
    }
    if(data.specification!==undefined||data.active===true) data.specification=await validateTypedSpecs(tx,previous.categoryId,data.specification??specification(previous.specification),previous.specification,previous.physicalIdentityLocked);
    const row=await tx.product.update({where:{id},data,select:productSetupSelect});
-   await tx.auditEvent.create({data:{actorUserId:actor,actorRole:'ADMIN_CATALOG',action:'CATALOG_PRODUCT_UPDATED',entityType:'Product',entityId:id,beforeState:productSetupDTO(previous),afterState:productSetupDTO(row)}});
+   await tx.auditEvent.create({data:{actorUserId:actor,actorRole:'ADMIN_'+access.role,action:'CATALOG_PRODUCT_UPDATED',entityType:'Product',entityId:id,beforeState:productSetupDTO(previous),afterState:productSetupDTO(row)}});
    await publishOutbox(tx,{eventKey:'catalog:'+randomUUID(),aggregateType:'Product',aggregateId:id,eventType:'CATALOG_PRODUCT_UPDATED',payload:{entityId:id,entityType:'Product'}});
    return productSetupDTO(row);
  });
@@ -161,14 +161,14 @@ export async function addProductConversion(db:PrismaClient,actor:string,id:strin
  if(fromUnit===toUnit)throw new ApiError(400,'INVALID_CONVERSION','Use different units.');
  const multiplier=exactDecimal(o.multiplier,'multiplier',15,9,true);
  return serial(db,async tx=>{
-   await admin(tx,actor);
+   const access=await admin(tx,actor);
    if(!await tx.product.findUnique({where:{id},select:{id:true}}))
      throw new ApiError(404,'NOT_FOUND','Product not found.');
    const units=await tx.unitOfMeasure.findMany({where:{code:{in:[fromUnit,toUnit]},active:true},select:{code:true}});
    if(units.length!==2)throw new ApiError(422,'UNIT_UNAVAILABLE','Both units must be active.');
    const row=await tx.productUnitConversion.create({data:{productId:id,fromUnit,toUnit,multiplier},
      select:{id:true,productId:true,fromUnit:true,toUnit:true,multiplier:true}});
-   await audit(tx,actor,'ProductUnitConversion',row.id,'CATALOG_CONVERSION_CREATED');
+   await audit(tx,actor,'ProductUnitConversion',row.id,'CATALOG_CONVERSION_CREATED',access.role);
    return {...row,multiplier:row.multiplier.toString()};
  });
 }

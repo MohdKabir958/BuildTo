@@ -1,5 +1,6 @@
 'use strict';
-// Batch 6 staging gate: one full Prayagraj Bamrauli (211012) journey through
+// Batch 6 integration gate (not end-to-end: in-process HTTP + direct DB
+// fixture/teardown; no deployed staging, browser, or external provider): one full Prayagraj Bamrauli (211012) journey through
 // the real HTTP API — dynamic city/PIN, supplier onboarding with documents,
 // delivery area + flat rate + schedule, admin catalog, approved listing,
 // warehouse stock, nearby-customer discovery (wrong PIN excluded), ADD/cart,
@@ -20,20 +21,64 @@ const {InMemoryTestLimiter}=require('../dist/rateLimit.js');
 const {processOutboxBatch}=require('../dist/outbox.js');
 const {customerNotificationHandlers}=require('../dist/customer-notification-handlers.js');
 const {supplierNotificationHandlers}=require('../dist/supplier-notification-handlers.js');
+// Fail before any write unless the target is clearly a test database:
+// database name ending _test, or a loopback host. A shared/staging/prod
+// DATABASE_URL must never be mutated by this suite.
+(function guardTestDatabase(){
+ const raw=process.env.DATABASE_URL;
+ if(!raw)throw new Error('DATABASE_URL is required for the integration gate; refusing to guess a target.');
+ let url;try{url=new URL(raw);}catch{throw new Error('DATABASE_URL is not a valid URL; refusing to run.');}
+ const name=decodeURIComponent(url.pathname.replace(/^\//,''));
+ const loopback=['localhost','127.0.0.1','::1','[::1]'].includes(url.hostname);
+ if(!loopback&&!/_test$/.test(name))
+  throw new Error('Refusing to run integration gate against non-test database "'+name+'" on '+url.hostname+'. Use a *_test database or loopback.');
+})();
 const db=new PrismaClient();
 const id=()=>randomUUID(),sub=()=>'user_'+id().replaceAll('-','');
 const key=()=>'b6_'+id().replaceAll('-','');
 const run=id().replaceAll('-','').slice(0,10);
 const phone=()=>'+9198'+String(Math.floor(10000000+Math.random()*90000000));
 const users={},tokens={},st={};
-let savedSettings=null,savedCommission=null;
+const NOT_READ=Symbol('not-read');
+let savedSettings=NOT_READ,savedCommission=NOT_READ;
 test.after(async()=>{
- // Restore the global rows exactly as found (or remove them if absent).
+ // Restore globals only if they were actually read in before/fixture:
+ // NOT_READ (fixture never ran) must not delete a row we never touched.
+ // Absent (null) deletes the row we created; present restores the full
+ // row with version+1 so concurrent readers see a new version, not a
+ // silent rollback to the old version number.
  for(const [settingKey,saved] of [['marketplace.settings.v1',savedSettings],
    ['marketplace.commission.v1',savedCommission]]){
+  if(saved===NOT_READ)continue;
   if(saved)await db.appSetting.upsert({where:{key:settingKey},
-   create:{key:settingKey,value:saved.value},update:{value:saved.value}});
+   create:{key:settingKey,value:saved.value,version:saved.version+1,updatedBy:saved.updatedBy},
+   update:{value:saved.value,version:saved.version+1,updatedBy:saved.updatedBy}});
   else await db.appSetting.deleteMany({where:{key:settingKey}});
+ }
+ // Deactivate/delete everything this run created so a shared test DB is
+ // left as found (orders/ledger/audit are immutable history and stay).
+ const quiet=async fn=>{try{await fn();}catch{/* best-effort teardown */}};
+ if(st.listingId)await quiet(()=>db.supplierListing.updateMany(
+  {where:{id:st.listingId},data:{active:false,status:'ARCHIVED',deletedAt:new Date()}}));
+ if(st.productId)await quiet(()=>db.product.updateMany(
+  {where:{id:st.productId},data:{active:false}}));
+ if(st.categoryId)await quiet(()=>db.category.updateMany(
+  {where:{id:st.categoryId},data:{active:false}}));
+ if(st.supplierId){
+  await quiet(()=>db.supplierMember.updateMany({where:{supplierId:st.supplierId},
+   data:{active:false,revokedAt:new Date()}}));
+  await quiet(()=>db.supplier.updateMany({where:{id:st.supplierId},
+   data:{suspendedAt:new Date()}}));
+ }
+ if(st.areaId)await quiet(()=>db.serviceArea.updateMany(
+  {where:{id:st.areaId},data:{active:false}}));
+ if(st.cityId)await quiet(()=>db.city.updateMany(
+  {where:{id:st.cityId},data:{active:false}}));
+ for(const user of Object.values(users)){
+  await quiet(()=>db.adminMembership.updateMany({where:{userId:user.id},
+   data:{active:false,revokedAt:new Date()}}));
+  await quiet(()=>db.address.updateMany({where:{userId:user.id,deletedAt:null},
+   data:{deletedAt:new Date(),isDefault:false}}));
  }
  await db.$disconnect();
 });
@@ -53,7 +98,12 @@ function send(method,path,actor,body,idem){
 const sup=()=>'/api/v2/suppliers/'+st.supplierId;
 const handlers=()=>new Map([...customerNotificationHandlers(db),
  ...supplierNotificationHandlers(db)]);
-async function drain(){for(let i=0;i<5;i++)await processOutboxBatch(db,handlers(),50);}
+async function drain(){
+ // Scoped to this run's aggregates only: never claim/deliver other
+ // tenants' or runs' outbox events from a shared test database.
+ const aggregates=[st.orderId,st.childId,st.quoteId].filter(Boolean);
+ for(let i=0;i<5;i++)await processOutboxBatch(db,handlers(),50,aggregates);
+}
 const noticesFor=(userId,deepLink)=>db.notification.findMany({
  where:{userId,deepLink},orderBy:{createdAt:'asc'}});
 async function makeUser(role,adminRole){
@@ -66,11 +116,13 @@ async function makeUser(role,adminRole){
  return user;
 }
 
-test('fixture: save globals, set COD settings + commission, create actors',async()=>{
+test.before(async()=>{
  savedSettings=await db.appSetting.findUnique(
   {where:{key:'marketplace.settings.v1'}});
  savedCommission=await db.appSetting.findUnique(
   {where:{key:'marketplace.commission.v1'}});
+});
+test('fixture: set COD settings + commission, create actors',async()=>{
  await db.appSetting.upsert({where:{key:'marketplace.settings.v1'},
   create:{key:'marketplace.settings.v1',value:{schemaVersion:1,codEnabled:true,
    codLimitPaise:null,supportPhone:'+919876543210',
@@ -180,6 +232,7 @@ test('admin catalog product, supplier listing approved, warehouse stock',async()
  const category=await send('post','/api/v2/admin/catalog/categories',
   'catalogAdmin',{slug:'b6-cement-'+run,name:'B6 Cement '+run});
  assert.equal(category.status,201,JSON.stringify(category.body));
+ st.categoryId=category.body.data.id;
  const catOn=await send('patch',
   '/api/v2/admin/catalog/categories/'+category.body.data.id,'catalogAdmin',
   {active:true});
@@ -321,15 +374,21 @@ test('place COD order; supplier alert lands in notification inbox; accept',async
   {},key());
  assert.equal(cod.status,201,JSON.stringify(cod.body));
  assert.equal(cod.body.data.amountPaise,'25000');
+ assert.equal(cod.body.data.status,'COLLECTION_DUE');
+ // Boundary negative: COD cannot be selected twice with a fresh key.
+ const codAgain=await send('post','/api/v2/orders/'+st.orderId+'/cod','customer',
+  {},key());
+ assert.equal(codAgain.status,409,JSON.stringify(codAgain.body));
  await drain();
  const link='/supplier/orders/'+st.childId;
  const notices=await noticesFor(users.applicant.id,link);
- assert.ok(notices.length>=1,'supplier owner must be alerted about the order');
+ assert.equal(notices.length,1,'exactly one supplier order alert for this child');
  const inbox=await send('get','/api/v2/me/notifications','applicant');
  assert.equal(inbox.status,200,JSON.stringify(inbox.body));
  assert.ok(inbox.body.data.items.some(n=>n.deepLink===link),
   'supplier inbox must show the order alert');
- assert.ok(inbox.body.data.unreadCount>=1);
+ assert.equal(inbox.body.data.items.filter(n=>n.deepLink===link).length,1);
+ assert.ok(inbox.body.data.unreadCount>=1,'unread count includes the new alert');
  const accepted=await send('post',sup()+'/orders/'+st.childId+'/accept',
   'applicant',{});
  assert.equal(accepted.status,200,JSON.stringify(accepted.body));
@@ -359,6 +418,13 @@ test('shipment delivered by customer OTP handover',async()=>{
  assert.equal(delivered.status,200,JSON.stringify(delivered.body));
  assert.equal(delivered.body.data.status,'DELIVERED');
  assert.equal(delivered.body.data.supplierOrderStatus,'DELIVERED');
+ // Boundary negative: the same OTP cannot be replayed for a second handover.
+ const replay=await send('post',
+  sup()+'/shipments/'+st.shipmentId+'/handover','applicant',
+  {method:'OTP',otp:issued.body.data.otp,receivedBy:'B6 Customer '+run});
+ assert.equal(replay.status,200,JSON.stringify(replay.body));
+ assert.equal(replay.body.data.replayed,true,'OTP replay is idempotent, not a second handover');
+ assert.equal(replay.body.data.status,'DELIVERED');
  const parent=await db.purchaseOrder.findUniqueOrThrow(
   {where:{id:st.orderId}});
  assert.equal(parent.status,'FULFILLED');

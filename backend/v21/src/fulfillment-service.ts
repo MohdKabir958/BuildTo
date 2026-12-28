@@ -10,6 +10,8 @@ import {isUuid,requireAdminPermission,requireSupplierPermission} from './permiss
 import {resolveSettingsSnapshot,readMarketplaceSettings} from './marketplace-settings';
 import {cancelSupplierChild,acceptByFor} from './order-cancellation';
 import {fundingAnchor} from './payment-funding';
+import {assertPageFlag,parseLimit} from './pagination';
+import {codChildFields} from './cod-child';
 
 type Tx=Prisma.TransactionClient;
 const zero=()=>new Prisma.Decimal(0);
@@ -185,13 +187,8 @@ export async function supplierOrders(db:PrismaClient,userId:string,supplierId:st
  const access=await requireSupplierPermission(db,userId,supplierId,'SUPPLIER_READ');
  // Customer contact is role-gated: only team members who act on orders.
  const canSeeContact=['OWNER','MANAGER','FULFILLMENT'].includes(access.role);
- if(q?.page!==undefined&&q.page!=='true')
-  throw new ApiError(400,'INVALID_QUERY','Use page=true.');
- if(q?.cursor!==undefined&&q?.page!=='true')
-  throw new ApiError(400,'INVALID_QUERY','Pagination requires page=true.');
- const limit=q?.limit===undefined?100:Number(q.limit);
- if(!Number.isSafeInteger(limit)||limit<1||limit>100)
-  throw new ApiError(400,'INVALID_LIMIT','Supplier order page size must be 1-100.');
+ assertPageFlag(q?.page);
+ const limit=parseLimit(q?.limit,100,100,'Supplier order');
  let pageAnchor:{id:string;createdAt:Date}|null=null;
  if(q?.cursor!==undefined){
   pageAnchor=await db.supplierOrder.findFirst({where:{supplierId,id:uuid(q.cursor,'cursor')},
@@ -201,11 +198,11 @@ export async function supplierOrders(db:PrismaClient,userId:string,supplierId:st
  const rows=await db.supplierOrder.findMany({
   where:{supplierId,...(pageAnchor?{OR:[{createdAt:{lt:pageAnchor.createdAt}},
    {createdAt:pageAnchor.createdAt,id:{lt:pageAnchor.id}}]}:{})},
-  select:{id:true,purchaseOrderId:true,status:true,totalPaise:true,createdAt:true,
+  select:{id:true,purchaseOrderId:true,status:true,totalPaise:true,codRecordedPaise:true,codVerifiedPaise:true,createdAt:true,
    deliveryConfirmation:{select:{deliveryFrom:true,deliveryUntil:true}},
    purchaseOrder:{select:{status:true,currency:true,totalPaise:true,placedAt:true,addressSnapshot:true,payments:{select:{provider:true,paymentMethod:true,status:true,amountPaise:true,capturedPaise:true,verifiedAt:true,providerPayRef:true,createdAt:true}}}},
    items:{select:{id:true,skuSnapshot:true,nameSnapshot:true,listingId:true,quantity:true,unitCode:true,unitPrice:true,discountPaise:true,lineTotalPaise:true,dailyDealId:true,returnPolicyVersionId:true,returnPolicySnapshot:true,reservations:{select:{state:true,quantity:true}}}}},
-  orderBy:[{createdAt:'desc'},{id:'desc'}],take:q?.page==='true'?limit+1:limit});
+  orderBy:[{createdAt:'desc'},{id:'desc'}],take:limit+1});
  const settings=await readMarketplaceSettings(db).catch(()=>null);
  const items=rows.slice(0,limit).map((s:any)=>{
   const snap=s.purchaseOrder.addressSnapshot&&typeof s.purchaseOrder.addressSnapshot==='object'&&!Array.isArray(s.purchaseOrder.addressSnapshot)?s.purchaseOrder.addressSnapshot:null;
@@ -223,6 +220,9 @@ export async function supplierOrders(db:PrismaClient,userId:string,supplierId:st
    !['REJECTED','CANCELLED'].includes(s.status);
   const text=(v:unknown)=>typeof v==='string'&&v?v:null;
   return {id:s.id,purchaseOrderId:s.purchaseOrderId,status:s.status,
+  ...codChildFields(s,s.purchaseOrder.payments),
+  snapshotInvalid:resolved.kind==='invalid',
+  settingsSnapshotState:resolved.kind==='valid'?'VALID':resolved.kind==='absent'?'ABSENT':'INVALID',
   totalPaise:s.totalPaise.toString(),createdAt:s.createdAt.toISOString(),
   placedAt:s.purchaseOrder.placedAt.toISOString(),
   acceptBy:s.status==='PENDING_ACCEPTANCE'&&anchor&&minutes!==null
@@ -245,8 +245,7 @@ export async function supplierOrders(db:PrismaClient,userId:string,supplierId:st
   acceptanceBlockReason:s.status==='PENDING_ACCEPTANCE'&&s.items.some((i:any)=>!i.listingId)?'Custom materials need a verified warehouse-backed fulfillment plan. Contact support.':null,
   items:s.items.map((i:any)=>({id:i.id,sku:i.skuSnapshot,name:i.nameSnapshot,
    quantity:i.quantity.toString(),unitCode:i.unitCode,unitPrice:i.unitPrice.toString(),discountPaise:i.discountPaise.toString(),lineTotalPaise:i.lineTotalPaise.toString(),dailyDealId:i.dailyDealId,returnPolicyVersionId:i.returnPolicyVersionId,returnPolicySnapshot:i.returnPolicySnapshot}))};});
- return q?.page==='true'
-  ?{items,nextCursor:rows.length>limit?rows[limit-1].id:null}:items;
+ return {items,nextCursor:rows.length>limit?rows[limit-1].id:null};
 }
 export async function acceptSupplierOrder(db:PrismaClient,userId:string,
  supplierId:string,supplierOrderId:string){
@@ -294,7 +293,10 @@ export async function rejectSupplierOrder(db:PrismaClient,userId:string,
    auditAction:funded?'FUNDED_SUPPLIER_ORDER_REJECTED':'UNPAID_SUPPLIER_ORDER_REJECTED'});
   return {id:result.id,status:result.status,parentStatus:result.parentStatus,
    refundRequestId:result.refundRequestId,
-   refundAmountPaise:result.refundAmountPaise,replayed:result.replayed};
+   refundAmountPaise:result.refundAmountPaise,replayed:result.replayed,
+   codObligationAmountPaise:result.codObligationAmountPaise,
+   codCollectionDuePaise:result.codCollectionDuePaise,
+   codStatus:result.codStatus};
  });
 }
 export const rejectUnpaidSupplierOrder=rejectSupplierOrder;
@@ -802,7 +804,7 @@ export async function legacyDispositionMessage(db:PrismaClient,c:{
  const {actorId,createdAt}=matching[0];
  const audit=await db.auditEvent.findMany({where:{entityType:'Shipment',entityId:ship.id,
   action:'REJECTED_SHIPMENT_DISPOSITION',
-  actorRole:{in:['ADMIN_SUPPORT','ADMIN_OWNER','ADMIN_OPERATIONS']},actorUserId:actorId},
+  actorRole:{in:['ADMIN_OWNER','ADMIN_OPERATIONS','ADMIN_SUPPORT','ADMIN_FINANCE','ADMIN_CATALOG','ADMIN_AUDITOR']},actorUserId:actorId},
   select:{afterState:true,createdAt:true}});
  if(audit.length!==1)return null;
  const a=audit[0].afterState as Record<string,any>|null;

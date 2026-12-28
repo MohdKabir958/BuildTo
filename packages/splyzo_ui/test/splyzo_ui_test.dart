@@ -150,7 +150,7 @@ void main() {
   test('missing translation check all languages', () {
     for (final lang in SplyzoLanguage.values) {
       final values = SplyzoStrings(lang).allValues;
-      expect(values.length, 198, reason: 'allValues must list every string');
+      expect(values.length, 256, reason: 'allValues must list every string');
       for (final v in values) {
         expect(v.trim(), isNotEmpty,
             reason: '${lang.code} missing translation');
@@ -288,6 +288,84 @@ void main() {
     expect(expired, isFalse);
   });
 
+  test('batch7 countdown units, months, status tone and labels', () {
+    const hi = SplyzoStrings(SplyzoLanguage.hindi);
+    const en = SplyzoStrings(SplyzoLanguage.english);
+    final now = DateTime.utc(2026, 12, 28, 4);
+    expect(splyzoCountdownText(now, en, now), en.timeOver);
+    expect(splyzoCountdownText(now.add(const Duration(seconds: 59)), en, now),
+        '59 sec');
+    expect(splyzoCountdownText(now.add(const Duration(hours: 24)), en, now),
+        '24 hr');
+    expect(splyzoCountdownText(now.add(const Duration(minutes: 45)), hi, now),
+        '45 मिनट');
+    expect(hi.monthShort(1), 'जन');
+    expect(en.monthShort(12), 'Dec');
+    expect(splyzoStatusTone('PENDING'), SplyzoStatusTone.pending);
+    expect(splyzoStatusTone('SOME_FUTURE_STATUS'), SplyzoStatusTone.neutral);
+    expect(hi.statusLabel('SOME_FUTURE_STATUS'), hi.statusUnknown);
+    expect(en.statusLabel('PENDING'), 'Waiting');
+    expect(SplyzoColors.pending, isNot(SplyzoColors.warning));
+    expect(SplyzoColors.pendingTint, isNot(SplyzoColors.warningTint));
+  });
+
+  testWidgets('countdown restarts after expiry when deadline changes',
+      (tester) async {
+    var now = DateTime.utc(2026, 12, 28, 4);
+    var expired = 0;
+    Widget chip(DateTime deadline) => MaterialApp(
+          home: SplyzoLanguageScope(
+            language: SplyzoLanguage.english,
+            child: Scaffold(
+                body: SplyzoCountdown(
+              deadline: deadline,
+              label: 'Accept order in',
+              now: () => now,
+              onExpired: () => expired++,
+            )),
+          ),
+        );
+    await tester.pumpWidget(chip(now.add(const Duration(seconds: 2))));
+    await tester.pump(const Duration(seconds: 1));
+    now = now.add(const Duration(seconds: 3));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Time is over'), findsOneWidget);
+    expect(expired, 1);
+    // New deadline after expiry: timer must restart and tick again.
+    await tester.pumpWidget(chip(now.add(const Duration(minutes: 10))));
+    await tester.pump();
+    expect(find.text('Accept order in: 10 min'), findsOneWidget);
+    now = now.add(const Duration(minutes: 11));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Time is over'), findsOneWidget);
+    expect(expired, 2);
+  });
+
+  testWidgets('primary button busy semantics and chip localised suffix',
+      (tester) async {
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(const MaterialApp(
+      home: SplyzoLanguageScope(
+        language: SplyzoLanguage.hindi,
+        child: Scaffold(
+          body: Column(children: [
+            SplyzoPrimaryButton(
+                label: 'ऑर्डर भेजें', onPressed: _noopVoid, busy: true),
+            SplyzoStatusChip(
+                label: 'इंतज़ार में', tone: SplyzoStatusTone.pending),
+          ]),
+        ),
+      ),
+    ));
+    await tester.pump();
+    expect(find.text('ऑर्डर भेजें'), findsOneWidget);
+    expect(find.bySemanticsLabel('ऑर्डर भेजें, रुकें'), findsOneWidget);
+    expect(find.bySemanticsLabel('इंतज़ार में स्थिति'), findsOneWidget);
+    final button = tester.widget<ElevatedButton>(find.byType(ElevatedButton));
+    expect(button.onPressed, isNull);
+    handle.dispose();
+  });
+
   test('banner highlight is not green-on-green', () {
     double channel(double v) => v <= 0.03928
         ? v / 12.92
@@ -316,4 +394,5 @@ void main() {
 }
 
 void _noop(int _) {}
+void _noopVoid() {}
 void _noopBool(bool _) {}

@@ -4,7 +4,7 @@ import {uuid,record,integer} from './catalog-validation';
 import {serializable} from './transaction';
 import {activeCategoryIds} from './catalog-visibility';
 import {areaProductCards,type AreaProductSelection} from './catalog-read';
-import {orderableAddressCtes} from './home-eligibility';
+import {orderableAddressCtes,priceableListingSql} from './home-eligibility';
 const WINDOW_MS=30*86400000;
 type Ranked=AreaProductSelection&{deliveredOrderCount:number;latestDeliveryAt:Date};
 type Cursor={count:number;last:Date;id:string};
@@ -32,12 +32,17 @@ export async function bestSellingFeed(db:PrismaClient,userId:string,addressInput
    SELECT p.id,p."familyId" FROM "Product" p LEFT JOIN "ProductFamily" f ON f.id=p."familyId"
    WHERE p.active AND p."categoryId" IN (${Prisma.join(ids.map(id=>Prisma.sql`${id}::uuid`))}) AND (p."familyId" IS NULL OR f.active)
   ), eligible_offers AS (
-   SELECT l.id,l."productId",l."supplierId" FROM "SupplierListing" l JOIN visible_products p ON p.id=l."productId"
-   JOIN open_rates r ON r."supplierId"=l."supplierId" JOIN "UnitOfMeasure" u ON u.code=l."unitCode" AND u.active
+   SELECT l.id,l."productId",l."supplierId",sup."displayName" AS "supplierName",
+    r."deliveryFeePaise"::text AS "deliveryFeePaise",r."minimumPaise"::text AS "minimumPaise",
+    r."freeAbovePaise"::text AS "freeAbovePaise"
+   FROM "SupplierListing" l JOIN visible_products p ON p.id=l."productId"
+   JOIN open_rates r ON r."supplierId"=l."supplierId" JOIN "Supplier" sup ON sup.id=l."supplierId"
+   JOIN "UnitOfMeasure" u ON u.code=l."unitCode" AND u.active
    WHERE l.active AND l.status='APPROVED' AND l."publishedAt"<=${now} AND l."deletedAt" IS NULL
     AND l."minOrderQty">0 AND l."minOrderQty"<'Infinity'::numeric AND l."packSize">0 AND l."packSize"<'Infinity'::numeric
     AND l."stepQty">0 AND l."stepQty"<'Infinity'::numeric AND (l."maxOrderQty" IS NULL OR l."maxOrderQty">=l."minOrderQty")
     AND l."unitPrice">0 AND l."unitPrice"<'Infinity'::numeric
+    ${priceableListingSql(now)}
     AND (SELECT SUM(b."onHandQty"-b."reservedQty") FROM "InventoryBalance" b JOIN "Warehouse" w ON w.id=b."warehouseId" AND w.active AND w."supplierId"=l."supplierId" WHERE b."listingId"=l.id)>=l."minOrderQty"
   ), purchasable_products AS (SELECT DISTINCT "productId" FROM eligible_offers),
   -- The listing-to-product identity is immutable. Historical suppliers need
@@ -84,6 +89,11 @@ export async function bestSellingFeed(db:PrismaClient,userId:string,addressInput
   )
   SELECT page."productId",page."deliveredOrderCount",page."latestDeliveryAt",
    ARRAY(SELECT e.id::text FROM eligible_offers e WHERE e."productId"=page."productId" ORDER BY e.id LIMIT 101) AS "offerIds",
+   COALESCE((SELECT jsonb_agg(jsonb_build_object('listingId',e.id::text,
+     'supplierName',e."supplierName",'deliveryFeePaise',e."deliveryFeePaise",
+     'minimumPaise',e."minimumPaise",'freeAbovePaise',e."freeAbovePaise") ORDER BY e.id)
+    FROM (SELECT * FROM eligible_offers WHERE "productId"=page."productId"
+     ORDER BY id LIMIT 101) e),'[]'::jsonb) AS "offerMeta",
    (SELECT COUNT(*)::int FROM eligible_offers e WHERE e."productId"=page."productId") AS "offerCount",
    (SELECT COUNT(DISTINCT e."supplierId")::int FROM eligible_offers e WHERE e."productId"=page."productId") AS "supplierCount",
    CASE WHEN page."familyId" IS NULL THEN 1 ELSE (SELECT COUNT(DISTINCT p.id)::int FROM visible_products p JOIN purchasable_products e ON e."productId"=p.id WHERE p."familyId"=page."familyId") END AS "optionCount"

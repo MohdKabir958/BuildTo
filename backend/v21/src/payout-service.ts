@@ -39,12 +39,13 @@ function dto(p:PayoutView){
    p.status==='PENDING'?'AWAITING_EXTERNAL_ACTION':'PROVIDER_REVIEW_REQUIRED'};
 }
 async function independence(tx:Tx,userId:string,supplierId:string){
- await requireAdminPermission(tx,userId,'FINANCE_MANAGE');
+ const access=await requireAdminPermission(tx,userId,'FINANCE_MANAGE');
  const m=await tx.supplierMember.findUnique({where:{
   supplierId_userId:{supplierId,userId}},select:{active:true,revokedAt:true}});
  if(m?.active&&!m.revokedAt)
   throw new ApiError(403,'INDEPENDENT_PAYOUT_FINANCE_REQUIRED',
    'Supplier staff cannot authorize or reconcile their own payout.');
+ return access;
 }
 async function lockSettlement(tx:Tx,id:string){
  const x=await tx.$queryRaw<{id:string}[]>(Prisma.sql`
@@ -52,9 +53,9 @@ async function lockSettlement(tx:Tx,id:string){
  if(!x.length)throw new ApiError(404,'NOT_FOUND','Settlement unavailable.');
 }
 async function event(tx:Tx,userId:string,payoutId:string,action:string,
- afterState:Prisma.InputJsonObject){
+ afterState:Prisma.InputJsonObject,role:string){
  await tx.auditEvent.create({data:{
-  entityType:'PayoutTransfer',entityId:payoutId,actorRole:'ADMIN_FINANCE',
+  entityType:'PayoutTransfer',entityId:payoutId,actorRole:'ADMIN_'+role,
   actorUserId:userId,action,afterState}});
  await publishOutbox(tx,{eventKey:'payout:'+randomUUID(),eventType:action,
   aggregateType:'PayoutTransfer',aggregateId:payoutId,payload:{payoutId}});
@@ -120,7 +121,7 @@ export async function reservePayout(db:PrismaClient,userId:string,settlementId:s
   scope:'finance:payout:'+settlementId,requestKey:key,requestPayload:raw,
   expiresAt:new Date(Date.now()+86400000),
   execute:async tx=>{
-   await requireAdminPermission(tx,userId,'FINANCE_MANAGE');
+   const access=await requireAdminPermission(tx,userId,'FINANCE_MANAGE');
    await lockSettlement(tx,settlementId);
    const s=await verifySettlementForPayout(tx,settlementId,userId);
    const bank=await tx.supplierPayoutAccount.findFirst({where:{
@@ -139,7 +140,7 @@ export async function reservePayout(db:PrismaClient,userId:string,settlementId:s
    await event(tx,userId,created.id,'PAYOUT_INTENT_RESERVED_NOT_SENT',{
     settlementId,supplierId:s.supplierId,externalReferenceId:ref(created.id),
     amountPaise:s.payablePaise.toString(),bankProviderPostExecuted:false,
-    bankStatementVerifiedByApi:false});
+    bankStatementVerifiedByApi:false},access.role);
    return {result:created.id,resultRef:created.id,responseCode:201};
   }});
  const saved=await db.payoutTransfer.findUnique({where:{id:result.resultRef},select:selection});

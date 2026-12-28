@@ -163,7 +163,7 @@ test('supplier DTO timing/contact gating; customer supplierContact after CONFIRM
  const payment=await db.paymentAttempt.findFirstOrThrow({
   where:{purchaseOrderId:order.parent.id}});
  const view=await send('get',sup()+'/orders','fulfillment');
- const row=view.body.data.find(x=>x.id===order.child.id);
+ const row=view.body.data.items.find(x=>x.id===order.child.id);
  assert.ok(row);
  assert.equal(row.placedAt,order.parent.placedAt.toISOString());
  assert.equal(row.acceptBy,
@@ -173,18 +173,18 @@ test('supplier DTO timing/contact gating; customer supplierContact after CONFIRM
  assert.equal(row.customerContact.name,'Customer One');
  assert.equal(row.siteAccessNotes,'Gate 2');
  const viewer=await send('get',sup()+'/orders','viewer');
- const viewerRow=viewer.body.data.find(x=>x.id===order.child.id);
+ const viewerRow=viewer.body.data.items.find(x=>x.id===order.child.id);
  assert.equal(viewerRow.customerContact,null);
  assert.equal(viewerRow.siteAccessNotes,null,'site access notes leaked to VIEWER');
  assert.ok(!JSON.stringify(viewer.body).includes('Gate 2'));
  const finance=await send('get',sup()+'/orders','supplierFinance');
- const financeRow=finance.body.data.find(x=>x.id===order.child.id);
+ const financeRow=finance.body.data.items.find(x=>x.id===order.child.id);
  assert.equal(financeRow.customerContact,null);
  assert.equal(financeRow.siteAccessNotes,null,'site access notes leaked to FINANCE');
  // Unpaid order: even FULFILLMENT gets no contact or site access notes.
  const unpaid=await makeOrder({});
  const unpaidRow=(await send('get',sup()+'/orders','fulfillment'))
-  .body.data.find(x=>x.id===unpaid.child.id);
+  .body.data.items.find(x=>x.id===unpaid.child.id);
  assert.equal(unpaidRow.customerContact,null);
  assert.equal(unpaidRow.siteAccessNotes,null,'site access notes leaked before funding');
  const before=await send('get','/api/v2/orders/'+order.parent.id,'customer');
@@ -297,14 +297,14 @@ test('funded captured reject restores stock, child refund, finance approval',asy
  assert.ok((await noticesFor(users.customer.id,'/orders/'+order.parent.id))
   .some(n=>n.title.includes('cannot supply')));
  const queue=await send('get','/api/v2/admin/finance/refunds','financeAdmin');
- assert.ok(queue.body.data.some(r=>r.id===refund.id&&
+ assert.ok(queue.body.data.items.some(r=>r.id===refund.id&&
   r.supplierOrderId===order.child.id));
  const approve=await send('post',
   '/api/v2/admin/finance/refunds/'+refund.id+'/approve','financeAdmin',{});
  assert.equal(approve.status,200,JSON.stringify(approve.body));
  assert.equal(approve.body.data.status,'APPROVED');
  const mine=await send('get','/api/v2/orders/'+order.parent.id+'/refunds','customer');
- assert.ok(mine.body.data.some(r=>r.id===refund.id));
+ assert.ok(mine.body.data.items.some(r=>r.id===refund.id));
 });
 
 test('admin cancel COD child: ops only, stock restored, no refund, reassign text',async()=>{

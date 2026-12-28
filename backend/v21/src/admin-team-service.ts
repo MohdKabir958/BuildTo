@@ -48,7 +48,7 @@ function uuid(x:string):string {
 async function lockTeam(tx:Prisma.TransactionClient,actorId:string) {
  // One global short-lived transaction lock prevents concurrent last-owner changes.
  await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(81631121::bigint) IS NULL AS locked`);
- await requireAdminPermission(tx,actorId,'TEAM_MANAGE');
+ return requireAdminPermission(tx,actorId,'TEAM_MANAGE');
 }
 async function ensureAnotherOwner(tx:Prisma.TransactionClient,member:{role:AdminRole;active:boolean;revokedAt:Date|null}) {
  if(member.role!=='OWNER'||!member.active||member.revokedAt)return;
@@ -57,9 +57,9 @@ async function ensureAnotherOwner(tx:Prisma.TransactionClient,member:{role:Admin
  }});
  if(owners<=1)throw new ApiError(409,'LAST_OWNER','At least one active owner must remain.');
 }
-const audit=(tx:Prisma.TransactionClient,actorId:string,targetId:string,action:string,before:Prisma.InputJsonObject,after:Prisma.InputJsonObject)=>
+const audit=(tx:Prisma.TransactionClient,actorId:string,targetId:string,action:string,before:Prisma.InputJsonObject,after:Prisma.InputJsonObject,role:string)=>
  tx.auditEvent.create({data:{
-   actorUserId:actorId,actorRole:'ADMIN_OWNER',action,
+   actorUserId:actorId,actorRole:'ADMIN_'+role,action,
    entityType:'AdminMembership',entityId:targetId,beforeState:before,afterState:after,
  }});
 
@@ -82,7 +82,7 @@ export async function grantAdmin(db:PrismaClient,actorId:string,input:unknown) {
  const data=obj(input);fields(data,['email','role','reason']);
  const targetEmail=email(data.email),newRole=role(data.role),why=reason(data.reason);
  return serializable(db,async tx=>{
-   await lockTeam(tx,actorId);
+   const access=await lockTeam(tx,actorId);
    // Email comes from Clerk's verified primary contact synchronized by signed webhook.
    const user=await tx.user.findUnique({
      where:{email:targetEmail},
@@ -103,7 +103,7 @@ export async function grantAdmin(db:PrismaClient,actorId:string,input:unknown) {
    });
    await audit(tx,actorId,user.id,'ADMIN_ACCESS_GRANTED',
      {role:previous?.role??null,active:previous?.active??false},
-     {role:newRole,active:true,reason:why});
+     {role:newRole,active:true,reason:why},access.role);
    return present(saved);
  });
 }
@@ -113,7 +113,7 @@ export async function changeAdminRole(db:PrismaClient,actorId:string,targetId:st
  const newRole=role(data.role),why=reason(data.reason);
  if(targetId===actorId)throw new ApiError(409,'SELF_MANAGEMENT_DENIED','Owners cannot modify their own access.');
  return serializable(db,async tx=>{
-   await lockTeam(tx,actorId);
+   const access=await lockTeam(tx,actorId);
    const existing=await tx.adminMembership.findUnique({where:{userId:targetId}});
    if(!existing||!existing.active||existing.revokedAt)
      throw new ApiError(404,'NOT_FOUND','Active administrator not found.');
@@ -124,7 +124,7 @@ export async function changeAdminRole(db:PrismaClient,actorId:string,targetId:st
      select:MEMBER_SELECT,
    });
    await audit(tx,actorId,targetId,'ADMIN_ROLE_CHANGED',
-     {role:existing.role,active:true},{role:newRole,active:true,reason:why});
+     {role:existing.role,active:true},{role:newRole,active:true,reason:why},access.role);
    return present(saved);
  });
 }
@@ -134,7 +134,7 @@ export async function revokeAdmin(db:PrismaClient,actorId:string,targetId:string
  const why=reason(data.reason);
  if(targetId===actorId)throw new ApiError(409,'SELF_MANAGEMENT_DENIED','Owners cannot revoke themselves.');
  return serializable(db,async tx=>{
-   await lockTeam(tx,actorId);
+   const access=await lockTeam(tx,actorId);
    const existing=await tx.adminMembership.findUnique({where:{userId:targetId}});
    if(!existing||!existing.active||existing.revokedAt)
      throw new ApiError(404,'NOT_FOUND','Active administrator not found.');
@@ -143,7 +143,7 @@ export async function revokeAdmin(db:PrismaClient,actorId:string,targetId:string
      where:{userId:targetId},data:{active:false,revokedAt:new Date()},select:MEMBER_SELECT,
    });
    await audit(tx,actorId,targetId,'ADMIN_ACCESS_REVOKED',
-     {role:existing.role,active:true},{role:existing.role,active:false,reason:why});
+     {role:existing.role,active:true},{role:existing.role,active:false,reason:why},access.role);
    return present(saved);
  });
 }

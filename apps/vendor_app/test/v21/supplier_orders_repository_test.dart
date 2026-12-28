@@ -49,6 +49,19 @@ void main() {
     expect(rows.single.items.single.quantity, '25.000');
   });
 
+  test('ordersPage consumes {items,nextCursor} and sends cursor', () async {
+    final repo = repository(MockClient((request) async {
+      expect(request.url.queryParameters['cursor'], 'cursor-1');
+      return ok({
+        'items': [orderDto()],
+        'nextCursor': 'cursor-2',
+      });
+    }));
+    final page = await repo.ordersPage(supplier, cursor: 'cursor-1');
+    expect(page.items.single.id, order);
+    expect(page.nextCursor, 'cursor-2');
+  });
+
   test('accept sends no financial assertions and checks server response',
       () async {
     final repo = repository(MockClient((request) async {

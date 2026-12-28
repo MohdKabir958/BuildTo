@@ -52,8 +52,9 @@ async function liveCustomer(tx:Tx,actorId:string){
 }
 async function catalogAdmin(tx:Tx,actorId:string){
  await tx.$queryRaw`SELECT "userId" FROM "AdminMembership" WHERE "userId"=${actorId}::uuid FOR SHARE`;
- await requireAdminPermission(tx,actorId,'CATALOG_APPROVE');
+ const access=await requireAdminPermission(tx,actorId,'CATALOG_APPROVE');
  await liveCustomer(tx,actorId);
+ return access;
 }
 const noticeText:Record<Status,{title:string;body:string}>={
  NEW:{title:'Product suggestion received',body:'Your request has been received by our sourcing team.'},
@@ -68,7 +69,7 @@ const noticeText:Record<Status,{title:string;body:string}>={
 async function notice(tx:Tx,row:{id:string;customerId:string;status:string;version:number}){
  const status=statusValue(row.status),copy=noticeText[status];
  await tx.notification.create({data:{userId:row.customerId,kind:'SUPPORT',...copy,
-  deepLink:'/product-suggestions/'+row.id,payload:{sourcingRequestId:row.id,status,version:row.version}}});
+  deepLink:'/product-suggestions/'+row.id,payload:{sourcingRequestId:row.id,status,version:row.version,eventType:'SOURCING_REQUEST_'+status}}});
 }
 async function audit(tx:Tx,row:{id:string;status:string;version:number},actorId:string,action:string,role:string){
  await tx.auditEvent.create({data:{actorUserId:actorId,actorRole:role,action,entityType:'ProductSourcingRequest',entityId:row.id,afterState:{status:row.status,version:row.version}}});
@@ -175,7 +176,7 @@ export async function reviewSuggestion(db:PrismaClient,actorId:string,id:string,
  const version=integer(o.expectedVersion,'expectedVersion',0,2147483646);
  const status=statusValue(o.status);
  return serializable(db,async tx=>{
-  await catalogAdmin(tx,actorId);
+  const access=await catalogAdmin(tx,actorId);
   await tx.$queryRaw`SELECT id FROM "ProductSourcingRequest" WHERE id=${id}::uuid FOR UPDATE`;
   const old=await tx.productSourcingRequest.findUnique({where:{id}});
   if(!old)throw notFound();
@@ -212,7 +213,7 @@ export async function reviewSuggestion(db:PrismaClient,actorId:string,id:string,
   if(saved.count!==1)throw new ApiError(409,'SOURCING_VERSION_CONFLICT','Request changed. Reload and retry.');
   const row=await tx.productSourcingRequest.findUniqueOrThrow({where:{id},select:{...adminSelect,history:{select:adminHistory,orderBy:{version:'asc' as const},take:200}}});
   if(old.status!==row.status)await notice(tx,row);
-  await audit(tx,row,actorId,'SOURCING_REQUEST_UPDATED','ADMIN_CATALOG');
+  await audit(tx,row,actorId,'SOURCING_REQUEST_UPDATED','ADMIN_'+access.role);
   return row;
  });
 }

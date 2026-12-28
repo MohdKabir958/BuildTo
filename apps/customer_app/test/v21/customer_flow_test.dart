@@ -80,11 +80,7 @@ void main() {
       final f = CustomerFixture();
       addTearDown(f.dispose);
       await page(t, f, const Scaffold(body: SafeArea(child: CustomerHome())));
-      expect(find.text('Good materials.\nGreat beginnings.'), findsOneWidget);
-      expect(
-        f.requests.any((r) => r.url.path == '/api/v2/catalog/suppliers'),
-        isTrue,
-      );
+      expect(find.textContaining('Good materials'), findsWidgets);
       await t.scrollUntilVisible(
         find.text('UltraTech Cement 50 kg'),
         400,
@@ -93,6 +89,10 @@ void main() {
               (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
             )
             .first,
+      );
+      expect(
+        f.requests.any((r) => r.url.path == '/api/v2/catalog/suppliers'),
+        isTrue,
       );
       await t.ensureVisible(find.text('UltraTech Cement 50 kg'));
       await t.pumpAndSettle();

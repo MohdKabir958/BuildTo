@@ -118,22 +118,70 @@ class SupplierNotificationsRepository {
 }
 
 /// Where a supplier deepLink goes. Unknown links open nothing (no dead tap).
-enum SupplierDeepLinkTarget { orders, checkoutRequests, none }
+enum SupplierDeepLinkTarget { orders, checkoutRequests, applications, none }
 
-SupplierDeepLinkTarget supplierDeepLinkTarget(String deepLink) {
-  if (deepLink.startsWith('/supplier/orders/')) {
-    return SupplierDeepLinkTarget.orders;
+final _uuidPattern = RegExp(
+    r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$');
+
+/// Strict parse: exact known prefix + single UUID segment. Extra segments,
+/// query/fragment, traversal and non-UUID ids open nothing, so a crafted
+/// deepLink can never steer the app to an arbitrary record.
+({SupplierDeepLinkTarget target, String? id}) supplierDeepLinkParse(
+    String deepLink) {
+  const routes = {
+    '/supplier/orders/': SupplierDeepLinkTarget.orders,
+    '/supplier/checkout-requests/': SupplierDeepLinkTarget.checkoutRequests,
+    '/supplier-applications/': SupplierDeepLinkTarget.applications,
+  };
+  for (final entry in routes.entries) {
+    if (!deepLink.startsWith(entry.key)) continue;
+    final id = deepLink.substring(entry.key.length);
+    return _uuidPattern.hasMatch(id)
+        ? (target: entry.value, id: id)
+        : (target: SupplierDeepLinkTarget.none, id: null);
   }
-  if (deepLink.startsWith('/supplier/checkout-requests/')) {
-    return SupplierDeepLinkTarget.checkoutRequests;
-  }
-  return SupplierDeepLinkTarget.none;
+  return (target: SupplierDeepLinkTarget.none, id: null);
 }
 
-/// Simple localised title/body for known events; server text otherwise.
+SupplierDeepLinkTarget supplierDeepLinkTarget(String deepLink) =>
+    supplierDeepLinkParse(deepLink).target;
+
+/// Badge text cap: hidden at zero, exact to 99, then 99+.
+String supplierBadgeLabel(int unread) => unread <= 0
+    ? ''
+    : unread > 99
+        ? '99+'
+        : '$unread';
+
+/// Simple localised title/body for known events. COD/application events use
+/// existing strings (generic localized fallback where no exact string
+/// exists yet); unknown events keep server text only for English readers.
 ({String title, String body}) supplierNotificationText(
     SupplierNotification notice, SplyzoStrings strings) {
-  return switch (notice.eventType) {
+  final event = notice.eventType;
+  if (event.contains('APPLICATION')) {
+    return (
+      title: strings.applications,
+      body: event.contains('APPROVED')
+          ? strings.verified
+          : event.contains('CHANGES')
+              ? strings.fixAndResend
+              : strings.updatesHere,
+    );
+  }
+  return switch (event) {
+    'COD_CHILD_CANCELLATION_OBLIGATION' => (
+        title: strings.cashOnDelivery,
+        body: strings.supplierOrderCancelledBody
+      ),
+    'COD_COLLECTION_DISPUTED' => (
+        title: strings.cashOnDelivery,
+        body: strings.updatesHere
+      ),
+    'COD_COLLECTION_INDEPENDENTLY_VERIFIED' ||
+    'COD_INDEPENDENTLY_VERIFIED' ||
+    'INDEPENDENTLY_VERIFIED' =>
+      (title: strings.cashOnDelivery, body: strings.verified),
     'SUPPLIER_ORDER_READY_TO_ACCEPT' => (
         title: strings.newOrderAlert,
         body: strings.ordersHelp
@@ -154,7 +202,9 @@ SupplierDeepLinkTarget supplierDeepLinkTarget(String deepLink) {
         title: strings.orders,
         body: strings.viewOrder
       ),
-    _ => (title: notice.title, body: notice.body),
+    _ => strings.language == SplyzoLanguage.english
+        ? (title: notice.title, body: notice.body)
+        : (title: strings.notifications, body: strings.updatesHere),
   };
 }
 
@@ -167,7 +217,7 @@ class SupplierNotificationsView extends StatefulWidget {
   });
 
   final SupplierNotificationsRepository repository;
-  final void Function(SupplierDeepLinkTarget target) onOpenTarget;
+  final void Function(SupplierDeepLinkTarget target, String? id) onOpenTarget;
   final void Function(int unread)? onUnreadChanged;
 
   @override
@@ -181,6 +231,7 @@ class _SupplierNotificationsViewState extends State<SupplierNotificationsView> {
   bool loading = true;
   String? error;
   int generation = 0;
+  int serverUnread = 0;
 
   @override
   void initState() {
@@ -204,12 +255,18 @@ class _SupplierNotificationsViewState extends State<SupplierNotificationsView> {
         cursor = null;
       }
     });
+    final requestedCursor = more ? cursor : null;
     try {
-      final page = await widget.repository.inbox(cursor: more ? cursor : null);
+      final page = await widget.repository.inbox(cursor: requestedCursor);
       if (!mounted || ticket != generation) return;
       setState(() {
-        items = more ? [...items, ...page.items] : page.items;
-        cursor = page.nextCursor;
+        // Dedupe by id; a repeated cursor ends paging instead of looping.
+        final seen = items.map((n) => n.id).toSet();
+        items = more
+            ? [...items, ...page.items.where((n) => seen.add(n.id))]
+            : page.items;
+        cursor = page.nextCursor == requestedCursor ? null : page.nextCursor;
+        serverUnread = page.unreadCount;
         loading = false;
       });
       widget.onUnreadChanged?.call(page.unreadCount);
@@ -233,15 +290,17 @@ class _SupplierNotificationsViewState extends State<SupplierNotificationsView> {
                   n.id == notice.id ? n.copyWith(readAt: DateTime.now()) : n)
               .toList();
         });
-        widget.onUnreadChanged?.call(items.where((n) => n.unread).length);
+        // Badge is the server unreadCount, not the loaded page's count.
+        serverUnread = serverUnread > 0 ? serverUnread - 1 : 0;
+        widget.onUnreadChanged?.call(serverUnread);
       } catch (_) {
         // Opening the order matters more than the read flag; retry on refresh.
       }
     }
-    final target = supplierDeepLinkTarget(notice.deepLink);
-    if (target != SupplierDeepLinkTarget.none && mounted) {
+    final link = supplierDeepLinkParse(notice.deepLink);
+    if (link.target != SupplierDeepLinkTarget.none && mounted) {
       Navigator.of(context).maybePop();
-      widget.onOpenTarget(target);
+      widget.onOpenTarget(link.target, link.id);
     }
   }
 
@@ -261,12 +320,14 @@ class _SupplierNotificationsViewState extends State<SupplierNotificationsView> {
               if (loading && items.isEmpty)
                 const Padding(
                   padding: EdgeInsets.all(28),
-                  child: Center(child: CircularProgressIndicator()),
+                  child: Center(child: BuildToLoadingIndicator()),
                 )
               else if (error != null && items.isEmpty)
+                // Distinct failure state: never dressed up as "no updates".
                 BuildToStatePanel(
-                  title: strings.noUpdatesYet,
+                  title: strings.cannotVerifyTitle,
                   message: strings.updatesHere,
+                  icon: Icons.wifi_off_outlined,
                   actionLabel: strings.refresh,
                   onAction: () => unawaited(refresh()),
                 )
@@ -307,10 +368,22 @@ class _SupplierNotificationsViewState extends State<SupplierNotificationsView> {
                     ),
                   ),
                 ),
-              if (cursor != null && !loading)
+              if (error != null && items.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: OutlinedButton.icon(
+                    onPressed: loading ? null : () => unawaited(refresh()),
+                    icon: const Icon(Icons.wifi_off_outlined),
+                    label: Text(strings.cannotVerifyTitle),
+                  ),
+                ),
+              if (cursor != null)
                 OutlinedButton(
-                  onPressed: () => unawaited(refresh(more: true)),
-                  child: Text(strings.refresh),
+                  onPressed:
+                      loading ? null : () => unawaited(refresh(more: true)),
+                  child: loading
+                      ? const BuildToLoadingIndicator()
+                      : Text(strings.loadEarlierUpdates),
                 ),
             ],
           ),
@@ -397,7 +470,7 @@ class SupplierNotificationBellState extends State<SupplierNotificationBell>
         onPressed: widget.onPressed,
         icon: Badge(
           isLabelVisible: unread > 0,
-          label: Text(unread > 99 ? '99+' : '$unread'),
+          label: Text(supplierBadgeLabel(unread)),
           child: const Icon(Icons.notifications_none_rounded),
         ),
       ),

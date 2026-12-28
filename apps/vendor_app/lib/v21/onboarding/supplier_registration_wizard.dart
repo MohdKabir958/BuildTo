@@ -224,7 +224,8 @@ class _SupplierRegistrationWizardState
               minHeight: 6,
               color: BuildToPalette.orange,
               backgroundColor: BuildToPalette.outline,
-              borderRadius: BorderRadius.circular(8)),
+              borderRadius: BorderRadius.circular(8),
+              semanticsLabel: 'Step ${step + 1} of 4'),
           const SizedBox(height: 18),
           Text(
               const [
