@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'splyzo_language.dart';
 import 'splyzo_theme.dart';
 
 /// Deduplicated Fresh Green widgets shared by customer and supplier apps.
@@ -96,7 +97,7 @@ class SplyzoPrimaryButton extends StatelessWidget {
   }
 }
 
-enum SplyzoStatusTone { neutral, success, warning, danger, accent }
+enum SplyzoStatusTone { neutral, success, pending, warning, danger, accent }
 
 class SplyzoStatusChip extends StatelessWidget {
   const SplyzoStatusChip({
@@ -115,12 +116,15 @@ class SplyzoStatusChip extends StatelessWidget {
           SplyzoColors.mintSoft,
           SplyzoColors.primaryDark,
         ),
-      SplyzoStatusTone.warning => (
-          SplyzoColors.warningTint,
-          SplyzoColors.warning,
+      SplyzoStatusTone.pending || SplyzoStatusTone.warning => (
+          SplyzoColors.pendingTint,
+          SplyzoColors.pending,
         ),
       SplyzoStatusTone.danger => (SplyzoColors.dangerTint, SplyzoColors.danger),
-      SplyzoStatusTone.accent => (SplyzoColors.accentSoft, SplyzoColors.orange),
+      SplyzoStatusTone.accent => (
+          SplyzoColors.accentSoft,
+          SplyzoColors.orangeDark
+        ),
       SplyzoStatusTone.neutral => (Colors.white, SplyzoColors.textGrey),
     };
     return Container(
@@ -164,7 +168,7 @@ class SplyzoEmptyState extends StatelessWidget {
           CircleAvatar(
             radius: 28,
             backgroundColor: SplyzoColors.mintSoft,
-            child: Icon(icon, color: SplyzoColors.primary, size: 28),
+            child: Icon(icon, color: SplyzoColors.primaryText, size: 28),
           ),
           const SizedBox(height: 14),
           Text(
@@ -202,12 +206,15 @@ class SplyzoWhiteCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final content = Padding(padding: padding, child: child);
     return Card(
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(SplyzoSpace.cardRadius),
-        child: Padding(padding: padding, child: child),
-      ),
+      child: onTap == null
+          ? content
+          : InkWell(
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(SplyzoSpace.cardRadius),
+              child: content,
+            ),
     );
   }
 }
@@ -219,43 +226,60 @@ class SplyzoQuantityStepper extends StatelessWidget {
     required this.onChanged,
     this.min = 0,
     this.max,
+    this.unit,
   });
 
   final int quantity;
   final ValueChanged<int> onChanged;
   final int min;
   final int? max;
+  final String? unit;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: SplyzoColors.primaryDark,
-        borderRadius: BorderRadius.circular(24),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          IconButton(
-            tooltip: 'Decrease quantity',
-            onPressed: quantity > min ? () => onChanged(quantity - 1) : null,
-            icon: const Icon(Icons.remove, color: Colors.white, size: 18),
-          ),
-          Text(
-            '$quantity',
-            style: const TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.w800,
+    final strings = context.splyzo;
+    final label = unit == null ? '$quantity' : '$quantity $unit';
+    return Semantics(
+      container: true,
+      label: '${strings.quantity}: $label',
+      child: Container(
+        decoration: BoxDecoration(
+          color: SplyzoColors.primaryDark,
+          borderRadius: BorderRadius.circular(28),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
+              tooltip: strings.decreaseQuantity,
+              constraints: const BoxConstraints(minWidth: 52, minHeight: 52),
+              onPressed: quantity > min ? () => onChanged(quantity - 1) : null,
+              icon: const Icon(Icons.remove, color: Colors.white, size: 22),
             ),
-          ),
-          IconButton(
-            tooltip: 'Increase quantity',
-            onPressed: (max == null || quantity < max!)
-                ? () => onChanged(quantity + 1)
-                : null,
-            icon: const Icon(Icons.add, color: Colors.white, size: 18),
-          ),
-        ],
+            Semantics(
+              liveRegion: true,
+              label: '${strings.quantity}: $label',
+              child: ExcludeSemantics(
+                child: Text(
+                  label,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 16,
+                  ),
+                ),
+              ),
+            ),
+            IconButton(
+              tooltip: strings.increaseQuantity,
+              constraints: const BoxConstraints(minWidth: 52, minHeight: 52),
+              onPressed: (max == null || quantity < max!)
+                  ? () => onChanged(quantity + 1)
+                  : null,
+              icon: const Icon(Icons.add, color: Colors.white, size: 22),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -286,6 +310,16 @@ class _SplyzoShimmerBoxState extends State<SplyzoShimmerBox>
 
   @override
   Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return Container(
+        height: widget.height,
+        width: widget.width,
+        decoration: BoxDecoration(
+          color: SplyzoColors.mintSoft,
+          borderRadius: BorderRadius.circular(8),
+        ),
+      );
+    }
     return AnimatedBuilder(
       animation: _controller,
       builder: (context, child) =>

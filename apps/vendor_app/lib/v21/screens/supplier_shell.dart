@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:splyzo_ui/splyzo_ui.dart';
 import '../design/buildto_components.dart';
 import '../design/buildto_theme.dart';
@@ -82,26 +81,9 @@ class BuildToSupplierShell extends StatefulWidget {
 
 class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
   BuildToSupplierTab selected = BuildToSupplierTab.home;
-  SplyzoLanguage language = SplyzoLanguage.english;
-  static const _storage = FlutterSecureStorage();
-  static const _languageKey = 'splyzo_supplier_language';
+  SplyzoLanguage? _localLanguage;
 
-  @override
-  void initState() {
-    super.initState();
-    () async {
-      try {
-        final code = await _storage.read(key: _languageKey);
-        if (mounted && code != null) {
-          setState(() => language = SplyzoLanguage.fromCode(code));
-        }
-      } catch (_) {
-        // Language choice is optional; English remains the safe default.
-      }
-    }();
-  }
-
-  Future<void> _chooseLanguage() async {
+  Future<void> _chooseLanguage(SplyzoLanguage language) async {
     final strings = SplyzoStrings(language);
     final picked = await showModalBottomSheet<SplyzoLanguage>(
       context: context,
@@ -135,11 +117,11 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
       ),
     );
     if (picked == null || !mounted) return;
-    setState(() => language = picked);
-    try {
-      await _storage.write(key: _languageKey, value: picked.code);
-    } catch (_) {
-      // Saving language failed; choice still applies this session.
+    final onChanged = SplyzoLanguageScope.onLanguageChangedOf(context);
+    if (onChanged != null) {
+      onChanged(picked);
+    } else {
+      setState(() => _localLanguage = picked);
     }
   }
 
@@ -177,9 +159,12 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
   @override
   Widget build(BuildContext context) {
     final narrow = MediaQuery.sizeOf(context).width < 350;
+    final language = _localLanguage ?? SplyzoLanguageScope.languageOf(context);
     final strings = SplyzoStrings(language);
     return SplyzoLanguageScope(
       language: language,
+      onLanguageChanged: SplyzoLanguageScope.onLanguageChangedOf(context) ??
+          (picked) => setState(() => _localLanguage = picked),
       child: Scaffold(
         body: SafeArea(
           child: BuildToPageWidth(
@@ -230,7 +215,8 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
                             PopupMenuButton<String>(
                               tooltip: 'Supplier account actions',
                               onSelected: (value) {
-                                if (value == 'language') _chooseLanguage();
+                                if (value == 'language')
+                                  _chooseLanguage(language);
                                 if (value == 'refresh') {
                                   widget.onRefresh?.call();
                                 }
@@ -489,7 +475,7 @@ class _HomeTab extends StatelessWidget {
                 colors: [
                   BuildToPalette.navyDeep,
                   BuildToPalette.navy,
-                  Color(0xFF07528B),
+                  SplyzoColors.primary,
                 ],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
@@ -535,7 +521,7 @@ class _HomeTab extends StatelessWidget {
                 const Text(
                   'Listings • Inventory • Orders • Fulfillment',
                   style: TextStyle(
-                    color: Color(0xFFE2F1FF),
+                    color: Colors.white,
                     fontSize: 12,
                     height: 1.5,
                   ),

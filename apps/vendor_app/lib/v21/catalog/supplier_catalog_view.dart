@@ -215,16 +215,16 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
           TextField(
               key: const Key('catalog-sku-search'),
               controller: search,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                   prefixIcon: Icon(Icons.search_rounded),
-                  labelText: 'Search your products',
+                  labelText: context.splyzo.searchProducts,
                   hintText: 'e.g. cement, steel, sand'),
               onChanged: (_) => setState(() {})),
           const SizedBox(height: 12),
           if (widget.canWrite) ...[
             BuildToPrimaryButton(
               key: const Key('catalog-create'),
-              label: 'Add a product',
+              label: context.splyzo.addProduct,
               icon: Icons.add_circle_outline_rounded,
               onPressed: () => unawaited(create()),
             ),

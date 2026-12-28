@@ -1,0 +1,32 @@
+name: Splyzo UI guard
+on:
+  pull_request:
+    paths:
+      - 'packages/splyzo_ui/**'
+      - 'apps/vendor_app/lib/**'
+      - 'apps/customer_app/lib/**'
+      - '.github/workflows/splyzo-ui-guard.yml'
+permissions:
+  contents: read
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: No hard-coded brand colours outside splyzo_ui
+        run: |
+          if grep -RInE 'Color\(0xFF(1E9E4A|147A38|FF7A00|A84A00|F6FBF3|E3F5E5)\)' apps/vendor_app/lib apps/customer_app/lib; then
+            echo 'Use packages/splyzo_ui tokens, do not hard-code brand colours.'
+            exit 1
+          fi
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.9'
+          channel: stable
+          cache: true
+      - name: splyzo_ui analyze and tests (contrast, translation, accessibility)
+        working-directory: packages/splyzo_ui
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test

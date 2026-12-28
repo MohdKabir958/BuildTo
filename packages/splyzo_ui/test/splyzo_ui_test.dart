@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:splyzo_ui/splyzo_ui.dart';
@@ -8,7 +9,7 @@ void main() {
     expect(SplyzoColors.orange, const Color(0xFFFF7A00));
     expect(SplyzoColors.background, const Color(0xFFF6FBF3));
     final theme = SplyzoTheme.light();
-    expect(theme.colorScheme.primary, SplyzoColors.primary);
+    expect(theme.colorScheme.primary, SplyzoColors.primaryText);
     expect(theme.scaffoldBackgroundColor, SplyzoColors.background);
     expect(theme.useMaterial3, isTrue);
   });
@@ -59,4 +60,93 @@ void main() {
     expect(SplyzoLanguage.fromCode('hi'), SplyzoLanguage.hindi);
     expect(SplyzoLanguage.fromCode('bad'), SplyzoLanguage.english);
   });
+
+  test('contrast AA for text colours', () {
+    double channel(double v) => v <= 0.03928
+        ? v / 12.92
+        : math.pow((v + 0.055) / 1.055, 2.4).toDouble();
+    double luminance(Color c) =>
+        0.2126 * channel(c.r) + 0.7152 * channel(c.g) + 0.0722 * channel(c.b);
+    double ratio(Color a, Color b) {
+      final l1 = luminance(a), l2 = luminance(b);
+      final hi = l1 > l2 ? l1 : l2, lo = l1 > l2 ? l2 : l1;
+      return (hi + 0.05) / (lo + 0.05);
+    }
+
+    for (final fg in [
+      SplyzoColors.primaryText,
+      SplyzoColors.orangeDark,
+      SplyzoColors.textDark,
+      SplyzoColors.textGrey,
+      SplyzoColors.danger,
+      SplyzoColors.warning,
+    ]) {
+      expect(ratio(fg, Colors.white), greaterThanOrEqualTo(4.5),
+          reason: '$fg on white');
+    }
+    expect(ratio(SplyzoColors.orangeDark, SplyzoColors.accentSoft),
+        greaterThanOrEqualTo(4.5));
+    expect(ratio(SplyzoColors.primaryText, SplyzoColors.mintSoft),
+        greaterThanOrEqualTo(4.5));
+  });
+
+  test('missing translation check all languages', () {
+    for (final lang in SplyzoLanguage.values) {
+      final values = SplyzoStrings(lang).allValues;
+      expect(values.length, greaterThan(25));
+      for (final v in values) {
+        expect(v.trim(), isNotEmpty,
+            reason: '${lang.code} missing translation');
+      }
+    }
+  });
+
+  testWidgets('stepper semantics Hindi unit large tap text scale',
+      (tester) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: SplyzoLanguageScope(
+          language: SplyzoLanguage.hindi,
+          child: Scaffold(
+            body: MediaQuery(
+              data: MediaQueryData(textScaler: TextScaler.linear(1.5)),
+              child: SplyzoQuantityStepper(
+                  quantity: 2, unit: 'bag', onChanged: _noop),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.byTooltip('मात्रा बढ़ाएं'), findsOneWidget);
+    expect(find.byTooltip('मात्रा घटाएं'), findsOneWidget);
+    expect(find.text('2 bag'), findsOneWidget);
+    final size = tester.getSize(find.byTooltip('मात्रा बढ़ाएं'));
+    expect(size.width, greaterThanOrEqualTo(48));
+    expect(size.height, greaterThanOrEqualTo(48));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('white card no tap no inkwell, shimmer reduced motion',
+      (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: Column(children: [
+            SplyzoWhiteCard(child: Text('plain')),
+            MediaQuery(
+              data: MediaQueryData(disableAnimations: true),
+              child: SplyzoShimmerBox(height: 20),
+            ),
+          ]),
+        ),
+      ),
+    );
+    expect(find.byType(InkWell), findsNothing);
+    expect(find.text('plain'), findsOneWidget);
+  });
 }
+
+void _noop(int _) {}

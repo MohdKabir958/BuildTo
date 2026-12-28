@@ -71,6 +71,69 @@ class SplyzoStrings {
         'अगला कदम: दुकान के कागज़ अपलोड करें। एडमिन जांचकर मंज़ूरी देगा।',
         'Agla kadam: dukaan ke kagaz upload karein. Admin check karke manzoori dega.',
       );
+  String get quantity => _pick('Quantity', 'मात्रा', 'Matra');
+  String get increaseQuantity =>
+      _pick('Increase quantity', 'मात्रा बढ़ाएं', 'Matra badhayein');
+  String get decreaseQuantity =>
+      _pick('Decrease quantity', 'मात्रा घटाएं', 'Matra ghatayein');
+  String get deliveryAreas =>
+      _pick('Delivery areas', 'डिलीवरी इलाका', 'Delivery ilaaka');
+  String get returnsReviews =>
+      _pick('Returns and reviews', 'वापसी और राय', 'Wapsi aur raay');
+  String get finance =>
+      _pick('Payment and bills', 'पेमेंट और बिल', 'Payment aur bill');
+  String get financeHelp => _pick(
+        'Cash, bank payment and bills.',
+        'कैश, बैंक पेमेंट और बिल।',
+        'Cash, bank payment aur bill.',
+      );
+  String get addProduct =>
+      _pick('Add a product', 'प्रोडक्ट जोड़ें', 'Product jodein');
+  String get searchProducts => _pick(
+      'Search your products', 'अपना प्रोडक्ट खोजें', 'Apna product khojein');
+  String get acceptOrder =>
+      _pick('Accept order', 'ऑर्डर स्वीकार करें', 'Order accept karein');
+  String get languageSaveFailed => _pick(
+        'Language choice could not be saved.',
+        'भाषा की पसंद सेव नहीं हुई।',
+        'Bhasha ki pasand save nahi hui.',
+      );
+
+  /// Every user-facing string, for missing-translation CI checks.
+  List<String> get allValues => [
+        home,
+        orders,
+        products,
+        stock,
+        more,
+        quotes,
+        profile,
+        languageLabel,
+        chooseLanguage,
+        newOrders,
+        yourProducts,
+        productsHelp,
+        ordersHelp,
+        quotesHelp,
+        profileHelp,
+        signOut,
+        refresh,
+        applications,
+        verified,
+        documentsNext,
+        documentChecklist,
+        quantity,
+        increaseQuantity,
+        decreaseQuantity,
+        deliveryAreas,
+        returnsReviews,
+        finance,
+        addProduct,
+        searchProducts,
+        acceptOrder,
+        languageSaveFailed,
+      ];
+
   String get documentChecklist => _pick(
         'Keep ready: shop registration paper, GST paper (if you have GST). Photo or PDF.',
         'तैयार रखें: दुकान रजिस्ट्रेशन कागज़, GST कागज़ (अगर GST है)। फोटो या PDF।',
@@ -82,9 +145,23 @@ class SplyzoLanguageScope extends InheritedWidget {
   const SplyzoLanguageScope({
     super.key,
     required this.language,
+    this.onLanguageChanged,
     required super.child,
   });
   final SplyzoLanguage language;
+  final ValueChanged<SplyzoLanguage>? onLanguageChanged;
+
+  static SplyzoLanguage languageOf(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<SplyzoLanguageScope>()
+          ?.language ??
+      SplyzoLanguage.english;
+
+  static ValueChanged<SplyzoLanguage>? onLanguageChangedOf(
+          BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<SplyzoLanguageScope>()
+          ?.onLanguageChanged;
 
   static SplyzoStrings of(BuildContext context) {
     final scope =
@@ -93,7 +170,8 @@ class SplyzoLanguageScope extends InheritedWidget {
   }
 
   @override
-  bool updateShouldNotify(SplyzoLanguageScope old) => old.language != language;
+  bool updateShouldNotify(SplyzoLanguageScope old) =>
+      old.language != language || old.onLanguageChanged != onLanguageChanged;
 }
 
 extension SplyzoStringsContext on BuildContext {

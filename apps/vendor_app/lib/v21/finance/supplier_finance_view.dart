@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 import '../api/supplier_v21_api.dart';
 import '../care/supplier_care_repository.dart';
 import '../dashboard/supplier_dashboard_models.dart';
@@ -431,7 +432,7 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 36),
         children: [
-          Text('Finance & GST',
+          Text(context.splyzo.finance,
               style: Theme.of(context).textTheme.headlineMedium),
           const SizedBox(height: 14),
           BuildToCard(
@@ -446,7 +447,7 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Payments and invoices',
+                      Text(context.splyzo.financeHelp,
                           style: Theme.of(context).textTheme.titleMedium),
                       const SizedBox(height: 4),
                       Text(
