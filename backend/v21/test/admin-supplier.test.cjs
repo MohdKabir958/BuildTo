@@ -230,8 +230,9 @@ test('Batch3: admin asks correction, supplier edits and resubmits, notifications
  assert.equal(fixed.body.data.displayName,'Sahi Dukaan Naam');
  const queue=await auth(api,'get','/api/v2/admin/suppliers?status=PENDING&limit=100','reviewer');
  assert.equal(queue.status,200);
- const dates=queue.body.data.items.map(x=>x.createdAt);
- assert.deepEqual(dates,[...dates].sort(),'queue oldest first');
+ const dates=queue.body.data.items.map(x=>x.updatedAt);
+ assert.deepEqual(dates,[...dates].sort(),'queue oldest waiting (resubmit time) first');
+ assert(queue.body.data.items.every(x=>x.updatedAt&&x.createdAt));
 });
 
 test('Batch3: dynamic settings and commission 0% admin control',async()=>{
@@ -282,4 +283,48 @@ test('Batch3: dynamic settings and commission 0% admin control',async()=>{
  await db.appSetting.deleteMany({where:{key:{in:['marketplace.settings.v1','marketplace.commission.v1']}}});
  const unconfigured=await api.get('/api/v2/support/contact');
  assert.deepEqual(unconfigured.body.data,{configured:false,supportPhone:null,supportWhatsapp:null});
+});
+
+test('Neo fix: identity/GST edit invalidates verified docs; notifications paginate by owned cursor',async()=>{
+ const applicant=await user('invalidate-applicant'),reviewer=await user('invalidate-reviewer');
+ await db.adminMembership.create({data:{userId:reviewer.id,role:'OPERATIONS',active:true}});
+ const api=request(app({applicant:applicant.clerkUserId,reviewer:reviewer.clerkUserId}));
+ const submitted=await auth(api,'post','/api/v2/supplier-applications','applicant',apply(applicant));
+ const id=submitted.body.data.id,path='/api/v2/me/supplier-applications/'+id;
+ const media=await evidence(applicant);
+ const doc=await auth(api,'post','/api/v2/supplier-applications/'+id+'/documents','applicant',
+  {mediaId:media.id,documentType:'BUSINESS_REGISTRATION'});
+ assert.equal((await auth(api,'post','/api/v2/admin/suppliers/'+id+'/documents/'+doc.body.data.id+'/review',
+  'reviewer',{decision:'VERIFIED',reason:'Business registration checked'})).status,200);
+ await auth(api,'post','/api/v2/admin/suppliers/'+id+'/review','reviewer',
+  {decision:'CHANGES_REQUESTED',reason:'Legal name mismatch',supplierFeedback:'Sahi legal naam likho'});
+ // Display-name-only edit keeps verified doc; legal-name edit invalidates it.
+ const fixed=await auth(api,'post',path,'applicant',
+  {correctionNote:'Legal naam theek kiya',legalName:'Corrected Materials Pvt Ltd',
+   contactPhone:'+919123456781',gstRegistration:'UNREGISTERED',gstin:null,
+   billingAddress:{line1:'New Road 10',city:'Prayagraj',state:'Uttar Pradesh',pinCode:'211001'}});
+ assert.equal(fixed.status,200,JSON.stringify(fixed.body));
+ const detail=await auth(api,'get',path,'applicant');
+ assert.equal(detail.body.data.contactPhone,'+919123456781');
+ assert.equal(detail.body.data.billingAddress.city,'Prayagraj');
+ assert.equal(detail.body.data.documents[0].status,'PENDING','verified doc invalidated on identity change');
+ assert.equal((await auth(api,'post','/api/v2/admin/suppliers/'+id+'/review','reviewer',
+  {decision:'APPROVED',reason:'Try approve with invalidated doc'})).status,409);
+ // Notifications: owned timestamp cursor, limit, foreign cursor rejected.
+ for(let i=0;i<3;i++)await db.notification.create({data:{userId:applicant.id,kind:'SYSTEM',
+  title:'Notice '+i,body:'Body '+i}});
+ const page1=await auth(api,'get','/api/v2/me/notifications?limit=2','applicant');
+ assert.equal(page1.status,200,JSON.stringify(page1.body));
+ assert.equal(page1.body.data.items.length,2);assert(page1.body.data.nextCursor.includes('|'));
+ const page2=await auth(api,'get','/api/v2/me/notifications?limit=2&cursor='+
+  encodeURIComponent(page1.body.data.nextCursor),'applicant');
+ assert.equal(page2.status,200,JSON.stringify(page2.body));
+ const ids=new Set([...page1.body.data.items,...page2.body.data.items].map(x=>x.id));
+ assert.equal(ids.size,page1.body.data.items.length+page2.body.data.items.length,'no duplicates across pages');
+ assert.equal((await auth(api,'get','/api/v2/me/notifications?cursor='+
+  encodeURIComponent(page1.body.data.nextCursor),'reviewer')).status,400,'foreign cursor rejected');
+ assert.equal((await auth(api,'get','/api/v2/me/notifications?limit=99','applicant')).status,400);
+ const firstId=page1.body.data.items[0].id;
+ assert.equal((await auth(api,'post','/api/v2/me/notifications/'+firstId+'/read','reviewer',{})).status,404);
+ assert.equal((await auth(api,'post','/api/v2/me/notifications/'+firstId+'/read','applicant',{})).status,200);
 });

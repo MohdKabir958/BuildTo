@@ -41,16 +41,32 @@ export async function removeWishlist(db:PrismaClient,userId:string,listingId:str
  const result=await db.wishlistItem.deleteMany({where:{customerId:userId,listingId}});
  return {removed:result.count>0};
 }
-export async function customerNotifications(db:PrismaClient,userId:string,cursor?:string){
- if(cursor && !isUuid(cursor))throw new ApiError(400,'INVALID_CURSOR','Invalid notification cursor.');
- const items=await db.notification.findMany({where:{userId},
+export async function customerNotifications(db:PrismaClient,userId:string,cursor?:string,limit=50){
+ if(!Number.isSafeInteger(limit)||limit<1||limit>50)
+  throw new ApiError(400,'INVALID_LIMIT','Limit must be 1-50.');
+ // Owned timestamp cursor (createdAt|id): an id-only Prisma cursor can page
+ // from another user's row and skips/duplicates same-timestamp items.
+ let after:{createdAt:Date;id:string}|null=null;
+ if(cursor){
+  const parts=cursor.split('|');
+  if(parts.length!==2||!isUuid(parts[1])||Number.isNaN(Date.parse(parts[0])))
+   throw new ApiError(400,'INVALID_CURSOR','Invalid notification cursor.');
+  const anchor=await db.notification.findFirst({where:{id:parts[1],userId},
+   select:{id:true,createdAt:true}});
+  if(!anchor||anchor.createdAt.toISOString()!==new Date(parts[0]).toISOString())
+   throw new ApiError(400,'INVALID_CURSOR','Invalid notification cursor.');
+  after=anchor;
+ }
+ const items=await db.notification.findMany({where:{userId,
+   ...(after?{OR:[{createdAt:{lt:after.createdAt}},
+    {createdAt:after.createdAt,id:{lt:after.id}}]}:{})},
   select:{id:true,kind:true,title:true,body:true,deepLink:true,payload:true,readAt:true,createdAt:true},
-  orderBy:[{createdAt:'desc'},{id:'desc'}],take:51,
-  ...(cursor?{cursor:{id:cursor},skip:1}:{})
- });
- return {items:items.slice(0,50).map(x=>({...x,createdAt:x.createdAt.toISOString(),
+  orderBy:[{createdAt:'desc'},{id:'desc'}],take:limit+1});
+ const page=items.slice(0,limit);
+ return {items:page.map(x=>({...x,createdAt:x.createdAt.toISOString(),
   readAt:x.readAt?.toISOString()??null})),
-  nextCursor:items.length>50?items[49].id:null};
+  nextCursor:items.length>limit
+   ?page[page.length-1].createdAt.toISOString()+'|'+page[page.length-1].id:null};
 }
 export async function markCustomerNotificationRead(db:PrismaClient,userId:string,notificationId:string){
  if(!isUuid(notificationId))throw new ApiError(404,'NOT_FOUND','Notification not found.');

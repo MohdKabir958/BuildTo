@@ -21,7 +21,11 @@ export function registerCustomerExtras(app:Express,db:PrismaClient,auth:RequestH
   try{
    const cursor=req.query.cursor;
    if(cursor!==undefined&&typeof cursor!=='string')throw new ApiError(400,'INVALID_CURSOR','Invalid notification cursor.');
-   res.json({data:await customerNotifications(db,actor(res),cursor),requestId:res.locals.requestId});
+   const rawLimit=req.query.limit;
+   if(rawLimit!==undefined&&(typeof rawLimit!=='string'||!/^\d+$/.test(rawLimit)))
+    throw new ApiError(400,'INVALID_LIMIT','Limit must be 1-50.');
+   res.json({data:await customerNotifications(db,actor(res),cursor,
+    rawLimit===undefined?50:Number(rawLimit)),requestId:res.locals.requestId});
   }catch(e){next(e);}
  });
  app.post('/api/v2/me/notifications/:notificationId/read',auth,async(req,res,next)=>{
