@@ -445,7 +445,7 @@ class _NavyBanner extends StatelessWidget {
               email == null || email!.isEmpty
                   ? 'A verified Clerk email is required.'
                   : 'Verified contact: ${email!}',
-              style: const TextStyle(color: Color(0xFFE1EDFA), fontSize: 12)),
+              style: const TextStyle(color: Colors.white, fontSize: 12)),
         ]),
       );
 }

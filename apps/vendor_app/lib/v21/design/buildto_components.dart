@@ -85,8 +85,8 @@ class BuildToStatusChip extends StatelessWidget {
           Icons.check_circle_outline
         ),
       BuildToStatus.pending => (
-          BuildToPalette.sky,
-          BuildToPalette.blue,
+          BuildToPalette.pendingTint,
+          BuildToPalette.pending,
           Icons.schedule_rounded
         ),
       BuildToStatus.warning => (

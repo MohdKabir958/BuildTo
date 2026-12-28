@@ -82,7 +82,7 @@ void main() {
         theme: BuildToTheme.light(),
         home: Scaffold(body: workspace(client, SupplierV21Role.viewer))));
     await tester.pumpAndSettle();
-    expect(find.text('Finance & GST'), findsNothing);
+    expect(find.text('Payment and bills'), findsNothing);
     expect(calls.where((p) => p.contains('/finance/')), isEmpty);
     expect(calls.where((p) => p.endsWith('/invoices')), isEmpty);
     expect(tester.takeException(), isNull);
@@ -107,9 +107,18 @@ void main() {
           theme: BuildToTheme.light(),
           home: Scaffold(body: workspace(client, SupplierV21Role.finance))));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Finance & GST'));
+      await tester.ensureVisible(find.text('Payment and bills'));
       await tester.pumpAndSettle();
-      expect(find.text('Payments and invoices'), findsOneWidget);
+      await tester.tap(find.text('Payment and bills'));
+      await tester.pumpAndSettle();
+      expect(find.text('Payment and bills'), findsOneWidget);
+      await tester.scrollUntilVisible(
+          find.text(
+              'A transfer marked processed may not have reached your bank yet.'),
+          100,
+          scrollable: find.descendant(
+              of: find.byKey(const Key('supplier-finance-loaded')),
+              matching: find.byType(Scrollable)));
       expect(
           find.text(
               'A transfer marked processed may not have reached your bank yet.'),
@@ -151,7 +160,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(
         home: Scaffold(body: workspace(client, SupplierV21Role.finance))));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Finance & GST'));
+    await tester.tap(find.text('Payment and bills'));
     await tester.pumpAndSettle();
     expect(
         calls.any((p) => p.contains('/suppliers/$supplier/finance/')), isTrue);
@@ -160,7 +169,7 @@ void main() {
             body: workspace(client, SupplierV21Role.finance,
                 supplierId: second))));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Finance & GST'));
+    await tester.tap(find.text('Payment and bills'));
     await tester.pumpAndSettle();
     expect(calls.any((p) => p.contains('/suppliers/$second/finance/')), isTrue);
     expect(tester.takeException(), isNull);

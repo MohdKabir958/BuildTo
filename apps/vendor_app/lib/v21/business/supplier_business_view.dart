@@ -91,7 +91,7 @@ class _SupplierBusinessViewState extends State<SupplierBusinessView> {
           _task(
             context,
             icon: Icons.local_shipping_outlined,
-            title: 'Delivery areas',
+            title: context.splyzo.deliveryAreas,
             subtitle: 'Where you deliver, charges and opening hours',
             onTap: () => setState(() => section = 0),
           ),
@@ -105,7 +105,7 @@ class _SupplierBusinessViewState extends State<SupplierBusinessView> {
           _task(
             context,
             icon: Icons.assignment_return_outlined,
-            title: 'Returns & reviews',
+            title: context.splyzo.returnsReviews,
             subtitle: 'Returned materials and customer feedback',
             onTap: () => setState(() => section = 2),
           ),
@@ -113,7 +113,7 @@ class _SupplierBusinessViewState extends State<SupplierBusinessView> {
             _task(
               context,
               icon: Icons.account_balance_wallet_outlined,
-              title: 'Finance & GST',
+              title: context.splyzo.finance,
               subtitle: 'Payments, cash collection and invoices',
               onTap: () => setState(() => section = 3),
             ),

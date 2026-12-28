@@ -8,7 +8,9 @@ abstract final class SplyzoColors {
   static const primaryLight = Color(0xFF4CC96F);
   static const primaryDark = Color(0xFF147A38);
   static const logoNavy = Color(0xFF062158);
-  static const orange = Color(0xFFFF7A00);
+  static const orange = Color(0xFFFF7A00); // decoration only, never text
+  static const orangeDark = Color(0xFFA84A00); // text/button, AA on white
+  static const primaryText = primaryDark; // AA text variant of primary
   static const accentSoft = Color(0xFFFFEEDD);
   static const background = Color(0xFFF6FBF3);
   static const mintSoft = Color(0xFFE3F5E5);
@@ -20,6 +22,8 @@ abstract final class SplyzoColors {
   static const dangerTint = Color(0xFFFFEDF0);
   static const warning = Color(0xFF9A5800);
   static const warningTint = Color(0xFFFFF3D9);
+  static const pending = warning; // pending is amber, never success green
+  static const pendingTint = warningTint;
 
   static const freshGradient = LinearGradient(
     colors: <Color>[primaryDark, primaryLight],
@@ -45,9 +49,9 @@ abstract final class SplyzoTheme {
     final scheme = ColorScheme.fromSeed(
       seedColor: SplyzoColors.primary,
       brightness: Brightness.light,
-      primary: SplyzoColors.primary,
+      primary: SplyzoColors.primaryText,
       onPrimary: Colors.white,
-      secondary: SplyzoColors.orange,
+      secondary: SplyzoColors.orangeDark,
       onSecondary: Colors.white,
       surface: Colors.white,
       onSurface: SplyzoColors.textDark,
@@ -62,11 +66,11 @@ abstract final class SplyzoTheme {
       scaffoldBackgroundColor: SplyzoColors.background,
       appBarTheme: const AppBarTheme(
         backgroundColor: Colors.white,
-        foregroundColor: SplyzoColors.primary,
+        foregroundColor: SplyzoColors.primaryText,
         elevation: 0,
         centerTitle: false,
         titleTextStyle: TextStyle(
-          color: SplyzoColors.primary,
+          color: SplyzoColors.primaryText,
           fontSize: 19,
           fontWeight: FontWeight.w800,
         ),
@@ -125,7 +129,8 @@ abstract final class SplyzoTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(SplyzoSpace.fieldRadius),
-          borderSide: const BorderSide(color: SplyzoColors.orange, width: 1.6),
+          borderSide:
+              const BorderSide(color: SplyzoColors.orangeDark, width: 1.6),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(SplyzoSpace.fieldRadius),
@@ -134,7 +139,7 @@ abstract final class SplyzoTheme {
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          backgroundColor: SplyzoColors.orange,
+          backgroundColor: SplyzoColors.orangeDark,
           foregroundColor: Colors.white,
           minimumSize: const Size.fromHeight(54),
           shape: RoundedRectangleBorder(
@@ -145,7 +150,7 @@ abstract final class SplyzoTheme {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          foregroundColor: SplyzoColors.primary,
+          foregroundColor: SplyzoColors.primaryText,
           minimumSize: const Size.fromHeight(54),
           side: const BorderSide(color: SplyzoColors.border),
           shape: RoundedRectangleBorder(
@@ -165,8 +170,9 @@ abstract final class SplyzoTheme {
       ),
       chipTheme: ChipThemeData(
         backgroundColor: Colors.white,
-        selectedColor: SplyzoColors.primary,
-        labelStyle: const TextStyle(color: SplyzoColors.primary, fontSize: 13),
+        selectedColor: SplyzoColors.primaryText,
+        labelStyle:
+            const TextStyle(color: SplyzoColors.primaryText, fontSize: 13),
         side: const BorderSide(color: SplyzoColors.border),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       ),
@@ -187,14 +193,14 @@ abstract final class SplyzoTheme {
         iconTheme: WidgetStateProperty.resolveWith(
           (states) => IconThemeData(
             color: states.contains(WidgetState.selected)
-                ? SplyzoColors.orange
-                : SplyzoColors.primary,
+                ? SplyzoColors.orangeDark
+                : SplyzoColors.primaryText,
             size: 22,
           ),
         ),
       ),
       floatingActionButtonTheme: const FloatingActionButtonThemeData(
-        backgroundColor: SplyzoColors.orange,
+        backgroundColor: SplyzoColors.orangeDark,
         foregroundColor: Colors.white,
       ),
       dividerTheme: const DividerThemeData(
