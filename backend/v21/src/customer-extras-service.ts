@@ -63,7 +63,8 @@ export async function customerNotifications(db:PrismaClient,userId:string,cursor
   select:{id:true,kind:true,title:true,body:true,deepLink:true,payload:true,readAt:true,createdAt:true},
   orderBy:[{createdAt:'desc'},{id:'desc'}],take:limit+1});
  const page=items.slice(0,limit);
- return {items:page.map(x=>({...x,createdAt:x.createdAt.toISOString(),
+ const unreadCount=await db.notification.count({where:{userId,readAt:null}});
+ return {unreadCount,items:page.map((x:any)=>({...x,createdAt:x.createdAt.toISOString(),
   readAt:x.readAt?.toISOString()??null})),
   nextCursor:items.length>limit
    ?page[page.length-1].createdAt.toISOString()+'|'+page[page.length-1].id:null};

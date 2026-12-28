@@ -35,7 +35,8 @@ const orderSelect={
  payments:{select:{status:true,provider:true,paymentMethod:true,capturedPaise:true},orderBy:{createdAt:'desc' as const}},
  supplierOrders:{select:{
   id:true,supplierId:true,sourceQuoteId:true,status:true,codRecordedPaise:true,codVerifiedPaise:true,subtotalPaise:true,discountPaise:true,
-  supplier:{select:{displayName:true}},reviews:{select:{status:true},take:1},
+  supplier:{select:{displayName:true,contactPhone:true}},reviews:{select:{status:true},take:1},
+  deliveryConfirmation:{select:{deliveryFrom:true,deliveryUntil:true}},
   taxPaise:true,deliveryPaise:true,totalPaise:true,freightSnapshot:true,deliveryConfirmationSnapshot:true,
   items:{select:{id:true,listingId:true,skuSnapshot:true,nameSnapshot:true,
    unitCode:true,quantity:true,unitPrice:true,taxablePaise:true,
@@ -53,7 +54,7 @@ function orderDTO(o:any){
     ?(o.supplierOrders.every((s:any)=>s.codVerifiedPaise===s.totalPaise)?'COD_VERIFIED'
       :o.supplierOrders.some((s:any)=>s.codRecordedPaise>0n)?'COD_RECORDED_UNVERIFIED':'COD_DUE')
     :o.payments.some((p:any)=>p.status==='CAPTURED')
-    ?(['CONFIRMED','PARTIALLY_FULFILLED','FULFILLED'].includes(o.status)?'CAPTURED':'CAPTURED_NEEDS_REVIEW')
+    ?(['CONFIRMED','PARTIALLY_CANCELLED','PARTIALLY_FULFILLED','FULFILLED'].includes(o.status)?'CAPTURED':'CAPTURED_NEEDS_REVIEW')
     :o.payments.some((p:any)=>p.status==='AUTHORIZED')?'AUTHORIZED'
     :o.payments.some((p:any)=>['CREATED','PENDING'].includes(p.status))?'PENDING'
     :o.payments.length?'NOT_CAPTURED':'NOT_STARTED',
@@ -67,6 +68,13 @@ function orderDTO(o:any){
   suppliers:o.supplierOrders.map((s:any)=>({
    id:s.id,supplierId:s.supplierId,sourceQuoteId:s.sourceQuoteId,status:s.status,
    supplierName:s.supplier?.displayName??null,reviewStatus:s.reviews?.[0]?.status??null,
+   // Contact after order: phone is shared only once the supplier has
+   // accepted (CONFIRMED or later), never while pending/rejected/cancelled.
+   supplierContact:['CONFIRMED','PACKING','READY','DISPATCHED','PARTIALLY_DELIVERED','DELIVERED'].includes(s.status)
+    ?{name:s.supplier?.displayName??null,phone:s.supplier?.contactPhone??null}:null,
+   deliveryWindow:s.deliveryConfirmation
+    ?{deliveryFrom:s.deliveryConfirmation.deliveryFrom.toISOString(),
+      deliveryUntil:s.deliveryConfirmation.deliveryUntil.toISOString()}:null,
    codRecordedPaise:s.codRecordedPaise.toString(),codVerifiedPaise:s.codVerifiedPaise.toString(),
    subtotalPaise:s.subtotalPaise.toString(),discountPaise:s.discountPaise.toString(),
    taxPaise:s.taxPaise.toString(),deliveryPaise:s.deliveryPaise.toString(),freightSnapshot:s.freightSnapshot,deliveryConfirmationSnapshot:s.deliveryConfirmationSnapshot,
@@ -111,6 +119,13 @@ export async function previewCheckout(db:PrismaClient,userId:string,key:string,p
     deliveryPaise:BigInt(pricing.deliveryPaise),totalPaise:BigInt(pricing.totalPaise),
     expiresAt:new Date(Date.now()+10*60000)
    },select:{id:true}});
+   // Alert each supplier team that a delivery window is requested.
+   // Deterministic key + IDs-only payload (no customer contact/address).
+   for(const supplier of pricing.suppliers)
+    await publishOutbox(tx,{
+     eventKey:'checkout-delivery-requested:'+row.id+':'+supplier.supplierId,
+     eventType:'CHECKOUT_DELIVERY_REQUESTED',aggregateType:'CheckoutQuote',
+     aggregateId:row.id,payload:{quoteId:row.id,supplierId:supplier.supplierId}});
    return {result:row.id,resultRef:row.id,responseCode:201};
   }
  });
@@ -142,11 +157,20 @@ export async function getCustomerOrder(db:PrismaClient,userId:string,id:string){
 }
 export async function reserveStock(tx:Tx,itemId:string,listingId:string,supplierId:string,quantity:string,expiresAt:Date){
  let need=new Prisma.Decimal(quantity);
- const balances=await tx.inventoryBalance.findMany({where:{
-  listingId,warehouse:{supplierId,active:true}
- },select:{warehouseId:true,onHandQty:true,reservedQty:true},orderBy:{warehouseId:'asc'}});
+ // Lock every candidate balance row (stable warehouse order) BEFORE reading
+ // availability, so two concurrent checkouts cannot both plan against the
+ // same unreserved quantity and then fail/spill mid-reservation.
+ const balances=await tx.$queryRaw<{warehouseId:string;
+  onHandQty:Prisma.Decimal;reservedQty:Prisma.Decimal}[]>(Prisma.sql`
+  SELECT b."warehouseId",b."onHandQty",b."reservedQty"
+  FROM "InventoryBalance" b
+  JOIN "Warehouse" w ON w.id=b."warehouseId"
+  WHERE b."listingId"=${listingId}::uuid AND w."supplierId"=${supplierId}::uuid
+   AND w.active=true
+  ORDER BY b."warehouseId" ASC
+  FOR UPDATE OF b`);
  for(const b of balances){
-  const available=b.onHandQty.minus(b.reservedQty);
+  const available=new Prisma.Decimal(b.onHandQty).minus(b.reservedQty);
   if(available.lte(0))continue;
   const portion=Prisma.Decimal.min(available,need);
   await holdOrderItemStock(tx,{supplierId,orderItemId:itemId,warehouseId:b.warehouseId,

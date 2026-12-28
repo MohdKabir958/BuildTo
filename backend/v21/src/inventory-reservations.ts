@@ -143,3 +143,34 @@ export async function commitOrderItemStock(tx:Tx,reservationId:string) {
  }});
  return {reservationId,state:'COMMITTED' as const,replayed:false};
 }
+/** Restore committed stock after a funded supplier order is rejected,
+ * admin-cancelled or accept-deadline-expired before any shipment. Commit
+ * decremented onHand+reserved and wrote a SALE movement; restore credits
+ * onHand back with a compensating movement. Idempotent by state. */
+export async function restoreCommittedOrderItemStock(tx:Tx,reservationId:string) {
+ uuid(reservationId,'reservationId');
+ const found=await tx.inventoryReservation.findUnique({where:{id:reservationId},
+  select:{id:true,orderItemId:true,balanceId:true}});
+ if(!found)throw new ApiError(404,'RESERVATION_NOT_FOUND','Reservation not found.');
+ await lockOrderItem(tx,found.orderItemId);
+ const bal=await lockBalance(tx,found.balanceId);
+ const reservation=await tx.inventoryReservation.findUniqueOrThrow({where:{id:reservationId}});
+ if(reservation.state==='RELEASED')
+  return {reservationId,state:'RELEASED' as const,replayed:true};
+ if(reservation.state!=='COMMITTED')
+  throw new ApiError(409,'RESERVATION_NOT_COMMITTED','Only committed stock can be restored.');
+ const updated=await tx.inventoryReservation.updateMany({
+  where:{id:reservationId,state:'COMMITTED'},data:{state:'RELEASED'}
+ });
+ if(updated.count!==1)throw new ApiError(409,'RESERVATION_CHANGED','Reservation was modified.');
+ const changed=await tx.inventoryBalance.updateMany({where:{
+  id:bal.id,version:bal.version
+ },data:{onHandQty:{increment:reservation.quantity},version:{increment:1}}});
+ if(changed.count!==1)throw new ApiError(409,'STOCK_VERSION_CONFLICT','Stock changed while restoring.');
+ await tx.stockMovement.create({data:{
+  balanceId:bal.id,kind:'RESERVATION_RELEASE',delta:reservation.quantity,
+  referenceKey:'sale-restore:'+reservationId,
+  reason:'Funded supplier order cancelled before shipment; committed stock restored',
+ }});
+ return {reservationId,state:'RELEASED' as const,replayed:false};
+}

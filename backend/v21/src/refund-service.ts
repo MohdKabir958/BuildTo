@@ -19,14 +19,15 @@ export function input(x:unknown,fields:string[]):Record<string,unknown>{
  return x as Record<string,unknown>;
 }
 export const refundSelect={
- id:true,purchaseOrderId:true,paymentAttemptId:true,returnRequestId:true,
+ id:true,purchaseOrderId:true,paymentAttemptId:true,returnRequestId:true,supplierOrderId:true,
  amountPaise:true,status:true,providerRefundRef:true,reason:true,
  approvedAt:true,completedAt:true,createdAt:true
 } as const;
-export function refundDTO(row:{id:string;purchaseOrderId:string;returnRequestId:string|null;
+export function refundDTO(row:{id:string;purchaseOrderId:string;returnRequestId:string|null;supplierOrderId?:string|null;
  amountPaise:bigint;status:string;providerRefundRef:string|null;reason:string;
  approvedAt:Date|null;completedAt:Date|null;createdAt:Date}){
  return {id:row.id,orderId:row.purchaseOrderId,returnRequestId:row.returnRequestId,
+  supplierOrderId:row.supplierOrderId??null,
   status:row.status,provider:'RAZORPAY',currency:'INR',
   amountPaise:row.amountPaise.toString(),providerRefundId:row.providerRefundRef,
   approvalAt:row.approvedAt?.toISOString()??null,
@@ -130,11 +131,36 @@ export async function approveFullRefund(db:PrismaClient,userId:string,refundId:s
  return serializable(db,async tx=>{
   await requireAdminPermission(tx,userId,'FINANCE_MANAGE');
   const before=await tx.refundRequest.findUnique({where:{id:refundId},
-   select:{returnRequestId:true,purchaseOrderId:true,status:true,
+   select:{returnRequestId:true,supplierOrderId:true,purchaseOrderId:true,status:true,
     amountPaise:true,paymentAttemptId:true}});
-  if(!before?.returnRequestId)throw new ApiError(404,'NOT_FOUND','Refund unavailable.');
+  if(!before||(!before.returnRequestId&&!before.supplierOrderId))
+   throw new ApiError(404,'NOT_FOUND','Refund unavailable.');
   await lockParent(tx,before.purchaseOrderId);
-  const proof=await refundEvidence(tx,before.returnRequestId);
+  // Return refunds need full return+credit-note evidence. Child-cancel
+  // refunds need the cancelled/rejected child at exactly the refund amount
+  // plus one verified capture (DB guard enforces the same on insert).
+  const proof=before.returnRequestId
+   ?await refundEvidence(tx,before.returnRequestId)
+   :await (async()=>{
+     const child=await tx.supplierOrder.findUnique({
+      where:{id:before.supplierOrderId!},
+      select:{supplierId:true,purchaseOrderId:true,status:true,totalPaise:true,
+       purchaseOrder:{select:{currency:true,totalPaise:true,payments:{
+        select:{id:true,provider:true,status:true,capturedPaise:true,
+         amountPaise:true,providerPayRef:true,verifiedAt:true}}}}}});
+     const payment=child?verifiedCapturedPayment(
+      child.purchaseOrder.payments,child.purchaseOrder.totalPaise):null;
+     if(!child||child.purchaseOrderId!==before.purchaseOrderId||
+        !['REJECTED','CANCELLED'].includes(child.status)||
+        child.totalPaise!==before.amountPaise||
+        child.purchaseOrder.currency!=='INR'||!payment||
+        payment.id!==before.paymentAttemptId)
+      throw new ApiError(409,'REFUND_EVIDENCE_INCOMPLETE',
+       'Cancelled supplier order and one exact captured payment required.');
+     return {supplierId:child.supplierId,amountPaise:child.totalPaise,
+      paymentId:payment.id,purchaseOrderId:child.purchaseOrderId,
+      creditNoteId:null as string|null,sourceInvoiceId:null as string|null};
+    })();
   await independent(tx,userId,proof.supplierId);
   const maker=await tx.auditEvent.findFirst({where:{
    entityType:'RefundRequest',entityId:refundId,action:'REFUND_REQUESTED_RESERVED'
@@ -152,6 +178,7 @@ export async function approveFullRefund(db:PrismaClient,userId:string,refundId:s
    select:refundSelect});
   await refundEvent(tx,userId,refundId,'REFUND_INDEPENDENTLY_APPROVED',{
    creditNoteId:proof.creditNoteId,sourceInvoiceId:proof.sourceInvoiceId,
+   supplierOrderId:before.supplierOrderId,
    providerRefundCreated:false,refundExecution:'EXTERNAL_MANUAL_ONLY'});
   return refundDTO(approved);
  });
@@ -161,14 +188,14 @@ export async function customerRefunds(db:PrismaClient,userId:string,orderId:stri
  const order=await db.purchaseOrder.findFirst({where:{id:orderId,customerId:userId},
   select:{id:true}});
  if(!order)throw new ApiError(404,'NOT_FOUND','Order unavailable.');
- const rows=await db.refundRequest.findMany({where:{purchaseOrderId:orderId,
-  returnRequestId:{not:null}},select:refundSelect,
+ const rows=await db.refundRequest.findMany({where:{purchaseOrderId:orderId},
+  select:refundSelect,
   orderBy:{createdAt:'desc'},take:50});
  return rows.map(refundDTO);
 }
 export async function financeRefundQueue(db:PrismaClient,userId:string){
  await requireAdminPermission(db,userId,'FINANCE_MANAGE');
- const rows=await db.refundRequest.findMany({where:{returnRequestId:{not:null},
+ const rows=await db.refundRequest.findMany({where:{
   status:{in:['REQUESTED','APPROVED','PROCESSING','MANUAL_REVIEW']}},
   select:refundSelect,orderBy:{createdAt:'asc'},take:100});
  return rows.map(refundDTO);

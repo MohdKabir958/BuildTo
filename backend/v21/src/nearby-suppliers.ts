@@ -54,7 +54,7 @@ export async function nearbySuppliers(db:PrismaClient,userId:string,addressInput
   WITH location AS (${locations(userId,addressId)}), rate_candidates AS (
    SELECT s.id,s."displayName",loc.id AS "areaId",rate.id AS "rateId",
     rate."baseFeePaise"+rate."handlingFeePaise" AS fee,
-    (rate."weightCapacityKg" IS NULL AND rate."volumeCapacityM3" IS NULL
+    (rate."vehicleClass" IS NULL AND rate."weightCapacityKg" IS NULL AND rate."volumeCapacityM3" IS NULL
      AND rate."perKmPaise"=0 AND rate."perTonneKmPaise"=0 AND rate."perCubicMetreKmPaise"=0
      AND NOT EXISTS(SELECT 1 FROM "SupplierFreightBracket" b WHERE b."deliveryRateId"=rate.id AND b.active)) AS flat
    FROM location loc JOIN "SupplierServiceArea" ssa ON ssa."areaId"=loc.id AND ssa.active

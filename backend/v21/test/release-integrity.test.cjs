@@ -27,8 +27,8 @@ const safeRows=()=>REVIEWED_V21_MIGRATIONS.map((migration_name,i)=>({
 }));
 const safeCounts=()=>Object.fromEntries(INTEGRITY_COUNTERS.map(k=>[k,0]));
 
-test('release manifest allows exactly 23 reviewed migrations, all applied with matching SHA256',()=>{
- assert.equal(REVIEWED_V21_MIGRATIONS.length,23);
+test('release manifest allows exactly 24 reviewed migrations, all applied with matching SHA256',()=>{
+ assert.equal(REVIEWED_V21_MIGRATIONS.length,24);
  assert.deepEqual([...REVIEWED_V21_MIGRATIONS].sort(),[
   '20261103_buildto_v21_initial',
   '20261104_return_refund_credit_note_link',
@@ -52,7 +52,8 @@ test('release manifest allows exactly 23 reviewed migrations, all applied with m
   '20261215_splyzo_v11_return_receipts',
   '20261216_splyzo_v11_refund_recovery',
   '20261217_splyzo_v11_refund_reference_history',
-  '20261218_splyzo_supplier_changes_requested'
+  '20261218_splyzo_supplier_changes_requested',
+  '20261228_splyzo_batch5_refund_supplier_order'
  ].sort());
  assert.doesNotThrow(()=>assertMigrationLedgerRecords(safeRows()));
  assert.throws(()=>assertMigrationLedgerRecords(safeRows().slice(1)),/LEDGER_INCOMPLETE/);

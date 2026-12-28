@@ -5,10 +5,11 @@ import {ApiError} from './errors';
 import {serializable} from './transaction';
 import {executeIdempotently} from './idempotency';
 import {publishOutbox} from './outbox';
-import {releaseOrderItemStock} from './inventory-reservations';
 import {verifiedFulfillmentPayment} from './payment-funding';
 import {isUuid,requireAdminPermission,requireSupplierPermission} from './permissions';
-import {requireMarketplaceSettings,parseSettingsSnapshot} from './marketplace-settings';
+import {parseSettingsSnapshot,readMarketplaceSettings} from './marketplace-settings';
+import {cancelSupplierChild,acceptByFor} from './order-cancellation';
+import {fundingAnchor} from './payment-funding';
 
 type Tx=Prisma.TransactionClient;
 const zero=()=>new Prisma.Decimal(0);
@@ -140,7 +141,7 @@ async function source(tx:Tx,supplierId:string,supplierOrderId:string){
   id:true,supplierId:true,status:true,acceptedAt:true,purchaseOrderId:true,
   purchaseOrder:{select:{customerId:true,status:true,currency:true,totalPaise:true,placedAt:true,addressSnapshot:true,payments:{
    select:{provider:true,paymentMethod:true,status:true,amountPaise:true,
-    capturedPaise:true,verifiedAt:true,providerPayRef:true}}}},
+    capturedPaise:true,verifiedAt:true,providerPayRef:true,createdAt:true}}}},
   items:{select:{id:true,listingId:true,quantity:true,allocatedShipmentQty:true,
    reservations:{select:{state:true,quantity:true,balance:{select:{warehouseId:true}}}},
    shipmentLines:{select:{quantity:true,rejectedQty:true,shipment:{select:{status:true,warehouseId:true,events:{select:{detail:true}}}}}}
@@ -149,7 +150,7 @@ async function source(tx:Tx,supplierId:string,supplierOrderId:string){
 }
 function paymentReady(order:Awaited<ReturnType<typeof source>>){
  const parent=order.purchaseOrder;
- if(!['CONFIRMED','PARTIALLY_FULFILLED','FULFILLED'].includes(parent.status)||
+ if(!['CONFIRMED','PARTIALLY_CANCELLED','PARTIALLY_FULFILLED','FULFILLED'].includes(parent.status)||
    parent.currency!=='INR'||
    !verifiedFulfillmentPayment(parent.payments,parent.totalPaise))
   throw new ApiError(409,'FULFILLMENT_PAYMENT_REQUIRED','Order has no reconciled payment or selected COD.');
@@ -180,20 +181,47 @@ async function shipmentEvent(tx:Tx,id:string,from:string|null,to:
   toStatus:to,actorId:actor,...(detail?{detail}:{})}});
 }
 export async function supplierOrders(db:PrismaClient,userId:string,supplierId:string){
- await requireSupplierPermission(db,userId,supplierId,'SUPPLIER_READ');
+ const access=await requireSupplierPermission(db,userId,supplierId,'SUPPLIER_READ');
+ // Customer contact is role-gated: only team members who act on orders.
+ const canSeeContact=['OWNER','MANAGER','FULFILLMENT'].includes(access.role);
  const rows=await db.supplierOrder.findMany({where:{supplierId},
   select:{id:true,purchaseOrderId:true,status:true,totalPaise:true,createdAt:true,
-   purchaseOrder:{select:{status:true,currency:true,totalPaise:true,addressSnapshot:true,payments:{select:{provider:true,paymentMethod:true,status:true,amountPaise:true,capturedPaise:true,verifiedAt:true,providerPayRef:true}}}},
+   deliveryConfirmation:{select:{deliveryFrom:true,deliveryUntil:true}},
+   purchaseOrder:{select:{status:true,currency:true,totalPaise:true,placedAt:true,addressSnapshot:true,payments:{select:{provider:true,paymentMethod:true,status:true,amountPaise:true,capturedPaise:true,verifiedAt:true,providerPayRef:true,createdAt:true}}}},
    items:{select:{id:true,skuSnapshot:true,nameSnapshot:true,listingId:true,quantity:true,unitCode:true,unitPrice:true,discountPaise:true,lineTotalPaise:true,dailyDealId:true,returnPolicyVersionId:true,returnPolicySnapshot:true,reservations:{select:{state:true,quantity:true}}}}},
   orderBy:{createdAt:'desc'},take:100});
- return rows.map(s=>({id:s.id,purchaseOrderId:s.purchaseOrderId,status:s.status,
+ const settings=await readMarketplaceSettings(db).catch(()=>null);
+ return rows.map((s:any)=>{
+  const snap=s.purchaseOrder.addressSnapshot&&typeof s.purchaseOrder.addressSnapshot==='object'&&!Array.isArray(s.purchaseOrder.addressSnapshot)?s.purchaseOrder.addressSnapshot:null;
+  const funded=Boolean(verifiedFulfillmentPayment(s.purchaseOrder.payments,s.purchaseOrder.totalPaise));
+  const anchor=fundingAnchor(s.purchaseOrder.payments,s.purchaseOrder.totalPaise);
+  const parsed=parseSettingsSnapshot(snap?.marketplaceSettings??null);
+  const minutes=parsed?.acceptDeadlineMinutes??(settings?.configured?settings.acceptDeadlineMinutes:null);
+  // State-gated: contact only after funding (COD selected / paid) and while
+  // the child is live; never for unpaid, rejected or cancelled orders.
+  const contactVisible=canSeeContact&&funded&&
+   !['REJECTED','CANCELLED'].includes(s.status);
+  const text=(v:unknown)=>typeof v==='string'&&v?v:null;
+  return {id:s.id,purchaseOrderId:s.purchaseOrderId,status:s.status,
   totalPaise:s.totalPaise.toString(),createdAt:s.createdAt.toISOString(),
-  siteAccessNotes:s.purchaseOrder.addressSnapshot&&typeof s.purchaseOrder.addressSnapshot==='object'&&!Array.isArray(s.purchaseOrder.addressSnapshot)&&typeof s.purchaseOrder.addressSnapshot.siteAccessNotes==='string'?s.purchaseOrder.addressSnapshot.siteAccessNotes:null,
-  canAccept:s.status==='PENDING_ACCEPTANCE'&&['CONFIRMED','PARTIALLY_FULFILLED','FULFILLED'].includes(s.purchaseOrder.status)&&s.purchaseOrder.currency==='INR'&&verifiedFulfillmentPayment(s.purchaseOrder.payments,s.purchaseOrder.totalPaise)&&s.items.length>0&&s.items.every(i=>!!i.listingId&&i.reservations.filter(r=>r.state==='COMMITTED').reduce((sum,r)=>sum.plus(r.quantity),zero()).eq(i.quantity)),
+  placedAt:s.purchaseOrder.placedAt.toISOString(),
+  acceptBy:s.status==='PENDING_ACCEPTANCE'&&anchor&&minutes!==null
+   ?new Date(anchor.getTime()+minutes*60000).toISOString():null,
+  deliveryWindow:s.deliveryConfirmation
+   ?{deliveryFrom:s.deliveryConfirmation.deliveryFrom.toISOString(),
+     deliveryUntil:s.deliveryConfirmation.deliveryUntil.toISOString()}:null,
+  customerContact:contactVisible?{
+   name:text(snap?.recipientName),phone:text(snap?.phoneE164),
+   line1:text(snap?.line1),line2:text(snap?.line2),locality:text(snap?.locality),
+   city:text(snap?.city),postalCode:text(snap?.postalCode),
+   instructions:text(snap?.instructions)}:null,
+  siteAccessNotes:text(snap?.siteAccessNotes),
+  canAccept:s.status==='PENDING_ACCEPTANCE'&&['CONFIRMED','PARTIALLY_CANCELLED','PARTIALLY_FULFILLED','FULFILLED'].includes(s.purchaseOrder.status)&&s.purchaseOrder.currency==='INR'&&funded&&s.items.length>0&&s.items.every((i:any)=>!!i.listingId&&i.reservations.filter((r:any)=>r.state==='COMMITTED').reduce((sum:any,r:any)=>sum.plus(r.quantity),zero()).eq(i.quantity)),
+  canReject:s.status==='PENDING_ACCEPTANCE'&&(funded||!s.purchaseOrder.payments.some((p:any)=>!['FAILED','CANCELLED'].includes(p.status))),
   canRejectUnpaid:s.status==='PENDING_ACCEPTANCE'&&!s.purchaseOrder.payments.length,
-  acceptanceBlockReason:s.status==='PENDING_ACCEPTANCE'&&s.items.some(i=>!i.listingId)?'Custom materials need a verified warehouse-backed fulfillment plan. Contact support.':null,
-  items:s.items.map(i=>({id:i.id,sku:i.skuSnapshot,name:i.nameSnapshot,
-   quantity:i.quantity.toString(),unitCode:i.unitCode,unitPrice:i.unitPrice.toString(),discountPaise:i.discountPaise.toString(),lineTotalPaise:i.lineTotalPaise.toString(),dailyDealId:i.dailyDealId,returnPolicyVersionId:i.returnPolicyVersionId,returnPolicySnapshot:i.returnPolicySnapshot}))}));
+  acceptanceBlockReason:s.status==='PENDING_ACCEPTANCE'&&s.items.some((i:any)=>!i.listingId)?'Custom materials need a verified warehouse-backed fulfillment plan. Contact support.':null,
+  items:s.items.map((i:any)=>({id:i.id,sku:i.skuSnapshot,name:i.nameSnapshot,
+   quantity:i.quantity.toString(),unitCode:i.unitCode,unitPrice:i.unitPrice.toString(),discountPaise:i.discountPaise.toString(),lineTotalPaise:i.lineTotalPaise.toString(),dailyDealId:i.dailyDealId,returnPolicyVersionId:i.returnPolicyVersionId,returnPolicySnapshot:i.returnPolicySnapshot}))};});
 }
 export async function acceptSupplierOrder(db:PrismaClient,userId:string,
  supplierId:string,supplierOrderId:string){
@@ -205,21 +233,27 @@ export async function acceptSupplierOrder(db:PrismaClient,userId:string,
   if(s.status==='CONFIRMED')return {id:s.id,status:s.status,replayed:true};
   if(s.status!=='PENDING_ACCEPTANCE')
    throw new ApiError(409,'ORDER_STATE_CONFLICT','Supplier order cannot be newly accepted.');
-  // Accept deadline from the order snapshot; legacy orders without a
-  // snapshot use current settings and fail closed when unconfigured/invalid.
-  const snap=parseSettingsSnapshot(s.purchaseOrder.addressSnapshot&&typeof s.purchaseOrder.addressSnapshot==='object'&&!Array.isArray(s.purchaseOrder.addressSnapshot)
-   ?(s.purchaseOrder.addressSnapshot as Record<string,unknown>).marketplaceSettings:null);
-  const acceptMinutes=snap?snap.acceptDeadlineMinutes
-   :(await requireMarketplaceSettings(tx)).acceptDeadlineMinutes;
-  if(Date.now()>s.purchaseOrder.placedAt.getTime()+acceptMinutes*60000)
+  // Accept deadline anchors at funding (COD selection / verified capture),
+  // not placedAt. Snapshot minutes win; legacy orders use current settings
+  // and fail closed when unconfigured/invalid.
+  const acceptBy=await acceptByFor(tx,s.purchaseOrder);
+  if(!acceptBy)throw new ApiError(409,'MARKETPLACE_SETTINGS_NOT_CONFIGURED',
+   'Marketplace settings must be configured by admin before this action.');
+  if(Date.now()>acceptBy.getTime())
    throw new ApiError(409,'ACCEPT_DEADLINE_PASSED','Accept time for this order is over. Contact support.');
   await supplierEvent(tx,s.id,s.status,'CONFIRMED',userId);
-  await audit(tx,s.purchaseOrderId,userId,'SUPPLIER_ORDER_ACCEPTED','SUPPLIER_FULFILLMENT');
+  await tx.auditEvent.create({data:{entityType:'PurchaseOrder',entityId:s.purchaseOrderId,
+   action:'SUPPLIER_ORDER_ACCEPTED',actorUserId:userId,actorRole:'SUPPLIER_FULFILLMENT'}});
+  await publishOutbox(tx,{eventKey:'supplier-order-accepted:'+s.id,
+   eventType:'SUPPLIER_ORDER_ACCEPTED',aggregateType:'SupplierOrder',aggregateId:s.id,
+   payload:{supplierOrderId:s.id,orderId:s.purchaseOrderId,supplierId}});
   return {id:s.id,status:'CONFIRMED',replayed:false};
  });
 }
-/** Unpaid supplier refusal. Paid/COD orders must use a reconciled adjustment/refund path. */
-export async function rejectUnpaidSupplierOrder(db:PrismaClient,userId:string,
+/** Supplier refusal before acceptance. Unpaid: release holds. Funded
+ * (COD-selected / captured): restore committed stock and, for captured
+ * money, reserve a child refund request for independent finance approval. */
+export async function rejectSupplierOrder(db:PrismaClient,userId:string,
  supplierId:string,supplierOrderId:string,body:unknown){
  uuid(supplierId,'supplierId');uuid(supplierOrderId,'supplierOrderId');
  const input=record(body,['reason']);
@@ -227,19 +261,18 @@ export async function rejectUnpaidSupplierOrder(db:PrismaClient,userId:string,
  return serializable(db,async tx=>{
   await requireSupplierPermission(tx,userId,supplierId,'ORDERS_FULFILL');
   const s=await source(tx,supplierId,supplierOrderId);
-  if(s.status==='REJECTED')return {id:s.id,status:'REJECTED',replayed:true};
-  if(s.status!=='PENDING_ACCEPTANCE')
-   throw new ApiError(409,'ORDER_STATE_CONFLICT','Only pending supplier orders may be refused.');
-  if(s.purchaseOrder.payments.length)
-   throw new ApiError(409,'FINANCIAL_ADJUSTMENT_REQUIRED','Paid or COD-selected supplier orders need refund or finance reconciliation.');
-  for(const r of await tx.inventoryReservation.findMany({where:{
-   orderItem:{supplierOrderId},state:'HELD'},select:{id:true},orderBy:{id:'asc'}}))
-   await releaseOrderItemStock(tx,r.id);
-  await supplierEvent(tx,s.id,s.status,'REJECTED',userId,reason);
-  await audit(tx,s.purchaseOrderId,userId,'UNPAID_SUPPLIER_ORDER_REJECTED','SUPPLIER_FULFILLMENT');
-  return {id:s.id,status:'REJECTED',replayed:false};
+  const funded=Boolean(verifiedFulfillmentPayment(
+   s.purchaseOrder.payments,s.purchaseOrder.totalPaise));
+  const result=await cancelSupplierChild(tx,{supplierOrderId,toStatus:'REJECTED',
+   actorId:userId,actorRole:'SUPPLIER_FULFILLMENT',reason,
+   eventType:'SUPPLIER_ORDER_REJECTED',
+   auditAction:funded?'FUNDED_SUPPLIER_ORDER_REJECTED':'UNPAID_SUPPLIER_ORDER_REJECTED'});
+  return {id:result.id,status:result.status,parentStatus:result.parentStatus,
+   refundRequestId:result.refundRequestId,
+   refundAmountPaise:result.refundAmountPaise,replayed:result.replayed};
  });
 }
+export const rejectUnpaidSupplierOrder=rejectSupplierOrder;
 /** Atomic shipment line allocation, checked again by DB triggers under row locks. */
 export async function planShipment(db:PrismaClient,userId:string,supplierId:string,
  supplierOrderId:string,key:string,body:unknown){

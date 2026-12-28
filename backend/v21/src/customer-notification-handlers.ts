@@ -35,5 +35,42 @@ export function customerNotificationHandlers(db:PrismaClient):ReadonlyMap<string
    });
   });
  }
+ // Supplier child decisions: aggregate is the SupplierOrder, recipient is
+ // the parent order's customer. IDs only, no contact details.
+ const childEvents={
+  SUPPLIER_ORDER_ACCEPTED:{title:'Supplier accepted your order',
+   body:'The supplier accepted your order and will prepare delivery.'},
+  SUPPLIER_ORDER_REJECTED:{title:'Supplier cannot supply this order',
+   body:'The supplier rejected this order. If you paid online, refund will be processed.'},
+ } as const;
+ for(const [eventType,copy] of Object.entries(childEvents)){
+  handlers.set(eventType,async(event:OutboxMessage)=>{
+   if(event.aggregateType!=='SupplierOrder')throw new Error('OUTBOX_AGGREGATE_MISMATCH');
+   const child=await db.supplierOrder.findUnique({
+    where:{id:event.aggregateId},
+    select:{id:true,purchaseOrderId:true,status:true,
+     purchaseOrder:{select:{customerId:true}}}});
+   if(!child)throw new Error('OUTBOX_SUPPLIER_ORDER_NOT_FOUND');
+   const expected=eventType==='SUPPLIER_ORDER_ACCEPTED'
+    ?['CONFIRMED','PACKING','READY','DISPATCHED','PARTIALLY_DELIVERED','DELIVERED']
+    :['REJECTED'];
+   if(!expected.includes(child.status))return;
+   await executeIdempotently(db,{
+    actorId:child.purchaseOrder.customerId,scope:'outbox-notification',
+    requestKey:event.eventKey,
+    requestPayload:{eventType,eventId:event.id,supplierOrderId:child.id},
+    expiresAt:new Date(Date.now()+365*86400000),
+    execute:async tx=>{
+     const notice=await tx.notification.create({data:{
+      userId:child.purchaseOrder.customerId,kind:'ORDER',
+      title:copy.title,body:copy.body,
+      deepLink:'/orders/'+child.purchaseOrderId,
+      payload:{orderId:child.purchaseOrderId,supplierOrderId:child.id,eventType}
+     },select:{id:true}});
+     return {result:notice.id,resultRef:notice.id,responseCode:201};
+    }
+   });
+  });
+ }
  return handlers;
 }

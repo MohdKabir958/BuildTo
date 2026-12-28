@@ -10,6 +10,8 @@ import {recoverExpiredPaymentSessions} from './payment-service';
 import {recoverExpiredOrders} from './order-service';
 import {processOutboxBatch} from './outbox';
 import {customerNotificationHandlers} from './customer-notification-handlers';
+import {supplierNotificationHandlers} from './supplier-notification-handlers';
+import {recoverExpiredAcceptance} from './order-cancellation';
 import {RazorpayXPayoutEvidence} from './payout-gateway';
 import {jsonLogger} from './logging';
 import {assertV21ReleaseIntegrity,assertV21AllMigrationsApplied} from './release-integrity';
@@ -69,11 +71,15 @@ async function main() {
       try{
         if(paymentGateway)await recoverExpiredPaymentSessions(db,paymentGateway,10);
         await recoverExpiredOrders(db,10);
+        await recoverExpiredAcceptance(db,10);
       }catch{
         jsonLogger({event:'v21_payment_recovery_failed',requestId:'recovery'});
       }finally{recovering=false;}
     };
-    const eventHandlers=customerNotificationHandlers(db);
+    const eventHandlers=new Map([
+      ...customerNotificationHandlers(db),
+      ...supplierNotificationHandlers(db),
+    ]);
     let delivering=false;
     const deliver=async()=>{
       if(delivering)return;

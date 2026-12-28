@@ -260,10 +260,15 @@ test('second fully delivered truck completes child and parent; COD claim is stil
 test('no supplier self-approval of delivery exception and no unproven online fulfillment',async()=>{
  const extra=await completeOnline('1');
  st.online=extra;
- const reject=await send('post',sup()+'/orders/'+extra.child.id+'/reject',
+ // Batch 5: funded reject succeeds on its own order and reserves a child
+ // refund; the accept/ship flow below keeps using its own funded order.
+ const refused=await completeOnline('1');
+ const reject=await send('post',sup()+'/orders/'+refused.child.id+'/reject',
   'fulfillment',{reason:'Cannot supply the material'});
- assert.equal(reject.status,409,JSON.stringify(reject.body));
- assert.equal(reject.body.error.code,'FINANCIAL_ADJUSTMENT_REQUIRED');
+ assert.equal(reject.status,200,JSON.stringify(reject.body));
+ assert.equal(reject.body.data.status,'REJECTED');
+ assert.ok(reject.body.data.refundRequestId);
+ assert.equal(reject.body.data.refundAmountPaise,refused.money.toString());
  const accept=await send('post',sup()+'/orders/'+extra.child.id+'/accept','fulfillment',{});
  assert.equal(accept.status,200,JSON.stringify(accept.body));
  const made=await send('post',sup()+'/orders/'+extra.child.id+'/shipments','fulfillment',{

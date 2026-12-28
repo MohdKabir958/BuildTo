@@ -1013,6 +1013,7 @@ model SupplierOrder {
   returnRequests   ReturnRequest[]
   reviews          Review[]
   codCollections   CodCollection[]
+  refundRequests   RefundRequest[]
   commissionReceivable SupplierCommissionReceivable?
   @@unique([purchaseOrderId, supplierId])
   @@index([supplierId, status, createdAt])
@@ -1233,6 +1234,10 @@ model RefundRequest {
   purchaseOrderId String        @db.Uuid
   paymentAttemptId String       @db.Uuid
   returnRequestId String?        @unique @db.Uuid
+  // Batch 5: funded supplier-order reject / admin child-cancel / accept-deadline
+  // expiry refunds link the cancelled child instead of a return. Exactly one of
+  // returnRequestId / supplierOrderId is set (DB guard trigger enforces it).
+  supplierOrderId String?        @unique @db.Uuid
   requestKey      String        @db.VarChar(150)
   providerRefundRef String?     @unique @db.VarChar(180)
   amountPaise     BigInt
@@ -1246,6 +1251,7 @@ model RefundRequest {
   purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict)
   paymentAttempt  PaymentAttempt @relation(fields: [paymentAttemptId], references: [id], onDelete: Restrict)
   returnRequest    ReturnRequest? @relation(fields: [returnRequestId], references: [id], onDelete: Restrict)
+  supplierOrder    SupplierOrder? @relation(fields: [supplierOrderId], references: [id], onDelete: Restrict)
   providerReferences RefundProviderReference[]
   @@unique([purchaseOrderId, requestKey])
   @@index([status, createdAt])

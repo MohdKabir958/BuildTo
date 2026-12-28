@@ -5,6 +5,7 @@ import {serializable} from './transaction';
 import {publishOutbox} from './outbox';
 import {commitOrderItemStock} from './inventory-reservations';
 import {cancelUnpaid} from './order-service';
+import {publishSupplierReadyToAccept} from './supplier-notification-handlers';
 import type {PaymentGateway} from './payment-gateway';
 
 type Tx=Prisma.TransactionClient;
@@ -50,7 +51,7 @@ export async function startPayment(db:PrismaClient,userId:string,orderId:string,
   if(!await lockOrder(tx,orderId))throw new ApiError(404,'NOT_FOUND','Order not found.');
   const order=await tx.purchaseOrder.findFirst({where:{id:orderId,customerId:userId},
    select:{id:true,totalPaise:true,currency:true,status:true,
-    supplierOrders:{select:{items:{select:{listingId:true,quantity:true,reservations:{
+    supplierOrders:{select:{id:true,supplierId:true,items:{select:{listingId:true,quantity:true,reservations:{
      select:{state:true,quantity:true,expiresAt:true}}}}}}}});
   if(!order)throw new ApiError(404,'NOT_FOUND','Order not found.');
   const previous=await tx.paymentAttempt.findUnique({where:{
@@ -301,6 +302,7 @@ export async function receiveRazorpayEvent(db:PrismaClient,event:VerifiedGateway
    await commitOrderItemStock(tx,hold.id);
   await tx.purchaseOrder.update({where:{id:order.id},data:{status:'CONFIRMED'}});
   await audit(tx,order.id,null,'PAYMENT_CAPTURED_ORDER_CONFIRMED');
+  await publishSupplierReadyToAccept(tx,order.id,order.supplierOrders);
   await finish(null);
   return {duplicate:false,retry:false};
  });
