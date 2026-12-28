@@ -63,7 +63,7 @@ jobs:
           code=$?
           tail -100 /tmp/api-test.log
           if [ $code -ne 0 ]; then
-            { echo 'Batch7 backend failure tail:'; grep -E "^not ok|^# fail" /tmp/api-test.log | head -60; echo ---TAIL---; tail -60 /tmp/api-test.log; } > /tmp/fail.txt
+            { echo 'Batch7 backend failure tail:'; grep -E "^not ok|^# fail" /tmp/api-test.log | head -60; grep -A 25 "^not ok" /tmp/api-test.log | head -80; echo ---TAIL---; tail -60 /tmp/api-test.log; } > /tmp/fail.txt
             gh pr comment ${{ github.event.pull_request.number }} --body-file /tmp/fail.txt || true
           fi
           exit $code
