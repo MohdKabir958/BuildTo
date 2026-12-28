@@ -16,7 +16,7 @@ const {checkSupplierDelivery}=require('../dist/delivery-customers.js');
 const db=new PrismaClient();
 test.after(async()=>db.$disconnect());
 const id=()=>randomUUID(),sub=()=>'user_'+id().replaceAll('-','');
-const key=()=>'b5_'+id().replaceAll('-');
+const key=()=>'b5_'+id().replaceAll('-','');
 const qty=s=>new Prisma.Decimal(s);
 const users={},tokens={},st={};
 const api=request(createV21App({db,limiter:new InMemoryTestLimiter(),log:()=>{},
@@ -48,7 +48,7 @@ async function makeOrder({funding=null,quantity='1',placedAt=new Date(),
  fundingAt=new Date(),minutes=120}={}){
  const money=BigInt(qty(quantity).mul(10000).toFixed(0));
  const parent=await db.purchaseOrder.create({data:{
-  customerId:users.customer.id,publicNumber:'BT-'+id().replaceAll('-').slice(0,24),
+  customerId:users.customer.id,publicNumber:'BT-'+id().replaceAll('-','').slice(0,24),
   clientRequestId:key(),status:funding?'CONFIRMED':'PLACED',currency:'INR',
   placedAt,addressSnapshot:snapshot(minutes),subtotalPaise:money,totalPaise:money}});
  const child=await db.supplierOrder.create({data:{
@@ -71,8 +71,8 @@ async function makeOrder({funding=null,quantity='1',placedAt=new Date(),
    status:funding==='COD'?'PENDING':'CAPTURED',amountPaise:money,
    capturedPaise:funding==='COD'?0n:money,createdAt:fundingAt,
    verifiedAt:funding==='COD'?null:fundingAt,
-   providerOrderRef:funding==='COD'?null:'order_'+id().replaceAll('-').slice(0,20),
-   providerPayRef:funding==='COD'?null:'pay_'+id().replaceAll('-').slice(0,20)}});
+   providerOrderRef:funding==='COD'?null:'order_'+id().replaceAll('-','').slice(0,20),
+   providerPayRef:funding==='COD'?null:'pay_'+id().replaceAll('-','').slice(0,20)}});
  }else{
   await db.inventoryBalance.update({where:{id:st.balance.id},
    data:{reservedQty:{increment:qty(quantity)}}});
@@ -80,6 +80,8 @@ async function makeOrder({funding=null,quantity='1',placedAt=new Date(),
    balanceId:st.balance.id,quantity:qty(quantity),state:'HELD',
    expiresAt:new Date(Date.now()+1200000)}});
  }
+ if(funding)await db.purchaseOrder.update({where:{id:parent.id},
+  data:{status:'CONFIRMED'}});
  return {parent,child,item,money};
 }
 const onHand=async()=>(await db.inventoryBalance.findUniqueOrThrow({
@@ -114,10 +116,10 @@ test('fixture: supplier team roles, customer, admins, stock, settings',async()=>
  const category=await db.category.create({data:{slug:'b5-'+id(),
   name:'Batch5 Concrete',active:true}});
  const product=await db.product.create({data:{
-  code:'B5'+id().replaceAll('-').slice(0,12).toUpperCase(),
+  code:'B5'+id().replaceAll('-','').slice(0,12).toUpperCase(),
   categoryId:category.id,name:'Cement',active:true}});
  st.listing=await db.supplierListing.create({data:{supplierId:st.supplier.id,
-  productId:product.id,sku:'B5-'+id().replaceAll('-').slice(0,14),
+  productId:product.id,sku:'B5-'+id().replaceAll('-','').slice(0,14),
   unitCode:'BAG',unitPrice:qty('100'),status:'APPROVED',active:true,
   publishedAt:new Date()}});
  st.warehouse=await db.warehouse.create({data:{supplierId:st.supplier.id,
@@ -193,7 +195,7 @@ test('checkout delivery requested/confirmed/revoked notices, stale confirm skipp
  st.city=city;st.address=address;
  const makeQuote=async()=>{
   const quote=await db.checkoutQuote.create({data:{customerId:users.customer.id,
-   addressId:address.id,cartVersion:1,cartFingerprint:id().replaceAll('-')+id().replaceAll('-'),
+   addressId:address.id,cartVersion:1,cartFingerprint:id().replaceAll('-','')+id().replaceAll('-',''),
    addressSnapshot:snapshot(),
    quoteSnapshot:{deliveryConfirmationRequired:true,
     suppliers:[{supplierId:st.supplier.id}],items:[]},
@@ -410,7 +412,7 @@ test('no-address catalog hides price/ADD; address+supplier filter scopes offers'
   weeklyHours:Array.from({length:7},()=>[[0,1440]]),exceptions:{}}});
  await db.supplierOperatingSchedule.update({where:{id:draft.id},data:{
   reviewStatus:'APPROVED',reviewedByUserId:users.opsAdmin.id,
-  reviewedAt:new Date(),effectiveFrom:new Date(Date.now()-86400000)}});
+  reviewedAt:new Date(),effectiveFrom:new Date()}});
  const scoped=await send('get','/api/v2/me/catalog/products?addressId='+
   st.address.id+'&supplierId='+st.supplier.id,'customer');
  assert.equal(scoped.status,200,JSON.stringify(scoped.body));
