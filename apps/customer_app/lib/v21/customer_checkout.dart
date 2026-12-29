@@ -73,7 +73,12 @@ class _CartContentsState extends State<_CartContents> {
     final session = CustomerScope.of(context);
     final api = session.api;
     final addressEpoch = session.addressEpoch;
-    final version = cart['version'] as int;
+    final rawVersion = cart['version'];
+    if (rawVersion is! int) {
+      setState(() => error = 'Cart version unavailable. Pull to refresh.');
+      return;
+    }
+    final version = rawVersion;
     setState(() {
       pending = id;
       error = null;
@@ -186,9 +191,11 @@ class _CartContentsState extends State<_CartContents> {
                       final order = await session.api.place(
                           field(attempt, 'quoteId'), field(attempt, 'key'),
                           deliveryConfirmationIds:
-                              (attempt['confirmationIds'] as List)
-                                  .whereType<String>()
-                                  .toList());
+                              attempt['confirmationIds'] is List
+                                  ? (attempt['confirmationIds'] as List)
+                                      .whereType<String>()
+                                      .toList()
+                                  : const []);
                       orderId = field(order, 'id');
                     } on CustomerProblem catch (problem) {
                       final checked = await session.api
@@ -312,10 +319,16 @@ class _CartContentsState extends State<_CartContents> {
                     'Review checkout',
                     canCheckout
                         ? () async {
+                            final rawVersion = cart['version'];
+                            if (rawVersion is! int) {
+                              notice(context,
+                                  'Cart version unavailable. Pull to refresh.');
+                              return;
+                            }
                             await Navigator.of(context).push(
                               MaterialPageRoute<void>(
                                 builder: (_) => CheckoutPage(
-                                  cartVersion: cart['version'] as int,
+                                  cartVersion: rawVersion,
                                   deals: [
                                     for (final item in items)
                                       if (session.selectedDeals.containsKey(
@@ -608,39 +621,74 @@ Future<String?> ask(
   bool numeric = false,
   int min = 1,
 }) async {
-  final control = TextEditingController(text: initial);
-  final result = await showDialog<String>(
+  return showDialog<String>(
     context: context,
-    builder: (c) => AlertDialog(
-      title: Text(title),
-      content: TextField(
-        controller: control,
-        autofocus: true,
-        maxLines: numeric ? 1 : 3,
-        keyboardType: numeric
-            ? const TextInputType.numberWithOptions(decimal: true)
-            : TextInputType.text,
-        decoration: InputDecoration(label: RequiredLabel(hint)),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(c),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () {
-            if (control.text.trim().length < min) {
-              notice(c, 'Enter at least $min characters.');
-              return;
-            }
-            Navigator.pop(c, control.text.trim());
-          },
-          child: const Text('Continue'),
-        ),
-      ],
+    builder: (c) => _AskDialog(
+      title: title,
+      hint: hint,
+      initial: initial,
+      numeric: numeric,
+      min: min,
     ),
   );
-  return result;
+}
+
+class _AskDialog extends StatefulWidget {
+  const _AskDialog({
+    required this.title,
+    required this.hint,
+    required this.initial,
+    required this.numeric,
+    required this.min,
+  });
+  final String title;
+  final String hint;
+  final String initial;
+  final bool numeric;
+  final int min;
+  @override
+  State<_AskDialog> createState() => _AskDialogState();
+}
+
+class _AskDialogState extends State<_AskDialog> {
+  late final TextEditingController control =
+      TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    control.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext c) => AlertDialog(
+        title: Text(widget.title),
+        content: TextField(
+          controller: control,
+          autofocus: true,
+          maxLines: widget.numeric ? 1 : 3,
+          keyboardType: widget.numeric
+              ? const TextInputType.numberWithOptions(decimal: true)
+              : TextInputType.text,
+          decoration: InputDecoration(label: RequiredLabel(widget.hint)),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (control.text.trim().length < widget.min) {
+                notice(c, 'Enter at least ${widget.min} characters.');
+                return;
+              }
+              Navigator.pop(c, control.text.trim());
+            },
+            child: const Text('Continue'),
+          ),
+        ],
+      );
 }
 
 class CheckoutPage extends StatefulWidget {

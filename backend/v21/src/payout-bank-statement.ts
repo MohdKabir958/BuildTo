@@ -73,14 +73,13 @@ export async function attestBankDebit(db:PrismaClient,userId:string,payoutId:str
 }
 export async function financePayoutReport(db:PrismaClient,userId:string){
  await requireAdminPermission(db,userId,'FINANCE_MANAGE');
- const [items,bank]=await Promise.all([
-  db.payoutTransfer.findMany({select:{id:true,status:true,amountPaise:true,
-   providerRef:true,settlement:{select:{supplierId:true}}},
-   orderBy:{createdAt:'desc'},take:100}),
-  db.auditEvent.findMany({where:{entityType:'PayoutTransfer',
-   action:'PAYOUT_BANK_STATEMENT_HUMAN_ATTESTED'},
-   select:{entityId:true},orderBy:{createdAt:'desc'},take:1000})
- ]);
+ const items=await db.payoutTransfer.findMany({select:{id:true,status:true,amountPaise:true,
+  providerRef:true,settlement:{select:{supplierId:true}}},
+  orderBy:{createdAt:'desc'},take:100});
+ const ids=items.map(x=>x.id);
+ const bank=ids.length?await db.auditEvent.findMany({where:{entityType:'PayoutTransfer',
+  entityId:{in:ids},action:'PAYOUT_BANK_STATEMENT_HUMAN_ATTESTED'},
+  select:{entityId:true}}):[];
  const refs=new Set(bank.map(b=>b.entityId));
  return {payouts:items.map(x=>({id:x.id,supplierId:x.settlement.supplierId,
    status:x.status,amountPaise:x.amountPaise.toString(),

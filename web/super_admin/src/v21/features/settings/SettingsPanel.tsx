@@ -44,29 +44,29 @@ export function SettingsPanel({canEditCommission,canEditSettings}:
    setPercent(c.data.rateBps===null?'0':String(c.data.rateBps/100));
    setCodLimitText(s.data.codLimitPaise===null?'':String(s.data.codLimitPaise/100));
    setAcceptText(String(s.data.acceptDeadlineMinutes));
-  }catch(e){setError(e instanceof Error?e.message:'Settings load nahi hui. Dobara try karo.');}
+  }catch(e){setError(e instanceof Error?e.message:'Could not load settings. Please try again.');}
  },[api]);
  useEffect(()=>{void load();},[load]);
  async function saveCommission(){
   if(!commission||busy)return;
   const rateBps=parsePercentToBps(percent);
-  if(rateBps===undefined){setError('Commission 0% se 50% ke beech rakho. Sirf number likho, jaise 2.5');return;}
-  if(reason.trim().length<12){setError('Wajah likho (kam se kam 12 akshar).');return;}
+  if(rateBps===undefined){setError('Enter a commission between 0% and 50% (numbers only, e.g. 2.5).');return;}
+  if(reason.trim().length<12){setError('Enter an audit reason (at least 12 characters).');return;}
   setBusy(true);setError('');setInfo('');
   try{
    const r=await api.write<Commission>('PUT','/api/v2/admin/finance/commission-policy',
     {rateBps,expectedVersion:commission.version,reason:reason.trim()});
-   setCommission(r.data);setInfo('Commission save ho gaya: '+(rateBps/100)+'%');
-  }catch(e){setError(e instanceof Error?e.message:'Save nahi hua.');}
+   setCommission(r.data);setInfo('Commission saved: '+(rateBps/100)+'%');
+  }catch(e){setError(e instanceof Error?e.message:'Could not save commission.');}
   finally{setBusy(false);}
  }
  async function saveSettings(){
   if(!settings||busy)return;
   const codLimitPaise=parseRupeesToPaise(codLimitText);
-  if(codLimitPaise===undefined){setError('COD limit sahi amount likho. Minus ya zyada decimal nahi. Zyada se zyada ₹1,00,00,000. Khaali chhodo to koi limit nahi.');return;}
+  if(codLimitPaise===undefined){setError('Enter a valid COD limit (no negatives, at most 2 decimals, maximum ₹1,00,00,000). Leave blank for no limit.');return;}
   if(!/^\d+$/.test(acceptText.trim())||Number(acceptText)<5||Number(acceptText)>1440){
-   setError('Accept time 5 se 1440 minute ke beech poora number likho.');return;}
-  if(reason.trim().length<8){setError('Wajah likho (kam se kam 8 akshar).');return;}
+   setError('Enter a whole number between 5 and 1440 minutes for accept time.');return;}
+  if(reason.trim().length<8){setError('Enter an audit reason (at least 8 characters).');return;}
   setBusy(true);setError('');setInfo('');
   try{
    const r=await api.write<Settings>('PUT','/api/v2/admin/marketplace-settings',
@@ -74,37 +74,37 @@ export function SettingsPanel({canEditCommission,canEditSettings}:
      supportPhone:settings.supportPhone,supportWhatsapp:settings.supportWhatsapp,
      acceptDeadlineMinutes:Number(acceptText),
      expectedVersion:settings.version,reason:reason.trim()});
-   setSettings(r.data);setInfo('Settings save ho gayi.');
-  }catch(e){setError(e instanceof Error?e.message:'Save nahi hua.');}
+   setSettings(r.data);setInfo('Settings saved.');
+  }catch(e){setError(e instanceof Error?e.message:'Could not save settings.');}
   finally{setBusy(false);}
  }
  if(!commission||!settings)return <section className="rounded-2xl border bg-white p-6">
-  {error?<p role="alert" className="text-rose-800">{error} <button type="button" className="underline" onClick={()=>void load()}>Dobara try karo</button></p>
-   :<p role="status">Settings load ho rahi hain…</p>}</section>;
+  {error?<p role="alert" className="text-rose-800">{error} <button type="button" className="underline" onClick={()=>void load()}>Retry</button></p>
+   :<p role="status">Loading settings…</p>}</section>;
  return <section className="space-y-6 rounded-2xl border border-slate-200 bg-white p-6 sm:p-8">
-  <div><h2 className="text-2xl font-extrabold">Settings — asaan control</h2>
-  <p className="mt-1 text-sm text-slate-600">Yahan se commission, COD, support number aur order accept time badlo. Code change nahi chahiye.</p></div>
+  <div><h2 className="text-2xl font-extrabold">Marketplace settings</h2>
+  <p className="mt-1 text-sm text-slate-600">Configure commission, Cash on Delivery, support contacts, and supplier accept deadline without a code change.</p></div>
   {error&&<p role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-900">{error}</p>}
   {info&&<p role="status" className="rounded-xl bg-emerald-50 p-4 text-sm text-emerald-900">{info}</p>}
   <div className="grid gap-6 lg:grid-cols-2">
    <div className="rounded-2xl border p-5">
     <h3 className="font-extrabold">Commission (%)</h3>
     <p className="mt-1 text-sm text-slate-600">{commission.configured
-      ?'Abhi commission: '+((commission.rateBps??0)/100)+'%'
-      :'Abhi commission set nahi hai. Order nahi hoga. Pehle 0% set karo.'}</p>
-    <label className="mt-4 block text-sm font-semibold" htmlFor="commission-percent">Naya commission %</label>
+      ?'Current commission: '+((commission.rateBps??0)/100)+'%'
+      :'Commission is not configured yet. Orders cannot be placed until a rate (e.g. 0%) is saved.'}</p>
+    <label className="mt-4 block text-sm font-semibold" htmlFor="commission-percent">New commission %</label>
     <input id="commission-percent" inputMode="decimal" value={percent} disabled={!canEditCommission}
      onChange={e=>setPercent(e.target.value)} className="v21-input mt-2"/>
     <button type="button" disabled={!canEditCommission||busy} onClick={()=>void saveCommission()}
-     className="v21-primary-button mt-4 disabled:opacity-50">Commission save karo</button>
+     className="v21-primary-button mt-4 disabled:opacity-50">Save commission</button>
    </div>
    <div className="rounded-2xl border p-5">
-    <h3 className="font-extrabold">COD, support aur accept time</h3>
+    <h3 className="font-extrabold">COD, support and accept time</h3>
     <label className="mt-4 flex min-h-11 items-center gap-3 text-sm font-semibold">
      <input type="checkbox" checked={settings.codEnabled} disabled={!canEditSettings}
       onChange={e=>setSettings({...settings,codEnabled:e.target.checked})}/>
-     Cash on Delivery (COD) chalu</label>
-    <label className="mt-3 block text-sm font-semibold" htmlFor="cod-limit">COD limit (₹, khaali = koi limit nahi)</label>
+     Enable Cash on Delivery (COD)</label>
+    <label className="mt-3 block text-sm font-semibold" htmlFor="cod-limit">COD limit (₹, blank = no limit)</label>
     <input id="cod-limit" inputMode="decimal" disabled={!canEditSettings}
      value={codLimitText}
      onChange={e=>setCodLimitText(e.target.value)}
@@ -115,18 +115,18 @@ export function SettingsPanel({canEditCommission,canEditSettings}:
     <label className="mt-3 block text-sm font-semibold" htmlFor="support-wa">Support WhatsApp (+91…)</label>
     <input id="support-wa" disabled={!canEditSettings} value={settings.supportWhatsapp??''}
      onChange={e=>setSettings({...settings,supportWhatsapp:e.target.value||null})} className="v21-input mt-2"/>
-    <label className="mt-3 block text-sm font-semibold" htmlFor="accept-min">Supplier accept time (minute)</label>
+    <label className="mt-3 block text-sm font-semibold" htmlFor="accept-min">Supplier accept time (minutes)</label>
     <input id="accept-min" inputMode="numeric" disabled={!canEditSettings} value={acceptText}
      onChange={e=>setAcceptText(e.target.value)} className="v21-input mt-2"/>
     <button type="button" disabled={!canEditSettings||busy} onClick={()=>void saveSettings()}
-     className="v21-primary-button mt-4 disabled:opacity-50">Settings save karo</button>
+     className="v21-primary-button mt-4 disabled:opacity-50">Save settings</button>
    </div>
   </div>
   <div>
-   <label className="block text-sm font-semibold" htmlFor="settings-reason">Wajah likho (audit ke liye)</label>
+   <label className="block text-sm font-semibold" htmlFor="settings-reason">Audit reason</label>
    <input id="settings-reason" value={reason} onChange={e=>setReason(e.target.value)}
-    placeholder="Example: Launch ke liye commission 0% rakha" className="v21-input mt-2"/>
-   {!canEditSettings&&<p className="mt-2 text-sm text-amber-800">COD, support aur accept time sirf Owner badal sakta hai.{canEditCommission?' Commission aap badal sakte hain.':''}</p>}
+    placeholder="Example: Set launch commission to 0%" className="v21-input mt-2"/>
+   {!canEditSettings&&<p className="mt-2 text-sm text-amber-800">Only an Owner can change COD, support, and accept time.{canEditCommission?' You can update the commission rate.':''}</p>}
   </div>
  </section>;
 }

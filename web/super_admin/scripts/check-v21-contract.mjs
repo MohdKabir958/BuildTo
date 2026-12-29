@@ -62,6 +62,14 @@ const expected={
  '/api/v2/admin/finance/suppliers/{supplierId}/beneficiaries':['get','post'],
  '/api/v2/admin/finance/refunds':['get'],
  '/api/v2/admin/finance/payouts':['get'],
+ '/api/v2/admin/finance/commission-policy':['get','put'],
+ '/api/v2/admin/marketplace-settings':['get','put'],
+ '/api/v2/admin/orders/{orderId}/supplier-orders/{supplierOrderId}/cancel':['post'],
+ '/api/v2/admin/content/{slug}':['get','put'],
+ '/api/v2/admin/support/cases/{caseId}/shipment-disposition':['post'],
+ '/api/v2/admin/support/cases/{caseId}/replacements/{shipmentId}/cancel':['post'],
+ '/api/v2/me/notifications':['get'],
+ '/api/v2/me/notifications/{notificationId}/read':['post'],
  '/api/v2/admin/audit':['get'],
 };
 for(const [route,methods] of Object.entries(expected)){

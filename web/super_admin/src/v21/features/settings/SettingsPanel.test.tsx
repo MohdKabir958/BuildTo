@@ -15,13 +15,13 @@ describe('Batch3 settings',()=>{
    write:vi.fn(async()=>({data:{configured:true,rateBps:0,version:1},requestId:'saved'})),
   };
   render(<V21ApiProvider client={api as unknown as V21ApiClient}><SettingsPanel canEditCommission canEditSettings/></V21ApiProvider>);
-  await screen.findByText(/commission set nahi hai/);
-  fireEvent.change(screen.getByLabelText(/Wajah likho/),{target:{value:'Launch commission zero rakha'}});
-  fireEvent.click(screen.getByRole('button',{name:'Commission save karo'}));
+  await screen.findByText(/Commission is not configured yet/);
+  fireEvent.change(screen.getByLabelText(/Audit reason/),{target:{value:'Launch commission set to zero'}});
+  fireEvent.click(screen.getByRole('button',{name:'Save commission'}));
   await waitFor(()=>expect(api.write).toHaveBeenCalledWith('PUT','/api/v2/admin/finance/commission-policy',
-   {rateBps:0,expectedVersion:0,reason:'Launch commission zero rakha'}));
-  await screen.findByText(/Commission save ho gaya: 0%/);
-  });
+   {rateBps:0,expectedVersion:0,reason:'Launch commission set to zero'}));
+  await screen.findByText(/Commission saved: 0%/);
+ });
  it('money parsing rejects NaN, negative, excess decimals and over-limit',()=>{
   expect(parseRupeesToPaise('')).toBeNull();
   expect(parseRupeesToPaise('10.5')).toBe(1050);
@@ -45,9 +45,9 @@ describe('Batch3 settings',()=>{
   };
   render(<V21ApiProvider client={api as unknown as V21ApiClient}>
    <SettingsPanel canEditCommission canEditSettings={false}/></V21ApiProvider>);
-  await screen.findByText(/Commission aap badal sakte hain/);
-  expect((screen.getByLabelText(/Naya commission/) as HTMLInputElement).disabled).toBe(false);
+  await screen.findByText(/You can update the commission rate/);
+  expect((screen.getByLabelText(/New commission/) as HTMLInputElement).disabled).toBe(false);
   expect((screen.getByLabelText(/COD limit/) as HTMLInputElement).disabled).toBe(true);
-  expect((screen.getByRole('button',{name:'Settings save karo'}) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole('button',{name:'Save settings'}) as HTMLButtonElement).disabled).toBe(true);
  });
 });

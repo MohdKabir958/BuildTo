@@ -2498,6 +2498,7 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
           !items.any((o) => o['id'] == wanted) &&
           !offers.any((o) => o['id'] == wanted) &&
           next != null &&
+          seen.length < 20 &&
           seen.add(next)) {
         final result = await fetchPage(next);
         items.addAll(rows(result));

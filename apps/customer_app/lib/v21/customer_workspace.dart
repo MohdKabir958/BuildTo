@@ -562,7 +562,7 @@ class _AddressEditorState extends State<AddressEditor> {
                       if (e.key == 'line2') return null;
                       if (v.isEmpty) return 'This field is required';
                       if (e.key == 'postalCode' &&
-                          !RegExp(r'^\d{6}$').hasMatch(v)) {
+                          !RegExp(r'^[1-9]\d{5}$').hasMatch(v)) {
                         return 'Enter a 6-digit PIN code';
                       }
                       if (e.key == 'phoneE164' &&

@@ -21,7 +21,7 @@ class FixtureIdentity implements CustomerIdentity {
   @override
   Future<void> initialize() async {}
   @override
-  Future<bool> authenticate() async {
+  Future<bool> authenticate({String mode = 'signInOrUp'}) async {
     identity.value = ClerkIdentity(
       ready: true,
       signedIn: true,

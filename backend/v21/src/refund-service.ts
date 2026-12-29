@@ -128,6 +128,27 @@ export async function requestFullRefund(db:PrismaClient,userId:string,
  if(!row)throw new ApiError(404,'NOT_FOUND','Refund unavailable.');
  return {refund:refundDTO(row),replayed:result.kind==='replayed'};
 }
+export async function childRefundEvidence(tx:Tx,supplierOrderId:string,
+ expected:{purchaseOrderId:string;amountPaise:bigint;paymentAttemptId:string}){
+ const child=await tx.supplierOrder.findUnique({
+  where:{id:supplierOrderId},
+  select:{supplierId:true,purchaseOrderId:true,status:true,totalPaise:true,
+   purchaseOrder:{select:{currency:true,totalPaise:true,payments:{
+    select:{id:true,provider:true,status:true,capturedPaise:true,
+     amountPaise:true,providerPayRef:true,verifiedAt:true}}}}}});
+ const payment=child?verifiedCapturedPayment(
+  child.purchaseOrder.payments,child.purchaseOrder.totalPaise):null;
+ if(!child||child.purchaseOrderId!==expected.purchaseOrderId||
+    !['REJECTED','CANCELLED'].includes(child.status)||
+    child.totalPaise!==expected.amountPaise||
+    child.purchaseOrder.currency!=='INR'||!payment||
+    payment.id!==expected.paymentAttemptId)
+  throw new ApiError(409,'REFUND_EVIDENCE_INCOMPLETE',
+   'Cancelled supplier order and one exact captured payment required.');
+ return {supplierId:child.supplierId,amountPaise:child.totalPaise,
+  paymentId:payment.id,purchaseOrderId:child.purchaseOrderId,
+  creditNoteId:null as string|null,sourceInvoiceId:null as string|null};
+}
 export async function approveFullRefund(db:PrismaClient,userId:string,refundId:string,body:unknown){
  uuid(refundId);input(body,[]);
  return serializable(db,async tx=>{
@@ -143,26 +164,7 @@ export async function approveFullRefund(db:PrismaClient,userId:string,refundId:s
   // plus one verified capture (DB guard enforces the same on insert).
   const proof=before.returnRequestId
    ?await refundEvidence(tx,before.returnRequestId)
-   :await (async()=>{
-     const child=await tx.supplierOrder.findUnique({
-      where:{id:before.supplierOrderId!},
-      select:{supplierId:true,purchaseOrderId:true,status:true,totalPaise:true,
-       purchaseOrder:{select:{currency:true,totalPaise:true,payments:{
-        select:{id:true,provider:true,status:true,capturedPaise:true,
-         amountPaise:true,providerPayRef:true,verifiedAt:true}}}}}});
-     const payment=child?verifiedCapturedPayment(
-      child.purchaseOrder.payments,child.purchaseOrder.totalPaise):null;
-     if(!child||child.purchaseOrderId!==before.purchaseOrderId||
-        !['REJECTED','CANCELLED'].includes(child.status)||
-        child.totalPaise!==before.amountPaise||
-        child.purchaseOrder.currency!=='INR'||!payment||
-        payment.id!==before.paymentAttemptId)
-      throw new ApiError(409,'REFUND_EVIDENCE_INCOMPLETE',
-       'Cancelled supplier order and one exact captured payment required.');
-     return {supplierId:child.supplierId,amountPaise:child.totalPaise,
-      paymentId:payment.id,purchaseOrderId:child.purchaseOrderId,
-      creditNoteId:null as string|null,sourceInvoiceId:null as string|null};
-    })();
+   :await childRefundEvidence(tx,before.supplierOrderId!,before);
   await independent(tx,userId,proof.supplierId);
   const maker=await tx.auditEvent.findFirst({where:{
    entityType:'RefundRequest',entityId:refundId,action:'REFUND_REQUESTED_RESERVED'

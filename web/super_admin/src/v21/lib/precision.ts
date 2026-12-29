@@ -20,3 +20,14 @@ export function withExpectedVersion<T extends Record<string,unknown>>(body:T,ver
  if(!Number.isSafeInteger(version)||version<0)throw new Error('Invalid optimistic version');
  return {...body,expectedVersion:version};
 }
+export function decimalsEqual(a:string,b:string):boolean {
+ if(!decimal.test(a)||!decimal.test(b))return false;
+ const parse=(s:string)=>{
+  const neg=s.startsWith('-');
+  const [whole,frac='']=(neg?s.slice(1):s).split('.');
+  return {neg,whole:whole.replace(/^0+/,'')||'0',frac:frac.replace(/0+$/,'')};
+ };
+ const x=parse(a),y=parse(b);
+ if(x.whole==='0'&&x.frac===''&&y.whole==='0'&&y.frac==='')return true;
+ return x.neg===y.neg&&x.whole===y.whole&&x.frac===y.frac;
+}

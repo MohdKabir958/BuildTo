@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import {afterEach,describe,expect,it,vi} from 'vitest';
 import {V21ApiClient,V21ApiError} from './apiClient';
-import {formatPaise,formatDecimalQuantity,withExpectedVersion} from './precision';
+import {decimalsEqual,formatPaise,formatDecimalQuantity,withExpectedVersion} from './precision';
 
 const ORIGIN='https://buildto-v21-staging.onrender.com';
 const reply=(data:unknown,status=200,requestId='req-001')=>new Response(JSON.stringify(data),{
@@ -92,5 +92,12 @@ describe('A03 exact financial presentation',()=>{
    expect(()=>formatDecimalQuantity('1e3')).toThrow();
    expect(()=>formatPaise('10.2')).toThrow();
    expect(()=>withExpectedVersion({},-1)).toThrow();
+ });
+ it('compares exact decimal quantities without Number coercion',()=>{
+  expect(decimalsEqual('1.500','1.5')).toBe(true);
+  expect(decimalsEqual('0.000','-0')).toBe(true);
+  expect(decimalsEqual('9007199254740993.000','9007199254740992.000')).toBe(false);
+  expect(decimalsEqual('1.500','1.501')).toBe(false);
+  expect(decimalsEqual('bad','1')).toBe(false);
  });
 });
