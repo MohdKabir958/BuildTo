@@ -171,7 +171,7 @@ String supplierBadgeLabel(int unread) => unread <= 0
   return switch (event) {
     'COD_CHILD_CANCELLATION_OBLIGATION' => (
         title: strings.cashOnDelivery,
-        body: strings.supplierOrderCancelledBody
+        body: strings.updatesHere
       ),
     'COD_COLLECTION_DISPUTED' => (
         title: strings.cashOnDelivery,

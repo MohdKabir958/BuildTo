@@ -98,7 +98,7 @@ export async function publicSupplierReviews(db:PrismaClient,supplierId:string,q?
 }
 export async function adminReviewQueue(db:PrismaClient,adminId:string,status:unknown='PENDING',q?:PageQuery){
  await requireAdminPermission(db,adminId,'SUPPORT_MANAGE');
- if(status!=='PENDING'&&status!=='PUBLISHED')throw new ApiError(400,'INVALID_REVIEW_STATUS','Choose pending or published reviews.');
+ if(status!=='PENDING'&&status!=='PUBLISHED'&&status!=='HIDDEN'&&status!=='REJECTED')throw new ApiError(400,'INVALID_REVIEW_STATUS','Choose pending, published, hidden or rejected reviews.');
  return reviewPage(db,{status},'asc',q);
 }
 export async function moderateReview(db:PrismaClient,adminId:string,reviewId:string,body:unknown){

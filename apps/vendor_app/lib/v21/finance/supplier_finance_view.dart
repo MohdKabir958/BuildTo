@@ -71,6 +71,7 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
         old.canIssue != widget.canIssue ||
         old.canRecordCod != widget.canRecordCod) {
       chosenOrder = null;
+      tab = 0;
       unawaited(refresh());
     }
   }

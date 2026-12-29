@@ -4,7 +4,7 @@ import {serializable} from './transaction';
 import {requireAdminPermission} from './permissions';
 import type {PaymentGateway,GatewayRefund} from './payment-gateway';
 import {uuid,input,refundSelect,refundDTO,lockParent,independent,
- refundEvent,refundEvidence,Tx} from './refund-service';
+ refundEvent,refundEvidence,childRefundEvidence,Tx} from './refund-service';
 
 /** This API ONLY looks up a refund created outside Buildto in Razorpay Dashboard.
  * It cannot issue a provider refund POST. No network call inside Postgres TX.
@@ -24,10 +24,10 @@ export async function reconcileRefund(db:PrismaClient,userId:string,
  if(!gateway?.lookupRefund)
   throw new ApiError(503,'REFUND_PROVIDER_LOOKUP_REQUIRED','Configured read-only Razorpay refund lookup is mandatory.');
  const before=await db.refundRequest.findUnique({where:{id:refundId},
-  select:{id:true,status:true,returnRequestId:true,amountPaise:true,
-   providerRefundRef:true,purchaseOrderId:true,
+  select:{id:true,status:true,returnRequestId:true,supplierOrderId:true,amountPaise:true,
+   paymentAttemptId:true,providerRefundRef:true,purchaseOrderId:true,
    paymentAttempt:{select:{providerPayRef:true,provider:true,status:true,capturedPaise:true}}}});
- if(!before?.returnRequestId)throw new ApiError(404,'NOT_FOUND','Refund unavailable.');
+ if(!before||(!before.returnRequestId&&!before.supplierOrderId))throw new ApiError(404,'NOT_FOUND','Refund unavailable.');
  if(!['APPROVED','PROCESSING','SUCCEEDED','MANUAL_REVIEW'].includes(before.status))
   throw new ApiError(409,'REFUND_NOT_APPROVED','Refund requires independent approval.');
  const replacing=before.providerRefundRef!==null&&before.providerRefundRef!==b.providerRefundId;
@@ -70,7 +70,9 @@ export async function reconcileRefund(db:PrismaClient,userId:string,
   await lockParent(tx,before.purchaseOrderId);
   const state=await tx.refundRequest.findUniqueOrThrow({where:{id:refundId},
    select:refundSelect});
-  const proof=await refundEvidence(tx,before.returnRequestId!);
+  const proof=before.returnRequestId
+   ?await refundEvidence(tx,before.returnRequestId)
+   :await childRefundEvidence(tx,before.supplierOrderId!,before);
   await independent(tx,userId,proof.supplierId);
   if(state.amountPaise!==proof.amountPaise||
    state.paymentAttemptId!==proof.paymentId||

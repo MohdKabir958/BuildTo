@@ -207,16 +207,32 @@ export async function listSupplierCoverage(db:PrismaClient,userId:string,supplie
  uuid(supplierId,'supplierId');
  await requireSupplierPermission(db,userId,supplierId,'SUPPLIER_READ');
  const {limit,cursor}=parsePageQuery(q,'Supplier coverage',100);
- if(cursor)uuid(cursor,'cursor');
+ if(cursor){
+  uuid(cursor,'cursor');
+  // Anchor-check inside this supplier's scope, like every other Batch 8
+  // cursor: a foreign/bogus cursor fails closed instead of silently
+  // returning a partial page that looks complete.
+  const anchor=await db.supplierServiceArea.findFirst({
+   where:{supplierId,areaId:cursor},select:{areaId:true}});
+  if(!anchor)throw new ApiError(404,'NOT_FOUND','Supplier coverage cursor not found.');
+ }
  const areaRows=await db.supplierServiceArea.findMany({
   where:{supplierId,...(cursor?{areaId:{gt:cursor}}:{})},
   select:{areaId:true,active:true,minimumPaise:true,area:{select:{name:true,cityId:true,active:true}}},
   orderBy:{areaId:'asc'},take:limit+1});
  const areas=areaRows.slice(0,limit),hasMore=areaRows.length>limit;
- const rates=await db.supplierDeliveryRate.findMany({
-  where:{supplierId,active:true,effectiveTo:null,areaId:{in:areas.map(x=>x.areaId)}},
+ const now=new Date();
+ const rateRows=await db.supplierDeliveryRate.findMany({
+  // Only rates effective right now (PR 143): future-dated or already-ended
+  // active rows must not be shown as the supplier's live coverage fee.
+  where:{supplierId,active:true,effectiveFrom:{lte:now},
+   OR:[{effectiveTo:null},{effectiveTo:{gt:now}}],
+   areaId:{in:areas.map(x=>x.areaId)}},
   select:{id:true,areaId:true,baseFeePaise:true,handlingFeePaise:true,freeAbovePaise:true,perKmPaise:true,perTonneKmPaise:true,perCubicMetreKmPaise:true,weightCapacityKg:true,volumeCapacityM3:true,vehicleClass:true,freightBrackets:{where:{active:true},select:{id:true},take:2}},
   orderBy:{id:'asc'},take:1001});
+ // Cap is explicit and truthful: return at most 1000 rates, flag only when
+ // a 1001st row proves more exist (never flag a complete list).
+ const rates=rateRows.slice(0,1000);
  const page={items:areas.map(x=>({
   areaId:x.areaId,areaName:x.area.name,cityId:x.area.cityId,
   active:x.active&&x.area.active,minimumPaise:x.minimumPaise.toString(),
@@ -230,6 +246,6 @@ export async function listSupplierCoverage(db:PrismaClient,userId:string,supplie
   })),
  })),
   nextCursor:hasMore&&areas.length?areas[areas.length-1].areaId:null,
-  hasMore,truncated:hasMore,ratesTruncated:rates.length>1000};
+  hasMore,truncated:hasMore,ratesTruncated:rateRows.length>1000};
  return page;
 }

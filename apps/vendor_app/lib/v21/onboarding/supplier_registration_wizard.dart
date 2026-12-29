@@ -191,15 +191,17 @@ class _SupplierRegistrationWizardState
       if (!mounted) {
         return;
       }
-      if (e is FormatException) {
-        error =
-            'Unexpected application response. Refresh your applications before trying again.';
-      } else {
-        // Network timeouts may occur *after* the server has submitted it.
-        // Never automatically retry a POST on an uncertain outcome.
-        error =
-            'Could not confirm submission. Return to applications and refresh before retrying.';
-      }
+      setState(() {
+        if (e is FormatException) {
+          error =
+              'Unexpected application response. Refresh your applications before trying again.';
+        } else {
+          // Network timeouts may occur *after* the server has submitted it.
+          // Never automatically retry a POST on an uncertain outcome.
+          error =
+              'Could not confirm submission. Return to applications and refresh before retrying.';
+        }
+      });
     } finally {
       if (mounted) {
         setState(() => busy = false);

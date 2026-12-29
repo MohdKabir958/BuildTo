@@ -9,7 +9,7 @@ import 'customer_api.dart';
 abstract class CustomerIdentity {
   ValueListenable<ClerkIdentity> get identity;
   Future<void> initialize();
-  Future<bool> authenticate();
+  Future<bool> authenticate({String mode = 'signInOrUp'});
   Future<String?> token({bool forceRefresh = false});
   Future<bool> signOut();
 }
@@ -21,7 +21,8 @@ class NativeCustomerIdentity implements CustomerIdentity {
   @override
   Future<void> initialize() => sessions.initialize();
   @override
-  Future<bool> authenticate() => sessions.authenticate();
+  Future<bool> authenticate({String mode = 'signInOrUp'}) =>
+      sessions.authenticate(mode: mode);
   @override
   Future<String?> token({bool forceRefresh = false}) =>
       sessions.token(forceRefresh: forceRefresh);
@@ -269,7 +270,7 @@ class CustomerSession extends ChangeNotifier {
     _notify();
   }
 
-  Future<void> signIn() async {
+  Future<void> signIn({String mode = 'signInOrUp'}) async {
     if (busy) return;
     busy = true;
     _notify();
@@ -287,7 +288,10 @@ class CustomerSession extends ChangeNotifier {
           'Sign-out could not complete. Please retry.',
         );
       }
-      if (!auth.identity.value.signedIn && !await auth.authenticate()) return;
+      if (!auth.identity.value.signedIn &&
+          !await auth.authenticate(mode: mode)) {
+        return;
+      }
       await restore();
       if (user == null) {
         throw CustomerProblem(
@@ -329,10 +333,13 @@ class CustomerSession extends ChangeNotifier {
   }
 
   Future<void> signOut() async {
-    if (!await auth.signOut()) {
-      throw const CustomerProblem('Sign-out could not complete. Please retry.');
-    }
+    final remoteRevoked = await auth.signOut();
     _lostAccess();
+    if (!remoteRevoked) {
+      throw const CustomerProblem(
+        'Signed out on this device, but remote revocation could not complete. Please retry when online.',
+      );
+    }
   }
 
   void chooseAddress(Data? value) {

@@ -5,6 +5,7 @@ import {serializable} from './transaction';
 import {requireSupplierPermission,isUuid} from './permissions';
 import {publishOutbox} from './outbox';
 import {parsePageQuery,pageResult,keysetWhere,type PageQuery} from './pagination';
+import {verifiedFulfillmentPayment} from './payment-funding';
 
 type Tx=Prisma.TransactionClient;
 function plain(v:unknown):v is Record<string,unknown>{
@@ -93,7 +94,7 @@ export async function issueSupplierInvoice(db:PrismaClient,userId:string,
     supplier:{select:{legalName:true,gstin:true,gstRegistration:true,verifiedAt:true,
      billingAddress:true,approval:true,suspendedAt:true}},
     purchaseOrder:{select:{id:true,status:true,currency:true,addressSnapshot:true,
-     publicNumber:true,totalPaise:true,payments:{select:{provider:true,paymentMethod:true,status:true,capturedPaise:true,verifiedAt:true,providerPayRef:true}}}},
+     publicNumber:true,totalPaise:true,payments:{select:{provider:true,paymentMethod:true,status:true,amountPaise:true,capturedPaise:true,verifiedAt:true,providerPayRef:true}}}},
     items:{select:{id:true,skuSnapshot:true,nameSnapshot:true,hsnSnapshot:true,
      unitCode:true,quantity:true,unitPrice:true,taxRateBps:true,
      taxablePaise:true,discountPaise:true,taxPaise:true,
@@ -120,13 +121,7 @@ export async function issueSupplierInvoice(db:PrismaClient,userId:string,
   }
   if(order.purchaseOrder.currency!=='INR'||order.items.length===0)
    throw new ApiError(409,'INVOICE_ORDER_INVALID','Order currency or items are invalid.');
-  const verified=order.purchaseOrder.payments.some(p=>
-   p.provider==='RAZORPAY'&&p.status==='CAPTURED'&&
-   p.capturedPaise===order.purchaseOrder.totalPaise&&
-   !!p.verifiedAt&&!!p.providerPayRef);
-  const cod=order.purchaseOrder.payments.some(p=>
-   p.provider==='MANUAL'&&p.paymentMethod==='COD'&&p.status==='PENDING');
-  if(!verified&&!cod)
+  if(!verifiedFulfillmentPayment(order.purchaseOrder.payments,order.purchaseOrder.totalPaise))
    throw new ApiError(409,'INVOICE_PAYMENT_METHOD_REQUIRED','Invoice requires verified payment or confirmed COD method.');
   const sellerAddress=businessAddress(supplier.billingAddress);
   const buyerAddress=customerAddress(order.purchaseOrder.addressSnapshot);
@@ -201,6 +196,8 @@ async function invoicePage(db:PrismaClient,where:Prisma.TaxInvoiceWhereInput,
  return pageResult(rows,limit,dto);
 }
 export async function supplierInvoices(db:PrismaClient,userId:string,supplierId:string,supplierOrderId:string,q?:PageQuery){
+ if(!isUuid(supplierId)||!isUuid(supplierOrderId))
+  throw new ApiError(404,'NOT_FOUND','Supplier order not found.');
  await requireSupplierPermission(db,userId,supplierId,'FINANCE_READ');
  const exists=await db.supplierOrder.findFirst({where:{id:supplierOrderId,supplierId},
   select:{id:true}});

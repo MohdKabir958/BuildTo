@@ -167,6 +167,7 @@ export async function recordCod(db:PrismaClient,userId:string,supplierId:string,
  });
 }
 export async function listSupplierCod(db:PrismaClient,userId:string,supplierId:string,supplierOrderId:string){
+ if(!isUuid(supplierId)||!isUuid(supplierOrderId))throw new ApiError(404,'NOT_FOUND','Supplier order not found.');
  await requireSupplierPermission(db,userId,supplierId,'FINANCE_READ');
  const so=await db.supplierOrder.findFirst({where:{id:supplierOrderId,supplierId},select:{id:true}});
  if(!so)throw new ApiError(404,'NOT_FOUND','Supplier order not found.');

@@ -19,7 +19,7 @@ export async function adminCodQueue(db:PrismaClient,actor:string,q:{cursor?:stri
   orderBy:{id:'asc'},take:limit+1
  });
  const disputedIds=rows.slice(0,limit).filter(r=>r.status==='DISPUTED').map(r=>r.id);
- const context=await db.auditEvent.findMany({where:{entityType:'CodCollection',entityId:{in:disputedIds},action:'COD_DISPUTE_CONTEXT'},select:{entityId:true,actorUserId:true,afterState:true,createdAt:true},orderBy:{createdAt:'desc'}});
+ const context=disputedIds.length?await db.auditEvent.findMany({where:{entityType:'CodCollection',entityId:{in:disputedIds},action:'COD_DISPUTE_CONTEXT'},select:{entityId:true,actorUserId:true,afterState:true,createdAt:true},orderBy:{createdAt:'desc'}}):[];
  const latest=new Map(context.reverse().map(e=>[e.entityId,e]));
  return {items:rows.slice(0,limit).map(r=>({
   id:r.id,receiptNumber:r.receiptNumber,supplierId:r.supplierId,supplierOrderId:r.supplierOrderId,

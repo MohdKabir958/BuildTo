@@ -515,7 +515,8 @@ class SupplierAuthController extends ChangeNotifier {
         'Your session expired. Sign in again.',
       SupplierAccessStage.accessDenied =>
         'This account does not currently have access to that supplier.',
-      SupplierAccessStage.misconfigured => 'Splyzo staging is not configured.',
+      SupplierAccessStage.misconfigured =>
+        'Splyzo is not configured for this build.',
       _ => 'Secure account verification is unavailable. Please retry.',
     };
     _publish();

@@ -251,7 +251,7 @@ class _NewRfqPageState extends State<NewRfqPage> {
                         contentPadding: EdgeInsets.zero,
                         title: Text(e.value),
                         subtitle: Text(
-                          'Reference ${e.key.substring(0, 8)}',
+                          'Reference ${e.key.length > 8 ? e.key.substring(0, 8) : e.key}',
                           style: const TextStyle(fontSize: 11),
                         ),
                         value: invited.contains(e.key),

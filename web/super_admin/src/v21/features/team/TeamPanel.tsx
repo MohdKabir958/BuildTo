@@ -12,9 +12,10 @@ type TeamMember={
 };
 type TeamPage={items:TeamMember[];nextCursor:string|null};
 type Action={kind:'role'|'revoke';member:TeamMember;role:AdminRole;reason:string};
+const ROLE_LABELS:Record<AdminRole,string>={OWNER:'Owner',OPERATIONS:'Operations',CATALOG:'Catalog',FINANCE:'Finance',SUPPORT:'Support',AUDITOR:'Auditor'};
 const errorText=(e:unknown)=>e instanceof V21ApiError
  ?e.status===409?'The change conflicted with another administrator or the last-owner safeguard. Reload the team and retry.':
-  e.status===403?'Only an active OWNER can manage administrator access.':
+  e.status===403?'Only an active Owner can manage administrator access.':
   e.status===404?'That verified user or admin membership was not found.':
   e.message:'The request failed. Check your connection and retry.';
 
@@ -39,9 +40,14 @@ export function TeamPanel({currentAdminId}:{currentAdminId:string}){
      if(!Array.isArray(response.data.items)||!(
        typeof response.data.nextCursor==='string'||response.data.nextCursor===null))
        throw new Error('Invalid admin team response');
+     // A repeated cursor is a contract break, not end-of-list: surface it
+     // and keep the loaded rows/cursor instead of silently truncating.
      if(!reset&&next&&response.data.nextCursor===next)throw new Error('Invalid admin team response');
-     setItems(existing=>reset?response.data.items:
-       [...existing,...response.data.items.filter(m=>!existing.some(x=>x.userId===m.userId))]);
+     setItems(existing=>{
+       if(reset)return response.data.items;
+       const seen=new Set(existing.map(x=>x.userId));
+       return [...existing,...response.data.items.filter(x=>!seen.has(x.userId)&&seen.add(x.userId))];
+     });
      setCursor(response.data.nextCursor);
    }catch(e){
      if(!signal?.aborted)setError(errorText(e));
@@ -90,7 +96,7 @@ export function TeamPanel({currentAdminId}:{currentAdminId:string}){
          <tbody>
            {items.map(member=><tr className="border-b border-slate-100" key={member.userId}>
              <td className="py-4 pr-4"><span className="font-bold">{member.displayName}</span><span className="mt-1 block text-xs text-slate-500">{member.email||'No verified email'}</span>{member.userId===currentAdminId&&<span className="mt-1 block text-xs text-[#174C86]">You</span>}</td>
-             <td className="py-4 pr-4"><span className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold">{member.role}</span></td>
+             <td className="py-4 pr-4"><span className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold">{ROLE_LABELS[member.role]??member.role}</span></td>
              <td className="py-4 pr-4"><span className={`rounded-full px-2.5 py-1 text-xs font-bold ${member.active?'bg-emerald-50 text-emerald-700':'bg-slate-100 text-slate-500'}`}>{member.active?'Active':'Revoked'}</span></td>
              <td className="py-4 text-right">
                {member.active&&member.userId!==currentAdminId&&<div className="flex justify-end gap-2"><button type="button" onClick={()=>setAction({kind:'role',member,role:member.role,reason:''})} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold hover:bg-slate-50" aria-label={'Change role for '+member.displayName}>Change role</button><button type="button" onClick={()=>setAction({kind:'revoke',member,role:member.role,reason:''})} className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50" aria-label={'Revoke '+member.displayName}>Revoke</button></div>}
@@ -108,7 +114,7 @@ export function TeamPanel({currentAdminId}:{currentAdminId:string}){
      <h3 className="font-extrabold">{action.kind==='revoke'?'Revoke administrator access':'Change administrator role'}</h3>
      <p className="mt-2 text-sm text-slate-700">{action.member.displayName} ({action.member.email||'No email'}). {action.kind==='revoke'?'Access will end on the next authenticated request.':'Role changes take effect on the next authenticated request.'}</p>
      <form className="mt-4 max-w-xl space-y-4" onSubmit={e=>{void completeAction(e);}}>
-       {action.kind==='role'&&<label className="block text-sm font-semibold">New role<select className="mt-2 block w-full rounded-lg border border-slate-300 bg-white p-3" value={action.role} onChange={e=>setAction({...action,role:e.target.value as AdminRole})}>{ADMIN_ROLES.map(value=><option key={value} value={value}>{value}</option>)}</select></label>}
+       {action.kind==='role'&&<label className="block text-sm font-semibold">New role<select className="mt-2 block w-full rounded-lg border border-slate-300 bg-white p-3" value={action.role} onChange={e=>setAction({...action,role:e.target.value as AdminRole})}>{ADMIN_ROLES.map(value=><option key={value} value={value}>{ROLE_LABELS[value]}</option>)}</select></label>}
        <label className="block text-sm font-semibold">Audit reason<textarea required minLength={8} maxLength={400} className="mt-2 block w-full rounded-lg border border-slate-300 p-3" value={action.reason} onChange={e=>setAction({...action,reason:e.target.value})}/></label>
        <div className="flex flex-wrap gap-3"><button disabled={saving||action.reason.trim().length<8} type="submit" className="rounded-xl bg-[#102B4D] px-5 py-3 text-sm font-bold text-white disabled:opacity-50">{saving?'Saving…':'Confirm change'}</button><button type="button" onClick={()=>setAction(null)} className="rounded-xl border border-slate-300 px-5 py-3 text-sm font-semibold">Cancel</button></div>
      </form>
@@ -118,7 +124,7 @@ export function TeamPanel({currentAdminId}:{currentAdminId:string}){
      <div className="flex items-center gap-3"><ShieldCheck size={22} className="text-[#174C86]"/><div><h2 className="text-xl font-extrabold tracking-tight text-[#173251]">Grant administrator access</h2><p className="mt-1 text-sm text-slate-500">The person must have a verified primary email in the current Clerk instance and an active Splyzo user profile.</p></div></div>
      <form onSubmit={e=>{void grant(e);}} className="mt-5 grid gap-4 md:grid-cols-2">
        <label className="text-sm font-semibold">Verified Clerk email<input type="email" required maxLength={320} value={email} onChange={e=>setEmail(e.target.value)} placeholder="operator@example.com" className="mt-2 block w-full rounded-lg border border-slate-300 p-3"/></label>
-       <label className="text-sm font-semibold">Admin role<select value={role} onChange={e=>setRole(e.target.value as AdminRole)} className="mt-2 block w-full rounded-lg border border-slate-300 bg-white p-3">{ADMIN_ROLES.map(value=><option key={value} value={value}>{value}</option>)}</select></label>
+       <label className="text-sm font-semibold">Admin role<select value={role} onChange={e=>setRole(e.target.value as AdminRole)} className="mt-2 block w-full rounded-lg border border-slate-300 bg-white p-3">{ADMIN_ROLES.map(value=><option key={value} value={value}>{ROLE_LABELS[value]}</option>)}</select></label>
        <label className="text-sm font-semibold md:col-span-2">Reason for grant<textarea value={reason} onChange={e=>setReason(e.target.value)} required minLength={8} maxLength={400} className="mt-2 block min-h-20 w-full rounded-lg border border-slate-300 p-3" placeholder="Why this person requires access"/></label>
        <button type="submit" disabled={saving||!email||reason.trim().length<8} className="w-fit rounded-xl bg-[#102B4D] px-5 py-3 text-sm font-bold text-white disabled:opacity-50">{saving?'Saving…':'Grant access'}</button>
      </form>

@@ -14,6 +14,7 @@ import {assertPageFlag,parseLimit} from './pagination';
 import {holdOrderItemStock,releaseOrderItemStock} from './inventory-reservations';
 import {checkoutInput,placementInput,uuid} from './checkout-validation';
 import {confirmationDTO,requireAcceptedDelivery} from './checkout-delivery';
+import {isUuid} from './permissions';
 
 type Tx=Prisma.TransactionClient;
 const quoteSelect={
@@ -165,7 +166,7 @@ export async function listCustomerOrders(db:PrismaClient,userId:string,
  const limit=parseLimit(q?.limit,25,100,'Customer order');
  let anchor:{id:string;placedAt:Date}|null=null;
  if(q?.cursor!==undefined){
-  if(typeof q.cursor!=='string')throw new ApiError(400,'INVALID_CURSOR','Invalid cursor.');
+  if(typeof q.cursor!=='string'||!isUuid(q.cursor))throw new ApiError(400,'INVALID_CURSOR','Invalid cursor.');
   anchor=await db.purchaseOrder.findFirst({where:{customerId:userId,id:q.cursor},
    select:{id:true,placedAt:true}});
   if(!anchor)throw new ApiError(404,'NOT_FOUND','Order cursor not found.');

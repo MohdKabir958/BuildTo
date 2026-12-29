@@ -311,7 +311,8 @@ export async function approveSettlement(db:PrismaClient,userId:string,settlement
   const seller=await tx.supplier.findFirst({where:{id:current.supplierId,
    approval:'APPROVED',suspendedAt:null},select:{id:true}});
   if(!seller)throw new ApiError(409,'SETTLEMENT_SUPPLIER_NOT_ELIGIBLE','Supplier is not eligible for attestation.');
-  const attestationExists=await tx.auditEvent.findFirst({where:{
+ await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${'settlement:bank:'+bankStatementReference}, 71419))`);
+ const attestationExists=await tx.auditEvent.findFirst({where:{
    entityType:'Settlement',action:'SETTLEMENT_RECONCILIATION_ATTESTED',
    afterState:{path:['bankStatementReference'],equals:bankStatementReference}
   },select:{id:true}});

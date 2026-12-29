@@ -3,6 +3,7 @@ import type {FormEvent} from 'react';
 import {FileClock,RefreshCw} from 'lucide-react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
+import {mergePage} from '../../lib/pagination';
 
 type AuditRow={
   id:string;createdAt:string;actorRole:string|null;actorUserId:string|null;
@@ -35,8 +36,13 @@ export function AuditPanel(){
         !(typeof response.data.nextCursor==='string'||response.data.nextCursor===null))
         throw new Error('Invalid audit API response.');
       if(!signal?.aborted){
-        setItems(old=>reset?response.data.items:[...old,...response.data.items]);
-        setCursor(response.data.nextCursor);
+        if(reset){
+          setItems(response.data.items);
+          setCursor(response.data.nextCursor);
+        }else{
+          setItems(old=>mergePage(old,response.data,next??null).items);
+          setCursor(next&&response.data.nextCursor===next?null:response.data.nextCursor);
+        }
       }
     }catch(e){if(!signal?.aborted)setError(message(e));}
     finally{if(!signal?.aborted)setLoading(false);}

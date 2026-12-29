@@ -52,7 +52,7 @@ describe('A11 customer care',()=>{
   await screen.findByText(/All materials rejected: SH-123/);
   fireEvent.click(screen.getByRole('button',{name:'Open conversation'}));
   expect(await screen.findByText(/All-rejected handover review/)).toBeTruthy();
-  fireEvent.click(screen.getByRole('button',{name:'IN PROGRESS'}));
+  fireEvent.click(screen.getByRole('button',{name:'In progress'}));
   fireEvent.change(screen.getByLabelText(/Reason \/ customer-visible note/),{target:{value:'Review carrier custody and authorized disposition.'}});
   fireEvent.click(screen.getByRole('button',{name:'Confirm'}));
   await waitFor(()=>expect(write).toHaveBeenCalledWith('PATCH','/api/v2/admin/support/cases/'+caseId,{
@@ -71,7 +71,7 @@ describe('A11 customer care',()=>{
   render(<V21ApiProvider client={{get,write} as unknown as V21ApiClient}><SupportAdminPanel/></V21ApiProvider>);
   await screen.findByText(/All materials rejected: SH-123/);
   fireEvent.click(screen.getByRole('button',{name:'Open conversation'}));
-  expect(await screen.findByText('Shipment disposition: PENDING')).toBeTruthy();
+  expect(await screen.findByText('Shipment disposition: Pending')).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'Authorize exact replacement'}));
   fireEvent.change(screen.getByLabelText(/Reason \/ customer-visible note/),{target:{value:'Approved exact replacement with eligible stock.'}});
   fireEvent.change(screen.getByLabelText(/Verified custody/),{target:{value:'Carrier retains rejected materials in quarantine.'}});
@@ -96,7 +96,7 @@ describe('A11 customer care',()=>{
   const api=setup();await screen.findByText(/SUP-123/);
   fireEvent.click(screen.getByRole('tab',{name:/Return claims/}));
   await screen.findByText(/Incorrect bag delivered/);
-  fireEvent.click(screen.getByRole('button',{name:'APPROVE'}));
+  fireEvent.click(screen.getByRole('button',{name:'Approve'}));
   expect(screen.getByText(/NOT a refund, credit note/)).toBeTruthy();
   fireEvent.change(screen.getByLabelText(/Reason \/ customer-visible note/),{target:{value:'Verified quantity and condition with operations'}});
   fireEvent.click(screen.getByRole('button',{name:'Confirm'}));
@@ -121,6 +121,74 @@ describe('A11 customer care',()=>{
   fireEvent.click(screen.getByRole('button',{name:'Publish review'}));
   fireEvent.click(screen.getByRole('button',{name:'Confirm'}));
   await waitFor(()=>expect(api.write).toHaveBeenCalledWith('POST','/api/v2/admin/reviews/'+reviewId+'/moderate',{decision:'PUBLISH'}));
+ });
+ it('shows human labels while sending raw enum decisions',async()=>{
+  setup();await screen.findByText(/SUP-123/);
+  expect(screen.getByText(/Normal · Open/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('tab',{name:/Return claims/}));
+  await screen.findByText(/Incorrect bag delivered/);
+  expect(screen.getByText(/Requested/)).toBeTruthy();
+  expect(screen.getByText(/Not refunded/)).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'APPROVE'})).toBeNull();
+ });
+ it('banners a truncated case page with no cursor instead of silently capping',async()=>{
+  const get=vi.fn(async(path:string)=>{
+   if(path.endsWith('/support/cases?page=true'))return {data:{items:[entry],nextCursor:null,hasMore:true,truncated:true},requestId:'case'};
+   return {data:{items:[],nextCursor:null,hasMore:false,truncated:false},requestId:'other'};
+  });
+  const write=vi.fn(async()=>({data:{},requestId:'written'}));
+  render(<V21ApiProvider client={{get,write} as unknown as V21ApiClient}><SupportAdminPanel/></V21ApiProvider>);
+  await screen.findByText(/SUP-123/);
+  expect(await screen.findByText(/Showing the first 1 support cases/)).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Load more support cases'})).toBeNull();
+ });
+ it('repeated case cursor is an error, keeping rows and the load-more path',async()=>{
+  const get=vi.fn(async(path:string)=>{
+   if(path.endsWith('/support/cases?page=true'))return {data:{items:[entry],nextCursor:caseId},requestId:'case'};
+   if(path.includes('cursor='))return {data:{items:[{...entry,id:returnId,publicNumber:'SUP-999'}],nextCursor:caseId},requestId:'loop'};
+   return {data:{items:[],nextCursor:null,hasMore:false,truncated:false},requestId:'other'};
+  });
+  const write=vi.fn(async()=>({data:{},requestId:'written'}));
+  render(<V21ApiProvider client={{get,write} as unknown as V21ApiClient}><SupportAdminPanel/></V21ApiProvider>);
+  await screen.findByText(/SUP-123/);
+  fireEvent.click(screen.getByRole('button',{name:'Load more support cases'}));
+  expect(await screen.findByRole('alert')).toBeTruthy();
+  expect(screen.getByText(/SUP-123/)).toBeTruthy();
+  expect(screen.queryByText(/SUP-999/)).toBeNull();
+  expect(screen.getByRole('button',{name:'Load more support cases'})).toBeTruthy();
+ });
+ it('hidden reviews can be republished and rejected reviews offer no action',async()=>{
+  const get=vi.fn(async(path:string)=>{
+   if(path.endsWith('/support/cases?page=true'))return {data:{items:[entry],nextCursor:null},requestId:'case'};
+   if(path.includes('status=HIDDEN'))return {data:{items:reviews.map(r=>({...r,status:'HIDDEN'})),nextCursor:null,hasMore:false,truncated:false},requestId:'hidden'};
+   if(path.includes('status=REJECTED'))return {data:{items:reviews.map(r=>({...r,status:'REJECTED'})),nextCursor:null,hasMore:false,truncated:false},requestId:'rejected'};
+   return {data:{items:[],nextCursor:null,hasMore:false,truncated:false},requestId:'other'};
+  });
+  const write=vi.fn(async(_m:string,_p:string,_b?:unknown)=>({data:{},requestId:'written'}));
+  render(<V21ApiProvider client={{get,write} as unknown as V21ApiClient}><SupportAdminPanel/></V21ApiProvider>);
+  await screen.findByText(/SUP-123/);
+  fireEvent.click(screen.getByRole('tab',{name:/Supplier reviews/}));
+  fireEvent.change(screen.getByLabelText('Review status'),{target:{value:'HIDDEN'}});
+  await screen.findByRole('button',{name:'Publish review'});
+  expect(screen.queryByRole('button',{name:'Reject review'})).toBeNull();
+  fireEvent.change(screen.getByLabelText('Review status'),{target:{value:'REJECTED'}});
+  await screen.findByText('Delivery needs improvement');
+  expect(screen.queryByRole('button',{name:'Publish review'})).toBeNull();
+  expect(screen.queryByRole('button',{name:'Reject review'})).toBeNull();
+ });
+ it('exact decimal receipt equality does not reopen a complete receipt',async()=>{
+  const received=[{...returns[0],status:'RECEIVED',items:[{orderItemId:returnId,quantity:'9007199254740993.000',receivedQuantity:'9007199254740993',receiptCondition:'Sealed'}]}];
+  const get=vi.fn(async(path:string)=>{
+   if(path.endsWith('/support/cases?page=true'))return {data:{items:[entry],nextCursor:null},requestId:'case'};
+   if(path.endsWith('/returns'))return {data:{items:received,nextCursor:null,hasMore:false,truncated:false},requestId:'returns'};
+   return {data:{items:[],nextCursor:null,hasMore:false,truncated:false},requestId:'other'};
+  });
+  const write=vi.fn(async()=>({data:{},requestId:'written'}));
+  render(<V21ApiProvider client={{get,write} as unknown as V21ApiClient}><SupportAdminPanel/></V21ApiProvider>);
+  await screen.findByText(/SUP-123/);
+  fireEvent.click(screen.getByRole('tab',{name:/Return claims/}));
+  await screen.findByText(/Incorrect bag delivered/);
+  expect(screen.queryByRole('button',{name:'Reopen incomplete receipt'})).toBeNull();
  });
 });
 
@@ -154,7 +222,7 @@ describe('authorized replacement cancellation',()=>{
  }
  async function open(){
   fireEvent.click((await screen.findAllByRole('button',{name:'Open conversation'}))[0]);
-  await screen.findByText('Shipment disposition: REPLACE');
+  await screen.findByText('Shipment disposition: Replace');
  }
  async function fill(){
   fireEvent.click(await screen.findByRole('button',{name:/^Cancel replacement$/}));
@@ -178,16 +246,16 @@ describe('authorized replacement cancellation',()=>{
   fireEvent.click(screen.getByLabelText(/I confirm the exact quantities/));expect(confirm.disabled).toBe(true);
   fireEvent.click(screen.getByLabelText(/I confirm the exact quantities/));expect(confirm.disabled).toBe(false);
   fireEvent.click(confirm);
-  await screen.findByText('Current status: CANCELLED');
+  await screen.findByText('Current status: Cancelled');
   expect(api.write.mock.calls).toEqual([['POST',base+'/replacements/'+replacementId+'/cancel',{warehouseId,lines:[{orderItemId:itemId,sellableQty:'1.5'}],note,custody}]]);
   expect(screen.queryByRole('button',{name:/^Cancel replacement$/})).toBeNull();
-  expect(screen.getByText('Shipment disposition: REPLACE')).toBeTruthy();
+  expect(screen.getByText('Shipment disposition: Replace')).toBeTruthy();
   expect(screen.getByText('Verified sellable: 1.5 BAG · Segregated: 0.5 BAG')).toBeTruthy();
  });
  it('refreshes stale dispatched state and removes action without resubmitting',async()=>{
   const api=replacementSetup('stale');await open();await fill();
   fireEvent.click(screen.getByRole('button',{name:'Confirm replacement cancellation'}));
-  await screen.findByText('Current status: DISPATCHED');
+  await screen.findByText('Current status: Dispatched');
   expect(screen.queryByRole('dialog',{name:'Confirm replacement cancellation'})).toBeNull();
   expect(screen.queryByRole('button',{name:/^Cancel replacement$/})).toBeNull();
   expect(api.write.mock.calls).toHaveLength(1);
@@ -199,7 +267,7 @@ describe('authorized replacement cancellation',()=>{
   await waitFor(()=>expect((retry as HTMLButtonElement).disabled).toBe(false));
   expect((screen.getByLabelText('Cancellation reason (internal)') as HTMLTextAreaElement).closest('fieldset')?.disabled).toBe(true);
   fireEvent.click(retry);
-  await screen.findByText('Current status: CANCELLED');
+  await screen.findByText('Current status: Cancelled');
   expect(api.write.mock.calls).toHaveLength(2);
   expect(api.write.mock.calls[1]).toEqual(api.write.mock.calls[0]);
  });
@@ -221,7 +289,7 @@ describe('authorized replacement cancellation',()=>{
   expect((screen.getByLabelText('Cancellation reason (internal)') as HTMLTextAreaElement).closest('fieldset')?.disabled).toBe(true);
   expect(api.write.mock.calls).toHaveLength(1);
   fireEvent.click(screen.getByRole('button',{name:'Retry exact cancellation'}));
-  await screen.findByText('Current status: CANCELLED');
+  await screen.findByText('Current status: Cancelled');
   expect(api.write.mock.calls).toHaveLength(2);
   expect(api.write.mock.calls[1]).toEqual(api.write.mock.calls[0]);
   expect(screen.queryByRole('button',{name:'Reopen exact cancellation attempt'})).toBeNull();

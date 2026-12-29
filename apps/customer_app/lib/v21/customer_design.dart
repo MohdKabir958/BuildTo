@@ -23,6 +23,7 @@ ThemeData customerTheme() {
     colorScheme: scheme,
     scaffoldBackgroundColor: paper,
     fontFamily: 'packages/kraveo_ui/Jakarta',
+    fontFamilyFallback: const ['packages/kraveo_ui/NotoDevanagari'],
     textTheme: const TextTheme(
       headlineLarge: TextStyle(
         fontFamily: 'packages/kraveo_ui/Bricolage',

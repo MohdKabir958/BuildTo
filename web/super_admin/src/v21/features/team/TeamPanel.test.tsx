@@ -47,4 +47,34 @@ describe('A04 team management UI',()=>{
      reason:'No longer on the approved team',
    }));
  });
+ it('shows human role labels while option values stay raw',async()=>{
+   setup();await screen.findByText('Platform Owner');
+   expect(screen.getAllByText('Owner').length).toBeGreaterThan(1);
+   expect(screen.getAllByText('Catalog').length).toBeGreaterThan(1);
+   expect(screen.queryByText('OWNER')).toBeNull();
+   const select=screen.getByLabelText('Admin role') as HTMLSelectElement;
+   expect([...select.options].map(o=>[o.value,o.text])).toContainEqual(['OPERATIONS','Operations']);
+   expect(select.value).toBe('CATALOG');
+ });
+ it('dedupes within a page and a repeated cursor errors without truncating',async()=>{
+   const third={userId:'33333333-3333-4333-a333-333333333333',displayName:'Finance Lead',email:'fin@example.test',role:'FINANCE',active:true,createdAt:'2026-11-04T01:00:00Z',revokedAt:null};
+   let calls=0;
+   const api={get:vi.fn(async()=>{
+     calls++;
+     if(calls===1)return {data:{items,nextCursor:'cursor-1'},requestId:'p1'};
+     if(calls===2)return {data:{items:[third,third,items[1]],nextCursor:'cursor-2'},requestId:'p2'};
+     return {data:{items:[{...third,userId:'44444444-4444-4444-a444-444444444444',displayName:'Loop Row'}],nextCursor:'cursor-2'},requestId:'loop'};
+   }),write:vi.fn(async()=>({data:{},requestId:'save'}))};
+   render(<V21ApiProvider client={api as unknown as V21ApiClient}><TeamPanel currentAdminId={ownerId}/></V21ApiProvider>);
+   await screen.findByText('Catalog Operator');
+   fireEvent.click(screen.getByRole('button',{name:'Load more'}));
+   await screen.findByText('Finance Lead');
+   expect(screen.getAllByText('Finance Lead')).toHaveLength(1);
+   expect(screen.getAllByText('Catalog Operator')).toHaveLength(1);
+   fireEvent.click(screen.getByRole('button',{name:'Load more'}));
+   expect(await screen.findByRole('alert')).toBeTruthy();
+   expect(screen.queryByText('Loop Row')).toBeNull();
+   expect(screen.getByText('Finance Lead')).toBeTruthy();
+   expect(screen.getByRole('button',{name:'Load more'})).toBeTruthy();
+ });
 });
