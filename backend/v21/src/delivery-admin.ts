@@ -194,10 +194,11 @@ export async function configureFlatDeliveryFee(db:PrismaClient,userId:string,sup
 export async function listSupplierCoverage(db:PrismaClient,userId:string,supplierId:string) {
  uuid(supplierId,'supplierId');
  await requireSupplierPermission(db,userId,supplierId,'SUPPLIER_READ');
+ const now=new Date();
  const [areas,rates]=await Promise.all([
   db.supplierServiceArea.findMany({where:{supplierId},select:{areaId:true,active:true,minimumPaise:true,area:{select:{name:true,cityId:true,active:true}}},
    take:100}),
-  db.supplierDeliveryRate.findMany({where:{supplierId,active:true,effectiveTo:null},
+  db.supplierDeliveryRate.findMany({where:{supplierId,active:true,effectiveFrom:{lte:now},OR:[{effectiveTo:null},{effectiveTo:{gt:now}}]},
    select:{id:true,areaId:true,baseFeePaise:true,handlingFeePaise:true,freeAbovePaise:true,perKmPaise:true,perTonneKmPaise:true,perCubicMetreKmPaise:true,weightCapacityKg:true,volumeCapacityM3:true,vehicleClass:true,freightBrackets:{where:{active:true},select:{id:true}}},take:100}),
  ]);
  return areas.map(x=>({

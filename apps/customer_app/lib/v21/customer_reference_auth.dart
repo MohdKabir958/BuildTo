@@ -3,7 +3,6 @@ import 'package:splyzo_ui/splyzo_ui.dart';
 
 import 'customer_api.dart';
 import 'customer_design.dart';
-import 'customer_session.dart';
 import 'customer_reference_home.dart';
 import 'customer_workspace.dart';
 
@@ -38,17 +37,7 @@ class _SplyzoReferenceAuthScreenState extends State<SplyzoReferenceAuthScreen> {
     setState(() => busy = true);
     final s = CustomerScope.of(context);
     try {
-      if (s.auth is NativeCustomerIdentity) {
-        final native = s.auth as NativeCustomerIdentity;
-        await native.initialize();
-        final authenticated = await native.sessions.authenticate(
-          mode: mode ?? (widget.signUp ? 'signUp' : 'signIn'),
-        );
-        if (authenticated) await s.restore();
-      } else {
-        // Real test seam: fakes use their own sign-in implementation.
-        await s.signIn();
-      }
+      await s.signIn(mode: mode ?? (widget.signUp ? 'signUp' : 'signIn'));
       if (!mounted) return;
       if (s.signedIn) {
         if (Navigator.of(context).canPop()) Navigator.of(context).pop();

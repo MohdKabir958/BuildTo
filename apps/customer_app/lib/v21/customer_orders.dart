@@ -297,7 +297,7 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                     ? 'Cash on delivery is available only up to '
                         '${money(codLimit)}. Pay online for this order.'
                     : null;
-        if (!codEnabled && method == 'COD') method = 'UPI';
+        final effectiveMethod = !codEnabled && method == 'COD' ? 'UPI' : method;
         return ListView(
           padding: const EdgeInsets.all(22),
           physics: const AlwaysScrollableScrollPhysics(),
@@ -400,7 +400,7 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
               const Section('Complete your order'),
               DropdownButtonFormField<String>(
                 isExpanded: true,
-                initialValue: method,
+                initialValue: effectiveMethod,
                 decoration: InputDecoration(
                   label: RequiredLabel(
                       SplyzoLanguageScope.of(context).paymentMethod),
@@ -435,15 +435,15 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
               ],
               const SizedBox(height: 12),
               ActionButton(
-                method == 'COD'
+                effectiveMethod == 'COD'
                     ? SplyzoLanguageScope.of(context).cashOnDelivery
                     : SplyzoLanguageScope.of(context).payOnline,
                 () async {
-                  if (method == 'COD' && !codEnabled) {
+                  if (effectiveMethod == 'COD' && !codEnabled) {
                     throw CustomerProblem(codReason ??
                         'Cash on delivery is not available right now.');
                   }
-                  if (method == 'COD') {
+                  if (effectiveMethod == 'COD') {
                     await api.call(
                       '/api/v2/orders/${widget.id}/cod',
                       method: 'POST',
@@ -457,7 +457,7 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                     await api.call(
                       '/api/v2/orders/${widget.id}/payments',
                       method: 'POST',
-                      body: {'paymentMethod': method},
+                      body: {'paymentMethod': effectiveMethod},
                       key: paymentKey,
                     ),
                   );
@@ -1630,7 +1630,7 @@ class _ReviewPageState extends State<ReviewPage> {
                       ),
                     )
                     .toList(),
-                onChanged: (v) => supplierOrder = v,
+                onChanged: (v) => setState(() => supplierOrder = v),
               ),
               const SizedBox(height: 20),
               Wrap(
@@ -1702,49 +1702,51 @@ class RefundsPage extends StatelessWidget {
     final s = CustomerScope.of(c);
     return Scaffold(
       appBar: AppBar(title: const Text('Refund status')),
-      body: CustomerPagedList(
-        key: ValueKey('${s.epoch}|$id'),
-        loadPage: (cursor) => s.api.refundsPage(id, cursor: cursor),
-        header: const Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Refunds are shown when recorded by the payment and reconciliation workflow. Return approval does not mean a refund is complete.',
-              style: TextStyle(color: muted),
-            ),
-          ],
-        ),
-        empty: const EmptyState(
-          'No refunds recorded',
-          'Contact support if you need help with a payment or return.',
-        ),
-        itemBuilder: (r) => Padding(
-          padding: const EdgeInsets.only(top: 15),
-          child: Panel(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                StatusPill(field(r, 'status')),
-                const SizedBox(height: 15),
-                Text(
-                  money(r['amountPaise']),
-                  style: Theme.of(c).textTheme.headlineSmall,
-                ),
-                const SizedBox(height: 10),
-                Text(field(r, 'reason')),
-                if (r['customerBankCredit'] == 'NOT_VERIFIED')
-                  const Text(
-                    'Bank credit awaiting confirmation',
-                    style: TextStyle(fontSize: 12, color: muted),
-                  ),
-                if (r['providerRefundId'] != null)
-                  SelectableText('Reference: ${r['providerRefundId']}'),
-                if (r['providerCompletedAt'] != null)
+      body: SignedIn(
+        child: CustomerPagedList(
+          key: ValueKey('${s.epoch}|$id'),
+          loadPage: (cursor) => s.api.refundsPage(id, cursor: cursor),
+          header: const Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Refunds are shown when recorded by the payment and reconciliation workflow. Return approval does not mean a refund is complete.',
+                style: TextStyle(color: muted),
+              ),
+            ],
+          ),
+          empty: const EmptyState(
+            'No refunds recorded',
+            'Contact support if you need help with a payment or return.',
+          ),
+          itemBuilder: (r) => Padding(
+            padding: const EdgeInsets.only(top: 15),
+            child: Panel(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  StatusPill(field(r, 'status')),
+                  const SizedBox(height: 15),
                   Text(
-                    'Processed by payment provider: ${field(r, 'providerCompletedAt').split('T').first}',
-                    style: const TextStyle(fontSize: 12, color: muted),
+                    money(r['amountPaise']),
+                    style: Theme.of(c).textTheme.headlineSmall,
                   ),
-              ],
+                  const SizedBox(height: 10),
+                  Text(field(r, 'reason')),
+                  if (r['customerBankCredit'] == 'NOT_VERIFIED')
+                    const Text(
+                      'Bank credit awaiting confirmation',
+                      style: TextStyle(fontSize: 12, color: muted),
+                    ),
+                  if (r['providerRefundId'] != null)
+                    SelectableText('Reference: ${r['providerRefundId']}'),
+                  if (r['providerCompletedAt'] != null)
+                    Text(
+                      'Processed by payment provider: ${field(r, 'providerCompletedAt').split('T').first}',
+                      style: const TextStyle(fontSize: 12, color: muted),
+                    ),
+                ],
+              ),
             ),
           ),
         ),

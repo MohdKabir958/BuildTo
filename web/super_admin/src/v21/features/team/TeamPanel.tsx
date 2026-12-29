@@ -39,8 +39,12 @@ export function TeamPanel({currentAdminId}:{currentAdminId:string}){
      if(!Array.isArray(response.data.items)||!(
        typeof response.data.nextCursor==='string'||response.data.nextCursor===null))
        throw new Error('Invalid admin team response');
-     setItems(existing=>reset?response.data.items:[...existing,...response.data.items]);
-     setCursor(response.data.nextCursor);
+     setItems(existing=>{
+       if(reset)return response.data.items;
+       const seen=new Set(existing.map(x=>x.userId));
+       return [...existing,...response.data.items.filter(x=>!seen.has(x.userId)&&seen.add(x.userId))];
+     });
+     setCursor(next&&response.data.nextCursor===next?null:response.data.nextCursor);
    }catch(e){
      if(!signal?.aborted)setError(errorText(e));
    }finally{if(!signal?.aborted)setLoading(false);}
