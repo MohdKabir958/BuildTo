@@ -22,13 +22,21 @@ jobs:
     timeout-minutes: 55
     env:
       CI: 'true'
-      # Expected staging signer SHA-256 fingerprint (first signer). While
-      # unset, the signer is UNPINNED: ephemeral CI debug key, labelled
-      # UNPINNED in the artifact name/README/summary, identity not verified.
-      # Setting SPLYZO_SUPPLIER_STAGING_SIGNER_SHA256 alone does not create a stable
-      # signer: pin only once a shared staging keystore signs these builds,
-      # otherwise the (correct) mismatch check fails every run.
-      EXPECTED_SIGNER_SHA256: ${{ vars.SPLYZO_SUPPLIER_STAGING_SIGNER_SHA256 }}
+      # Expected staging signer SHA-256 fingerprint (the single signer;
+      # extra signers are rejected). Precedence: the per-app variable
+      # SPLYZO_SUPPLIER_STAGING_SIGNER_SHA256 wins; otherwise the shared
+      # SPLYZO_STAGING_SIGNER_SHA256 pins both apps from one shared
+      # staging keystore. While both are unset, the signer is UNPINNED:
+      # ephemeral CI debug key, labelled UNPINNED in the artifact
+      # name/README/summary, identity not verified. Setting a variable
+      # alone does not create a stable signer: pin only once a shared
+      # staging keystore signs these builds, otherwise the (correct)
+      # mismatch check fails every run. A set-but-blank/malformed pin
+      # fails; only truly unset is UNPINNED.
+      EXPECTED_SIGNER_SHA256: ${{ vars.SPLYZO_SUPPLIER_STAGING_SIGNER_SHA256 || vars.SPLYZO_STAGING_SIGNER_SHA256 }}
+      # Name of the variable that actually supplied the pin, so labels
+      # never claim the wrong variable was checked.
+      EXPECTED_SIGNER_VARIABLE: ${{ vars.SPLYZO_SUPPLIER_STAGING_SIGNER_SHA256 && 'SPLYZO_SUPPLIER_STAGING_SIGNER_SHA256' || 'SPLYZO_STAGING_SIGNER_SHA256' }}
       GROZO_AUTH_MODE: clerk-test
       GRADLE_OPTS: '-Dorg.gradle.project.disableFirebase=true'
       # Publishable key is public by design. Override in repo Variables for future rebuilds.
@@ -95,11 +103,12 @@ jobs:
           bash scripts/qa/verify_apk_signer.sh
           build/splyzo-supplier-test/Splyzo-Supplier-Staging-ARM64.apk
           "$EXPECTED_SIGNER_SHA256"
-          SPLYZO_SUPPLIER_STAGING_SIGNER_SHA256
+          "$EXPECTED_SIGNER_VARIABLE"
       - name: SHA256 checksum, provenance and installation instructions
         env:
           SIGNER: ${{ steps.signer.outputs.signer_sha256 }}
           SIGNER_STATUS: ${{ steps.signer.outputs.signer_status }}
+          SIGNER_VARIABLE: ${{ steps.signer.outputs.signer_variable }}
         run: |
           set -euo pipefail
           cd build/splyzo-supplier-test
@@ -117,11 +126,19 @@ jobs:
           # (scripts/qa/verify_apk_signer.sh); its outputs label this
           # artifact PINNED or UNPINNED. No signer claim is made here
           # beyond what that step proved.
+          # No masking: a missing/malformed signer output must fail here,
+          # never label an artifact with an empty or invented signer.
+          if ! printf '%s' "$SIGNER" | grep -Eq '^[0-9A-F]{64}$'; then
+            echo "Signer output missing/malformed: '${SIGNER}'; refusing to label artifact."; exit 1
+          fi
+          if ! printf '%s' "$SIGNER_VARIABLE" | grep -Eq '^[A-Z][A-Z0-9_]*$'; then
+            echo "Signer variable output missing/malformed: '${SIGNER_VARIABLE}'; refusing to label artifact."; exit 1
+          fi
           if [ "$SIGNER_STATUS" = "UNPINNED" ]; then
-            SIGNER_NOTE="UNPINNED - signer identity NOT verified against a pinned fingerprint (repo variable SPLYZO_SUPPLIER_STAGING_SIGNER_SHA256 unset); ephemeral CI debug key, staging only, uninstall before reinstall"
+            SIGNER_NOTE="UNPINNED - signer identity NOT verified against a pinned fingerprint (repo variable ${SIGNER_VARIABLE} unset); ephemeral CI debug key, staging only, uninstall before reinstall"
             SIGNING_NOTE="DEBUG-signed with an ephemeral CI key (UNPINNED signer): uninstall previous build before reinstall. Test only, not production."
           elif [ "$SIGNER_STATUS" = "PINNED" ]; then
-            SIGNER_NOTE="PINNED - first signer matches repo variable SPLYZO_SUPPLIER_STAGING_SIGNER_SHA256"
+            SIGNER_NOTE="PINNED - signer matches repo variable ${SIGNER_VARIABLE}"
             SIGNING_NOTE="Signed with the pinned staging signer (see signer SHA-256 below). Test only, not production."
           else
             echo "Unknown signer status '${SIGNER_STATUS}'; refusing to label artifact."; exit 1

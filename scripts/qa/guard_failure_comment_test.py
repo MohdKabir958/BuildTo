@@ -45,6 +45,37 @@ class FindCommentsTest(unittest.TestCase):
             )
 
 
+    def test_exactly_full_page_then_empty_terminates(self):
+        page1 = [comment(i) for i in range(100)]
+        with mock.patch.object(guard, "api", side_effect=[page1, []]) as api:
+            self.assertEqual(
+                guard.find_comments("o/r", "144", MARKER, "tok"), [])
+        self.assertEqual(api.call_count, 2)
+
+    def test_non_list_page_raises_not_partial(self):
+        with mock.patch.object(guard, "api", return_value={"message": "x"}):
+            with self.assertRaises(ValueError):
+                guard.find_comments("o/r", "144", MARKER, "tok")
+
+    def test_repeated_page_raises_not_infinite_loop(self):
+        page = [comment(i) for i in range(100)]
+        with mock.patch.object(guard, "api", return_value=page):
+            with self.assertRaises(ValueError):
+                guard.find_comments("o/r", "144", MARKER, "tok")
+
+    def test_page_cap_raises_not_silent_truncation(self):
+        pages = [[comment(p * 100 + i) for i in range(100)]
+                 for p in range(guard.MAX_COMMENT_PAGES)]
+        with mock.patch.object(guard, "api", side_effect=pages):
+            with self.assertRaises(ValueError):
+                guard.find_comments("o/r", "144", MARKER, "tok")
+
+    def test_comment_without_id_raises(self):
+        with mock.patch.object(guard, "api", return_value=[{"body": NEEDLE}]):
+            with self.assertRaises(ValueError):
+                guard.find_comments("o/r", "144", MARKER, "tok")
+
+
 class MainTest(unittest.TestCase):
     def run_main(self, argv, existing):
         env = {

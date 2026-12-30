@@ -201,6 +201,7 @@ UI_GETTERS = {'label', 'title', 'subtitle', 'message', 'hint', 'helper',
 ALLOW_WORDS = {
     'Splyzo', 'COD', 'GST', 'OTP', 'PDF', 'JPG', 'JPEG', 'PNG', 'GPS',
     'PIN', 'UPI', 'MRP', 'EMI', 'INR', 'WhatsApp', 'ID', 'GSTIN', 'PAN',
+    'IST',  # timezone suffix in formatted dates, not translatable text
 }
 DEVANAGARI = re.compile(r'[\u0900-\u097F]')
 WORD = re.compile(r"[A-Za-z][A-Za-z'’]*")
@@ -584,15 +585,23 @@ def scan_source(s, path='<src>'):
                 add(toks[i + 2], 'default-param')
             i += 1
             continue
-        # label/title/... getter or method returning literals:
-        # String get label => '...' / switch arms / { return '...'; }
-        if kind == 'ident' and val in UI_GETTERS and i + 1 < len(toks) \
+        # label/title/... getter or method returning literals, in
+        # every body form: String get label => '...' / switch arms /
+        # { return '...'; } / String label() { return '...'; }.
+        # Block bodies and single-word returns count too: a getter
+        # returning 'Waiting' is display text exactly like the arrow
+        # form, and a getter returning a const variable counts that
+        # variable's literal at its definition (note_ui_idents).
+        if kind == 'ident' and (val in UI_GETTERS or val.endswith(
+                ('Label', 'Title', 'Message', 'Hint', 'Subtitle',
+                 'Heading', 'Caption'))) and i + 1 < len(toks) \
                 and toks[i + 1][1] in ('=>', '{', '('):
             # Only when declared as a getter/method (preceded by type,
             # get, or start) -- a call site label(...) is not a decl.
             prev = toks[i - 1][1] if i > 0 else ''
             if prev in ('get', 'String', 'static', '}') or \
                     (i > 1 and toks[i - 2][1] == 'get'):
+                body = None  # (start, end) token range of the body
                 if toks[i + 1][1] == '=>':
                     depth = 0
                     j = i + 2
@@ -608,14 +617,54 @@ def scan_source(s, path='<src>'):
                             elif v == ';' and depth == 0:
                                 break
                         j += 1
-                    # switch arms: literals after => inside the body;
-                    # plain body: the literal itself. Counting every
-                    # wordy literal except switch scrutinee patterns
-                    # (codes) is right: patterns are ALL_CAPS codes or
-                    # enum idents, values are display text.
-                    for t in toks[i + 2:j]:
-                        add(t, 'ui-getter')
+                    body = (i + 2, j)
                     i = j
+                elif toks[i + 1][1] == '{':
+                    close = _matching(toks, i + 1)
+                    body = (i + 2, close)
+                    i = close
+                else:  # method: label(...) => ... / label(...) { ... }
+                    close = _matching(toks, i + 1)
+                    if close + 1 < len(toks) and \
+                            toks[close + 1][1] == '{':
+                        end = _matching(toks, close + 1)
+                        body = (close + 2, end)
+                        i = end
+                    elif close + 1 < len(toks) and \
+                            toks[close + 1][1] == '=>':
+                        depth = 0
+                        j = close + 2
+                        while j < len(toks):
+                            if toks[j][0] == 'punct':
+                                v = toks[j][1]
+                                if v in '([{':
+                                    depth += 1
+                                elif v in ')]}':
+                                    if depth == 0:
+                                        break
+                                    depth -= 1
+                                elif v == ';' and depth == 0:
+                                    break
+                            j += 1
+                        body = (close + 2, j)
+                        i = j
+                if body is not None:
+                    # Counting every wordy literal in the body except
+                    # switch scrutinee patterns (codes) is right:
+                    # patterns are ALL_CAPS codes or enum idents,
+                    # values are display text.
+                    for k in range(body[0], body[1]):
+                        t = toks[k]
+                        if t[0] in ('string', 'nested_string'):
+                            # Switch scrutinee patterns are codes, not
+                            # display text: 'CANCELLED' => msg, or
+                            # 'PLANNED' || 'PACKED' => msg, case 'X':
+                            nxt = toks[k + 1][1] if k + 1 < body[1] else ''
+                            prv = toks[k - 1][1] if k > body[0] else ''
+                            if nxt in ('=>', '||') or prv in ('||', 'case'):
+                                continue
+                        add(t, 'ui-getter')
+                    note_ui_idents(body[0], body[1])
                     continue
         i += 1
 
@@ -790,6 +839,27 @@ def _self_test():
     assert count("String get label => 'Waiting now';") == 1
     assert count("String get label => switch (this) {"
                  " S.a => 'Waiting now', S.b => 'Done now' };") == 2
+    # Block-bodied getters/methods count in every form, including
+    # single-word returns and const variables returned by a getter;
+    # none of these may hide behind the arrow-only form.
+    assert count("String get label { return 'Waiting'; }") == 1
+    assert count("String get label { return 'Waiting now'; }") == 1
+    assert count("String label() { return 'Waiting'; }") == 1
+    assert count("String label() => 'Waiting';") == 1
+    assert count("String get statusLabel { return 'Waiting'; }") == 1
+    assert count("class A { static const _l = 'Waiting now';"
+                 " String get label => _l; }") == 1
+    assert count("class A { static const _l = 'Waiting now';"
+                 " String get label { return _l; } }") == 1
+    assert count("String get label => strings.waiting;") == 0
+    assert count("String get label { return strings.waiting; }") == 0
+    # Switch patterns are codes even inside a getter/method body.
+    assert count("String get label { return switch (s) {"
+                 " 'CANCELLED' => strings.done,"
+                 " 'PLANNED' || 'PACKED' => strings.waiting,"
+                 " _ => strings.unknown }; }") == 0
+    assert count("String dateLabel(DateTime v) =>"
+                 " '${v.day} IST';") == 0
     # ALL CAPS headings count; acronyms, brand, API codes do not.
     assert count("Text('BUILDING MATERIAL')") == 1
     assert count("Text('ALL')") == 1

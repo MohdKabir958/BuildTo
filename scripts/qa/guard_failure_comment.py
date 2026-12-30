@@ -37,6 +37,12 @@ from pathlib import Path
 
 MAX_LOG_CHARS = 5000
 MAX_BODY_CHARS = 60000
+# Pagination bounds: a busy PR is searched page by page, but never
+# forever and never silently truncated. Hitting the cap raises, so the
+# (continue-on-error) step shows the failure instead of posting a
+# duplicate because the marker comment was beyond the searched pages.
+MAX_COMMENT_PAGES = 100  # 100 pages x 100 comments = 10,000 comments
+API_TIMEOUT_SECONDS = 30
 
 
 def log_tail(path):
@@ -92,28 +98,51 @@ def api(method, url, token, payload=None):
             "Content-Type": "application/json",
         },
     )
-    with urllib.request.urlopen(request) as response:
+    with urllib.request.urlopen(request, timeout=API_TIMEOUT_SECONDS) as response:
         return json.loads(response.read() or b"null")
 
 
 def find_comments(repo, pr_number, marker, token):
-    """All comment ids carrying this marker, across every page."""
+    """All comment ids carrying this marker, across every page.
+
+    Fail-closed pagination: a non-list response, a comment without an
+    id, a repeated page (page parameter ignored upstream), or more
+    than MAX_COMMENT_PAGES full pages all raise instead of returning
+    a partial result that would post a duplicate marker comment.
+    """
     needle = f"<!-- splyzo-ui-guard:{marker} -->"
     found = []
-    page = 1
-    while True:
+    seen_ids = set()
+    for page in range(1, MAX_COMMENT_PAGES + 1):
         comments = api(
             "GET",
             f"https://api.github.com/repos/{repo}/issues/{pr_number}"
             f"/comments?per_page=100&page={page}",
             token,
         )
+        if not isinstance(comments, list):
+            raise ValueError(
+                f"comment list page {page} is not a list: "
+                f"{type(comments).__name__}")
+        page_ids = []
         for comment in comments:
-            if needle in (comment.get("body") or ""):
+            if not isinstance(comment, dict) or "id" not in comment:
+                raise ValueError(
+                    f"comment on page {page} has no id: {comment!r}")
+            page_ids.append(comment["id"])
+            if needle in (comment.get("body") or "") \
+                    and comment["id"] not in found:
                 found.append(comment["id"])
+        if page_ids and seen_ids.issuperset(page_ids):
+            raise ValueError(
+                f"comment pagination repeated page {page}; "
+                "refusing to return a partial search")
+        seen_ids.update(page_ids)
         if len(comments) < 100:
             return found
-        page += 1
+    raise ValueError(
+        f"more than {MAX_COMMENT_PAGES} full comment pages; "
+        "refusing to return a partial search")
 
 
 def main():
