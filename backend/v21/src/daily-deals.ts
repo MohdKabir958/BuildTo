@@ -178,13 +178,18 @@ export async function dailyDealFeed(db:PrismaClient,userId:string,addressInput:u
   )
   SELECT id,"listingId","productId","areaId","rateId","minimumPaise","deliveryFeePaise","freeAbovePaise",
    CASE WHEN "familyId" IS NULL THEN 1 ELSE
-    (SELECT COUNT(DISTINCT p.id)::int FROM family_products p
-     JOIN family_offers e ON e."productId"=p.id
-     WHERE p."familyId"=orderable."familyId") END AS "optionCount",
+    (SELECT COUNT(*)::int FROM (
+      SELECT p.id FROM family_products p
+       JOIN family_offers e ON e."productId"=p.id
+       WHERE p."familyId"=orderable."familyId"
+      UNION SELECT orderable."productId") opts) END AS "optionCount",
    -- Truthful card meta (same semantics as address-catalog/featured):
-   -- offerCount/supplierCount count every address-eligible offer for THIS
-   -- product from family_offers, with the deal listing itself always
-   -- counted once even if a family_offers condition would exclude it.
+   -- optionCount/offerCount/supplierCount count every address-eligible
+   -- family option/offer/supplier from family_offers, with the deal
+   -- product/listing/supplier itself always counted once (UNION/+1)
+   -- even if a family_offers condition would exclude it. Without the
+   -- forced deal product, optionCount could be 0 while offerCount is 1,
+   -- giving requiresOfferSelection=false and canAdd=false: a dead card.
    -- eligibleOffers below carries only the deal offer, so
    -- offersTruncated is offerCount>1, never a hardcoded false.
    ((SELECT COUNT(DISTINCT e.id)::int FROM family_offers e
@@ -203,6 +208,12 @@ export async function dailyDealFeed(db:PrismaClient,userId:string,addressInput:u
   const items=page.map(r=>{
    const d=byId.get(r.id);if(!d)throw new ApiError(503,'DEALS_UNAVAILABLE','Deal changed. Retry.');
    const l=d.listing,p=l.product,imageId=p.gallery[0]?.imageId??p.images[0]?.id??null;
+   // Card invariant: the deal itself is one option/offer/supplier, so
+   // counts never drop below 1 and canAdd/requiresOfferSelection can
+   // never both be false for a live deal card.
+   const optionCount=Math.max(1,r.optionCount),
+    offerCount=Math.max(1,r.offerCount),
+    supplierCount=Math.max(1,r.supplierCount);
    return {id:d.id,dailyDealId:d.id,listingId:l.id,listingVersion:l.version,productId:p.id,supplierId:l.supplierId,supplierName:l.supplier.displayName,
     name:p.name,brand:p.brand,familyId:p.familyId,optionKey:p.optionKey,optionLabel:p.optionLabel,netWeightKg:p.netWeightKg?.toString()??null,
     imageUrl:imageId?'/api/v2/catalog/images/'+imageId:null,areaId:r.areaId,rateId:r.rateId,unitCode:d.saleUnitCode,packSize:d.packSize.toString(),
@@ -211,9 +222,9 @@ export async function dailyDealFeed(db:PrismaClient,userId:string,addressInput:u
     dealMaxOrderQty:d.maxOrderQty.toString(),globalRemaining:r.globalRemaining?.toString()??null,customerRemaining:r.customerRemaining?.toString()??null,
     supplierMinimumPaise:r.minimumPaise.toString(),minimumPaise:r.minimumPaise.toString(),
     deliveryFeePaise:r.deliveryFeePaise.toString(),freeAbovePaise:r.freeAbovePaise?.toString()??null,
-    optionCount:r.optionCount,offerCount:r.offerCount,
-    supplierCount:r.supplierCount,offersTruncated:r.offerCount>1,
-    requiresOfferSelection:r.optionCount>1||r.offerCount>1,
+    optionCount,offerCount,
+    supplierCount,offersTruncated:offerCount>1,
+    requiresOfferSelection:optionCount>1||offerCount>1,
     offerMeta:[{listingId:l.id,supplierName:l.supplier.displayName,
      deliveryFeePaise:r.deliveryFeePaise.toString(),minimumPaise:r.minimumPaise.toString(),
      freeAbovePaise:r.freeAbovePaise?.toString()??null}],
@@ -223,10 +234,12 @@ export async function dailyDealFeed(db:PrismaClient,userId:string,addressInput:u
      unitCode:d.saleUnitCode,packSize:d.packSize.toString(),
      minOrderQty:l.minOrderQty.toString(),maxOrderQty:r.availableQty.toString(),
      stepQty:l.stepQty.toString(),unitPrice:d.dealPrice.toString(),
+     // Deal eligibility excludes tier-priced listings (NOT EXISTS tier
+     // above), so the deal offer truthfully carries no price tiers.
      taxInclusive:d.taxInclusive,taxRateBps:d.taxRateBps,priceTiers:[],priceTiersTruncated:false,
      deliveryMode:'FLAT',stockStatus:'SUFFICIENT'}],
     startsAt:d.startsAt.toISOString(),endsAt:d.endsAt.toISOString(),timezone:'Asia/Kolkata',
-    canAdd:r.optionCount===1&&r.offerCount===1,storeStatus:'OPEN',stockStatus:'SUFFICIENT',serviceability:'SERVICEABLE',deliveryMode:'FLAT',eta:null,requiresDeliveryConfirmation:true};
+    canAdd:optionCount===1&&offerCount===1,storeStatus:'OPEN',stockStatus:'SUFFICIENT',serviceability:'SERVICEABLE',deliveryMode:'FLAT',eta:null,requiresDeliveryConfirmation:true};
   });
   const last=page[page.length-1],hasMore=rows.length>limit;
   return {addressId,areaId,items,hasMore,truncated:hasMore,

@@ -32,7 +32,7 @@ export function registerSourcing(app:Express,db:PrismaClient,auth:RequestHandler
  app.get(c,auth,result((req,res)=>customerSuggestions(db,actor(res),listQuery(req))));
  app.get(c+'/:id',auth,result((req,res)=>getCustomerSuggestion(db,actor(res),req.params.id)));
  app.get(a,auth,result((req,res)=>adminSuggestions(db,actor(res),listQuery(req))));
- app.get(a+'/choices/:kind',auth,result((req,res)=>sourcingChoices(db,actor(res),req.params.kind,q(req.query.search,'search')??'')));
+ app.get(a+'/choices/:kind',auth,result((req,res)=>sourcingChoices(db,actor(res),req.params.kind,q(req.query.search,'search')??'',req.query.cursor)));
  app.get(a+'/:id',auth,result((req,res)=>getAdminSuggestion(db,actor(res),req.params.id)));
  app.patch(a+'/:id',auth,result((req,res)=>reviewSuggestion(db,actor(res),req.params.id,req.body)));
  app.get(s,auth,result((req,res)=>supplierSuggestions(db,actor(res),req.params.supplierId,q(req.query.cursor,'cursor'))));

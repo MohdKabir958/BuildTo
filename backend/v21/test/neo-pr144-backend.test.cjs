@@ -191,9 +191,12 @@ test('BMP: gap/palette/profile payloads cannot survive',async()=>{
  await bmpRejects(bmp({dibSize:108}));
  await bmpRejects(bmp({dibSize:124}));
  await bmpRejects(bmp({dibSize:64}));
- // Mask DIB only where masks are functional (16/32bpp).
+ // Mask DIB (52/56) only at 16/32bpp, and rebuilt canonical 40-byte:
+ // under BI_RGB the mask fields are not image data, so they are dropped
+ // instead of copied verbatim (payload channel).
  const masked=await sanitizeCatalogPhoto(bmp({dibSize:56,bpp:32}),'image/bmp');
- assert.equal(masked.bytes.length,14+56+4);
+ assert.equal(masked.bytes.length,14+40+4);
+ assert.equal(masked.bytes.readUInt32LE(14),40);
  await bmpRejects(bmp({dibSize:52,bpp:24}));
  // Lying size fields: rejected.
  await bmpRejects(bmp({imageSize:9999}));
@@ -224,9 +227,9 @@ test('integration gate: no default allowlist, explicit opt-in required',()=>{
   {DATABASE_URL,BUILDTO_V21_INTEGRATION_TEST_DB_ALLOWLIST:allow});
  // Loopback + named test DB is NOT enough without explicit opt-in.
  assert.throws(gate('postgresql://u:p@127.0.0.1:5432/buildto_v21_test'),
-  /loopback AND/);
+  /loopback \*_test/);
  assert.throws(gate('postgresql://u:p@localhost/buildto_v21_test',''),
-  /loopback AND/);
+  /loopback \*_test/);
  // Explicit opt-in for exactly that loopback named DB: allowed.
  gate('postgresql://u:p@127.0.0.1:5432/buildto_v21_test',
   '127.0.0.1/buildto_v21_test')();
@@ -234,9 +237,9 @@ test('integration gate: no default allowlist, explicit opt-in required',()=>{
   '[::1]/buildto_v21_test')();
  // Opt-in does not rescue a remote host or a different database.
  assert.throws(gate('postgresql://u:p@db.example.com/buildto_v21_test',
-  'db.example.com/buildto_v21_test'),/loopback AND/);
+  'db.example.com/buildto_v21_test'),/loopback \*_test/);
  assert.throws(gate('postgresql://u:p@127.0.0.1:5432/production',
-  '127.0.0.1/buildto_v21_test'),/loopback AND/);
+  '127.0.0.1/buildto_v21_test'),/loopback \*_test/);
 });
 
 test('daily-deal meta: real counts, honest truncated, consistent canAdd',async()=>{

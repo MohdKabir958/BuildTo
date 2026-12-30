@@ -229,10 +229,11 @@ export async function listSupplierCoverage(db:PrismaClient,userId:string,supplie
    OR:[{effectiveTo:null},{effectiveTo:{gt:now}}],
    areaId:{in:areas.map(x=>x.areaId)}},
   select:{id:true,areaId:true,baseFeePaise:true,handlingFeePaise:true,freeAbovePaise:true,perKmPaise:true,perTonneKmPaise:true,perCubicMetreKmPaise:true,weightCapacityKg:true,volumeCapacityM3:true,vehicleClass:true,freightBrackets:{where:{active:true},select:{id:true},take:2}},
-  orderBy:{id:'asc'},take:1001});
- // Cap is explicit and truthful: return at most 1000 rates, flag only when
- // a 1001st row proves more exist (never flag a complete list).
- const rates=rateRows.slice(0,1000);
+  orderBy:{id:'asc'}}); // complete rates for the page's areas
+ // Complete for the areas on this page (areas themselves paginate by
+ // cursor): no 1000-rate disclosure cap. ratesTruncated stays in the
+ // DTO for compatibility and is always false.
+ const rates=rateRows;
  const page={items:areas.map(x=>({
   areaId:x.areaId,areaName:x.area.name,cityId:x.area.cityId,
   active:x.active&&x.area.active,minimumPaise:x.minimumPaise.toString(),
@@ -246,6 +247,6 @@ export async function listSupplierCoverage(db:PrismaClient,userId:string,supplie
   })),
  })),
   nextCursor:hasMore&&areas.length?areas[areas.length-1].areaId:null,
-  hasMore,truncated:hasMore,ratesTruncated:rateRows.length>1000};
+  hasMore,truncated:hasMore,ratesTruncated:false};
  return page;
 }

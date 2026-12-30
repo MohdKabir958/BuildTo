@@ -127,24 +127,24 @@ test('integration bootstrap gate: remote and non-allowlisted loopback refused',(
  // No default allowlist: even the disposable CI database name on
  // loopback is refused without explicit opt-in.
  assert.throws(gate('postgresql://postgres:postgres@127.0.0.1:5432/buildto_v21_test'),
-  /loopback AND/);
+  /loopback \*_test/);
  assert.throws(gate('postgresql://postgres:postgres@localhost/buildto_v21_test'),
-  /loopback AND/);
+  /loopback \*_test/);
  gate('postgresql://postgres:postgres@127.0.0.1:5432/buildto_v21_test',
   '127.0.0.1/buildto_v21_test')();
  // Remote host, even with the disposable name or an allowlist entry: refused.
  assert.throws(gate('postgresql://u:p@db.example.com/buildto_v21_test'),
-  /loopback AND/);
+  /loopback \*_test/);
  assert.throws(gate('postgresql://u:p@db.example.com/buildto_v21_test',
-  'db.example.com/buildto_v21_test'),/loopback AND/);
+  'db.example.com/buildto_v21_test'),/loopback \*_test/);
  // Loopback but a different (e.g. local production copy) database: refused.
  assert.throws(gate('postgresql://u:p@127.0.0.1:5432/production'),
-  /loopback AND/);
+  /loopback \*_test/);
  assert.throws(gate(undefined),/required/);
  // Explicit allowlist replaces the default and is honoured exactly.
  gate('postgresql://u:p@127.0.0.1:5433/my_test','127.0.0.1:5433/my_test')();
  assert.throws(gate('postgresql://u:p@127.0.0.1:5432/buildto_v21_test',
-  '127.0.0.1/other_test'),/loopback AND/);
+  '127.0.0.1/other_test'),/loopback \*_test/);
 });
 
 test('daily-deal feed: canAdd false when offer selection is required',async()=>{

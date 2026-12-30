@@ -3,7 +3,7 @@ import {ApiError} from './errors';
 import {record,uuid,requiredString,integer,boolean} from './catalog-validation';
 import {requireAdminPermission} from './permissions';
 import {serializable} from './transaction';
-import {containsLiteral,cappedResult} from './pagination';
+import {containsLiteral,cappedResult,parseChoiceCursor,keysetWhere} from './pagination';
 type Tx=Prisma.TransactionClient;
 function invalid(message:string):never{throw new ApiError(400,'INVALID_RETURN_POLICY',message);}
 function conflict(message:string):never{throw new ApiError(409,'RETURN_POLICY_CONFLICT',message);}
@@ -151,20 +151,28 @@ export async function resolveReturnTerms(tx:Tx,listingId:string,at:Date){
   return {status:'REVIEWED' as const,policy:{...policy,effectiveFrom:policy.effectiveFrom?.toISOString()??null}};
 }
 
-export async function returnPolicyChoices(db:PrismaClient,userId:string,kind:string,search:string){
+export async function returnPolicyChoices(db:PrismaClient,userId:string,kind:string,search:string,cursorInput?:unknown){
  if(search.length>100)invalid('Search must be at most 100 characters.');
+ const cursor=parseChoiceCursor(cursorInput);
  return serializable(db,async tx=>{
   await manager(tx,userId);const contains=containsLiteral(search);
   if(kind==='categories'){
-   const rows=await tx.category.findMany({where:{name:contains},select:{id:true,name:true,slug:true},orderBy:[{name:'asc'},{id:'asc'}],take:51});
+   const anchor=cursor?await tx.category.findFirst({where:{name:contains,id:cursor},select:{id:true,name:true}}):null;
+   if(cursor&&!anchor)invalid('Choice cursor not found.');
+   const rows=await tx.category.findMany({where:{name:contains,...keysetWhere('name','asc',anchor)},select:{id:true,name:true,slug:true},orderBy:[{name:'asc'},{id:'asc'}],take:51});
    return cappedResult(rows,50,x=>({id:x.id,label:x.name+' · '+x.slug}));
   }
   if(kind==='listings'){
-   const rows=await tx.supplierListing.findMany({where:{deletedAt:null,OR:[{sku:contains},{product:{name:contains}},{supplier:{displayName:contains}}]},select:{id:true,sku:true,product:{select:{name:true}},supplier:{select:{displayName:true}}},orderBy:{id:'asc'},take:51});
+   const scope={deletedAt:null,OR:[{sku:contains},{product:{name:contains}},{supplier:{displayName:contains}}]};
+   if(cursor&&!await tx.supplierListing.findFirst({where:{...scope,id:cursor},select:{id:true}}))invalid('Choice cursor not found.');
+   const rows=await tx.supplierListing.findMany({where:{...scope,...(cursor?{id:{gt:cursor}}:{})},select:{id:true,sku:true,product:{select:{name:true}},supplier:{select:{displayName:true}}},orderBy:{id:'asc'},take:51});
    return cappedResult(rows,50,x=>({id:x.id,label:x.product.name+' · '+x.supplier.displayName+' · '+x.sku}));
   }
   if(kind==='platform'){
-   const rows=await tx.returnPolicyVersion.findMany({where:{scope:'PLATFORM',reviewStatus:'APPROVED',title:contains},select:{id:true,title:true,version:true,effectiveFrom:true},orderBy:[{version:'desc'},{id:'desc'}],take:51});
+   const scope={scope:'PLATFORM' as const,reviewStatus:'APPROVED' as const,title:contains};
+   const anchor=cursor?await tx.returnPolicyVersion.findFirst({where:{...scope,id:cursor},select:{id:true,version:true}}):null;
+   if(cursor&&!anchor)invalid('Choice cursor not found.');
+   const rows=await tx.returnPolicyVersion.findMany({where:{...scope,...keysetWhere('version','desc',anchor)},select:{id:true,title:true,version:true,effectiveFrom:true},orderBy:[{version:'desc'},{id:'desc'}],take:51});
    return cappedResult(rows,50,x=>({id:x.id,label:x.title+' · Version '+x.version+' · '+(x.effectiveFrom?.toISOString()??'Not effective')}));
   }
   return invalid('Unknown policy choice.');

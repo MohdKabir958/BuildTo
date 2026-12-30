@@ -6,7 +6,7 @@ import {serializable} from './transaction';
 import {activeCategoryIds,visibleProductWhere} from './catalog-visibility';
 import {featuredProductCards,type FeaturedSelection} from './catalog-read';
 import {priceableListingSql} from './home-eligibility';
-import {containsLiteral,cappedResult} from './pagination';
+import {containsLiteral,cappedResult,parseChoiceCursor,keysetWhere} from './pagination';
 type Tx=Prisma.TransactionClient;
 const invalid=(message:string)=>new ApiError(400,'INVALID_FEATURED_PLACEMENT',message);
 const conflict=(message:string)=>new ApiError(409,'FEATURED_CONFLICT',message);
@@ -194,21 +194,29 @@ export async function featuredFeed(db:PrismaClient,userId:string,areaInput:unkno
  });
 }
 
-export async function merchandisingChoices(db:PrismaClient,userId:string,kind:string,search:string){
+export async function merchandisingChoices(db:PrismaClient,userId:string,kind:string,search:string,cursorInput?:unknown){
  if(search.length>100)throw invalid('Search must be at most 100 characters.');
+ const cursor=parseChoiceCursor(cursorInput);
  return serializable(db,async tx=>{
   await manager(tx,userId);
   const contains=containsLiteral(search),ids=await activeCategoryIds(tx);
   if(kind==='products'){
-   const rows=await tx.product.findMany({where:{AND:[visibleProductWhere(ids),{OR:[{name:contains},{code:contains}]}]},select:{id:true,name:true,code:true},orderBy:[{name:'asc'},{id:'asc'}],take:51});
+   const scope={AND:[visibleProductWhere(ids),{OR:[{name:contains},{code:contains}]}]};
+   const anchor=cursor?await tx.product.findFirst({where:{AND:[scope,{id:cursor}]},select:{id:true,name:true}}):null;
+   if(cursor&&!anchor)throw invalid('Choice cursor not found.');
+   const rows=await tx.product.findMany({where:{AND:[scope,keysetWhere('name','asc',anchor)]},select:{id:true,name:true,code:true},orderBy:[{name:'asc'},{id:'asc'}],take:51});
    return cappedResult(rows,50,x=>({id:x.id,label:x.name+' · '+x.code}));
   }
   if(kind==='areas'){
-   const rows=await tx.serviceArea.findMany({where:{active:true,city:{active:true},OR:[{name:contains},{city:{name:contains}}]},select:{id:true,name:true,city:{select:{name:true}}},orderBy:{id:'asc'},take:51});
+   const scope={active:true,city:{active:true},OR:[{name:contains},{city:{name:contains}}]};
+   if(cursor&&!await tx.serviceArea.findFirst({where:{...scope,id:cursor},select:{id:true}}))throw invalid('Choice cursor not found.');
+   const rows=await tx.serviceArea.findMany({where:{...scope,...(cursor?{id:{gt:cursor}}:{})},select:{id:true,name:true,city:{select:{name:true}}},orderBy:{id:'asc'},take:51});
    return cappedResult(rows,50,x=>({id:x.id,label:x.city.name+' / '+x.name}));
   }
   if(kind==='listings'){
-   const rows=await tx.supplierListing.findMany({where:{active:true,status:'APPROVED',deletedAt:null,publishedAt:{not:null,lte:new Date()},supplier:{approval:'APPROVED',suspendedAt:null},unit:{active:true},product:visibleProductWhere(ids),OR:[{sku:contains},{supplier:{displayName:contains}},{product:{name:contains}}]},select:{id:true,sku:true,unitPrice:true,unitCode:true,product:{select:{name:true}},supplier:{select:{displayName:true}}},orderBy:{id:'asc'},take:51});
+   const scope={active:true,status:'APPROVED' as const,deletedAt:null,publishedAt:{not:null,lte:new Date()},supplier:{approval:'APPROVED' as const,suspendedAt:null},unit:{active:true},product:visibleProductWhere(ids),OR:[{sku:contains},{supplier:{displayName:contains}},{product:{name:contains}}]};
+   if(cursor&&!await tx.supplierListing.findFirst({where:{...scope,id:cursor},select:{id:true}}))throw invalid('Choice cursor not found.');
+   const rows=await tx.supplierListing.findMany({where:{...scope,...(cursor?{id:{gt:cursor}}:{})},select:{id:true,sku:true,unitPrice:true,unitCode:true,product:{select:{name:true}},supplier:{select:{displayName:true}}},orderBy:{id:'asc'},take:51});
    return cappedResult(rows,50,x=>({id:x.id,label:x.product.name+' · '+x.supplier.displayName+' · '+x.sku+' · INR '+x.unitPrice.toString()+'/'+x.unitCode}));
   }
   throw invalid('Unknown merchandising choice.');

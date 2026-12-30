@@ -20,7 +20,7 @@ const select={
  taxRateBps:true,taxInclusive:true,status:true,active:true,version:true,publishedAt:true,deletedAt:true,
  priceTiers:{where:{effectiveUntil:null},select:{
    minQty:true,pricePerUnit:true,effectiveFrom:true,effectiveUntil:true
- },orderBy:[{minQty:'asc' as const},{effectiveFrom:'desc' as const},{id:'asc' as const}],take:31},
+ },orderBy:[{minQty:'asc' as const},{effectiveFrom:'desc' as const},{id:'asc' as const}]}, // complete tiers
  product:{select:{name:true,imageUrl:true}},
 } satisfies Prisma.SupplierListingSelect;
 const knownUnits:Record<string,{name:string,dimension:'COUNT'|'MASS'|'LENGTH'|'AREA'|'VOLUME'}>={

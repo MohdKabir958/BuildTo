@@ -62,17 +62,21 @@ const SHARP_FORMAT:Record<string,string>={'image/jpeg':'jpeg','image/png':'png',
 function stripBmp(bytes:Buffer):Buffer{
  // BMP has no EXIF container, but payloads (GPS text, ICC profiles, ...)
  // can hide in trailing bytes, in a gap between header/palette and the
- // pixel array, in unused palette/reserved bytes, or behind V4/V5 profile
- // fields. Accept only a layout we can bound exactly and rebuild it:
- // pixel offset must equal 14 + DIB size + palette bytes with no gap,
- // DIB is BITMAPINFOHEADER (40) or the mask variants (52/56, 16/32bpp
- // only, where the masks are functional); V4/V5 (108/124, ICC profile
- // fields) and every other DIB size fail closed. The stored copy zeroes
- // reserved/palette-reserved/ppm/colorsImportant bytes and rewrites the
- // file/image sizes, so nothing but header, palette colours and pixels
- // survives. All four photo sites (this sanitizer's three callers and
- // media.ts uploadMedia, which re-encodes JPEG/PNG to PNG and rejects
- // BMP outright) therefore rebuild or reject, never store raw bytes.
+ // pixel array, in unused palette/reserved bytes, in per-row stride
+ // padding, in the 52/56-byte DIB mask fields, or behind V4/V5 profile
+ // fields. Accept only a layout we can bound exactly and rebuild it as a
+ // canonical 40-byte BITMAPINFOHEADER: pixel offset must equal
+ // 14 + DIB size + palette bytes with no gap; DIB is 40, or the mask
+ // variants 52/56 at 16/32bpp whose masks are dropped, never copied
+ // (compression is BI_RGB here, so the masks carry no image meaning and
+ // were a verbatim payload channel); V4/V5 (108/124, ICC profile fields)
+ // and every other DIB size fail closed. The rebuilt copy is allocated
+ // zeroed and only header fields, palette colours and pixel bytes are
+ // written into it, so reserved/palette-reserved/ppm/colorsImportant/
+ // stride-padding bytes are zero and nothing else survives. All four
+ // photo sites (this sanitizer's three callers and media.ts uploadMedia,
+ // which re-encodes JPEG/PNG to PNG and rejects BMP outright) therefore
+ // rebuild or reject, never store raw bytes.
  const bad=()=>new ApiError(415,'UNSUPPORTED_IMAGE',
   'Photo could not be decoded safely. Use a JPEG or PNG photo.');
  if(bytes.length<54||bytes.readUInt32LE(6)!==0)throw bad();
@@ -98,12 +102,28 @@ function stripBmp(bytes:Buffer):Buffer{
  if(imageSize!==0&&imageSize!==pixelBytes)throw bad();
  const fileSize=bytes.readUInt32LE(2);
  if(fileSize!==0&&fileSize!==end)throw bad();
- const out=Buffer.from(bytes.subarray(0,end));
- out.writeUInt32LE(end,2); // exact file size, trailing payload dropped
+ // Rebuild canonical: 14-byte file header + 40-byte DIB + palette +
+ // pixels. Mask bytes (DIB > 40), trailing bytes and stride padding are
+ // not copied; the zeroed allocation leaves every non-image byte zero.
+ const outOffset=14+40+paletteBytes,outEnd=outOffset+pixelBytes;
+ const out=Buffer.alloc(outEnd);
+ out.write('BM',0,'ascii');
+ out.writeUInt32LE(outEnd,2); // exact file size, trailing payload dropped
+ out.writeUInt32LE(outOffset,10);
+ out.writeUInt32LE(40,14); // canonical DIB length, masks dropped
+ out.writeInt32LE(width,18);out.writeInt32LE(height,22);
+ out.writeUInt16LE(planes,26);out.writeUInt16LE(bpp,28);
+ out.writeUInt32LE(0,30); // BI_RGB, as validated above
  out.writeUInt32LE(pixelBytes,34);
- out.writeUInt32LE(0,38);out.writeUInt32LE(0,42); // ppm: not image data
- out.writeUInt32LE(0,50); // colorsImportant: not image data
- for(let i=14+dibSize+3;i<offset;i+=4)out[i]=0; // palette reserved bytes
+ // ppm (38/42) and colorsImportant (50) stay zero: not image data.
+ out.writeUInt32LE(colorsUsed,46);
+ for(let i=0;i<paletteBytes;i+=4){
+  bytes.copy(out,54+i,14+dibSize+i,14+dibSize+i+3); // colour, reserved 0
+ }
+ const rowBytes=Math.ceil(bpp*width/8);
+ for(let row=0;row<Math.abs(height);row++)
+  bytes.copy(out,outOffset+row*stride,offset+row*stride,
+   offset+row*stride+rowBytes); // stride padding stays zero
  return out;
 }
 /** Decode and re-encode every catalog photo server-side so EXIF/GPS and

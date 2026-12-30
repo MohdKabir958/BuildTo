@@ -49,11 +49,26 @@ export function pageResult<T,R>(rows:T[],limit:number,map:(row:T)=>R,
   nextCursor:hasMore&&page.length?idOf(page[page.length-1]):null,
   hasMore,truncated:hasMore};
 }
-/** Typeahead/choice lists: capped, but the cap is explicit, never silent. */
-export function cappedResult<T,R>(rows:T[],cap:number,map:(row:T)=>R){
- const truncated=rows.length>cap;
- return {items:rows.slice(0,cap).map(map),nextCursor:null as string|null,
+/** Typeahead/choice lists: one page of `cap`, with a real nextCursor
+ * (the last row's id) whenever more matches exist, so the picker can
+ * page to completeness instead of hitting a disclosure-only dead end.
+ * Callers anchor-check the cursor inside their own filtered scope and
+ * apply the matching keyset predicate. */
+export function cappedResult<T,R>(rows:T[],cap:number,map:(row:T)=>R,
+ idOf:(row:T)=>string=(row)=>(row as {id:string}).id){
+ const truncated=rows.length>cap,page=rows.slice(0,cap);
+ return {items:page.map(map),
+  nextCursor:truncated&&page.length?idOf(page[page.length-1]):null,
   hasMore:truncated,truncated};
+}
+/** Choice cursors are row ids (uuids); anything else fails closed. */
+export function parseChoiceCursor(cursor:unknown):string|undefined{
+ if(cursor===undefined)return undefined;
+ if(typeof cursor!=='string'||
+  !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+   .test(cursor))
+  throw new ApiError(400,'INVALID_CURSOR','Invalid choice cursor.');
+ return cursor;
 }
 /** Escape LIKE/ILIKE wildcards: user "%", "_" and "\" are literal
  * characters, never pattern operators matching the whole table. Prisma

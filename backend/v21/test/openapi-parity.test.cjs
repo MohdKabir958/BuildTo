@@ -185,3 +185,99 @@ test('spec is structurally sound: refs resolve, no 3.1 type arrays, required sub
  };
  walk(spec,'spec');
 });
+
+// --- Ratchet (Neo PR144 round 2): counts may only improve. If a change
+// types more responses, lower GENERIC_CEILING / raise TYPED_FLOOR in the
+// same commit; never raise the ceiling to make a regression pass. ---
+const resolveSchema=s=>{
+ while(s&&typeof s==='object'&&s.$ref)
+  s=schemas[s.$ref.split('/').pop()];
+ return s;
+};
+function dataSchema(op,code){
+ const resp=op.responses[code];
+ const med=(resp.content||{})['application/json'];
+ if(!med)return undefined;
+ const root=resolveSchema(med.schema);
+ return root&&root.properties?root.properties.data:undefined;
+}
+function isGenericData(d){
+ if(d===undefined)return false;
+ if(d.$ref)return d.$ref.endsWith('/CursorPage');
+ if(d.oneOf||d.anyOf||d.allOf)return false;
+ return !d.properties&&d.type!=='array';
+}
+test('ratchet: no generic data responses, typed count only improves',()=>{
+ const GENERIC_CEILING=0; // was 221/332 before round-2 typing
+ const TYPED_FLOOR=286;
+ let generic=0,typed=0;
+ for(const {method,path,op} of ops)
+  for(const code of Object.keys(op.responses||{})){
+   if(!code.startsWith('2'))continue;
+   const d=dataSchema(op,code);
+   if(d===undefined)continue;
+   if(isGenericData(d)){generic++;
+    assert.fail(`${method} ${path} ${code} generic data schema`);}
+   else typed++;
+  }
+ assert.ok(generic<=GENERIC_CEILING,`generic ${generic} > ${GENERIC_CEILING}`);
+ assert.ok(typed>=TYPED_FLOOR,`typed ${typed} < floor ${TYPED_FLOOR}`);
+});
+test('ratchet: CursorPage generic page is never referenced directly',()=>{
+ for(const {method,path,op} of ops)
+  for(const code of Object.keys(op.responses||{})){
+   const d=dataSchema(op,code);
+   assert.ok(!(d&&d.$ref&&d.$ref.endsWith('/CursorPage')),
+    `${method} ${path} ${code} uses generic CursorPage items:{}`);
+  }
+});
+test('status parity: 201 only where the handler creates; both only replay',()=>{
+ // Idempotent-create POSTs: first submission 201, replay 200. Every
+ // other operation documents exactly the one status its handler sends
+ // (route extraction vs spec, 62 spurious both-200/201 removed).
+ const REPLAY_BOTH=new Set([
+  '/api/v2/suppliers/{supplierId}/listings',
+  '/api/v2/suppliers/{supplierId}/inventory/adjustments',
+  '/api/v2/suppliers/{supplierId}/inventory/transfers',
+  '/api/v2/rfqs','/api/v2/suppliers/{supplierId}/rfqs/{rfqId}/quotes',
+  '/api/v2/checkouts','/api/v2/checkouts/{quoteId}/place',
+  '/api/v2/orders/{orderId}/payments','/api/v2/orders/{orderId}/cod',
+  '/api/v2/suppliers/{supplierId}/orders/{supplierOrderId}/cod',
+  '/api/v2/suppliers/{supplierId}/orders/{supplierOrderId}/invoices',
+  '/api/v2/suppliers/{supplierId}/orders/{supplierOrderId}/shipments',
+  '/api/v2/orders/{orderId}/returns','/api/v2/support/cases',
+  '/api/v2/admin/finance/settlements/drafts',
+  '/api/v2/suppliers/{supplierId}/returns/{returnId}/credit-note',
+  '/api/v2/admin/finance/refunds/requests/{returnId}',
+  '/api/v2/admin/finance/suppliers/{supplierId}/beneficiaries',
+  '/api/v2/admin/finance/settlements/{settlementId}/payout-intent',
+  '/api/v2/me/product-suggestions',
+  '/api/v2/rfqs/{rfqId}/quotes/{quoteId}/order',
+ ]);
+ for(const {method,path,op} of ops){
+  const codes=Object.keys(op.responses||{}).filter(c=>c.startsWith('2'));
+  if(method!=='post')
+   assert.ok(!codes.includes('201'),
+    `${method} ${path} documents 201 but handler never creates`);
+  if(codes.includes('200')&&codes.includes('201'))
+   assert.ok(method==='post'&&REPLAY_BOTH.has(path),
+    `${method} ${path} documents both 200 and 201 outside replay set`);
+ }
+});
+test('GET/PATCH parity: same resource, same typed data schema',()=>{
+ const ref=(method,path)=>dataSchema(spec.paths[path][method],'200').$ref;
+ const ref201=(method,path)=>dataSchema(spec.paths[path][method],'201').$ref;
+ // POST create and PATCH update return the identical DTO schema.
+ assert.equal(ref201('post','/api/v2/admin/catalog/categories'),
+  ref('patch','/api/v2/admin/catalog/categories/{categoryId}'));
+ assert.equal(ref201('post','/api/v2/admin/catalog/products'),
+  ref('patch','/api/v2/admin/catalog/products/{productId}'));
+ assert.equal(ref201('post','/api/v2/admin/catalog/products'),
+  ref('get','/api/v2/admin/catalog/products/{productId}'));
+ assert.equal(ref201('post','/api/v2/me/addresses'),
+  ref('patch','/api/v2/me/addresses/{addressId}'));
+ assert.equal(ref201('post','/api/v2/admin/promotions'),
+  ref('patch','/api/v2/admin/promotions/{promotionId}'));
+ assert.equal(ref201('post','/api/v2/admin/catalog/families'),
+  ref('patch','/api/v2/admin/catalog/families/{familyId}'));
+});

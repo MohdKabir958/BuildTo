@@ -112,9 +112,9 @@ export async function listCustomerRfqs(db:PrismaClient,userId:string,q?:PageQuer
 export async function customerRfq(db:PrismaClient,userId:string,rfqId:string) {
  uuid(rfqId,'rfqId');
  const r=await db.rfq.findFirst({where:{id:rfqId,customerId:userId},
-  select:{...rfqSelect,invitations:{select:{supplierId:true,invitedAt:true},orderBy:[{invitedAt:'asc'},{supplierId:'asc'}],take:101}}});
+  select:{...rfqSelect,invitations:{select:{supplierId:true,invitedAt:true},orderBy:[{invitedAt:'asc'},{supplierId:'asc'}]}}});
  if(!r)throw new ApiError(404,'NOT_FOUND','RFQ not found.');
- return {...rfqDTO(r),invitedSuppliers:r.invitations.slice(0,100).map(i=>({supplierId:i.supplierId,invitedAt:i.invitedAt.toISOString()})),invitedSuppliersTruncated:r.invitations.length>100};
+ return {...rfqDTO(r),invitedSuppliers:r.invitations.map(i=>({supplierId:i.supplierId,invitedAt:i.invitedAt.toISOString()})),invitedSuppliersTruncated:false};
 }
 /** Request a stocked revision without awarding, cancelling or paying for a quote. */
 export async function requestStockedRevision(db:PrismaClient,userId:string,rfqId:string,quoteId:string){

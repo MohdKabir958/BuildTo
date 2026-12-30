@@ -23,8 +23,8 @@ export function registerProjects(app:Express,db:PrismaClient,auth:RequestHandler
   return db.constructionProject.create({data:{customerId:actor,name:requiredString(o.name,'name',200),reference:o.reference==null?null:requiredString(o.reference,'reference',100)},select:projectSelect});
  },true));
  app.get(p+'/:projectId',auth,route(async(actor,req)=>{
-  const row=await db.constructionProject.findFirst({where:{id:uuid(req.params.projectId,'projectId'),customerId:actor},select:{...projectSelect,sites:{select:siteSelect,take:101,orderBy:[{createdAt:'desc'},{id:'desc'}]}}});
-  if(!row)throw missing();return {...row,sites:row.sites.slice(0,100),sitesTruncated:row.sites.length>100};
+  const row=await db.constructionProject.findFirst({where:{id:uuid(req.params.projectId,'projectId'),customerId:actor},select:{...projectSelect,sites:{select:siteSelect,orderBy:[{createdAt:'desc'},{id:'desc'}]}}});
+  if(!row)throw missing();return {...row,sites:row.sites,sitesTruncated:false};
  }));
  const editProject=async(actor:string,req:any,archive=false)=>{
   const id=uuid(req.params.projectId,'projectId'),o=record(req.body??{},archive?[]:['name','reference','status']);

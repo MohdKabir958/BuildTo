@@ -15,7 +15,7 @@ const stockSelect={where:{warehouse:{active:true}},select:{onHandQty:true,reserv
 function tiersSelect(now:Date){
  return {where:{active:true,effectiveFrom:{lte:now},OR:[{effectiveUntil:null},{effectiveUntil:{gt:now}}]},
  select:{minQty:true,pricePerUnit:true,effectiveFrom:true,effectiveUntil:true},
- orderBy:[{minQty:'asc' as const},{effectiveFrom:'desc' as const},{id:'asc' as const}],take:31};
+ orderBy:[{minQty:'asc' as const},{effectiveFrom:'desc' as const},{id:'asc' as const}]}; // complete: no tier cap
 }
 function previewSelect(now:Date){
  return {id:true,supplierId:true,unitCode:true,packSize:true,minOrderQty:true,maxOrderQty:true,stepQty:true,version:true,unitPrice:true,taxRateBps:true,taxInclusive:true,
@@ -24,8 +24,8 @@ function previewSelect(now:Date){
 function productSelect(now:Date,supplierId?:string,listingIds?:string[]){
  const listingWhere={...discoveredListing(now,supplierId),...(listingIds?{id:{in:listingIds}}:{})};
  return {id:true,code:true,name:true,description:true,hsnCode:true,specification:true,familyId:true,optionKey:true,optionLabel:true,netWeightKg:true,
-  gallery:{where:{image:{reviewStatus:'APPROVED'}},select:{imageId:true,position:true},orderBy:{position:'asc' as const},take:13},
-  images:{where:{purpose:'CATALOG_IMAGE',catalogReviewStatus:'APPROVED'},select:{id:true,position:true},orderBy:[{position:'asc' as const},{id:'asc' as const}],take:13},
+  gallery:{where:{image:{reviewStatus:'APPROVED'}},select:{imageId:true,position:true},orderBy:{position:'asc' as const}}, // complete gallery
+  images:{where:{purpose:'CATALOG_IMAGE',catalogReviewStatus:'APPROVED'},select:{id:true,position:true},orderBy:[{position:'asc' as const},{id:'asc' as const}]},
   category:{select:{id:true,name:true,slug:true}},brand:{select:{id:true,name:true,slug:true}},
   listings:{where:listingWhere,select:previewSelect(now),orderBy:{id:'asc' as const},take:MAX_OFFERS+1},
   _count:{select:{listings:{where:listingWhere}}}
@@ -40,7 +40,6 @@ function stockStatus(row:Pick<OfferPreview,'supplierId'|'balances'|'minOrderQty'
  return available.gte(row.minOrderQty)?'SUFFICIENT' as const:'OUT_OF_STOCK' as const;
 }
 function comparablePrice(row:OfferPreview):Prisma.Decimal|null{
- if(row.priceTiers.length>30)return null;
  const eligible=row.priceTiers.filter(t=>new Prisma.Decimal(t.minQty).lte(row.minOrderQty));
  // Tier order is minQty ascending, latest effective date first. Do not select
  // a future or older same-quantity tier if historical data overlap.
@@ -93,9 +92,9 @@ async function optionCounts(tx:Tx,rows:ProductRow[],_ids:string[],now:Date){
 function card(row:ProductRow,counts:Map<string,number>,priced=false){
  const {listings,gallery,images:legacy,_count,netWeightKg,...product}=row;
  const allImages=gallery.length?gallery.map(x=>({id:x.imageId,position:x.position})):legacy;
- const images=allImages.slice(0,12);
+ const images=allImages; // complete, not a 12-image disclosure cap
  const optionCount=row.familyId?counts.get(row.familyId)??0:row._count.listings>0?1:0;
- return {...product,netWeightKg:netWeightKg?.toString()??null,images,imagesTruncated:allImages.length>12,imageUrl:images.length?'/api/v2/catalog/images/'+images[0].id:null,
+ return {...product,netWeightKg:netWeightKg?.toString()??null,images,imagesTruncated:false,imageUrl:images.length?'/api/v2/catalog/images/'+images[0].id:null,
   optionCount,offersTruncated:row._count.listings>MAX_OFFERS,
   requiresOfferSelection:optionCount>1||row._count.listings>1,...summarize(row,priced)};
 }
@@ -106,7 +105,7 @@ function categoryDTO(row:Prisma.CategoryGetPayload<{select:typeof categorySelect
 }
 function listingDTO(listing:any) {
  // A strict allowlist: no supplier contacts, private business data, stock, or ORM rows.
- const tiers=(listing.priceTiers||[]).slice(0,30).map((tier:any)=>({
+ const tiers=(listing.priceTiers||[]).map((tier:any)=>({ // complete tier list
    minQty:tier.minQty.toString(),pricePerUnit:tier.pricePerUnit.toString(),
    effectiveFrom:tier.effectiveFrom.toISOString(),
    effectiveUntil:tier.effectiveUntil?.toISOString()??null,
@@ -123,7 +122,7 @@ function listingDTO(listing:any) {
    productName:listing.product?.name??null,
    imageUrl:listing.product?.imageUrl??null,
    publishedAt:listing.publishedAt?.toISOString()??null,
-   priceTiers:tiers,priceTiersTruncated:(listing.priceTiers||[]).length>30,
+   priceTiers:tiers,priceTiersTruncated:false,
  };
 }
 export {listingDTO};
@@ -207,8 +206,8 @@ export async function publicProductDetail(db:PrismaClient,id:string){
  uuid(id,'productId');return serializable(db,async tx=>{
   const ids=await activeCategoryIds(tx),now=new Date(),row=await exactProduct(tx,id,ids,now);
   const counts=await optionCounts(tx,[row],ids,now);
-  const definitions=await tx.categoryAttributeDefinition.findMany({where:{categoryId:row.category.id,active:true},orderBy:[{displayOrder:'asc'},{key:'asc'}],select:{key:true,label:true,valueType:true,unitLabel:true,required:true,choices:true},take:101});
-  return {...card(row,counts),attributeDefinitions:definitions.slice(0,100),attributeDefinitionsTruncated:definitions.length>100};
+  const definitions=await tx.categoryAttributeDefinition.findMany({where:{categoryId:row.category.id,active:true},orderBy:[{displayOrder:'asc'},{key:'asc'}],select:{key:true,label:true,valueType:true,unitLabel:true,required:true,choices:true}}); // complete definitions
+  return {...card(row,counts),attributeDefinitions:definitions,attributeDefinitionsTruncated:false};
  });
 }
 export async function publicProductOptions(db:PrismaClient,id:string,cursor?:string){
@@ -290,7 +289,7 @@ export async function areaProductCards(tx:Tx,selection:AreaProductSelection[],no
    listingVersion:l.version,unitCode:l.unitCode,packSize:l.packSize.toString(),
    minOrderQty:l.minOrderQty.toString(),maxOrderQty:l.maxOrderQty?.toString()??null,stepQty:l.stepQty.toString(),
    unitPrice:comparablePrice(l)?.toString()??null,taxInclusive:l.taxInclusive,taxRateBps:l.taxRateBps,
-   priceTiers:listingDTO(l).priceTiers,priceTiersTruncated:l.priceTiers.length>30,
+   priceTiers:listingDTO(l).priceTiers,priceTiersTruncated:false,
    deliveryMode:'FLAT' as const,stockStatus:'SUFFICIENT' as const
   }));
   return {...summary,availabilityScope:'DELIVERY_AREA' as const,
@@ -319,7 +318,7 @@ export async function addressOfferDTOs(tx:Tx,selection:AddressOfferSelection[],n
   const price=comparablePrice(l);
   return {id:l.id,listingId:l.id,productId:l.productId,supplierId:l.supplierId,
    supplierName:s.supplierName,unitPrice:price?.toString()??null,
-   mrpPaise:l.mrpPaise?.toString()??null,priceTiers:listingDTO(l).priceTiers,priceTiersTruncated:l.priceTiers.length>30,
+   mrpPaise:l.mrpPaise?.toString()??null,priceTiers:listingDTO(l).priceTiers,priceTiersTruncated:false,
    taxRateBps:l.taxRateBps,taxInclusive:l.taxInclusive,
    unitCode:l.unitCode,packSize:l.packSize.toString(),
    minOrderQty:l.minOrderQty.toString(),stepQty:l.stepQty.toString(),

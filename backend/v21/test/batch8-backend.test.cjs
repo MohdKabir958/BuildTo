@@ -37,7 +37,7 @@ test('cap boundary: 100 rows complete, 101st row is explicit hasMore+cursor',()=
  assert.equal(over.hasMore,true);assert.equal(over.truncated,true);
  const choice=cappedResult(rows.slice(0,51),50,x=>x);
  assert.equal(choice.items.length,50);assert.equal(choice.truncated,true);
- assert.equal(choice.nextCursor,null);
+ assert.equal(choice.nextCursor,uuid(50)); // real cursor to page to completeness
  assert.equal(cappedResult(rows.slice(0,50),50,x=>x).truncated,false);
  assert.deepEqual(keysetWhere('createdAt','desc',null),{});
 });
@@ -89,7 +89,7 @@ test('wildcard search is literal: % _ and backslash escaped everywhere',async()=
    return Array.from({length:51},(_,i)=>({id:uuid(i+1),name:'Cement %',code:'C'+i}));}}};
  const db={...tx,$transaction:async work=>work(tx)};
  const out=await merchandisingChoices(db,uuid(9),'products','100%_\\');
- const or=seenWhere.AND[1].OR;
+ const or=seenWhere.AND[0].AND[1].OR;
  assert.equal(or[0].name.contains,'100\\%\\_\\\\');
  assert.equal(out.items.length,50);assert.equal(out.truncated,true);
  assert.equal(out.hasMore,true);
@@ -186,7 +186,7 @@ test('integration gate requires loopback AND explicit allowlist',()=>{
  assert.equal(integrationTestDatabaseAllowed(
   'postgresql://u:p@db.example.com/app_test',allow),false);
  assert.throws(()=>assertIntegrationTestDatabase(
-  'postgresql://u:p@127.0.0.1/other',allow),/loopback AND/);
+  'postgresql://u:p@127.0.0.1/other',allow),/loopback \*_test/);
  assert.throws(()=>assertIntegrationTestDatabase(undefined,allow),/required/);
 });
 
@@ -273,8 +273,14 @@ test('OpenAPI schemas for cursor pages, choices, settings, daily parity',()=>{
   const refs=(op.parameters||[]).map(p=>p.$ref||p.name);
   assert.ok(refs.includes('#/components/parameters/Cursor'),route+' cursor');
   assert.ok(refs.includes('#/components/parameters/Limit'),route+' limit');
-  assert.equal(op.responses['200'].content['application/json'].schema
-   .properties.data.$ref,'#/components/schemas/CursorPage',route+' schema');
+  const dataRef=op.responses['200'].content['application/json'].schema
+   .properties.data.$ref;
+  assert.notEqual(dataRef,'#/components/schemas/CursorPage',
+   route+' must use a scoped typed page, not generic CursorPage');
+  const pageSchema=spec.components.schemas[dataRef.split('/').pop()];
+  assert.ok(pageSchema.properties.items.items.$ref||
+   pageSchema.properties.items.items.properties,
+   route+' page items are typed');
  }
  const payouts=spec.paths['/api/v2/suppliers/{supplierId}/finance/payouts'].get;
  assert.ok((payouts.parameters||[]).map(p=>p.$ref||p.name)

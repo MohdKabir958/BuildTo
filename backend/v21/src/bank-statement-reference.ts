@@ -19,11 +19,19 @@ export const BANK_STATEMENT_ACTIONS=[
  'PAYOUT_BANK_STATEMENT_HUMAN_ATTESTED',
 ] as const;
 
+/** The one whitespace/case normalization every sibling uses. JS trim()
+ * removes tabs/newlines as well as spaces; the SQL history lookup below
+ * must collapse whitespace BEFORE btrim for the same reason (Postgres
+ * btrim/trim remove spaces only, so a historical value padded with a
+ * tab or newline would otherwise evade the duplicate check). */
+const normalizeLoose=(value:string)=>
+ value.trim().replace(/\s+/g,' ').toUpperCase();
+
 /** Normalize + validate a caller-supplied reference. Returns null when the
  * input is not a usable reference (callers throw their own error code). */
 export function normalizeBankStatementReference(value:unknown):string|null{
  if(typeof value!=='string')return null;
- const normalized=value.trim().replace(/\s+/g,' ').toUpperCase();
+ const normalized=normalizeLoose(value);
  return /^[A-Z0-9][A-Z0-9_./: -]{11,119}$/.test(normalized)?normalized:null;
 }
 
@@ -31,8 +39,7 @@ export function normalizeBankStatementReference(value:unknown):string|null{
  * same reference as the normalized one. */
 export function bankStatementReferenceMatches(
  stored:unknown,normalized:string):boolean{
- return typeof stored==='string'&&
-  stored.trim().replace(/\s+/g,' ').toUpperCase()===normalized;
+ return typeof stored==='string'&&normalizeLoose(stored)===normalized;
 }
 
 export const BANK_STATEMENT_LOCK_SEED=73103;
@@ -44,9 +51,10 @@ export const bankStatementReferenceLockKey=(normalized:string)=>
  * lock so concurrent cross-path attestations cannot both pass. */
 export async function lockBankStatementReference(
  tx:Tx,normalized:string):Promise<void>{
- await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(
-  hashtextextended(${bankStatementReferenceLockKey(normalized)},
-   ${Prisma.raw(String(BANK_STATEMENT_LOCK_SEED))})) IS NULL AS locked`);
+ await tx.$queryRaw(Prisma.sql`
+  SELECT pg_advisory_xact_lock(
+   hashtextextended(${bankStatementReferenceLockKey(normalized)},
+    ${Prisma.raw(String(BANK_STATEMENT_LOCK_SEED))})) IS NULL AS locked`);
 }
 
 export type BankStatementAttestation={
@@ -55,7 +63,10 @@ export type BankStatementAttestation={
 };
 
 /** Every prior attestation of this reference on either path, including
- * historical rows whose stored value was never normalized. */
+ * historical rows whose stored value was never normalized. The SQL
+ * collapses every whitespace run (tabs/newlines included) to one space
+ * first and only then btrims: btrim alone removes spaces only, so
+ * tab/newline-padded historical values used to evade this lookup. */
 export async function findBankStatementAttestations(
  tx:Tx,normalized:string):Promise<BankStatementAttestation[]>{
  return tx.$queryRaw<BankStatementAttestation[]>(Prisma.sql`
@@ -64,8 +75,8 @@ export async function findBankStatementAttestations(
   FROM "AuditEvent"
   WHERE action IN (${Prisma.join([...BANK_STATEMENT_ACTIONS])})
    AND "afterState"->>'bankStatementReference' IS NOT NULL
-   AND upper(regexp_replace(
-     btrim("afterState"->>'bankStatementReference'),'\\s+',' ','g'))
+   AND upper(btrim(regexp_replace(
+    "afterState"->>'bankStatementReference','\\s+',' ','g')))
     =${normalized}
   ORDER BY "createdAt",id`);
 }
