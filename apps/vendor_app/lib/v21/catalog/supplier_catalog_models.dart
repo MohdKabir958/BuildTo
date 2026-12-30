@@ -355,8 +355,11 @@ class MasterListing {
       taxRateBps: data['taxRateBps'] == null
           ? null
           : catalogInt(data['taxRateBps'], max: 10000),
-      taxInclusive:
-          data['taxInclusive'] is bool ? data['taxInclusive'] as bool : null,
+      taxInclusive: data['taxInclusive'] == null
+          ? null
+          : data['taxInclusive'] is bool
+              ? data['taxInclusive'] as bool
+              : throw const FormatException('Invalid master tax flag'),
     );
   }
 
@@ -382,12 +385,24 @@ class MasterProduct {
     required this.categoryId,
     required this.categoryName,
     required this.allowedUnitCodes,
+    this.categorySlug,
+    this.brandId,
     this.brandName,
+    this.brandSlug,
+    this.coverImageId,
     this.imageUrl,
+    this.hasApprovedPhoto = true,
     this.myListing,
   });
   final String id, name, code, categoryId, categoryName;
-  final String? brandName, imageUrl;
+  final String? categorySlug, brandId, brandName, brandSlug;
+  final String? coverImageId, imageUrl;
+
+  /// Backend `hasApprovedPhoto`: turning ON publishes at once, so the
+  /// master must already carry an admin-approved photo. Explicit false
+  /// blocks ON in the picker; a legacy flat row without the flag is
+  /// unknown (true here) and the backend gate still decides.
+  final bool hasApprovedPhoto;
   final List<String> allowedUnitCodes;
   final MasterListing? myListing;
 
@@ -399,47 +414,123 @@ class MasterProduct {
         code: code,
         categoryId: categoryId,
         categoryName: categoryName,
-        allowedUnitCodes: allowedUnitCodes,
+        categorySlug: categorySlug,
+        brandId: brandId,
         brandName: brandName,
+        brandSlug: brandSlug,
+        coverImageId: coverImageId,
         imageUrl: imageUrl,
+        hasApprovedPhoto: hasApprovedPhoto,
+        allowedUnitCodes: allowedUnitCodes,
         myListing: listing,
       );
 
+  /// Backend contract (supplierMasterProducts) is nested:
+  /// `category:{id,name,slug}`, `brand:{id,name,slug}|null`,
+  /// `coverImageId`, `coverImageUrl`, `hasApprovedPhoto`. The older flat
+  /// fixture shape (`categoryId`/`categoryName`/`brandName`/`imageUrl`)
+  /// is still accepted so a mixed rollout never blanks the picker, but
+  /// a present nested object must be well formed: a null/garbled nested
+  /// id is a contract break, never silently read as a flat null.
   factory MasterProduct.fromJson(Object? input) {
     final data = catalogObject(input);
-    final image = data['imageUrl'];
+    String? slugOf(Object? value) =>
+        value == null ? null : catalogString(value, max: 160);
+
+    final String categoryId, categoryName;
+    final String? categorySlug;
+    if (data.containsKey('category') && data['category'] != null) {
+      final category = catalogObject(data['category']);
+      categoryId = catalogId(category['id']);
+      categoryName = catalogString(category['name'], max: 160);
+      categorySlug = slugOf(category['slug']);
+    } else if (data.containsKey('category') && data['categoryId'] == null) {
+      throw const FormatException('Master product category is missing');
+    } else {
+      categoryId = catalogId(data['categoryId']);
+      categoryName = catalogString(data['categoryName'], max: 160);
+      categorySlug = slugOf(data['categorySlug']);
+    }
+
+    final String? brandId, brandName, brandSlug;
+    if (data.containsKey('brand')) {
+      final brand = data['brand'];
+      if (brand == null) {
+        brandId = null;
+        brandName = data['brandName'] == null
+            ? null
+            : catalogString(data['brandName'], max: 160);
+        brandSlug = null;
+      } else {
+        final row = catalogObject(brand);
+        brandId = catalogId(row['id']);
+        brandName = catalogString(row['name'], max: 160);
+        brandSlug = slugOf(row['slug']);
+      }
+    } else {
+      brandId = null;
+      brandName = data['brandName'] == null
+          ? null
+          : catalogString(data['brandName'], max: 160);
+      brandSlug = null;
+    }
+
+    final coverId = data['coverImageId'];
+    if (coverId != null) catalogId(coverId);
+    final hasPhoto = data['hasApprovedPhoto'];
+    if (hasPhoto != null && hasPhoto is! bool) {
+      throw const FormatException('Invalid master photo state');
+    }
+    // Only our own catalog image path is ever rendered; anything else
+    // from the wire is dropped, never loaded as a remote URL.
+    final cover = data['coverImageUrl'] ?? data['imageUrl'];
     return MasterProduct(
       id: catalogId(data['id']),
       name: catalogString(data['name'], max: 240),
       code: catalogString(data['code'], max: 100),
-      categoryId: catalogId(data['categoryId']),
-      categoryName: catalogString(data['categoryName']),
-      brandName:
-          data['brandName'] == null ? null : catalogString(data['brandName']),
-      // Only our own catalog image path is ever rendered; anything else
-      // from the wire is dropped, never loaded as a remote URL.
-      imageUrl: image is String && image.startsWith('/api/v2/catalog/images/')
-          ? image
+      categoryId: categoryId,
+      categoryName: categoryName,
+      categorySlug: categorySlug,
+      brandId: brandId,
+      brandName: brandName,
+      brandSlug: brandSlug,
+      coverImageId: coverId as String?,
+      imageUrl: cover is String && cover.startsWith('/api/v2/catalog/images/')
+          ? cover
           : null,
-      allowedUnitCodes: data['allowedUnitCodes'] == null
-          ? const []
-          : catalogList(
-              data['allowedUnitCodes'],
-              (v) => catalogString(v, max: 20),
-              (String v) => v,
-              max: 50,
-            ),
+      hasApprovedPhoto: (hasPhoto as bool?) ??
+          (coverId != null || !data.containsKey('coverImageId')),
+      allowedUnitCodes: _allowedUnits(data['allowedUnitCodes']),
       myListing: data['myListing'] == null
           ? null
           : MasterListing.fromJson(data['myListing']),
     );
   }
+
+  /// Every allowed unit, de-duplicated in wire order. No silent cap:
+  /// an absurd list fails loudly instead of hiding units from the sheet.
+  static List<String> _allowedUnits(Object? value) {
+    if (value == null) return const [];
+    if (value is! List<dynamic> || value.length > 200) {
+      throw const FormatException('Invalid allowed unit list');
+    }
+    final seen = <String>{};
+    return List.unmodifiable([
+      for (final unit in value)
+        if (seen.add(catalogString(unit, max: 20))) unit as String,
+    ]);
+  }
 }
 
 class MasterProductPage {
-  const MasterProductPage(this.items, this.nextCursor);
+  const MasterProductPage(this.items, this.nextCursor,
+      {this.truncated = false});
   final List<MasterProduct> items;
   final String? nextCursor;
+
+  /// More rows exist beyond this page. With a null [nextCursor] this is
+  /// a capped page: the picker must say so, never imply the list ended.
+  final bool truncated;
   factory MasterProductPage.fromJson(Object? input) {
     final page = catalogPageList(
       input,
@@ -450,6 +541,7 @@ class MasterProductPage {
     return MasterProductPage(
       page.items,
       page.nextCursor == null ? null : catalogId(page.nextCursor),
+      truncated: page.truncated,
     );
   }
 }

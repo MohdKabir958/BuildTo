@@ -21,17 +21,24 @@ const steelCat = '123e4567-e89b-12d3-a456-426614174031';
 http.Response data(Object object, {int code = 200}) =>
     http.Response(jsonEncode({'data': object}), code);
 
+const coverId = '123e4567-e89b-12d3-a456-426614174050';
+
+// Exact backend nested master-product shape.
 Map<String, Object?> product(
         String id, String name, String catId, String catName,
-        {bool on = false, List<String> units = const ['BAG']}) =>
+        {bool on = false,
+        List<String> units = const ['BAG'],
+        bool hasPhoto = true}) =>
     {
       'id': id,
       'name': name,
       'code': name.toUpperCase(),
-      'categoryId': catId,
-      'categoryName': catName,
-      'brandName': null,
-      'imageUrl': null,
+      'description': null,
+      'category': {'id': catId, 'name': catName, 'slug': catName.toLowerCase()},
+      'brand': null,
+      'coverImageId': hasPhoto ? coverId : null,
+      'coverImageUrl': hasPhoto ? '/api/v2/catalog/images/$coverId' : null,
+      'hasApprovedPhoto': hasPhoto,
       'allowedUnitCodes': units,
       'myListing': on
           ? {
@@ -49,6 +56,11 @@ class PickerServer {
   bool failToggle = false;
   bool steelOn = false;
   bool cementOn = true;
+  bool steelHasPhoto = true;
+  bool failCategories = false;
+  bool failMaster = false;
+  bool truncatedPage = false;
+  String? toggleErrorCode;
   final List<Map<String, dynamic>> toggles = [];
   final List<Map<String, dynamic>> suggestions = [];
   final List<Uri> masterQueries = [];
@@ -59,6 +71,9 @@ class PickerServer {
     httpClient: MockClient((req) async {
       final path = req.url.path;
       if (path.endsWith('/catalog/categories')) {
+        if (failCategories) {
+          return http.Response('{"error":{"code":"SERVER"}}', 500);
+        }
         return data({
           'items': [
             {'id': cementCat, 'name': 'Cement'},
@@ -72,6 +87,9 @@ class PickerServer {
         return data({'id': listingId}, code: 201);
       }
       if (path.contains('/toggle')) {
+        if (toggleErrorCode != null) {
+          return http.Response('{"error":{"code":"$toggleErrorCode"}}', 409);
+        }
         if (failToggle) {
           return http.Response('{"error":{"code":"SERVER"}}', 500);
         }
@@ -81,23 +99,26 @@ class PickerServer {
         if (path.contains(steelId)) steelOn = on;
         if (path.contains(cementId)) cementOn = on;
         return data({
-          'myListing': {
-            'id': listingId,
-            'on': on,
-            'unitCode': body['unitCode'],
-            'unitPrice': body['unitPrice'],
-            'minOrderQty': body['minOrderQty'],
-            'version': 4,
-          },
+          'id': listingId,
+          'productId': path.contains(steelId) ? steelId : cementId,
+          'supplierId': supplier,
+          'on': on,
+          'unitCode': body['unitCode'],
+          'unitPrice': body['unitPrice'],
+          'minOrderQty': body['minOrderQty'],
+          'version': 4,
         });
       }
       if (path.endsWith('/master-products')) {
+        if (failMaster) {
+          return http.Response('{"error":{"code":"SERVER"}}', 500);
+        }
         masterQueries.add(req.url);
         final q = req.url.queryParameters;
         final cement =
             product(cementId, 'Cement 43', cementCat, 'Cement', on: cementOn);
         final steel = product(steelId, 'Steel rod', steelCat, 'Steel',
-            on: steelOn, units: ['KG', 'TONNE']);
+            on: steelOn, units: ['KG', 'TONNE'], hasPhoto: steelHasPhoto);
         final sand = product(sandId, 'River sand', cementCat, 'Cement',
             units: ['TONNE']);
         if (q['selectedOnly'] == 'true') {
@@ -132,6 +153,14 @@ class PickerServer {
           return data({
             'items': [sand],
             'nextCursor': null
+          });
+        }
+        if (truncatedPage) {
+          return data({
+            'items': [cement, steel],
+            'nextCursor': null,
+            'hasMore': true,
+            'truncated': true,
           });
         }
         return data({
@@ -240,6 +269,7 @@ void main() {
     expect(server.toggles.single['unitCode'], 'TONNE');
     expect(server.toggles.single['unitPrice'], '62.50');
     expect(server.toggles.single['minOrderQty'], '100');
+    expect(server.toggles.single.containsKey('expectedVersion'), isFalse);
     expect(find.text('Selling'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -312,6 +342,8 @@ void main() {
     expect(find.text('Not selling'), findsOneWidget);
 
     server.failToggle = false;
+    await tester.ensureVisible(find.byKey(const Key('picker-retry-$steelId')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('picker-retry-$steelId')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('picker-retry-$steelId')), findsNothing);
@@ -370,5 +402,151 @@ void main() {
     final toggle =
         tester.widget<Switch>(find.byKey(const Key('picker-switch-$cementId')));
     expect(toggle.onChanged, isNull);
+  });
+
+  testWidgets('no approved photo blocks ON with simple reason, Hindi too',
+      (tester) async {
+    final server = PickerServer()..steelHasPhoto = false;
+    await pumpPicker(tester, server, language: SplyzoLanguage.hindi);
+    await tester.tap(find.byKey(const Key('picker-tab-all')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('picker-category-$steelCat')));
+    await tester.pumpAndSettle();
+    expect(find.text('फोटो जल्द आएगा'), findsOneWidget);
+    final toggle =
+        tester.widget<Switch>(find.byKey(const Key('picker-switch-$steelId')));
+    expect(toggle.onChanged, isNull);
+    await tester.tap(find.byKey(const Key('picker-product-$steelId')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('picker-price')), findsNothing);
+    expect(server.toggles, isEmpty);
+  });
+
+  testWidgets('selling products come first in All products', (tester) async {
+    final server = PickerServer();
+    await pumpPicker(tester, server);
+    await tester.tap(find.byKey(const Key('picker-tab-all')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('picker-category-all')));
+    await tester.pumpAndSettle();
+    // Server order is cement(on), steel(off) already; flip: steel ON,
+    // cement OFF proves the picker reorders selected first.
+    server.steelOn = true;
+    server.cementOn = false;
+    await tester.tap(find.byKey(const Key('picker-refresh')));
+    await tester.pumpAndSettle();
+    final steelX =
+        tester.getTopLeft(find.byKey(const Key('picker-product-$steelId'))).dx;
+    final cementX =
+        tester.getTopLeft(find.byKey(const Key('picker-product-$cementId'))).dx;
+    expect(steelX, lessThan(cementX));
+  });
+
+  testWidgets('category load failure is shown with retry, All still works',
+      (tester) async {
+    final server = PickerServer()..failCategories = true;
+    await pumpPicker(tester, server);
+    await tester.tap(find.byKey(const Key('picker-tab-all')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('picker-categories-failed')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('picker-category-all')));
+    await tester.pumpAndSettle();
+    expect(find.text('Cement 43'), findsOneWidget);
+    expect(find.byKey(const Key('picker-categories-failed')), findsOneWidget);
+    server.failCategories = false;
+    await tester.tap(find.byKey(const Key('picker-categories-retry')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('picker-categories-failed')), findsNothing);
+    await tester.drag(
+        find.byKey(const Key('picker-category-chips')), const Offset(-300, 0));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('picker-chip-$steelCat')), findsOneWidget);
+  });
+
+  testWidgets('search looks across the chosen category', (tester) async {
+    final server = PickerServer();
+    await pumpPicker(tester, server);
+    await tester.tap(find.byKey(const Key('picker-tab-all')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('picker-category-$steelCat')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('picker-search')), 'cement');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(find.text('Cement 43'), findsOneWidget);
+    expect(server.masterQueries.last.queryParameters.containsKey('categoryId'),
+        isFalse);
+  });
+
+  testWidgets('version conflict refreshes and never retries stale terms',
+      (tester) async {
+    final server = PickerServer()..toggleErrorCode = 'LISTING_VERSION_CONFLICT';
+    await pumpPicker(tester, server);
+    await tester.tap(find.byKey(const Key('picker-tab-all')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('picker-category-$steelCat')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('picker-switch-$steelId')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('picker-price')), '60');
+    await tester.tap(find.byKey(const Key('picker-sheet-save')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('This product changed'), findsWidgets);
+    expect(find.byKey(const Key('picker-retry-$steelId')), findsNothing);
+    expect(find.byKey(const Key('picker-retry-all')), findsNothing);
+  });
+
+  testWidgets('retry-all still saves a product filtered out of the grid',
+      (tester) async {
+    final server = PickerServer()..failToggle = true;
+    await pumpPicker(tester, server);
+    await tester.tap(find.byKey(const Key('picker-tab-all')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('picker-category-$steelCat')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('picker-switch-$steelId')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('picker-price')), '60');
+    await tester.tap(find.byKey(const Key('picker-sheet-save')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('picker-failed-banner')), findsOneWidget);
+    // Filter steel out of the grid; the failed save must not orphan.
+    await tester.enterText(find.byKey(const Key('picker-search')), 'cement');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(find.text('Steel rod'), findsNothing);
+    server.failToggle = false;
+    await tester.tap(find.byKey(const Key('picker-retry-all')));
+    await tester.pumpAndSettle();
+    expect(server.toggles.single['unitPrice'], '60');
+    expect(find.byKey(const Key('picker-failed-banner')), findsNothing);
+  });
+
+  testWidgets('capped page says more products exist, no silent end',
+      (tester) async {
+    final server = PickerServer()..truncatedPage = true;
+    await pumpPicker(tester, server);
+    await tester.tap(find.byKey(const Key('picker-tab-all')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('picker-category-all')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('picker-more-products')), findsOneWidget);
+    expect(find.byKey(const Key('picker-load-more')), findsNothing);
+  });
+
+  testWidgets('failed refresh keeps products on screen with retry',
+      (tester) async {
+    final server = PickerServer();
+    await pumpPicker(tester, server);
+    expect(find.text('Cement 43'), findsOneWidget);
+    server.failMaster = true;
+    await tester.tap(find.byKey(const Key('picker-refresh')));
+    await tester.pumpAndSettle();
+    expect(find.text('Cement 43'), findsOneWidget);
+    expect(find.byKey(const Key('picker-load-retry')), findsOneWidget);
+    server.failMaster = false;
+    await tester.tap(find.byKey(const Key('picker-load-retry')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('picker-load-retry')), findsNothing);
   });
 }

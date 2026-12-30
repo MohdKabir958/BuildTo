@@ -39,6 +39,20 @@ class MasterToggleInput {
     }
   }
 
+  /// Same selling terms with a fresher listing version (retry after a
+  /// refresh must never resend a stale version).
+  MasterToggleInput withExpectedVersion(int? version) => MasterToggleInput(
+        on: on,
+        unitCode: unitCode,
+        packSize: packSize,
+        minOrderQty: minOrderQty,
+        stepQty: stepQty,
+        unitPrice: unitPrice,
+        taxRateBps: taxRateBps,
+        taxInclusive: taxInclusive,
+        expectedVersion: version,
+      );
+
   Map<String, Object?> toJson() {
     validate();
     return {
@@ -50,7 +64,9 @@ class MasterToggleInput {
       'unitPrice': unitPrice,
       'taxRateBps': taxRateBps,
       'taxInclusive': taxInclusive,
-      'expectedVersion': expectedVersion,
+      // First ON has no listing version yet: omit the field. Sending
+      // null is rejected by the backend integer validator.
+      if (expectedVersion != null) 'expectedVersion': expectedVersion,
     };
   }
 }
@@ -90,7 +106,9 @@ class SupplierCatalogRepository {
   }
 
   /// Turn one master product ON/OFF (or change its selling terms).
-  /// Returns the server's listing when it sends one back.
+  /// Returns the server listing, or null only for OFF when no listing
+  /// ever existed (backend replies `id: null, on: false`). Any other
+  /// shapeless reply is a contract break, never a fake local save.
   Future<MasterListing?> toggleMasterProduct({
     required String supplierId,
     required String productId,
@@ -102,14 +120,43 @@ class SupplierCatalogRepository {
       body: input.toJson(),
     );
     final data = result.data;
-    if (data is Map<String, dynamic>) {
-      final listing = data['myListing'];
-      if (listing != null) return MasterListing.fromJson(listing);
-      if (data.containsKey('on') && data.containsKey('version')) {
-        return MasterListing.fromJson(data);
-      }
+    if (data is! Map<String, dynamic>) {
+      throw const FormatException('Invalid toggle response');
     }
-    return null;
+    // A reply about another product/supplier is never trusted.
+    if (data['productId'] != null &&
+        catalogId(data['productId']) != productId) {
+      throw const FormatException('Toggle response for another product');
+    }
+    if (data['supplierId'] != null &&
+        catalogId(data['supplierId']) != supplierId) {
+      throw const FormatException('Toggle response for another supplier');
+    }
+    if (data.containsKey('myListing')) {
+      final listing = data['myListing'];
+      if (listing == null) {
+        if (!input.on) return null;
+        throw const FormatException('Toggle ON returned no listing');
+      }
+      final parsed = MasterListing.fromJson(listing);
+      if (parsed.on != input.on) {
+        throw const FormatException('Toggle response state mismatch');
+      }
+      return parsed;
+    }
+    if (data['on'] is bool && data.containsKey('version')) {
+      if (data['id'] == null) {
+        // OFF with nothing to hide: idempotent success, no listing.
+        if (data['on'] == false && !input.on) return null;
+        throw const FormatException('Toggle response has no listing id');
+      }
+      final listing = MasterListing.fromJson(data);
+      if (listing.on != input.on) {
+        throw const FormatException('Toggle response state mismatch');
+      }
+      return listing;
+    }
+    throw const FormatException('Invalid toggle response');
   }
 
   /// Category tiles for category-first browsing. Browsing only: the

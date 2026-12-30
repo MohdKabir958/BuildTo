@@ -37,14 +37,21 @@ Map<String, Object?> row({
       'priceTiers': [],
     };
 
-Map<String, Object?> master({bool on = false}) => {
+const brand = '123e4567-e89b-12d3-a456-426614174040';
+const cover = '123e4567-e89b-12d3-a456-426614174050';
+
+// Exact backend supplierMasterProducts shape: nested category/brand,
+// cover image + hasApprovedPhoto (never flat categoryId/brandName).
+Map<String, Object?> master({bool on = false, bool hasPhoto = true}) => {
       'id': product,
       'name': 'Portland cement 43',
       'code': 'CEM-43',
-      'categoryId': category,
-      'categoryName': 'Cement',
-      'brandName': 'BuildCo',
-      'imageUrl': '/api/v2/catalog/images/cem43',
+      'description': null,
+      'category': {'id': category, 'name': 'Cement', 'slug': 'cement'},
+      'brand': {'id': brand, 'name': 'BuildCo', 'slug': 'buildco'},
+      'coverImageId': hasPhoto ? cover : null,
+      'coverImageUrl': hasPhoto ? '/api/v2/catalog/images/$cover' : null,
+      'hasApprovedPhoto': hasPhoto,
       'allowedUnitCodes': ['BAG', 'TONNE'],
       'myListing': on
           ? {
@@ -157,6 +164,13 @@ void main() {
       selectedOnly: true,
     );
     expect(page.items.single.on, isTrue);
+    expect(page.items.single.categoryId, category);
+    expect(page.items.single.categoryName, 'Cement');
+    expect(page.items.single.brandId, brand);
+    expect(page.items.single.brandName, 'BuildCo');
+    expect(page.items.single.coverImageId, cover);
+    expect(page.items.single.imageUrl, '/api/v2/catalog/images/$cover');
+    expect(page.items.single.hasApprovedPhoto, isTrue);
     expect(page.items.single.allowedUnitCodes, ['BAG', 'TONNE']);
     expect(page.items.single.myListing!.version, 3);
     expect(page.nextCursor, listingId);
@@ -165,10 +179,50 @@ void main() {
   test('foreign image URLs on master products are dropped, never loaded', () {
     final parsed = MasterProduct.fromJson({
       ...master(),
-      'imageUrl': 'https://evil.example/x.png',
+      'coverImageUrl': 'https://evil.example/x.png',
     });
     expect(parsed.imageUrl, isNull);
     expect(parsed.on, isFalse);
+  });
+
+  test('nested brand null, no photo, and legacy flat rows all parse', () {
+    final noBrand = MasterProduct.fromJson({
+      ...master(hasPhoto: false),
+      'brand': null,
+    });
+    expect(noBrand.brandId, isNull);
+    expect(noBrand.brandName, isNull);
+    expect(noBrand.hasApprovedPhoto, isFalse);
+    expect(noBrand.imageUrl, isNull);
+    // Mixed rollout: older flat fixture still parses, photo unknown.
+    final flat = MasterProduct.fromJson({
+      'id': product,
+      'name': 'Portland cement 43',
+      'code': 'CEM-43',
+      'categoryId': category,
+      'categoryName': 'Cement',
+      'brandName': null,
+      'imageUrl': null,
+      'allowedUnitCodes': ['BAG'],
+      'myListing': null,
+    });
+    expect(flat.categoryId, category);
+    expect(flat.hasApprovedPhoto, isTrue);
+    // A present-but-null nested category is a contract break.
+    expect(
+      () => MasterProduct.fromJson({...master(), 'category': null}),
+      throwsFormatException,
+    );
+    expect(
+      () => MasterProduct.fromJson({...master(), 'hasApprovedPhoto': 'yes'}),
+      throwsFormatException,
+    );
+  });
+
+  test('capped master page discloses truncation without a cursor', () {
+    final page = MasterProductPage.fromJson(paged([master()], truncated: true));
+    expect(page.truncated, isTrue);
+    expect(page.nextCursor, isNull);
   });
 
   test('toggle PUT sends only selling terms, never product/photo/category',
@@ -189,17 +243,19 @@ void main() {
         'unitPrice': '315.2500',
         'taxRateBps': 1800,
         'taxInclusive': true,
-        'expectedVersion': null,
+        // First ON: expectedVersion omitted, never sent as null.
       });
+      expect(body.containsKey('expectedVersion'), isFalse);
+      // Backend toggle returns the flat listing DTO plus `on`.
       return ok({
-        'myListing': {
-          'id': listingId,
-          'on': true,
-          'unitCode': 'BAG',
-          'unitPrice': '315.2500',
-          'minOrderQty': '10',
-          'version': 1,
-        },
+        'id': listingId,
+        'productId': product,
+        'supplierId': supplier,
+        'on': true,
+        'unitCode': 'BAG',
+        'unitPrice': '315.2500',
+        'minOrderQty': '10',
+        'version': 1,
       });
     }));
     final saved = await service.toggleMasterProduct(
@@ -209,6 +265,79 @@ void main() {
     );
     expect(saved!.on, isTrue);
     expect(saved.version, 1);
+  });
+
+  test('toggle with a version sends it; OFF with id null is accepted',
+      () async {
+    final bodies = <Map<String, dynamic>>[];
+    final service = repository(MockClient((request) async {
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      bodies.add(body);
+      if (body['on'] == false) {
+        // Backend OFF when nothing was ever listed.
+        return ok({
+          'id': null,
+          'productId': product,
+          'supplierId': supplier,
+          'on': false,
+          'version': 0,
+        });
+      }
+      return ok({
+        'id': listingId,
+        'productId': product,
+        'supplierId': supplier,
+        'on': true,
+        'unitCode': 'BAG',
+        'unitPrice': '315.2500',
+        'minOrderQty': '10',
+        'version': 4,
+      });
+    }));
+    final saved = await service.toggleMasterProduct(
+      supplierId: supplier,
+      productId: product,
+      input: toggle.withExpectedVersion(3),
+    );
+    expect(bodies.single['expectedVersion'], 3);
+    expect(saved!.version, 4);
+    final off = await service.toggleMasterProduct(
+      supplierId: supplier,
+      productId: product,
+      input: const MasterToggleInput(
+        on: false,
+        unitCode: 'BAG',
+        packSize: '1',
+        minOrderQty: '10',
+        stepQty: '1',
+        unitPrice: '315.2500',
+        taxRateBps: 1800,
+        taxInclusive: true,
+        expectedVersion: null,
+      ),
+    );
+    expect(off, isNull);
+    expect(bodies.last.containsKey('expectedVersion'), isFalse);
+  });
+
+  test('shapeless or foreign toggle replies are never a fake save', () async {
+    for (final reply in [
+      {'ok': true},
+      {'id': null, 'on': true, 'version': 0},
+      {
+        'id': listingId,
+        'productId': listingId,
+        'on': true,
+        'version': 1,
+      },
+    ]) {
+      final service = repository(MockClient((request) async => ok(reply)));
+      await expectLater(
+        service.toggleMasterProduct(
+            supplierId: supplier, productId: product, input: toggle),
+        throwsFormatException,
+      );
+    }
   });
 
   test('toggle input rejects bad price, unit and GST before any call', () {
