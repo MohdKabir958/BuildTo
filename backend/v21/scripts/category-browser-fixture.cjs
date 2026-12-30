@@ -43,7 +43,14 @@ async function main(){
   }
   await db.supplierListing.create({data:{supplierId:supplier.id,productId:product.id,sku:'CI-MODERATION-PENDING',unitCode:'BAG',unitPrice:'351.125',status:'PENDING',active:false}});
   if(db.supplierOperatingSchedule&&db.supplierOfferDeliverySla){
-   const listing=await db.supplierListing.create({data:{supplierId:supplier.id,productId:product.id,sku:'CI-AVAILABILITY',unitCode:'BAG',unitPrice:'350',status:'APPROVED',active:true,publishedAt:new Date(Date.now()-1000)}});
+   // Own master product: one visible offer per supplier+product means
+   // approving CI-MODERATION-PENDING collapses any visible sibling on the
+   // locked product, which would disable this SLA/deal listing.
+   const availProduct=await db.product.create({data:{code:'CI-AVAILABILITY-50',name:'CI Availability cement 50 kg',categoryId:legacyCategory.id,netWeightKg:'50',specification:{grade:'53'},active:true}});
+   const availPhoto=await db.catalogImage.create({data:{mimeType:'image/png',bytes:png,reviewStatus:'APPROVED'}});
+   await db.productGalleryImage.create({data:{productId:availProduct.id,imageId:availPhoto.id,position:0}});
+   await db.product.update({where:{id:availProduct.id},data:{imageUrl:'/api/v2/catalog/images/'+availPhoto.id}});
+   const listing=await db.supplierListing.create({data:{supplierId:supplier.id,productId:availProduct.id,sku:'CI-AVAILABILITY',unitCode:'BAG',unitPrice:'350',status:'APPROVED',active:true,publishedAt:new Date(Date.now()-1000)}});
    const city=await db.city.create({data:{code:'CI-AVAIL',name:'CI Availability City',stateCode:'TG',countryCode:'IN',active:true}});
    const area=await db.serviceArea.create({data:{cityId:city.id,name:'CI Delivery Zone',postalCodes:['500001'],active:true}});
    await db.supplierServiceArea.create({data:{supplierId:supplier.id,areaId:area.id,active:true}});
