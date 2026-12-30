@@ -73,7 +73,7 @@ try{
  await page.screenshot({path:out+'/01-saved-category.png',fullPage:true});
  await page.reload();await visible(page.getByRole('button',{name:'New category',exact:true}));await select('CI Cement Bags');
  assert.equal(await page.getByLabel('Popular order (optional)').inputValue(),'3');assert.equal(await page.getByLabel('Display order').inputValue(),'7');
- assert(await page.getByRole('checkbox',{name:/\(BAG\)/i}).isChecked());await visible(page.getByText('strength · DECIMAL · MPa · Active · Required',{exact:true}));await visible(page.getByAltText('CI Cement Bags category cover'));
+ assert(await page.getByRole('checkbox',{name:/\(BAG\)/i}).isChecked());await visible(page.getByText('strength · Decimal · MPa · Active · Required',{exact:true}));await visible(page.getByAltText('CI Cement Bags category cover'));
  await page.screenshot({path:out+'/02-reloaded-category.png',fullPage:true});console.log('PASS actual Admin category create, activate, child parent, popular/display order, unit, specification, image, reload.');
  // Editing a reloaded API row must never send categoryId/key or other server metadata.
  async function saveDefinition(expected){
@@ -97,7 +97,7 @@ try{
  await page.getByRole('checkbox',{name:'Active definition',exact:true}).uncheck();
  await saveDefinition({...expected,active:false});
  await page.reload();await visible(page.getByRole('button',{name:'New category',exact:true}));await select('CI Cement Bags');
- await visible(page.getByText('strength · DECIMAL · MPa · Archived · Required',{exact:true}));
+ await visible(page.getByText('strength · Decimal · MPa · Archived · Required',{exact:true}));
  await action('Edit Compressive strength');assert.equal(await page.getByLabel('Customer-facing specification name').inputValue(),expected.label);
  assert.equal(await page.getByRole('checkbox',{name:'Active definition',exact:true}).isChecked(),false);
  assert.equal(await page.getByLabel('Value format').inputValue(),'DECIMAL');assert.equal(await page.getByLabel('Measurement unit (e.g. kg)').inputValue(),'MPa');
