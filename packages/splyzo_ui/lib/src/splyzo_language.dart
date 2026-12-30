@@ -7706,6 +7706,17 @@ class SplyzoStrings {
         pickerWriteName,
         pickerViewOnly,
         pickerBackToCategories,
+        pickerPhotoComing,
+        pickerPhotoComingHelp,
+        pickerCategoriesFailed,
+        pickerMoreProducts,
+        pickerSearchTooLong,
+        pickerVersionChanged,
+        pickerSuspended,
+        pickerNotApproved,
+        pickerUnitNotAllowed,
+        pickerProductGone,
+        pickerNoUnit,
       ];
 
   String get documentChecklist => _pick(
@@ -7859,6 +7870,61 @@ class SplyzoStrings {
   );
   String get pickerBackToCategories =>
       _pick('All types', 'सभी प्रकार', 'Sabhi type');
+  String get pickerPhotoComing => _pick(
+        'Photo coming soon',
+        'फोटो जल्द आएगा',
+        'Photo jald aayega',
+      );
+  String get pickerPhotoComingHelp => _pick(
+        'Photo is not ready. You can sell this after the photo comes.',
+        'फोटो तैयार नहीं है। फोटो आने के बाद आप इसे बेच सकते हैं।',
+        'Photo taiyaar nahi hai. Photo aane ke baad aap ise bech sakte hain.',
+      );
+  String get pickerCategoriesFailed => _pick(
+        'Product types did not load. Tap Retry, or see all products.',
+        'प्रोडक्ट के प्रकार नहीं खुले। फिर कोशिश दबाएं, या सभी प्रोडक्ट देखें।',
+        'Product ke type nahi khule. Retry dabayein, ya sabhi product dekhein.',
+      );
+  String get pickerMoreProducts => _pick(
+        'More products are there. Search the name or choose a type.',
+        'और प्रोडक्ट भी हैं। नाम खोजें या प्रकार चुनें।',
+        'Aur product bhi hain. Naam khojein ya type chunein.',
+      );
+  String get pickerSearchTooLong => _pick(
+        'Name is too long. Write a short name.',
+        'नाम बहुत लंबा है। छोटा नाम लिखें।',
+        'Naam bahut lamba hai. Chhota naam likhein.',
+      );
+  String get pickerVersionChanged => _pick(
+        'This product changed. We refreshed it. Check and try again.',
+        'यह प्रोडक्ट बदल गया। हमने फिर से देखा। जांचकर फिर कोशिश करें।',
+        'Yeh product badal gaya. Humne phir se dekha. Check karke phir try karein.',
+      );
+  String get pickerSuspended => _pick(
+        'Admin stopped this product. You cannot sell it now.',
+        'एडमिन ने यह प्रोडक्ट रोका है। आप अभी इसे नहीं बेच सकते।',
+        'Admin ne yeh product roka hai. Aap abhi ise nahi bech sakte.',
+      );
+  String get pickerNotApproved => _pick(
+        'Your shop is not approved yet. After approval you can sell.',
+        'आपकी दुकान अभी मंज़ूर नहीं है। मंज़ूरी के बाद आप बेच सकते हैं।',
+        'Aapki dukaan abhi manzoor nahi hai. Manzoori ke baad aap bech sakte hain.',
+      );
+  String get pickerUnitNotAllowed => _pick(
+        'This unit cannot be used here. Choose another unit.',
+        'यह इकाई यहां नहीं चलेगी। दूसरी इकाई चुनें।',
+        'Yeh ikai yahan nahi chalegi. Dusri ikai chunein.',
+      );
+  String get pickerProductGone => _pick(
+        'This product is not available now. Refresh and see again.',
+        'यह प्रोडक्ट अभी नहीं है। फिर देखें दबाकर दोबारा देखें।',
+        'Yeh product abhi nahi hai. Phir dekhein dabakar dobara dekhein.',
+      );
+  String get pickerNoUnit => _pick(
+        'Unit is not ready for this product. Try again later.',
+        'इस प्रोडक्ट की इकाई तैयार नहीं है। बाद में फिर कोशिश करें।',
+        'Is product ki ikai taiyaar nahi hai. Baad mein phir try karein.',
+      );
 }
 
 class SplyzoLanguageScope extends InheritedWidget {
