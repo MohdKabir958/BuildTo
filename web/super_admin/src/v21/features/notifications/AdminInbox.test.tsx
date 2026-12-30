@@ -253,3 +253,123 @@ describe('admin inbox truncation, stale poll and server unread count',()=>{
   }finally{window.setInterval=realSetInterval;}
  });
 });
+
+describe('admin inbox generation guard races',()=>{
+ const notice={id:'22222222-2222-4222-a222-222222222222',title:'Refund approval needed',
+  body:'A refund is waiting.',deepLink:'/admin/finance/refunds/'+uuid,readAt:null,
+  createdAt:'2026-12-28T04:00:00Z'};
+ const newer={...notice,id:'44444444-4444-4444-a444-444444444444',title:'Newer notice'};
+ const older={...notice,id:'33333333-3333-4333-a333-333333333333',title:'Older notice'};
+ const page=(items:unknown[],unreadCount:number,nextCursor:string|null=null)=>
+  ({data:{items,nextCursor,unreadCount},requestId:'n'});
+ function deferred<T>(){let resolve!:(v:T)=>void,reject!:(e:unknown)=>void;
+  const promise=new Promise<T>((res,rej)=>{resolve=res;reject=rej;});
+  return{promise,resolve,reject};}
+ function renderInbox(get:ReturnType<typeof vi.fn>,write?:ReturnType<typeof vi.fn>){
+  const onOpen=vi.fn();
+  render(<V21ApiProvider client={{get,write:write??vi.fn()} as unknown as V21ApiClient}>
+   <AdminInbox role="OWNER" onOpen={onOpen}/></V21ApiProvider>);
+  return onOpen;
+ }
+ function capturePoll(){
+  const intervals:{ms:number,cb:()=>void}[]=[];
+  const real=window.setInterval;
+  window.setInterval=((cb:()=>void,ms:number)=>{intervals.push({ms,cb});
+   return real(()=>{},100000);}) as typeof window.setInterval;
+  return{poll:()=>intervals.find(i=>i.ms===45000)!.cb(),restore:()=>{window.setInterval=real;}};
+ }
+
+ it('slow poll page 1 never overwrites a newer drawer load',async()=>{
+  const slow=deferred<ReturnType<typeof page>>();
+  let calls=0;
+  const get=vi.fn(()=>{calls+=1;
+   return calls===1?slow.promise:Promise.resolve(page([newer],5));});
+  renderInbox(get);
+  fireEvent.click(await screen.findByRole('button',{name:'Notifications'}));
+  expect(await screen.findByRole('button',{name:/Newer notice/})).toBeTruthy();
+  slow.resolve(page([notice],3));
+  await waitFor(()=>expect(screen.getByRole('button',{name:'Notifications: 5'})).toBeTruthy());
+  expect(screen.getByRole('button',{name:/Newer notice/})).toBeTruthy();
+  expect(screen.queryByRole('button',{name:/Refund approval needed/})).toBeNull();
+ });
+ it('superseded poll failure does not mark fresh data stale',async()=>{
+  const slow=deferred<ReturnType<typeof page>>();
+  let calls=0;
+  const get=vi.fn(()=>{calls+=1;
+   return calls===1?slow.promise:Promise.resolve(page([newer],5));});
+  renderInbox(get);
+  fireEvent.click(await screen.findByRole('button',{name:'Notifications'}));
+  expect(await screen.findByRole('button',{name:/Newer notice/})).toBeTruthy();
+  slow.reject(new Error('offline'));
+  await waitFor(()=>expect(screen.getByRole('button',{name:'Notifications: 5'})).toBeTruthy());
+  expect(screen.queryByText(/may be out of date/)).toBeNull();
+ });
+ it('load-more success merges but never clears stale page 1',async()=>{
+  const timer=capturePoll();
+  try{
+   let mode:'first'|'fail'|'more'='first';
+   const get=vi.fn(async(path:string)=>{
+    if(path.includes('cursor='))return page([older],4);
+    if(mode==='fail')throw new Error('offline');
+    return page([notice],3,'c1');});
+   renderInbox(get);
+   fireEvent.click(await screen.findByRole('button',{name:'Notifications: 3'}));
+   expect(await screen.findByRole('button',{name:'Load earlier notifications'})).toBeTruthy();
+   mode='fail';timer.poll();
+   expect(await screen.findByText(/may be out of date/)).toBeTruthy();
+   mode='more';
+   fireEvent.click(screen.getByRole('button',{name:'Load earlier notifications'}));
+   expect(await screen.findByRole('button',{name:/Older notice/})).toBeTruthy();
+   // Older page loaded, but page 1 is still last known: stale retained.
+   expect(screen.getByText(/may be out of date/)).toBeTruthy();
+   expect(screen.getByRole('button',{name:/Refund approval needed/})).toBeTruthy();
+  }finally{timer.restore();}
+ });
+ it('slow load-more never overwrites a newer page 1',async()=>{
+  const slowMore=deferred<ReturnType<typeof page>>();
+  let calls=0;
+  const get=vi.fn(async(path:string)=>{
+   if(path.includes('cursor='))return slowMore.promise;
+   calls+=1;
+   return calls<=2?page([notice],3,'c1'):page([newer],5,'c9');});
+  renderInbox(get);
+  fireEvent.click(await screen.findByRole('button',{name:'Notifications: 3'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Load earlier notifications'}));
+  fireEvent.click(screen.getByRole('button',{name:'Close notifications'}));
+  fireEvent.click(screen.getByRole('button',{name:'Notifications: 3'}));
+  expect(await screen.findByRole('button',{name:/Newer notice/})).toBeTruthy();
+  slowMore.resolve(page([older],4));
+  await waitFor(()=>expect(screen.getByRole('button',{name:'Notifications: 5'})).toBeTruthy());
+  expect(screen.queryByRole('button',{name:/Older notice/})).toBeNull();
+  expect(screen.getByRole('button',{name:/Newer notice/})).toBeTruthy();
+ });
+ it('double tap marks read once; pre-mark page 1 cannot resurrect unread',async()=>{
+  const slowFirst=deferred<ReturnType<typeof page>>();
+  const slowWrite=deferred<{data:unknown,requestId:string}>();
+  let calls=0;
+  const get=vi.fn(()=>{calls+=1;
+   return calls===1?Promise.resolve(page([notice],3)):slowFirst.promise;});
+  const write=vi.fn(()=>slowWrite.promise);
+  const onOpen=renderInbox(get,write);
+  fireEvent.click(await screen.findByRole('button',{name:'Notifications: 3'}));
+  const row=await screen.findByRole('button',{name:/Refund approval needed/});
+  fireEvent.click(row);fireEvent.click(row);
+  expect(write).toHaveBeenCalledTimes(1);
+  slowWrite.resolve({data:{id:notice.id,read:true,unreadCount:2},requestId:'r'});
+  await waitFor(()=>expect(onOpen).toHaveBeenCalledTimes(1));
+  // The drawer page-1 snapshot started before the mark resolves late with
+  // the notice still unread and count 3: it must be discarded.
+  slowFirst.resolve(page([notice],3));
+  await waitFor(()=>expect(screen.getByRole('button',{name:'Notifications: 2'})).toBeTruthy());
+  fireEvent.click(screen.getByRole('button',{name:'Notifications: 2'}));
+  const reopened=await screen.findByRole('button',{name:/Refund approval needed/});
+  expect(reopened.textContent).not.toContain('New');
+ });
+ it('stale empty list is last known, never presented as no notifications',async()=>{
+  const get=vi.fn(async()=>{throw new Error('offline');});
+  renderInbox(get);
+  fireEvent.click(await screen.findByRole('button',{name:'Notifications, may be out of date'}));
+  expect(await screen.findByText(/No notifications in the last known list/)).toBeTruthy();
+  expect(screen.queryByText('No notifications yet.')).toBeNull();
+ });
+});

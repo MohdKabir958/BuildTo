@@ -2,12 +2,11 @@ import {useCallback,useEffect,useState} from 'react';
 import {ClipboardList,RefreshCw,Search,ShieldCheck} from 'lucide-react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
-import {asPage,assertNotRepeatedCursor,mergePage} from '../../lib/pagination';
+import {assertNotRepeatedCursor,cappedPage,mergePage,TruncationBanner} from '../../lib/pagination';
 import {humanEnumLabel} from '../../lib/labels';
 
 type Order={id:string;publicNumber:string;status:string;currency:string;totalPaise:string;placedAt:string;
  supplierOrders:{id:string;supplierId:string;supplierName:string;status:string}[]};
-type OrderPage={asOf:string;items:Order[];nextCursor:string|null;note:string};
 type Detail=Omit<Order,'supplierOrders'>&{
  subtotalPaise:string;discountPaise:string;taxPaise:string;deliveryPaise:string;executionAllowed:false;
  privacy:string;payments:{id:string;status:string;paymentMethod:string;amountPaise:string;capturedPaise:string;verifiedAt:string|null;createdAt:string}[];
@@ -35,6 +34,7 @@ export function AdminOrdersPanel({initialId}:{initialId?:string}={}){
  const [search,setSearch]=useState('');
  const [items,setItems]=useState<Order[]>([]);
  const [cursor,setCursor]=useState<string|null>(null);
+ const [capped,setCapped]=useState<{truncated:boolean;maybe:boolean}>({truncated:false,maybe:false});
  const [loading,setLoading]=useState(true);
  const [detailId,setDetailId]=useState(initialId??'');
  const [detail,setDetail]=useState<Detail|null>(null);
@@ -51,12 +51,12 @@ export function AdminOrdersPanel({initialId}:{initialId?:string}={}){
   if(search)q.set('number',search);
   if(next)q.set('cursor',next);
   try{
-   const response=await api.get<OrderPage>('/api/v2/admin/orders?'+q,signal);
-   if(!Array.isArray(response.data.items)||!(response.data.nextCursor===null||typeof response.data.nextCursor==='string'))
-    throw new Error('Invalid order list response');
+   const response=await api.get<unknown>('/api/v2/admin/orders?'+q,signal);
+   const page=cappedPage<Order>(response.data,25);
    if(!signal?.aborted){
-    if(reset){setItems(response.data.items);setCursor(response.data.nextCursor);}
-    else{assertNotRepeatedCursor(response.data.nextCursor,next??null);setItems(old=>{const merged=mergePage(old,asPage(response.data),next??null);setCursor(merged.nextCursor);return merged.items;});}
+    if(reset){setItems(page.items);setCursor(page.nextCursor);
+     setCapped(page.nextCursor?{truncated:false,maybe:false}:page);}
+    else{assertNotRepeatedCursor(page.nextCursor,next??null);setItems(old=>{const merged=mergePage(old,page,next??null);setCursor(merged.nextCursor);setCapped({truncated:merged.truncated&&!merged.nextCursor,maybe:false});return merged.items;});}
    }
   }catch(e){if(!signal?.aborted)setError(msg(e));}
   finally{if(!signal?.aborted)setLoading(false);}
@@ -115,7 +115,7 @@ export function AdminOrdersPanel({initialId}:{initialId?:string}={}){
       <td className="text-right"><button className="rounded-lg border px-3 py-2 font-bold" type="button" onClick={()=>setDetailId(o.id)}>Inspect</button></td>
      </tr>)}</tbody></table>
      {items.length===0&&!loading&&<p className="py-7 text-sm text-slate-500">No orders match the current filters.</p>}
-     {cursor&&<button type="button" disabled={loading} onClick={()=>void load(false,cursor)} className="mt-3 rounded-lg border px-4 py-2 text-sm font-bold disabled:opacity-50">Load older orders</button>}
+     {capped.truncated&&!cursor&&<TruncationBanner maybe={capped.maybe} shown={items.length} label="orders"/>}{cursor&&<button type="button" disabled={loading} onClick={()=>void load(false,cursor)} className="mt-3 rounded-lg border px-4 py-2 text-sm font-bold disabled:opacity-50">Load older orders</button>}
     </div>}
   </section>
   {detailId&&<section aria-label="Order detail" className="v21-surface rounded-[24px] border border-slate-200 bg-white p-6 shadow-sm sm:p-8">

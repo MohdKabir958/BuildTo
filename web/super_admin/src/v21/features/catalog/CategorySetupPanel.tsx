@@ -8,7 +8,7 @@ type Unit={code:string;name:string};
 type Category={id:string;name:string;slug:string;parentId:string|null;active:boolean;displayOrder:number;popularOrder:number|null;imageId:string|null};
 type Spec={key:string;label:string;valueType:string;unitLabel:string|null;choices:string[]|null;required:boolean;active:boolean;displayOrder:number};
 type Detail=Category&{allowedUnits:{unitCode:string;active:boolean;unit:{name:string;active:boolean}}[];attributeDefinitions:Spec[]};
-type Page={items:Category[];nextCursor:string|null};
+type Page={items:Category[];nextCursor:string|null;hasMore?:boolean;truncated?:boolean};
 const route='/api/v2/admin/catalog/categories';
 const button='v21-outline-button disabled:opacity-50';
 const primary='rounded-lg bg-[#174C86] px-4 py-2 text-sm font-bold text-white disabled:opacity-50';
@@ -31,7 +31,7 @@ export function CategorySetupPanel({units}:{units:Unit[]}){
  const [preview,setPreview]=useState<string|null>(null),[file,setFile]=useState<File|null>(null),[confirm,setConfirm]=useState(false);
  const loadTree=useCallback(async(signal?:AbortSignal)=>{
   const all:Category[]=[];let cursor:string|null=null;const seen=new Set<string>();
-  do{const r:{data:Page;requestId:string}=await api.get<Page>(route+'?limit=50'+(cursor?'&cursor='+encodeURIComponent(cursor):''),signal);all.push(...r.data.items);cursor=r.data.nextCursor;if(cursor&&seen.has(cursor))throw new Error('Invalid category pagination');if(cursor)seen.add(cursor);if(all.length>10000)throw new Error('Catalog tree too large');}while(cursor);
+  do{const r:{data:Page;requestId:string}=await api.get<Page>(route+'?limit=50'+(cursor?'&cursor='+encodeURIComponent(cursor):''),signal);if(!Array.isArray(r.data.items))throw new Error('Invalid category page');all.push(...r.data.items);cursor=r.data.nextCursor;if((r.data.truncated||r.data.hasMore)&&!cursor)throw new Error('Category list is truncated and cannot be paged further');if(cursor&&seen.has(cursor))throw new Error('Invalid category pagination');if(cursor)seen.add(cursor);if(all.length>10000)throw new Error('Catalog tree too large');}while(cursor);
   if(!signal?.aborted)setRows(all);
  },[api]);
  const loadDetail=useCallback(async(id:string,signal?:AbortSignal)=>{

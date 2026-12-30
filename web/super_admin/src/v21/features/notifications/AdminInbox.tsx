@@ -75,6 +75,24 @@ export function AdminInbox({role,onOpen}:{role:AdminRole;onOpen:(link:AdminDeepL
  const [error,setError]=useState('');
  const [permission,setPermission]=useState('');
  const busy=useRef(false);
+ // Generation guard: every fetch/mark intent bumps this; an async result
+ // applies only while its generation is still current, so a slow page-1
+ // (poll, drawer load, mark-read refetch) or load-more can never overwrite
+ // a newer list, and a pre-mark snapshot can never resurrect unread state.
+ const generation=useRef(0);
+ const loadingGen=useRef(0);
+ const loadingRef=useRef(false);
+ const marking=useRef(new Set<string>());
+ const readOverrides=useRef(new Map<string,string>());
+ const itemsRef=useRef<Notice[]>([]);
+ const setItemsBoth=(next:Notice[])=>{itemsRef.current=next;setItems(next);};
+ const withOverrides=(list:Notice[])=>list.map(n=>{
+  const readAt=readOverrides.current.get(n.id);
+  return readAt&&!n.readAt?{...n,readAt}:n;});
+ const applyFirstPage=(page:NonNullable<Awaited<ReturnType<typeof fetchPage>>>)=>{
+  setItemsBoth(withOverrides(page.items));setCursor(page.nextCursor);
+  setUnread(page.unreadCount);
+  setCapped(page.truncated&&!page.nextCursor);setStale(false);};
 
  const fetchPage=useCallback(async(next?:string)=>{
   if(!api)return null;
@@ -92,16 +110,22 @@ export function AdminInbox({role,onOpen}:{role:AdminRole;onOpen:(link:AdminDeepL
  },[api]);
 
  const poll=useCallback(async()=>{
-  if(!api||busy.current)return;
+  // Skip while a user load or mark-read is in flight: that intent is newer
+  // and the next poll retries. A poll already in flight is superseded by
+  // any newer intent through the generation guard instead.
+  if(!api||busy.current||loadingRef.current||marking.current.size)return;
   busy.current=true;
-  try{const page=await fetchPage();if(page){
-    // Refresh items/cursor/capped too: clearing stale on a count-only
-    // update would present an old list as current.
-    setItems(page.items);setCursor(page.nextCursor);setUnread(page.unreadCount);
-    setCapped(page.truncated&&!page.nextCursor);setStale(false);}}
-  catch{/* keep last known list and count, marked stale; next poll retries */
-   setStale(true);}
+  const gen=++generation.current;
+  try{const page=await fetchPage();
+   // Refresh items/cursor/capped too: clearing stale on a count-only
+   // update would present an old list as current.
+   if(page&&gen===generation.current)applyFirstPage(page);}
+  catch{/* keep last known list and count, marked stale; next poll retries.
+    A superseded failure must not re-mark fresh data stale. */
+   if(gen===generation.current)setStale(true);}
   finally{busy.current=false;}
+  // applyFirstPage/withOverrides read only refs and stable setters.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[api,fetchPage]);
 
  useEffect(()=>{
@@ -114,27 +138,36 @@ export function AdminInbox({role,onOpen}:{role:AdminRole;onOpen:(link:AdminDeepL
  if(!api)return null;
 
  async function loadFirst(){
+  const gen=++generation.current;
+  loadingGen.current=gen;loadingRef.current=true;
   setLoading(true);setError('');setPermission('');
   try{
    const page=await fetchPage();
-   if(page){setItems(page.items);setCursor(page.nextCursor);setUnread(page.unreadCount);
-    setCapped(page.truncated&&!page.nextCursor);setStale(false);}
-  }catch{setStale(true);setError('Notifications could not be loaded. Try again.');}
-  finally{setLoading(false);}
+   if(page&&gen===generation.current)applyFirstPage(page);
+  }catch{if(gen===generation.current){
+   setStale(true);setError('Notifications could not be loaded. Try again.');}}
+  finally{if(loadingGen.current===gen){loadingRef.current=false;setLoading(false);}}
  }
  async function loadMore(){
-  if(!cursor||loading)return;
+  if(!cursor||loadingRef.current)return;
   const requested=cursor;
+  const gen=++generation.current;
+  loadingGen.current=gen;loadingRef.current=true;
   setLoading(true);setError('');
   try{
    const page=await fetchPage(requested);
-   if(page){
-    const merged=mergePage(items,page,requested);
-    setItems(merged.items);setCursor(merged.nextCursor);setUnread(page.unreadCount);
-    setCapped(merged.truncated&&!merged.nextCursor);setStale(false);
+   if(page&&gen===generation.current){
+    // Merge against the current list, never the click-time closure, and
+    // never clear stale: page 1 may still be the last known list even
+    // when an older page loads fine. Only a page-1 success clears stale.
+    const merged=mergePage(itemsRef.current,page,requested);
+    setItemsBoth(withOverrides(merged.items));setCursor(merged.nextCursor);
+    setUnread(page.unreadCount);
+    setCapped(merged.truncated&&!merged.nextCursor);
    }
-  }catch{setStale(true);setError('Earlier notifications could not be loaded. Try again.');}
-  finally{setLoading(false);}
+  }catch{if(gen===generation.current){
+   setStale(true);setError('Earlier notifications could not be loaded. Try again.');}}
+  finally{if(loadingGen.current===gen){loadingRef.current=false;setLoading(false);}}
  }
  async function openNotice(notice:Notice){
   // Permission + allowlist first: a notice this role cannot open (or with a
@@ -146,25 +179,37 @@ export function AdminInbox({role,onOpen}:{role:AdminRole;onOpen:(link:AdminDeepL
    return;
   }
   if(!notice.readAt){
+   // Double-tap guard: one mark-read request and one navigation per notice.
+   if(marking.current.has(notice.id))return;
+   marking.current.add(notice.id);
+   // Invalidate any page-1/load-more snapshot taken before the mark.
+   ++generation.current;
    try{
     const response=await api!.write('POST','/api/v2/me/notifications/'+encodeURIComponent(notice.id)+'/read',{});
     const serverUnread=parseMarkRead(response.data,notice.id);
-    setItems(old=>old.map(n=>n.id===notice.id?{...n,readAt:new Date().toISOString()}:n));
+    // Invalidate fetches started while the mark was in flight too: their
+    // snapshot may predate the server commit and resurrect unread state.
+    ++generation.current;
+    const readAt=new Date().toISOString();
+    readOverrides.current.set(notice.id,readAt);
+    setItemsBoth(itemsRef.current.map(n=>n.id===notice.id?{...n,readAt}:n));
     // Unread count comes from the server, never a local decrement: use
     // the mark-read response count when provided, otherwise refetch it.
     // A failed refetch marks the badge stale instead of guessing.
     if(serverUnread!==undefined){setUnread(serverUnread);}
-    else void fetchPage().then(page=>{
-     if(page){setItems(page.items);setCursor(page.nextCursor);setUnread(page.unreadCount);
-      setCapped(page.truncated&&!page.nextCursor);setStale(false);}
-    }).catch(()=>setStale(true));
+    else{
+     const gen=++generation.current;
+     void fetchPage().then(page=>{
+      if(page&&gen===generation.current)applyFirstPage(page);
+     }).catch(()=>{if(gen===generation.current)setStale(true);});
+    }
    }catch{
     // No silent success: stay unread, say so, and do not navigate on a
-    // response we could not verify.
+    // response we could not verify. The retained list is last known.
     setStale(true);
     setPermission('This notification could not be marked as read, so it was not opened. Try again.');
     return;
-   }
+   }finally{marking.current.delete(notice.id);}
   }
   setPermission('');
   setOpen(false);
@@ -194,7 +239,9 @@ export function AdminInbox({role,onOpen}:{role:AdminRole;onOpen:(link:AdminDeepL
      {permission&&<p role="alert" className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{permission}</p>}
      {error&&<p role="alert" className="mb-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error} <button type="button" className="font-bold underline" onClick={()=>void loadFirst()}>Retry</button></p>}
      {loading&&items.length===0?<p role="status" className="p-3 text-sm">Loading notifications…</p>
-      :items.length===0&&!error?<p className="p-3 text-sm text-slate-500">No notifications yet.</p>
+      :items.length===0?<p className="p-3 text-sm text-slate-500">{stale
+        ?'No notifications in the last known list. The latest update failed, so newer notifications may be missing.'
+        :'No notifications yet.'}</p>
       :<ul className="space-y-2">{items.map(notice=>{
         const link=parseAdminDeepLink(notice.deepLink);
         return <li key={notice.id}>

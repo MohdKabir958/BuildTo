@@ -62,7 +62,7 @@ export function DeliveryAdminPanel(){
   };
   await Promise.all([
    // Cities/areas/promotions are cursor pages (legacy bare caps tolerated).
-   run('cities',async()=>{const c=await api.get<unknown>('/api/v2/admin/delivery/cities',signal);const page=cappedPage<City>(c.data,300);if(!signal?.aborted){setCities(page.items);setCitiesTruncated(page);}}),
+   run('cities',async()=>{const c=await api.get<unknown>('/api/v2/admin/delivery/cities',signal);const page=cappedPage<City>(c.data,100);if(!signal?.aborted){setCities(page.items);setCitiesTruncated(page);}}),
    run('promotions',async()=>{const p=await api.get<unknown>('/api/v2/admin/promotions',signal);const page=cappedPage<Promo>(p.data,100);if(!signal?.aborted){setPromos(page.items);setPromosTruncated(page);}}),
    run('system',async()=>{const system=await api.get<{apiVersion?:unknown;capabilities?:unknown}>('/api/v2/system',signal);if(!signal?.aborted){const caps=system.data?.apiVersion==='v2'&&Array.isArray(system.data.capabilities)?system.data.capabilities:[];setAvailabilitySupported(caps.includes('availability.admin-review'));setMerchandisingSupported(caps.includes('home.merchandising-admin'));setRankingSupported(caps.includes('home.best-selling-admin'));setPolicySupported(caps.includes('returns.policy-admin'));}})
   ]);
@@ -73,7 +73,7 @@ export function DeliveryAdminPanel(){
   if(!cityId)return;
   try{
    const response=await api.get<unknown>('/api/v2/admin/delivery/areas?cityId='+encodeURIComponent(cityId),signal);
-   const page=cappedPage<Zone>(response.data,300);
+   const page=cappedPage<Zone>(response.data,100);
    if(!signal?.aborted){setAreas(page.items);setAreasTruncated(page);}
   }catch(e){if(!signal?.aborted)setReadErrors(old=>({...old,zones:msg(e)}));}
   finally{if(!signal?.aborted)setAreasLoading(false);}
