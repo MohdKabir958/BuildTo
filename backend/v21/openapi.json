@@ -20516,8 +20516,7 @@
           ]
          },
          "categoryId": {
-          "type": "string",
-          "format": "uuid"
+          "type": "string"
          },
          "listingId": {
           "type": "string"
@@ -21878,7 +21877,8 @@
             },
             "categoryId": {
              "type": "string",
-             "format": "uuid"
+             "format": "uuid",
+             "nullable": true
             },
             "searchContext": {
              "type": "string",
@@ -25040,7 +25040,9 @@
      },
      "categoryId": {
       "type": "string",
-      "format": "uuid"
+      "format": "uuid",
+      "description": "Accepted for legacy compatibility but ignored; the existing master determines the category.",
+      "nullable": true
      },
      "unitCode": {
       "type": "string",
@@ -25113,6 +25115,7 @@
      "categoryId": {
       "type": "string",
       "format": "uuid",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
       "description": "Active category; omitted uses General."
      },
      "sku": {
@@ -36874,7 +36877,9 @@
     "additionalProperties": {
      "oneOf": [
       {
-       "type": "string"
+       "type": "string",
+       "maxLength": 240,
+       "pattern": "^[^\\x00-\\x1f\\x7f]*$"
       },
       {
        "type": "boolean"
@@ -36884,7 +36889,8 @@
       }
      ]
     },
-    "description": "Flat product specification: dynamic keys with scalar string/boolean/number values only."
+    "maxProperties": 24,
+    "description": "Flat product specification: dynamic keys (^[a-z][A-Za-z0-9_]{0,39}$) with scalar string/boolean/number values only; server validates category-dependent constraints."
    },
    "MarketplaceSettingsSnapshot": {
     "type": "object",

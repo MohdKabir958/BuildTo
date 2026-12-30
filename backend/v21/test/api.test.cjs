@@ -140,6 +140,11 @@ test('documented OpenAPI covers every implemented literal/variable route',()=>{
    else if(varExpr&&vars[varExpr[1]])route=vars[varExpr[1]]+(varExpr[2]||'');
    if(!route)continue;
    route=route.replace(/:(\w+)/g,'{$1}');
+   // Equivalent Express image routes ({imageId} product photo and
+   // {mediaId} media store) share one documented operation: OpenAPI
+   // forbids equivalent templated paths.
+   if(route==='/api/v2/catalog/images/{imageId}')
+    route='/api/v2/catalog/images/{mediaId}';
    if(!routes.has(route))routes.set(route,new Set());
    routes.get(route).add(m[1]);
   }
