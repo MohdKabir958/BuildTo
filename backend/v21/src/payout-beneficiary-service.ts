@@ -4,11 +4,12 @@ import {ApiError} from './errors';
 import {serializable} from './transaction';
 import {isUuid,requireAdminPermission,requireSupplierPermission} from './permissions';
 import {publishOutbox} from './outbox';
+import {collapseWhitespace} from './whitespace';
 import type {PayoutEvidenceGateway,PayoutFundAccount,PayoutValidation} from './payout-gateway';
 import {parsePageQuery,pageResult,keysetWhere,type PageQuery} from './pagination';
 
 type Tx=Prisma.TransactionClient;
-const normalized=(s:string)=>s.normalize('NFKC').trim().replace(/\s+/g,' ').toUpperCase();
+const normalized=(s:string)=>collapseWhitespace(s.normalize('NFKC')).toUpperCase();
 const accountSelect={id:true,supplierId:true,providerTokenRef:true,validationRef:true,
  bankAccountLast4:true,accountHolder:true,ifsc:true,verifiedAt:true,active:true,createdAt:true} as const;
 function dto(a:any){

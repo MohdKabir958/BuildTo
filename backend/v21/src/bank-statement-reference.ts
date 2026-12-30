@@ -1,4 +1,5 @@
 import {Prisma} from '../../generated/buildto-v21';
+import {collapseWhitespace,SQL_WHITESPACE_RUN_PATTERN} from './whitespace';
 
 type Tx=Prisma.TransactionClient;
 
@@ -23,9 +24,10 @@ export const BANK_STATEMENT_ACTIONS=[
  * removes tabs/newlines as well as spaces; the SQL history lookup below
  * must collapse whitespace BEFORE btrim for the same reason (Postgres
  * btrim/trim remove spaces only, so a historical value padded with a
- * tab or newline would otherwise evade the duplicate check). */
+ * tab/newline/NBSP would otherwise evade the duplicate check; Postgres
+ * regexp \\s is ASCII-only, so the shared Unicode pattern is bound). */
 const normalizeLoose=(value:string)=>
- value.trim().replace(/\s+/g,' ').toUpperCase();
+ collapseWhitespace(value).toUpperCase();
 
 /** Normalize + validate a caller-supplied reference. Returns null when the
  * input is not a usable reference (callers throw their own error code). */
@@ -76,7 +78,8 @@ export async function findBankStatementAttestations(
   WHERE action IN (${Prisma.join([...BANK_STATEMENT_ACTIONS])})
    AND "afterState"->>'bankStatementReference' IS NOT NULL
    AND upper(btrim(regexp_replace(
-    "afterState"->>'bankStatementReference','\\s+',' ','g')))
+    "afterState"->>'bankStatementReference',
+    ${SQL_WHITESPACE_RUN_PATTERN},' ','g')))
     =${normalized}
   ORDER BY "createdAt",id`);
 }

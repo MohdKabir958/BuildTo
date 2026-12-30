@@ -3,6 +3,7 @@ import {ApiError} from './errors';
 import {record,uuid,code,requiredString,boolean,integer} from './catalog-validation';
 import {requireAdminPermission} from './permissions';
 import {serializable} from './transaction';
+import {SQL_WHITESPACE_RUN_PATTERN} from './whitespace';
 import {sanitizeCatalogPhoto} from './catalog-photos';
 type Tx=Prisma.TransactionClient;
 export const categorySetupSelect={id:true,parentId:true,slug:true,name:true,displayOrder:true,popularOrder:true,imageId:true,active:true,createdAt:true} as const;
@@ -19,7 +20,7 @@ async function lockCategory(tx:Tx,id:string){
 export async function validateCategoryGraph(tx:Tx,id:string|null,parentId:string|null,name:string,slug:string,checkParent:boolean){
  await tx.$executeRaw`SELECT pg_advisory_xact_lock(541922,1101)`;
  const duplicates=await tx.$queryRaw<{id:string}[]>`SELECT id FROM "Category" WHERE (${id}::uuid IS NULL OR id<>${id}::uuid)
- AND (slug=${slug} OR ("parentId" IS NOT DISTINCT FROM ${parentId}::uuid AND lower(btrim(regexp_replace(name,'\\s+',' ','g')))=lower(btrim(regexp_replace(${name},'\\s+',' ','g'))))) LIMIT 1`;
+ AND (slug=${slug} OR ("parentId" IS NOT DISTINCT FROM ${parentId}::uuid AND lower(btrim(regexp_replace(name,${SQL_WHITESPACE_RUN_PATTERN},' ','g')))=lower(btrim(regexp_replace(${name},${SQL_WHITESPACE_RUN_PATTERN},' ','g'))))) LIMIT 1`;
  if(duplicates.length)throw new ApiError(409,'DUPLICATE_CATEGORY','A category with this slug or sibling name already exists (including archived categories).');
  if(!parentId||!checkParent)return;
  const ancestors=await tx.$queryRaw<{id:string;active:boolean}[]>`WITH RECURSIVE a AS (SELECT id,"parentId",active FROM "Category" WHERE id=${parentId}::uuid UNION SELECT c.id,c."parentId",c.active FROM "Category" c JOIN a ON c.id=a."parentId") SELECT id,active FROM a`;

@@ -1,0 +1,17 @@
+/** One whitespace definition for JS and Postgres.
+ *
+ * JS `\s` / trim() treat NBSP and the other Unicode spaces below as
+ * whitespace; Postgres regexp `\s` matches only ASCII whitespace
+ * ([ \t\n\r\f\v]). A historical value padded with NBSP therefore
+ * normalized one way in JS and evaded the SQL duplicate lookup that
+ * used '\\s+'. Every SQL whitespace collapse must use this pattern
+ * (bound as a parameter, so the Unicode characters reach Postgres
+ * verbatim) and every JS collapse must use collapseWhitespace, so the
+ * two sides can never drift apart again. */
+export const SQL_WHITESPACE_RUN_PATTERN=
+ '[\u0009-\u000D\u0020\u00A0\u1680\u2000-\u200A\u2028\u2029'+
+ '\u202F\u205F\u3000\uFEFF]+';
+
+/** Trim and collapse every whitespace run (NBSP included) to one space. */
+export const collapseWhitespace=(value:string)=>
+ value.trim().replace(/\s+/g,' ');
