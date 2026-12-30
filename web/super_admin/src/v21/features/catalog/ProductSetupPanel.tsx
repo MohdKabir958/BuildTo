@@ -17,8 +17,8 @@ const secondary='v21-outline-button disabled:opacity-50';
 const field='v21-input mt-1 w-full';
 const blank=():Detail=>({id:'',name:'',code:'',categoryId:'',brandId:null,active:false,familyId:null,optionKey:null,optionLabel:null,netWeightKg:null,physicalIdentityLocked:false,description:null,hsnCode:null,specification:{}});
 const blankFamily=():Family=>({id:'',code:'',name:'',categoryId:'',brandId:null,active:false});
-const errorText=(e:unknown)=>e instanceof V21ApiError?e.message:'Product setup request failed. Reload and retry.';
-export function ProductSetupPanel(){
+const errorText=(e:unknown)=>e instanceof V21ApiError?e.message:e instanceof Error&&e.message?e.message:'Product setup request failed. Reload and retry.';
+export function ProductSetupPanel({createRequest=null,photoGateSupported=false,onOpenGallery}:{createRequest?:{name:string;nonce:number}|null;photoGateSupported?:boolean;onOpenGallery?:()=>void}={}){
  const api=useV21Api();
  const [families,setFamilies]=useState<Family[]>([]),[categories,setCategories]=useState<Category[]>([]),[brands,setBrands]=useState<Brand[]>([]),[products,setProducts]=useState<Product[]>([]);
  const [family,setFamily]=useState<Family|null>(null),[draft,setDraft]=useState<Detail|null>(null),[defs,setDefs]=useState<Definition[]>([]),[specReady,setSpecReady]=useState(false);
@@ -36,6 +36,7 @@ export function ProductSetupPanel(){
   const [f,c,b,p]=await Promise.all([all<Family>('families',signal),all<Category>('categories',signal),all<Brand>('brands',signal),all<Product>('products',signal)]);
   if(!signal?.aborted){setFamilies(f);setCategories(c);setBrands(b);setProducts(p);}
  },[all]);
+ useEffect(()=>{if(createRequest){setSaved(null);setDraft({...blank(),name:createRequest.name});setNotice('');}},[createRequest]);
  useEffect(()=>{const c=new AbortController();setLoading(true);reload(c.signal).catch(e=>{if(!c.signal.aborted)setError(errorText(e));}).finally(()=>{if(!c.signal.aborted)setLoading(false);});return()=>c.abort();},[reload]);
  const categoryId=draft?.categoryId??'';
  useEffect(()=>{setDefs([]);setSpecReady(false);if(!categoryId)return;const c=new AbortController();api.get<{attributeDefinitions:Definition[]}>(root+'categories/'+categoryId,c.signal).then(r=>{if(!c.signal.aborted){setDefs(r.data.attributeDefinitions);setSpecReady(true);}}).catch(e=>{if(!c.signal.aborted)setError(errorText(e));});return()=>c.abort();},[api,categoryId]);
@@ -65,7 +66,7 @@ export function ProductSetupPanel(){
  function specChange(key:string,value:Value|undefined){setDraft(d=>{if(!d)return d;const spec={...d.specification};if(value===undefined)delete spec[key];else spec[key]=value;return {...d,specification:spec};});}
  const categoryOptions=(id:string)=>[...eligibleCategories,...categories.filter(c=>c.id===id&&!eligibleCategories.some(x=>x.id===id))];
  return <section aria-label="Product setup" className="mt-5 space-y-4 rounded-xl border p-4">
-  <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="text-lg font-bold">Product families and physical options</h3><p className="text-sm text-slate-500">Master catalog only. Supplier offers, stock and pricing remain separate.</p></div><button type="button" className={secondary} disabled={busy||loading} onClick={()=>void run(async()=>{if(draft?.id)loadDraft((await api.get<Detail>(root+'products/'+draft.id)).data);},'Product data reloaded.')}>Reload product setup</button></div>
+  <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="text-lg font-bold">Product families and physical options</h3><p className="text-sm text-slate-500">Master catalog only. Suppliers switch a published product on and set their own price, stock and delivery terms.</p></div><button type="button" className={secondary} disabled={busy||loading} onClick={()=>void run(async()=>{if(draft?.id)loadDraft((await api.get<Detail>(root+'products/'+draft.id)).data);},'Product data reloaded.')}>Reload product setup</button></div>
   {error&&<p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}{notice&&<p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</p>}
   {loading?<p role="status">Loading product setup…</p>:<>
   <div className="grid gap-4 lg:grid-cols-[minmax(240px,1fr)_minmax(0,2fr)]">
@@ -92,9 +93,21 @@ export function ProductSetupPanel(){
     <h5 className="font-bold">Category specifications</h5>{!specReady&&<p className="text-sm text-slate-500">Select a category and load its definitions.</p>}{specReady&&!defs.some(x=>x.active)&&<p className="text-sm text-slate-500">No active typed definitions. Existing legacy values are retained.</p>}
     <div className="grid gap-3 sm:grid-cols-2">{defs.filter(x=>x.active).map(def=>{const v=draft.specification[def.key],locked=draft.physicalIdentityLocked&&v!==undefined;const label=def.label+(def.unitLabel?' ('+def.unitLabel+')':'')+(def.required?' *':'');return <label key={def.key} className="text-xs font-bold">{label}{def.valueType==='BOOLEAN'||def.valueType==='CHOICE'?<select aria-label={label} className={field} disabled={locked} required={def.required&&specChanged} value={v===undefined?'':String(v)} onChange={e=>specChange(def.key,e.target.value===''?undefined:def.valueType==='BOOLEAN'?e.target.value==='true':e.target.value)}><option value="">Choose</option>{locked&&v!==undefined&&!(def.valueType==='BOOLEAN'?['true','false']:def.choices??[]).includes(String(v))&&<option value={String(v)}>{def.valueType==='BOOLEAN'?(v?'Yes':'No'):String(v)} (historical value)</option>}{(def.valueType==='BOOLEAN'?['true','false']:def.choices??[]).map(x=><option key={x} value={x}>{def.valueType==='BOOLEAN'?(x==='true'?'Yes':'No'):x}</option>)}</select>:<input aria-label={label} className={field} disabled={locked} required={def.required&&specChanged} type={def.valueType==='TEXT'?'text':'number'} step={def.valueType==='INTEGER'?'1':def.valueType==='DECIMAL'?'any':undefined} value={v===undefined?'':String(v)} onChange={e=>specChange(def.key,e.target.value===''?undefined:def.valueType==='TEXT'?e.target.value:Number(e.target.value))}/>}</label>;})}</div>
     {Object.entries(draft.specification).filter(([key])=>!defs.some(d=>d.key===key&&d.active)).map(([key,v])=><p key={key} className="text-xs text-slate-500">{humanEnumLabel(key)}: {typeof v==='boolean'?(v?'Yes':'No'):String(v)} (retained historical value)</p>)}
-    <button type="submit" className={primary} disabled={busy||!specReady}>Save product option</button></form>}
+    <button type="submit" className={primary} disabled={busy||!specReady}>Save product option</button>
+    {draft.id&&!draft.active&&<p className="text-sm text-slate-600">Next step: add an approved photo in “Gallery and photos”, then publish this option.{onOpenGallery&&<> <button type="button" className={secondary} disabled={busy} onClick={onOpenGallery}>Open gallery photos</button></>}</p>}
+    {!draft.id&&<p className="text-sm text-slate-600">Save in an active category first. After saving, add its gallery photo, then publish.</p>}</form>}
    </div>
   </div></>}
-  {confirm&&<div role="dialog" aria-modal="true" aria-label="Confirm master change" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4"><div className="w-full max-w-md rounded-xl bg-white p-5"><h4 className="font-bold">Confirm status change</h4><p className="my-3 text-sm">Existing product and supplier links will be retained.</p><div className="flex gap-2"><button type="button" className={primary} onClick={()=>{const target=confirm;setConfirm(null);void run(async()=>{if(target==='family'&&family)setFamily((await api.write<Family>('PATCH',root+'families/'+family.id,{active:!family.active})).data);if(target==='product'&&draft)loadDraft((await api.write<Detail>('PATCH',root+'products/'+draft.id,{active:!draft.active})).data);},'Master status saved.');}}>Confirm status</button><button type="button" className={secondary} onClick={()=>setConfirm(null)}>Cancel</button></div></div></div>}
+  {confirm&&<div role="dialog" aria-modal="true" aria-label="Confirm master change" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4"><div className="w-full max-w-md rounded-xl bg-white p-5"><h4 className="font-bold">Confirm status change</h4><p className="my-3 text-sm">Existing product and supplier links will be retained.</p><div className="flex gap-2"><button type="button" className={primary} onClick={()=>{const target=confirm;setConfirm(null);void run(async()=>{if(target==='family'&&family)setFamily((await api.write<Family>('PATCH',root+'families/'+family.id,{active:!family.active})).data);if(target==='product'&&draft){
+     if(!draft.active){
+      if(!eligibleCategories.some(c=>c.id===draft.categoryId))throw new Error('Activate this product’s category first, then publish the product.');
+      if(photoGateSupported){
+       const gallery=await api.get<{items:{image:{reviewStatus:string}}[]}>(root+'products/'+draft.id+'/gallery');
+       if(!gallery.data.items.some(x=>x.image.reviewStatus==='APPROVED'))
+        throw new Error('Add an approved photo in “Gallery and photos” first, then publish this product.');
+      }
+     }
+     loadDraft((await api.write<Detail>('PATCH',root+'products/'+draft.id,{active:!draft.active})).data);
+    }},'Master status saved.');}}>Confirm status</button><button type="button" className={secondary} onClick={()=>setConfirm(null)}>Cancel</button></div></div></div>}
  </section>;
 }
