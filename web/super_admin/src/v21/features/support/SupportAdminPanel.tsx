@@ -6,6 +6,7 @@ import {V21ApiError} from '../../lib/apiClient';
 import {ContentAdminPanel} from './ContentAdminPanel';
 import {asPage,cappedPage,mergePage,TruncationBanner} from '../../lib/pagination';
 import {decimalsEqual} from '../../lib/precision';
+import {humanEnumLabel as human} from '../../lib/labels';
 type Case={id:string;publicNumber:string;orderId:string|null;subject:string;priority:string;status:string;createdAt:string;resolvedAt:string|null};
 type Message={id:string;authorId:string;body:string;internal:boolean;createdAt:string};
 type ReplacementLine={orderItemId:string;sku:string;name:string;unitCode:string;quantity:string;minSellableQty:string;maxSellableQty:string;sellableQty?:string;segregatedQty?:string};
@@ -21,8 +22,6 @@ const decimal=(v:string):bigint|null=>{if(!/^[0-9]{1,14}(?:\.[0-9]{1,3})?$/.test
 const canCancelReplacement=(r:Replacement|null|undefined):r is Replacement=>Boolean(r&&r.canCancel===true&&['PLANNED','PACKED'].includes(r.status)&&r.id&&r.warehouseId&&Array.isArray(r.items)&&r.items.length&&r.items.every(i=>typeof i.minSellableQty==='string'&&typeof i.maxSellableQty==='string'&&decimal(i.minSellableQty)!==null&&decimal(i.maxSellableQty)!==null));
 const validCancellation=(c:Cancellation)=>c.confirmed&&c.note.trim().length>=12&&c.custody.trim().length>=12&&c.replacement.items.every(i=>{const q=decimal(c.quantities[i.orderItemId]??''),min=decimal(i.minSellableQty),max=decimal(i.maxSellableQty);return q!==null&&min!==null&&max!==null&&q>=min&&q<=max;});
 const asDate=(s:string)=>new Date(s).toLocaleString();
-// Display-only: raw enum values stay in payloads/comparisons.
-const human=(v:string)=>v.toLowerCase().replace(/_/g,' ').replace(/^./,c=>c.toUpperCase());
 const show=(e:unknown)=>e instanceof V21ApiError?
  e.code==='REPLACEMENT_STOCK_UNAVAILABLE'?'Fresh eligible warehouse stock is insufficient or unavailable. Verify stock before authorizing replacement, or record the reviewed undelivered outcome.':e.status===403?'Support management permission is required.':e.status===409?'The item changed or cannot transition from its current state. Reload the queue.':e.message:
  'Support data is unavailable. Check the connection.';

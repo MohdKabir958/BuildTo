@@ -2,10 +2,10 @@ import {useCallback,useEffect,useRef,useState} from 'react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
 import {humanEnumLabel} from '../../lib/labels';
+import {cappedPage,mergePage,TruncationBanner} from '../../lib/pagination';
 type Product={id:string;name:string;code:string};
 type Entry={imageId:string;position:number;image:{reviewStatus:string;uploadedBySupplierId:string|null}};
 type Pending={id:string;proposedProductId:string|null;uploadedBySupplierId:string|null;proposedProduct:{name:string;code:string}|null;uploadedBySupplier:{displayName:string}|null;galleryEntries:{productId:string;product:{name:string;code:string}}[]};
-type Page={items:Pending[];nextCursor:string|null};
 const root='/api/v2/admin/catalog/';
 const button='rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold disabled:opacity-50';
 const primary='rounded-lg bg-[#174C86] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50';
@@ -13,7 +13,7 @@ const errorText=(e:unknown)=>e instanceof V21ApiError?e.message:'Gallery request
 export function GalleryAdminPanel({products,moreProducts,loadingProducts}:{products:Product[];moreProducts?:()=>void;loadingProducts:boolean}){
  const api=useV21Api();
  const [productId,setProductId]=useState(''),[entries,setEntries]=useState<Entry[]>([]),[ids,setIds]=useState<string[]>([]);
- const [queue,setQueue]=useState<Pending[]>([]),[cursor,setCursor]=useState<string|null>(null);
+ const [queue,setQueue]=useState<Pending[]>([]),[cursor,setCursor]=useState<string|null>(null),[capped,setCapped]=useState<{truncated:boolean;maybe:boolean}>({truncated:false,maybe:false});
  const [galleryLoading,setGalleryLoading]=useState(false),[galleryReady,setGalleryReady]=useState(false),[queueLoading,setQueueLoading]=useState(true);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [file,setFile]=useState<File|null>(null),[previewId,setPreviewId]=useState(''),[preview,setPreview]=useState<string|null>(null),[previewError,setPreviewError]=useState('');
@@ -23,7 +23,7 @@ export function GalleryAdminPanel({products,moreProducts,loadingProducts}:{produ
  const initial=entries.map(x=>x.imageId);
  const dirty=JSON.stringify(initial)!==JSON.stringify(ids);
  const readQueue=useCallback(async(signal?:AbortSignal)=>{
-  const r=await api.get<Page>(root+'photos',signal);if(!signal?.aborted){setQueue(r.data.items);setCursor(r.data.nextCursor);}
+  const r=await api.get<unknown>(root+'photos',signal);if(!signal?.aborted){const page=cappedPage<Pending>(r.data,100);setQueue(page.items);setCursor(page.nextCursor);setCapped(page.nextCursor?{truncated:false,maybe:false}:page);}
  },[api]);
  const applyGallery=(items:Entry[])=>{setEntries(items);setIds(items.map(x=>x.imageId));setGalleryReady(true);};
  const readGallery=useCallback(async(signal?:AbortSignal)=>{
@@ -55,7 +55,7 @@ export function GalleryAdminPanel({products,moreProducts,loadingProducts}:{produ
   <section aria-label="Product gallery" className="space-y-3 rounded-xl border p-4">
    <h3 className="text-lg font-bold">Product gallery</h3><p className="text-sm text-slate-500">Manage up to 12 photos per physical product. The first approved photo is the cover.</p>
    <label className="block text-sm font-semibold">Gallery product<select aria-label="Gallery product" className="v21-input mt-1 w-full" value={productId} disabled={busy||dirty||galleryLoading} onChange={e=>{setProductId(e.target.value);setPreviewId('');setNotice('');setError('');}}><option value="">Choose a product</option>{products.map(p=><option key={p.id} value={p.id}>{p.name} ({p.code})</option>)}</select></label>
-   {moreProducts&&<button type="button" className={button} disabled={loadingProducts||busy} onClick={moreProducts}>Load more gallery products</button>}
+   {moreProducts&&<><p role="status" className="text-xs font-semibold text-amber-900">Showing the first {products.length} products. More exist beyond this list — load more to reach them.</p><button type="button" className={button} disabled={loadingProducts||busy} onClick={moreProducts}>Load more gallery products</button></>}
    {galleryLoading?<p role="status">Loading gallery…</p>:productId&&<>
     <div className="flex flex-wrap gap-2"><button type="button" className={button} disabled={busy} onClick={()=>void run(async()=>{await readGallery();setPreviewId('');},'Gallery reloaded.')}>Reload gallery (discard edits)</button></div>
     {galleryReady&&<><p className="text-sm font-semibold">{ids.length} / 12 photos</p>{!ids.length&&<p>No gallery photos.</p>}
@@ -75,7 +75,7 @@ export function GalleryAdminPanel({products,moreProducts,loadingProducts}:{produ
    <div className="flex flex-wrap justify-between gap-2"><h3 className="text-lg font-bold">Photo review queue</h3><button type="button" className={button} disabled={busy||queueLoading||dirty} onClick={()=>void run(readQueue,'Photo queue reloaded.')}>Reload photo queue</button></div>
    <p className="text-sm text-slate-500">Supplier uploads remain private until an independent catalog admin approves them. Reject unsuitable or unattached photos.</p>
    {queueLoading?<p role="status">Loading photo queue…</p>:!queue.length?<p>No pending photos.</p>:queue.map(p=><article key={p.id} className="space-y-2 rounded-lg border p-3"><p className="break-all text-sm"><b>{p.proposedProduct?.name??p.galleryEntries.map(x=>x.product.name).join(', ')??''}</b> {p.proposedProduct||p.galleryEntries.length?'':'Unattached photo'}<span className="block text-xs text-slate-500">{p.uploadedBySupplier?.displayName??'Historical / admin upload'} · {p.id}</span></p><div className="flex flex-wrap gap-2"><button type="button" className={button} onClick={()=>setPreviewId(p.id)}>Preview photo {p.id}</button><button type="button" className={primary} disabled={busy||dirty||(!p.proposedProductId&&!p.galleryEntries.length)} onClick={()=>setConfirm({id:p.id,decision:'APPROVED'})}>Approve photo {p.id}</button><button type="button" className={button} disabled={busy||dirty} onClick={()=>setConfirm({id:p.id,decision:'REJECTED'})}>Reject photo {p.id}</button></div></article>)}
-   {cursor&&<button type="button" className={button} disabled={busy||dirty} onClick={()=>void run(async()=>{const r=await api.get<Page>(root+'photos?cursor='+encodeURIComponent(cursor));if(r.data.nextCursor===cursor)throw Error('Invalid cursor');setQueue(old=>[...old,...r.data.items.filter(p=>!old.some(x=>x.id===p.id))]);setCursor(r.data.nextCursor);},'More photos loaded.')}>Load more pending photos</button>}
+   {capped.truncated&&!cursor&&<TruncationBanner maybe={capped.maybe} shown={queue.length} label="pending photos"/>}{cursor&&<button type="button" className={button} disabled={busy||dirty} onClick={()=>void run(async()=>{const requested=cursor;const r=await api.get<unknown>(root+'photos?cursor='+encodeURIComponent(requested));const page=cappedPage<Pending>(r.data,100);setQueue(old=>{const merged=mergePage(old,page,requested);setCursor(merged.nextCursor);setCapped({truncated:merged.truncated&&!merged.nextCursor,maybe:false});return merged.items;});},'More photos loaded.')}>Load more pending photos</button>}
   </section>
   {previewId&&<section aria-label="Private photo preview" className="rounded-xl border p-4"><div className="flex justify-between gap-2"><h3 className="font-bold">Private photo preview</h3><button type="button" className={button} onClick={()=>setPreviewId('')}>Close photo preview</button></div>{previewError?<p role="alert">{previewError}</p>:preview?<img alt="Selected catalog photo" src={preview} className="mx-auto max-h-80 max-w-full object-contain"/>:<p role="status">Loading private preview…</p>}</section>}
   {confirm&&<div role="dialog" aria-modal="true" aria-label="Confirm gallery change" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4"><div className="w-full max-w-md rounded-xl bg-white p-5"><h3 className="font-bold">Confirm gallery change</h3><p className="my-3 text-sm">{confirm==='save'?'Removed photos will be detached from this product, not deleted from storage.':confirm.revoke?'Revoke approval everywhere? The photo will become private and be removed from every product gallery and category cover.':confirm.decision==='APPROVED'?'Approve this photo for its attached product?':'Reject this photo and release its gallery slots?'}</p><div className="flex flex-wrap gap-2"><button type="button" className={primary} disabled={busy} onClick={()=>{const target=confirm;setConfirm(null);if(target==='save')save();else review(target.id,target.decision,target.revoke);}}>{confirm==='save'?'Confirm gallery save':'Confirm photo decision'}</button><button type="button" className={button} onClick={()=>setConfirm(null)}>Cancel</button></div></div></div>}

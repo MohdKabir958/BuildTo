@@ -6,12 +6,12 @@ import {V21ApiError} from '../../lib/apiClient';
 import type {AdminRole} from '../../auth/adminSession';
 import {ADMIN_ROLES} from '../../auth/adminSession';
 import {roleLabel,ROLE_LABELS} from '../../lib/labels';
+import {cappedPage,TruncationBanner} from '../../lib/pagination';
 
 type TeamMember={
  userId:string;displayName:string;email:string|null;role:AdminRole;active:boolean;
  createdAt:string;revokedAt:string|null;
 };
-type TeamPage={items:TeamMember[];nextCursor:string|null};
 type Action={kind:'role'|'revoke';member:TeamMember;role:AdminRole;reason:string};
 const errorText=(e:unknown)=>e instanceof V21ApiError
  ?e.status===409?'The change conflicted with another administrator or the last-owner safeguard. Reload the team and retry.':
@@ -23,6 +23,7 @@ export function TeamPanel({currentAdminId}:{currentAdminId:string}){
  const api=useV21Api();
  const [items,setItems]=useState<TeamMember[]>([]);
  const [cursor,setCursor]=useState<string|null>(null);
+ const [capped,setCapped]=useState<{truncated:boolean;maybe:boolean}>({truncated:false,maybe:false});
  const [loading,setLoading]=useState(true);
  const [saving,setSaving]=useState(false);
  const [error,setError]=useState('');
@@ -36,19 +37,18 @@ export function TeamPanel({currentAdminId}:{currentAdminId:string}){
    setLoading(true);setError('');
    try {
      const query='/api/v2/admin/team?limit=25'+(next?'&cursor='+encodeURIComponent(next):'');
-     const response=await api.get<TeamPage>(query,signal);
-     if(!Array.isArray(response.data.items)||!(
-       typeof response.data.nextCursor==='string'||response.data.nextCursor===null))
-       throw new Error('Invalid admin team response');
+     const response=await api.get<unknown>(query,signal);
+     const page=cappedPage<TeamMember>(response.data,25);
      // A repeated cursor is a contract break, not end-of-list: surface it
      // and keep the loaded rows/cursor instead of silently truncating.
-     if(!reset&&next&&response.data.nextCursor===next)throw new Error('Invalid admin team response');
+     if(!reset&&next&&page.nextCursor===next)throw new Error('Invalid admin team response');
      setItems(existing=>{
-       if(reset)return response.data.items;
+       if(reset)return page.items;
        const seen=new Set(existing.map(x=>x.userId));
-       return [...existing,...response.data.items.filter(x=>!seen.has(x.userId)&&seen.add(x.userId))];
+       return [...existing,...page.items.filter(x=>!seen.has(x.userId)&&seen.add(x.userId))];
      });
-     setCursor(response.data.nextCursor);
+     setCursor(page.nextCursor);
+     setCapped(page.nextCursor?{truncated:false,maybe:false}:page);
    }catch(e){
      if(!signal?.aborted)setError(errorText(e));
    }finally{if(!signal?.aborted)setLoading(false);}
@@ -107,7 +107,7 @@ export function TeamPanel({currentAdminId}:{currentAdminId:string}){
        {!loading&&items.length===0&&<p className="py-10 text-center text-sm text-slate-500">No administrator membership records were returned.</p>}
        {loading&&<p role="status" className="py-5 text-sm text-slate-500">Loading team records…</p>}
      </div>
-     {cursor&&<button type="button" disabled={loading} onClick={()=>void load(false,cursor)} className="mt-4 rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold disabled:opacity-50">Load more</button>}
+     {capped.truncated&&!cursor&&<TruncationBanner maybe={capped.maybe} shown={items.length} label="administrator records"/>}{cursor&&<button type="button" disabled={loading} onClick={()=>void load(false,cursor)} className="mt-4 rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold disabled:opacity-50">Load more</button>}
    </section>
 
    {action&&<section aria-label="Confirm administrator change" className="rounded-2xl border border-amber-200 bg-amber-50 p-6">
