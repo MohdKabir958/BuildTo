@@ -103,7 +103,10 @@ export function resolveSettingsSnapshot(addressSnapshot:unknown):SettingsSnapsho
  if(!addressSnapshot||typeof addressSnapshot!=='object'||Array.isArray(addressSnapshot))
   return {kind:'invalid',snapshot:null};
  const raw=(addressSnapshot as Record<string,unknown>).marketplaceSettings;
- if(raw===undefined||raw===null)return {kind:'absent',snapshot:null};
+ // Only a missing key is legacy-absent: every writer stores a snapshot
+ // object or omits the key (undefined), never null, so a present null is
+ // corruption and falls through to 'invalid' (fail closed).
+ if(raw===undefined)return {kind:'absent',snapshot:null};
  const snapshot=parseSettingsSnapshot(raw);
  return snapshot?{kind:'valid',snapshot}:{kind:'invalid',snapshot:null};
 }

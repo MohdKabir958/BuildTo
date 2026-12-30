@@ -1,21 +1,23 @@
 'use strict';
 // Shared bootstrap gate for every DB-backed suite. Suites mutate the
 // database they run against, so instantiation of PrismaClient from the
-// ambient DATABASE_URL is refused unless the target is BOTH loopback AND
-// allowlisted (integration-test-gate). The explicit allowlist env
-// (BUILDTO_V21_INTEGRATION_TEST_DB_ALLOWLIST) replaces the default below;
-// the default is only the exact disposable CI database name on loopback,
-// so direct `node --test v21/test/<suite>` CI runs against that disposable
-// DB keep working while a loopback production copy (any other db name) or
-// any remote host is refused before a client exists.
+// ambient DATABASE_URL is refused unless ALL of these hold:
+//   1. explicit opt-in: BUILDTO_V21_INTEGRATION_TEST_DB_ALLOWLIST is set
+//      (there is NO default allowlist — a loopback URL alone, even to a
+//      database named *_test, never opts itself in), and
+//   2. the DATABASE_URL host is loopback, and
+//   3. the exact "hostname/dbname" (or "hostname:port/dbname") is listed
+//      in that allowlist.
+// CI sets the opt-in explicitly: backend/package.json test:v21:api sets it
+// for the full suite, and the workflows that run a DB suite directly
+// (buildto-v21-supplier-s03, splyzo-v11-populated-upgrade) set it in their
+// job env next to DATABASE_URL. Locally, export it yourself for your own
+// disposable test database, e.g.
+//   BUILDTO_V21_INTEGRATION_TEST_DB_ALLOWLIST=127.0.0.1/buildto_v21_test \
+//     node --test v21/test/<suite>.test.cjs
 const {assertIntegrationTestDatabase,INTEGRATION_ALLOWLIST_ENV}=
  require('../dist/integration-test-gate.js');
-const DEFAULT_INTEGRATION_TEST_DB_ALLOWLIST=
- '127.0.0.1/buildto_v21_test,localhost/buildto_v21_test,'+
- '[::1]/buildto_v21_test';
 function assertIntegrationTestDatabaseFromEnv(env=process.env){
- assertIntegrationTestDatabase(env.DATABASE_URL,
-  env[INTEGRATION_ALLOWLIST_ENV]||DEFAULT_INTEGRATION_TEST_DB_ALLOWLIST);
+ assertIntegrationTestDatabase(env.DATABASE_URL,env[INTEGRATION_ALLOWLIST_ENV]);
 }
-module.exports={assertIntegrationTestDatabaseFromEnv,
- DEFAULT_INTEGRATION_TEST_DB_ALLOWLIST};
+module.exports={assertIntegrationTestDatabaseFromEnv};

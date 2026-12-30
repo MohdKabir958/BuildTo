@@ -20325,7 +20325,7 @@
       },
       "DailyDealItem": {
         "type": "object",
-        "description": "Daily deal with catalog parity fields: optionCount counts every address-eligible family sibling; offerMeta/eligibleOffers carry supplier and delivery terms like catalog cards.",
+        "description": "Daily deal with catalog parity fields: optionCount counts every address-eligible family sibling; offerCount/supplierCount count every address-eligible offer/supplier for this product (deal listing always counted once); eligibleOffers/offerMeta carry only the deal offer, so offersTruncated is true whenever offerCount>1 and canAdd requires optionCount===1 and offerCount===1. Feed page also returns hasMore/truncated consistent with nextCursor.",
         "properties": {
           "optionCount": {
             "type": "integer",

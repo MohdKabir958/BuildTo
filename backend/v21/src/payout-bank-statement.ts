@@ -1,9 +1,12 @@
-import {Prisma,PrismaClient} from '../../generated/buildto-v21';
+import {PrismaClient} from '../../generated/buildto-v21';
 import {ApiError} from './errors';
 import {serializable} from './transaction';
 import {requireAdminPermission,isUuid} from './permissions';
 import {lockSettlement,independence,payoutEvent} from './payout-service';
 import {parsePageQuery,keysetWhere,type PageQuery} from './pagination';
+import {normalizeBankStatementReference,bankStatementReferenceMatches,
+ lockBankStatementReference,findBankStatementAttestations}
+ from './bank-statement-reference';
 
 /** Human attestation of an independently inspected bank debit.
  * This is not a verified bank statement API feed. */
@@ -13,11 +16,14 @@ export async function attestBankDebit(db:PrismaClient,userId:string,payoutId:str
   Object.keys(raw).some(k=>!['bankStatementReference','providerUtr'].includes(k)))
   throw new ApiError(400,'INVALID_BANK_EVIDENCE','Statement and UTR required.');
  const r=raw as Record<string,unknown>;
- if(typeof r.bankStatementReference!=='string'||
-  !/^[A-Za-z0-9][A-Za-z0-9_./:-]{11,119}$/.test(r.bankStatementReference)||
+ // Shared normalization/lock/history with settlement attestation
+ // (bank-statement-reference.ts): case/whitespace variants are one
+ // reference on both paths, never two.
+ const bankReference=normalizeBankStatementReference(r.bankStatementReference);
+ if(!bankReference||
   typeof r.providerUtr!=='string'||!/^[A-Za-z0-9_-]{8,60}$/.test(r.providerUtr))
   throw new ApiError(400,'INVALID_BANK_EVIDENCE','Invalid bank statement reference or UTR.');
- const bankReference=(r.bankStatementReference as string).toUpperCase(),bankUtr=r.providerUtr as string;
+ const bankUtr=r.providerUtr as string;
  return serializable(db,async tx=>{
   await requireAdminPermission(tx,userId,'FINANCE_MANAGE');
   const p=await tx.payoutTransfer.findUnique({where:{id:payoutId},
@@ -29,15 +35,16 @@ export async function attestBankDebit(db:PrismaClient,userId:string,payoutId:str
   if(p.status!=='SUCCEEDED'||!p.providerRef)
    throw new ApiError(409,'BANK_PAYOUT_NOT_PROCESSED',
     'Bank-debit attestation requires a verified provider-processed payout.');
-  await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(
-   hashtextextended(${'bank-statement:'+bankReference},73103)) IS NULL AS locked`);
+  await lockBankStatementReference(tx,bankReference);
   const existing=await tx.auditEvent.findFirst({where:{
    entityType:'PayoutTransfer',entityId:payoutId,
    action:'PAYOUT_BANK_STATEMENT_HUMAN_ATTESTED'},
    select:{afterState:true}});
   if(existing){
    const before=existing.afterState as Record<string,unknown>|null;
-   if(before?.bankStatementReference!==bankReference||
+   // Historical own attestation may predate normalization: a case/
+   // whitespace variant of the same reference replays, not conflicts.
+   if(!bankStatementReferenceMatches(before?.bankStatementReference,bankReference)||
     before?.providerUtr!==bankUtr)
     throw new ApiError(409,'BANK_STATEMENT_ATTESTATION_IMMUTABLE',
      'Already attested payout has different bank evidence.');
@@ -58,12 +65,12 @@ export async function attestBankDebit(db:PrismaClient,userId:string,payoutId:str
   if(evidence?.providerUtr!==bankUtr||evidence?.amountPaise!==p.amountPaise.toString())
    throw new ApiError(409,'BANK_STATEMENT_UTR_MISMATCH',
     'Bank-statement UTR or provider amount cannot be matched.');
-  const duplicate=await tx.auditEvent.findFirst({where:{
-   entityType:'PayoutTransfer',action:'PAYOUT_BANK_STATEMENT_HUMAN_ATTESTED',
-   afterState:{path:['bankStatementReference'],equals:bankReference}
-  },select:{id:true}});
-  if(duplicate)throw new ApiError(409,'BANK_STATEMENT_REFERENCE_REUSED',
-   'Bank statement entry is already attributed to another payout.');
+  // Cross-path history: a reference already attested to a settlement (or
+  // another payout), including historical unnormalized rows, is reused.
+  const priorAttestations=await findBankStatementAttestations(tx,bankReference);
+  if(priorAttestations.some(a=>a.entityId!==payoutId))
+   throw new ApiError(409,'BANK_STATEMENT_REFERENCE_REUSED',
+    'Bank statement entry is already attributed elsewhere.');
   await payoutEvent(tx,userId,payoutId,'PAYOUT_BANK_STATEMENT_HUMAN_ATTESTED',{
    bankStatementReference:bankReference,providerUtr:bankUtr,
    amountPaise:p.amountPaise.toString(),bankStatementAPIReconciled:false,

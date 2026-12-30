@@ -8,6 +8,8 @@ import {executeIdempotently} from './idempotency';
 import {publishOutbox} from './outbox';
 import {isUuid,requireAdminPermission,requireSupplierPermission} from './permissions';
 import {parsePageQuery,keysetWhere,type PageQuery} from './pagination';
+import {normalizeBankStatementReference,lockBankStatementReference,
+ findBankStatementAttestations} from './bank-statement-reference';
 
 type Tx=Prisma.TransactionClient;
 const blockedReturns=['REQUESTED','UNDER_REVIEW','APPROVED','IN_TRANSIT','RECEIVED'] as const;
@@ -285,14 +287,14 @@ async function journal(tx:Tx,referenceKey:string,eventType:string,lines:Array<{
 export async function approveSettlement(db:PrismaClient,userId:string,settlementId:string,raw:unknown){
  uuid(settlementId);
  const input=body(raw,['bankStatementReference']);
- // Same case-insensitive semantics as payout-bank-statement attestation:
- // trim, collapse internal whitespace and uppercase BEFORE the advisory
- // lock, uniqueness check and stored audit value, so 'bank  ref' and
- // 'BANK REF' are one reference, never two.
- const bankStatementReference=text(
-  typeof input.bankStatementReference==='string'
-   ?input.bankStatementReference.trim().replace(/\s+/g,' ').toUpperCase()
-   :input.bankStatementReference,12,120,'bank_statement_reference');
+ // Shared normalization/lock/history with payout bank-debit attestation
+ // (bank-statement-reference.ts): 'bank  ref' and 'BANK REF' are one
+ // reference on both paths, never two.
+ const bankStatementReference=
+  normalizeBankStatementReference(input.bankStatementReference);
+ if(!bankStatementReference)throw new ApiError(400,
+  'INVALID_BANK_STATEMENT_REFERENCE',
+  'bank_statement_reference has invalid format.');
  return serializable(db,async tx=>{
   const access=await requireAdminPermission(tx,userId,'FINANCE_MANAGE');
   const current=await tx.settlement.findUnique({where:{id:settlementId},select:{
@@ -318,13 +320,12 @@ export async function approveSettlement(db:PrismaClient,userId:string,settlement
   const seller=await tx.supplier.findFirst({where:{id:current.supplierId,
    approval:'APPROVED',suspendedAt:null},select:{id:true}});
   if(!seller)throw new ApiError(409,'SETTLEMENT_SUPPLIER_NOT_ELIGIBLE','Supplier is not eligible for attestation.');
- await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${'settlement:bank:'+bankStatementReference}, 71419))`);
- const attestationExists=await tx.auditEvent.findFirst({where:{
-   entityType:'Settlement',action:'SETTLEMENT_RECONCILIATION_ATTESTED',
-   afterState:{path:['bankStatementReference'],equals:bankStatementReference}
-  },select:{id:true}});
-  if(attestationExists)throw new ApiError(409,'BANK_REFERENCE_ALREADY_USED',
-   'Bank statement reference was previously attested to a settlement.');
+ await lockBankStatementReference(tx,bankStatementReference);
+  const priorAttestations=await findBankStatementAttestations(
+   tx,bankStatementReference);
+  if(priorAttestations.length)throw new ApiError(409,
+   'BANK_REFERENCE_ALREADY_USED',
+   'Bank statement reference was previously attested.');
   let gross=0n,fee=0n,net=0n;
   for(const line of current.lines){
    // Eligibility checks exclude this draft's allocation only; check all OTHER settlements.

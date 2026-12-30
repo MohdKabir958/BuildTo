@@ -35,7 +35,7 @@ test('settings snapshot: strict shape, absent vs invalid fail-closed',()=>{
  assert.equal(parseSettingsSnapshot({...validSnapshot,acceptDeadlineMinutes:4}),null);
  assert.equal(resolveSettingsSnapshot({}).kind,'absent');
  assert.equal(resolveSettingsSnapshot(null).kind,'invalid'); // non-object snapshot is corruption, fail closed
- assert.equal(resolveSettingsSnapshot({marketplaceSettings:null}).kind,'absent');
+ assert.equal(resolveSettingsSnapshot({marketplaceSettings:null}).kind,'invalid'); // present null = corrupt, writers never write null
  assert.equal(resolveSettingsSnapshot({marketplaceSettings:{bogus:true}}).kind,'invalid');
  assert.equal(resolveSettingsSnapshot({marketplaceSettings:validSnapshot}).kind,'valid');
  assert.throws(()=>requireValidSettingsSnapshot({marketplaceSettings:{bogus:true}}),

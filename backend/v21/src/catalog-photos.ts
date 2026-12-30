@@ -60,22 +60,51 @@ const SHARP_FORMAT:Record<string,string>={'image/jpeg':'jpeg','image/png':'png',
  'image/webp':'webp','image/gif':'gif','image/avif':'heif',
  'image/heic':'heif','image/heif':'heif'};
 function stripBmp(bytes:Buffer):Buffer{
- // BMP has no EXIF container, but appended trailing bytes (where GPS or
- // other payloads can hide) must not be stored/served. Keep exactly the
- // header + pixel array of an uncompressed BITMAPINFOHEADER image and
- // fail closed on anything we cannot bound precisely.
+ // BMP has no EXIF container, but payloads (GPS text, ICC profiles, ...)
+ // can hide in trailing bytes, in a gap between header/palette and the
+ // pixel array, in unused palette/reserved bytes, or behind V4/V5 profile
+ // fields. Accept only a layout we can bound exactly and rebuild it:
+ // pixel offset must equal 14 + DIB size + palette bytes with no gap,
+ // DIB is BITMAPINFOHEADER (40) or the mask variants (52/56, 16/32bpp
+ // only, where the masks are functional); V4/V5 (108/124, ICC profile
+ // fields) and every other DIB size fail closed. The stored copy zeroes
+ // reserved/palette-reserved/ppm/colorsImportant bytes and rewrites the
+ // file/image sizes, so nothing but header, palette colours and pixels
+ // survives. All four photo sites (this sanitizer's three callers and
+ // media.ts uploadMedia, which re-encodes JPEG/PNG to PNG and rejects
+ // BMP outright) therefore rebuild or reject, never store raw bytes.
  const bad=()=>new ApiError(415,'UNSUPPORTED_IMAGE',
   'Photo could not be decoded safely. Use a JPEG or PNG photo.');
- if(bytes.length<54||bytes.readUInt32LE(14)<40)throw bad();
+ if(bytes.length<54||bytes.readUInt32LE(6)!==0)throw bad();
+ const dibSize=bytes.readUInt32LE(14);
+ if(![40,52,56].includes(dibSize)||14+dibSize>bytes.length)throw bad();
  const offset=bytes.readUInt32LE(10),width=bytes.readInt32LE(18),
   height=bytes.readInt32LE(22),planes=bytes.readUInt16LE(26),
-  bpp=bytes.readUInt16LE(28),compression=bytes.readUInt32LE(30);
- if(offset<54||offset>bytes.length||width<=0||height===0||planes!==1||
+  bpp=bytes.readUInt16LE(28),compression=bytes.readUInt32LE(30),
+  imageSize=bytes.readUInt32LE(34),colorsUsed=bytes.readUInt32LE(46);
+ if(width<=0||height===0||planes!==1||
   ![1,4,8,16,24,32].includes(bpp)||compression!==0)throw bad();
+ if(dibSize>40&&bpp!==16&&bpp!==32)throw bad();
+ let paletteBytes=0;
+ if(bpp<=8){
+  const entries=colorsUsed===0?2**bpp:colorsUsed;
+  if(entries>2**bpp)throw bad();
+  paletteBytes=entries*4;
+ }else if(colorsUsed!==0)throw bad();
+ if(offset!==14+dibSize+paletteBytes)throw bad();
  const stride=Math.floor((bpp*width+31)/32)*4;
- const end=offset+stride*Math.abs(height);
+ const pixelBytes=stride*Math.abs(height),end=offset+pixelBytes;
  if(!Number.isSafeInteger(end)||end>bytes.length)throw bad();
- return bytes.subarray(0,end);
+ if(imageSize!==0&&imageSize!==pixelBytes)throw bad();
+ const fileSize=bytes.readUInt32LE(2);
+ if(fileSize!==0&&fileSize!==end)throw bad();
+ const out=Buffer.from(bytes.subarray(0,end));
+ out.writeUInt32LE(end,2); // exact file size, trailing payload dropped
+ out.writeUInt32LE(pixelBytes,34);
+ out.writeUInt32LE(0,38);out.writeUInt32LE(0,42); // ppm: not image data
+ out.writeUInt32LE(0,50); // colorsImportant: not image data
+ for(let i=14+dibSize+3;i<offset;i+=4)out[i]=0; // palette reserved bytes
+ return out;
 }
 /** Decode and re-encode every catalog photo server-side so EXIF/GPS and
  * other embedded metadata (JPEG APP1, PNG text/eXIf, WebP EXIF/XMP, ...)
@@ -90,6 +119,11 @@ export async function sanitizeCatalogPhoto(bytes:Buffer,declared:string):
  const mimeType=sniffProductPhoto(bytes,declared);
  if(mimeType==='image/bmp')return {mimeType,bytes:stripBmp(bytes)};
  try{
+  // No keepExif/keepIccProfile/keepXmp: sharp's default re-encode drops
+  // EXIF, ICC profile and XMP (asserted in tests). Animated GIF/WebP
+  // frames are preserved (orientation cannot be baked into an animation;
+  // its EXIF is still dropped); AVIF/HEIC sequences decode frame one only
+  // and are stored single-frame, never as the raw sequence.
   const image=sharp(bytes,{limitInputPixels:20_000_000,
    animated:mimeType==='image/gif'||mimeType==='image/webp',failOn:'error'});
   const metadata=await image.metadata();

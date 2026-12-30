@@ -48,15 +48,25 @@ test('approveSettlement: mixed-case/spacing duplicate bank reference is rejected
    grossPaise:100n,commissionPaise:0n,payablePaise:100n,transfers:[],
    lines:[{supplierOrderId:orderId,grossPaise:100n,commissionPaise:0n,netPaise:100n}]})},
   supplierOrder:{findMany:async()=>[{purchaseOrderId:randomUUID()}]},
-  $queryRaw:async()=>[{id:orderId}],
+  $queryRaw:async sql=>{
+   const text=sql.strings.join(' ');
+   if(text.includes('pg_advisory_xact_lock')){lockKey=sql.values[0];return [{locked:null}];}
+   if(text.includes('"AuditEvent"')){
+    uniquenessValue=sql.values[sql.values.length-1];
+    // Historical attestation stored unnormalized on the payout path:
+    // the shared history lookup must still find it.
+    return uniquenessValue==='BANK REF 123456'
+     ?[{id:randomUUID(),entityType:'PayoutTransfer',entityId:randomUUID(),
+       action:'PAYOUT_BANK_STATEMENT_HUMAN_ATTESTED',
+       storedReference:'  bank   ref 123456 '}]:[];
+   }
+   return [{id:orderId}];
+  },
   supplierMember:{findUnique:async()=>null},
   supplier:{findFirst:async()=>({id:supplierId})},
-  $executeRaw:async sql=>{lockKey=sql.values[0];return 1;},
   auditEvent:{findFirst:async({where})=>{
    if(where.action==='SETTLEMENT_DRAFT_ON_HOLD')return {actorUserId:randomUUID()};
-   uniquenessValue=where.afterState.equals;
-   // Stored attestation was normalized when first approved.
-   return uniquenessValue==='BANK REF 123456'?{id:randomUUID()}:null;
+   return null;
   }},
  };
  await assert.rejects(
@@ -64,7 +74,7 @@ test('approveSettlement: mixed-case/spacing duplicate bank reference is rejected
    {bankStatementReference:'  bank   ref 123456 '}),
   e=>e.code==='BANK_REFERENCE_ALREADY_USED');
  assert.equal(uniquenessValue,'BANK REF 123456');
- assert.equal(lockKey,'settlement:bank:BANK REF 123456');
+ assert.equal(lockKey,'bank-statement:BANK REF 123456'); // shared with payout path
 });
 
 test('featured/daily-deal/return-policy audits store ADMIN_<role>',async()=>{
@@ -114,9 +124,14 @@ test('featured/daily-deal/return-policy audits store ADMIN_<role>',async()=>{
 test('integration bootstrap gate: remote and non-allowlisted loopback refused',()=>{
  const gate=(DATABASE_URL,allow)=>()=>assertIntegrationTestDatabaseFromEnv(
   {DATABASE_URL,BUILDTO_V21_INTEGRATION_TEST_DB_ALLOWLIST:allow});
- // Disposable CI database on loopback: allowed with no explicit allowlist.
- gate('postgresql://postgres:postgres@127.0.0.1:5432/buildto_v21_test')();
- gate('postgresql://postgres:postgres@localhost/buildto_v21_test')();
+ // No default allowlist: even the disposable CI database name on
+ // loopback is refused without explicit opt-in.
+ assert.throws(gate('postgresql://postgres:postgres@127.0.0.1:5432/buildto_v21_test'),
+  /loopback AND/);
+ assert.throws(gate('postgresql://postgres:postgres@localhost/buildto_v21_test'),
+  /loopback AND/);
+ gate('postgresql://postgres:postgres@127.0.0.1:5432/buildto_v21_test',
+  '127.0.0.1/buildto_v21_test')();
  // Remote host, even with the disposable name or an allowlist entry: refused.
  assert.throws(gate('postgresql://u:p@db.example.com/buildto_v21_test'),
   /loopback AND/);
@@ -143,7 +158,7 @@ test('daily-deal feed: canAdd false when offer selection is required',async()=>{
     if(sql.includes('WITH RECURSIVE'))return [{id:randomUUID()}];
     return [{id:dealId,listingId,productId,areaId:randomUUID(),
      rateId:randomUUID(),minimumPaise:0n,deliveryFeePaise:0n,
-     freeAbovePaise:null,optionCount,stock:dec('10'),globalRemaining:null,
+     freeAbovePaise:null,optionCount,offerCount:1,supplierCount:1,stock:dec('10'),globalRemaining:null,
      customerRemaining:null,availableQty:dec('5'),
      endsAt:new Date(Date.now()+3600000)}];
    },
