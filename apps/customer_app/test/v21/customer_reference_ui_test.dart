@@ -556,9 +556,15 @@ void main() {
     expect(chooser.hitTestable(), findsOneWidget);
     await tester.tap(chooser);
     await tester.pumpAndSettle();
-    await tester.tap(find.descendant(
-        of: find.byType(BottomSheet),
-        matching: find.text('ABC Building Materials')));
+    // Offer rows now carry fee/minimum/stock lines, so the second
+    // supplier can start below the sheet fold at large text scales.
+    final secondSupplier = find.byKey(ValueKey('sticky-offer-${id(26)}'));
+    await tester.scrollUntilVisible(secondSupplier, 120,
+        scrollable: find.descendant(
+            of: find.byType(BottomSheet), matching: find.byType(Scrollable)));
+    await tester.ensureVisible(secondSupplier);
+    await tester.pumpAndSettle();
+    await tester.tap(secondSupplier);
     await tester.pumpAndSettle();
     expect(find.descendant(of: bar, matching: find.text('₹395 / bag')),
         findsOneWidget);

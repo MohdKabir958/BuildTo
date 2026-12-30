@@ -1943,6 +1943,34 @@ class ProductCard extends StatelessWidget {
       );
 }
 
+/// Truthful supplier terms for one backend offer: price, pack, delivery
+/// charge, minimum order amount/quantity and stock — each line only when
+/// the backend sent that field, so nothing is invented or leaked from
+/// another supplier or area.
+String offerTermsText(BuildContext context, Data offer) {
+  final strings = SplyzoLanguageScope.of(context);
+  final pack = field(offer, 'packSize', '1');
+  final minimumPaise = offer['minimumPaise']?.toString();
+  final stock = field(offer, 'stockStatus');
+  return [
+    if (hasUsablePrice(offer['unitPrice']))
+      pack == '1' || pack == '1.000'
+          ? '${price(offer['unitPrice'], strings)} / ${field(offer, 'unitCode').toLowerCase()}'
+          : strings.packLine(price(offer['unitPrice'], strings),
+              field(offer, 'unitCode'), pack),
+    if (offer['deliveryFeePaise'] != null)
+      '${strings.deliveryFee}: ${money(offer['deliveryFeePaise'])}',
+    if (minimumPaise != null && minimumPaise != '0')
+      '${strings.minimumOrder}: ${money(offer['minimumPaise'])}',
+    if (field(offer, 'minOrderQty').isNotEmpty)
+      field(offer, 'stepQty').isNotEmpty
+          ? strings.minimumIncrementsLine(field(offer, 'minOrderQty'),
+              field(offer, 'unitCode'), field(offer, 'stepQty'))
+          : '${strings.minimumQuantity}: ${field(offer, 'minOrderQty')} ${field(offer, 'unitCode')}',
+    if (stock.isNotEmpty) strings.supplierStockStatusLabel(stock),
+  ].join('\n');
+}
+
 /// ADD = choose a nearby eligible supplier (Kabir decision). Only offers the
 /// backend marked eligible for the current address are shown, with price,
 /// delivery charge and minimum. If the address/account changes while the
@@ -1958,8 +1986,42 @@ Future<void> showAddSupplierSheet(BuildContext context, Data product) async {
       notice(context, strings.chooseAddressFirst);
       push(context, const AddressesPage());
     } else {
-      notice(context, strings.noNearbySupplier);
-      push(context, ProductPage(product));
+      await showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        builder: (sheet) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: Column(
+              key: const Key('no-nearby-supplier-sheet'),
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(strings.noNearbySupplier,
+                    style: Theme.of(sheet).textTheme.titleLarge),
+                const SizedBox(height: 4),
+                Text(field(product, 'name'),
+                    style: const TextStyle(color: muted)),
+                const SizedBox(height: 16),
+                ActionButton(strings.changeAddress, () async {
+                  Navigator.pop(sheet);
+                  push(context, const AddressesPage());
+                }),
+                const SizedBox(height: 8),
+                ActionButton(
+                  strings.suggestProduct,
+                  () async {
+                    Navigator.pop(sheet);
+                    push(context,
+                        SuggestProductPage(search: field(product, 'name')));
+                  },
+                  tonal: true,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
     }
     return;
   }
@@ -1996,16 +2058,7 @@ Future<void> showAddSupplierSheet(BuildContext context, Data product) async {
                     field(offer, 'supplierName', strings.chooseSupplier),
                     style: const TextStyle(fontWeight: FontWeight.w800),
                   ),
-                  subtitle: Text(
-                    [
-                      '${price(offer['unitPrice'], SplyzoLanguageScope.of(context))} / ${field(offer, 'unitCode').toLowerCase()}',
-                      if (offer['deliveryFeePaise'] != null)
-                        '${strings.deliveryFee}: ${money(offer['deliveryFeePaise'])}',
-                      if (offer['minimumPaise'] != null &&
-                          offer['minimumPaise'].toString() != '0')
-                        '${strings.minimumOrder}: ${money(offer['minimumPaise'])}',
-                    ].join('\n'),
-                  ),
+                  subtitle: Text(offerTermsText(context, offer)),
                   trailing: Text(
                     strings.add,
                     style: const TextStyle(
@@ -3075,9 +3128,33 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
                   !offersLoading &&
                   started)
                 EmptyState(
-                  SplyzoLanguageScope.of(context).noOffersAvailable,
+                  CustomerScope.of(context).address == null
+                      ? SplyzoLanguageScope.of(context)
+                          .chooseDeliveryAddressFirst
+                      : SplyzoLanguageScope.of(context).noNearbySupplier,
                   SplyzoLanguageScope.of(context)
                       .tryAnotherSizeRequestBulkQuotation,
+                  key: const Key('no-nearby-offers'),
+                  action: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ActionButton(
+                        CustomerScope.of(context).address == null
+                            ? SplyzoLanguageScope.of(context).chooseAddress
+                            : SplyzoLanguageScope.of(context).changeAddress,
+                        () async => push(context, const AddressesPage()),
+                      ),
+                      const SizedBox(height: 8),
+                      ActionButton(
+                        SplyzoLanguageScope.of(context).suggestProduct,
+                        () async => push(
+                          context,
+                          SuggestProductPage(search: field(product, 'name')),
+                        ),
+                        tonal: true,
+                      ),
+                    ],
+                  ),
                 ),
               if (offers.length > 1 ||
                   offerCursor != null ||
@@ -3100,16 +3177,7 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
                           SplyzoLanguageScope.of(context).supplierLabel,
                         ),
                       ),
-                      subtitle: Text(
-                        SplyzoLanguageScope.of(context).packLine(
-                          price(
-                            offer['unitPrice'],
-                            SplyzoLanguageScope.of(context),
-                          ),
-                          field(offer, 'unitCode'),
-                          field(offer, 'packSize', '1'),
-                        ),
-                      ),
+                      subtitle: Text(offerTermsText(context, offer)),
                       onTap: () => setState(() {
                         selectedOffer = field(offer, 'id');
                         _cartError = null;
@@ -3246,6 +3314,8 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
                                           const SizedBox(height: 12),
                                           for (final item in offers)
                                             ListTile(
+                                              key: ValueKey(
+                                                  'sticky-offer-${item['id']}'),
                                               title: Text(
                                                 field(
                                                   item,
@@ -3256,7 +3326,7 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
                                                 ),
                                               ),
                                               subtitle: Text(
-                                                '${price(item['unitPrice'], SplyzoLanguageScope.of(context))} / ${field(item, 'unitCode')}',
+                                                offerTermsText(context, item),
                                               ),
                                               trailing: const Icon(
                                                 Icons.chevron_right,
@@ -3576,6 +3646,16 @@ class _OfferCardState extends State<OfferCard> {
             ),
             style: const TextStyle(fontSize: 11, color: muted),
           ),
+          if (o['deliveryFeePaise'] != null)
+            Text(
+              '${SplyzoLanguageScope.of(context).deliveryFee}: ${money(o['deliveryFeePaise'])}',
+              style: const TextStyle(fontSize: 11, color: muted),
+            ),
+          if (o['minimumPaise'] != null && o['minimumPaise'].toString() != '0')
+            Text(
+              '${SplyzoLanguageScope.of(context).minimumOrder}: ${money(o['minimumPaise'])}',
+              style: const TextStyle(fontSize: 11, color: muted),
+            ),
           if (o['taxInclusive'] is bool)
             Text(
               o['taxInclusive'] == true

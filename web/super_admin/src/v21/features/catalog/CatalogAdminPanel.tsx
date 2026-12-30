@@ -21,7 +21,7 @@ const LABELS:Record<Tab,string>={categories:'Categories',brands:'Brands',product
 const err=(e:unknown)=>e instanceof V21ApiError?
  e.status===409?e.message:
  e.status===403?'You do not have catalog approval permission.':e.message:
- 'Catalog request failed; check the connection and retry.';
+ e instanceof Error&&e.message?e.message:'Catalog request failed; check the connection and retry.';
 const fieldClass='w-full v21-input';
 
 export function CatalogAdminPanel(){
@@ -56,6 +56,7 @@ export function CatalogAdminPanel(){
  const [toUnit,setToUnit]=useState('');
  const [multiplier,setMultiplier]=useState('1');
  const [confirm,setConfirm]=useState<{kind:'category'|'product'|'listing';id:string;name:string;active?:boolean;version?:number;decision?:'APPROVE'|'REJECT'}|null>(null);
+ const [createRequest,setCreateRequest]=useState<{name:string;nonce:number}|null>(null);
 
  const load=useCallback(async(signal?:AbortSignal)=>{
   setLoading(true);setPendingSections(['categories','brands','products','listings','units','system']);setFailed([]);setFailureDetails({});setFeatureError(false);setCatalogDenied(false);setError('');
@@ -130,9 +131,20 @@ export function CatalogAdminPanel(){
   if(pending.kind==='category')
    void write(()=>api.write('PATCH','/api/v2/admin/catalog/categories/'+encodeURIComponent(pending.id),{active:!pending.active}),
     'Category status updated.');
-  if(pending.kind==='product')
-   void write(()=>api.write('PATCH','/api/v2/admin/catalog/products/'+encodeURIComponent(pending.id),{active:!pending.active}),
-    'Product status updated.');
+  if(pending.kind==='product'&&pending.active)
+   void write(()=>api.write('PATCH','/api/v2/admin/catalog/products/'+encodeURIComponent(pending.id),{active:false}),
+    'Product unpublished.');
+  if(pending.kind==='product'&&!pending.active)
+   void write(async()=>{
+    const product=products.find(x=>x.id===pending.id);
+    if(product&&!product.categoryActive)throw new Error('Activate the category “'+product.categoryName+'” first, then publish this product.');
+    if(gallerySupported){
+     const gallery=await api.get<{items:{image:{reviewStatus:string}}[]}>('/api/v2/admin/catalog/products/'+encodeURIComponent(pending.id)+'/gallery');
+     if(!gallery.data.items.some(x=>x.image.reviewStatus==='APPROVED'))
+      throw new Error('Add an approved photo in “Gallery and photos” first, then publish this product.');
+    }
+    await api.write('PATCH','/api/v2/admin/catalog/products/'+encodeURIComponent(pending.id),{active:true});
+   },'Product published. Suppliers can now switch it on with their own price and stock.');
   if(pending.kind==='listing')
    void write(()=>api.write('POST','/api/v2/admin/catalog/listings/'+encodeURIComponent(pending.id)+'/review',{
     decision:pending.decision,expectedVersion:pending.version
@@ -143,8 +155,12 @@ export function CatalogAdminPanel(){
   <section className="v21-surface min-w-0 w-full rounded-[24px] border border-slate-200 bg-white p-[12px] shadow-sm sm:p-8">
    <div className="flex flex-wrap justify-between gap-3"><div className="flex items-center gap-3">
     <Layers3 className="text-[#174C86]"/><div><h2 className="text-xl font-extrabold tracking-tight text-[#173251]">Construction materials catalog</h2>
-     <p className="text-sm text-slate-500">Suppliers add their own products. Categories and brands are managed here.</p></div>
+     <p className="text-sm text-slate-500">Admin creates the master catalog. Suppliers only switch a product on and set their own price, stock and delivery terms.</p></div>
    </div><button type="button" disabled={loading||busy} onClick={()=>void load()} className="v21-outline-button disabled:opacity-50"><RefreshCw size={16} className="mr-2 inline"/>Refresh</button></div>
+   <ol aria-label="Catalog setup steps" className="mt-5 flex flex-wrap gap-2 text-xs font-semibold text-slate-600">
+    {([['categories','1. Category'],['brands','2. Brand'],['products','3. Master product'],['gallery','4. Gallery photo'],['products','5. Publish']] as [Tab,string][]).filter(([t])=>t!=='gallery'||gallerySupported).map(([t,label],i)=><li key={label}><button type="button" className="rounded-full border border-slate-200 px-3 py-1.5 hover:bg-slate-50" onClick={()=>{setTab(t);setConfirm(null);}}>{label}</button>{i<4&&<span aria-hidden="true" className="ml-2 text-slate-400">→</span>}</li>)}
+   </ol>
+   <p className="mt-2 text-xs text-slate-500">A product can be published only when its category is active and it has an approved gallery photo.</p>
    <div className="mt-5 flex flex-wrap gap-2" role="tablist" aria-label="Catalog modules">
     {(Object.keys(LABELS) as Tab[]).filter(t=>(t!=='gallery'||gallerySupported&&!catalogDenied)&&(t!=='sourcing'||sourcingSupported&&!catalogDenied)).map(t=><button type="button" key={t} role="tab" aria-selected={tab===t}
      className={'rounded-lg px-4 py-2 text-sm font-bold '+(tab===t?'bg-[#174C86] text-white':'border border-slate-200 text-slate-700')}
@@ -156,13 +172,13 @@ export function CatalogAdminPanel(){
    {catalogDenied?<p role="alert">You do not have catalog approval permission.</p>:(pendingSections.includes(tab==='gallery'?'products':tab)||tab!=='brands'&&pendingSections.includes('system')||tab==='categories'&&setupSupported&&pendingSections.includes('units'))?<p role="status" className="mt-5 text-sm text-slate-500">Loading selected catalog section…</p>:failed.includes(tab)&&!(tab==='listings'&&offerModerationSupported)||tab==='categories'&&setupSupported&&failed.includes('units')?<p role="alert">Could not load this section. {failureDetails[tab]||failureDetails.units||'Check your connection and retry.'} <button type="button" disabled={loading||busy} className="v21-outline-button" onClick={()=>void load()}>Try again</button></p>:
    <>
     {(tab==='brands'||(tab==='categories'&&!setupSupported))&&<form onSubmit={create} className="mt-5 grid min-w-0 grid-cols-[minmax(0,1fr)] items-end gap-3 rounded-xl bg-slate-50 p-[12px] sm:grid-cols-2 sm:p-4">
-     <label className="block min-w-0 text-xs font-bold">Name<input className={fieldClass+' mt-1'} value={newName} onChange={e=>setNewName(e.target.value)} required maxLength={240}/></label>
-     <label className="block min-w-0 text-xs font-bold">Slug<input className={fieldClass+' mt-1'} value={newSlug} onChange={e=>setNewSlug(e.target.value)} required maxLength={140} pattern="[a-z0-9]+(-[a-z0-9]+)*"/></label>
+     <label className="block min-w-0 text-xs font-bold">Name<input className={fieldClass+' mt-1'} value={newName} onChange={e=>{setNewName(e.target.value);setNewSlug(e.target.value.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,''));}} required maxLength={240}/></label>
+     <label className="block min-w-0 text-xs font-bold">Code (URL slug, auto-filled)<input className={fieldClass+' mt-1'} value={newSlug} onChange={e=>setNewSlug(e.target.value)} required maxLength={140} pattern="[a-z0-9]+(-[a-z0-9]+)*"/></label>
      <button type="submit" disabled={busy} className="rounded-lg bg-[#174C86] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Create {tab==='categories'?'category':'brand'}</button>
     </form>}
     {tab==='products'&&<p className="mt-5 rounded-xl bg-slate-50 p-4 text-sm text-slate-600">{productSetupSupported?'Manage master product options separately from supplier offers. Existing product review remains below.':'Advanced product setup is not enabled by the connected API. Existing product review remains available.'}</p>}
-    {tab==='products'&&productSetupSupported&&<ProductSetupPanel/>}
-    {tab==='sourcing'&&sourcingSupported&&<SourcingPanel/>}
+    {tab==='products'&&productSetupSupported&&<ProductSetupPanel createRequest={createRequest} photoGateSupported={gallerySupported} onOpenGallery={()=>setTab('gallery')}/>}
+    {tab==='sourcing'&&sourcingSupported&&<SourcingPanel onCreateProduct={productSetupSupported?name=>{setCreateRequest({name,nonce:Date.now()});setTab('products');setNotice('Create the master product for “'+name+'”, add its gallery photo, publish it, then link it back in Product suggestions.');}:undefined}/>}
     {tab==='gallery'&&gallerySupported&&<GalleryAdminPanel products={products} moreProducts={page.products?()=>void more('products'):undefined} loadingProducts={busy}/>}
     <div className={'mt-5 min-w-0 '+(tab==='categories'?'':'overflow-x-auto')}>
      {tab==='categories'&&setupSupported&&<CategorySetupPanel units={units}/>}
@@ -170,7 +186,7 @@ export function CatalogAdminPanel(){
      {tab==='brands'&&<table className={table}><thead><tr className="border-b text-xs uppercase text-slate-500"><th className="pb-2">Brand</th><th>Slug</th></tr></thead><tbody>
       {brands.map(b=><tr key={b.id} className="border-b border-slate-100"><td className="py-3 font-semibold">{b.name}</td><td>{b.slug}</td></tr>)}</tbody></table>}
      {tab==='products'&&<table className={table}><thead><tr className="border-b text-xs uppercase text-slate-500"><th className="pb-2">Product</th><th>Category / brand</th><th>Status</th><th className="text-right">Action</th></tr></thead><tbody>
-      {products.map(p=><tr key={p.id} className="border-b border-slate-100"><td className="py-3"><b>{p.name}</b><span className="block text-xs text-slate-500">{p.code} · HSN {p.hsnCode||'not set'}</span></td><td>{p.categoryName} / {p.brandName||'Unbranded'}</td><td>{p.active?'Published':'Inactive'}</td><td className="text-right"><button type="button" onClick={()=>setConfirm({kind:'product',id:p.id,name:p.name,active:p.active})} className="rounded-lg border px-3 py-2 text-xs font-semibold">{p.active?'Deactivate':'Publish'}</button></td></tr>)}</tbody></table>}
+      {products.map(p=><tr key={p.id} className="border-b border-slate-100"><td className="py-3"><b>{p.name}</b><span className="block text-xs text-slate-500">{p.code} · HSN {p.hsnCode||'not set'}</span></td><td>{p.categoryName}{p.categoryActive?'':' (category inactive)'} / {p.brandName||'Unbranded'}</td><td>{p.active?'Published':'Not published'}</td><td className="text-right"><button type="button" onClick={()=>setConfirm({kind:'product',id:p.id,name:p.name,active:p.active})} className="rounded-lg border px-3 py-2 text-xs font-semibold">{p.active?'Deactivate':'Publish'}</button></td></tr>)}</tbody></table>}
      {tab==='listings'&&offerModerationSupported&&<OfferModerationPanel/>}
      {tab==='listings'&&!offerModerationSupported&&listingsTruncated.truncated&&<TruncationBanner maybe={listingsTruncated.maybe} shown={listings.length} label="pending listings"/>}
      {tab==='listings'&&!offerModerationSupported&&<table className={table}><thead><tr className="border-b text-xs uppercase text-slate-500"><th className="pb-2">Listing</th><th>Exact unit price</th><th>Version</th><th className="text-right">Moderation</th></tr></thead><tbody>
