@@ -16,8 +16,8 @@ typedef LocationLookup = Future<Data> Function();
 
 Future<Data> lookupCurrentDeliveryLocation() async {
   if (!await Geolocator.isLocationServiceEnabled()) {
-    throw const CustomerProblem(
-        'Turn on location services or search manually.');
+    throw const CustomerProblem.of(
+        CustomerProblemKind.turnOnLocationServicesOrSearchManually);
   }
   var permission = await Geolocator.checkPermission();
   if (permission == LocationPermission.denied) {
@@ -25,8 +25,8 @@ Future<Data> lookupCurrentDeliveryLocation() async {
   }
   if (permission != LocationPermission.always &&
       permission != LocationPermission.whileInUse) {
-    throw const CustomerProblem(
-        'Location permission is unavailable. You can search manually.');
+    throw const CustomerProblem.of(
+        CustomerProblemKind.locationPermissionIsUnavailableYouCanSearch);
   }
   final position = await Geolocator.getCurrentPosition(
     desiredAccuracy: LocationAccuracy.high,
@@ -39,8 +39,8 @@ Future<Data> lookupCurrentDeliveryLocation() async {
   }).timeout(const Duration(seconds: 12));
   final result = object(value);
   if (result.isEmpty || field(result, 'countryCode').toUpperCase() != 'IN') {
-    throw const CustomerProblem(
-        'Could not find an Indian delivery address. Search manually.');
+    throw const CustomerProblem.of(
+        CustomerProblemKind.couldNotFindIndianDeliveryAddressSearch);
   }
   return {
     ...result,
@@ -144,8 +144,8 @@ class _DeliveryLocationDialogState extends State<DeliveryLocationDialog> {
       if (!mounted) return;
       manual();
       setState(() => error = e is CustomerProblem
-          ? e.message
-          : 'Could not find your location. Search by area or PIN code.');
+          ? e.localizedMessage(context.splyzo)
+          : context.splyzo.couldNotFindYourLocationSearchBy);
     } finally {
       if (mounted) setState(() => locating = false);
     }
@@ -437,7 +437,7 @@ class _DeliveryLocationDialogState extends State<DeliveryLocationDialog> {
                               FilledButton(
                                 onPressed: submit,
                                 child: Text(widget.signedIn
-                                    ? 'Continue'
+                                    ? context.splyzo.continueLabel
                                     : 'Sign in to save address'),
                               ),
                             ],

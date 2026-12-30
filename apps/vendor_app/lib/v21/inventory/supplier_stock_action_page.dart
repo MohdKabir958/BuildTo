@@ -201,10 +201,11 @@ class _SupplierStockActionPageState extends State<SupplierStockActionPage> {
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(dialog, false),
-              child: const Text('Stay here')),
+              child: Text(context.splyzo.stayHere)),
           FilledButton(
               onPressed: () => Navigator.pop(dialog, true),
-              child: Text(locked ? 'Close and refresh' : 'Discard')),
+              child:
+                  Text(locked ? 'Close and refresh' : context.splyzo.discard)),
         ],
       ),
     );
@@ -221,11 +222,11 @@ class _SupplierStockActionPageState extends State<SupplierStockActionPage> {
         _from == null ||
         (widget.transfer && (_to == null || _from!.id == _to!.id))) {
       setState(
-          () => _notice = 'Choose a product and the correct warehouse(s).');
+          () => _notice = context.splyzo.chooseProductAndCorrectWarehouseS);
       return;
     }
     if (!valid) {
-      setState(() => _notice = 'Check the highlighted fields.');
+      setState(() => _notice = context.splyzo.checkHighlightedFields);
       return;
     }
     final candidate = _StockAttempt(
@@ -243,7 +244,7 @@ class _SupplierStockActionPageState extends State<SupplierStockActionPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: const Text('Check stock change'),
+        title: Text(context.splyzo.checkStockChange),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -252,22 +253,23 @@ class _SupplierStockActionPageState extends State<SupplierStockActionPage> {
               Text(_productLabel(candidate.listing)),
               const SizedBox(height: 8),
               Text(widget.transfer ? 'Move stock' : candidate.direction.label),
-              Text(
-                  'Quantity: ${candidate.quantity} ${candidate.listing.unitCode.toLowerCase()}'),
-              Text('From: ${candidate.from.name}'),
-              if (candidate.to != null) Text('To: ${candidate.to!.name}'),
+              Text(context.splyzo.stockQuantityLine(candidate.quantity,
+                  candidate.listing.unitCode.toLowerCase())),
+              Text(context.splyzo.fromLine(candidate.from.name)),
+              if (candidate.to != null)
+                Text(context.splyzo.toLine(candidate.to!.name)),
               const SizedBox(height: 8),
-              Text('Reason: ${candidate.reason}'),
+              Text(context.splyzo.reasonLine(candidate.reason)),
             ],
           ),
         ),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(dialog, false),
-              child: const Text('Go back')),
+              child: Text(context.splyzo.goBack)),
           FilledButton(
               onPressed: () => Navigator.pop(dialog, true),
-              child: const Text('Save stock entry')),
+              child: Text(context.splyzo.saveStockEntry)),
         ],
       ),
     );

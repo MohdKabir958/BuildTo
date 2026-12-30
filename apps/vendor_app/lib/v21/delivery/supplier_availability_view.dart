@@ -187,7 +187,8 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
       });
     } catch (_) {
       if (mounted && ticket == generation) {
-        setState(() => error = 'Could not verify availability revisions.');
+        setState(
+            () => error = context.splyzo.couldNotVerifyAvailabilityRevisions);
       }
     } finally {
       if (mounted && ticket == generation) setState(() => loading = false);
@@ -262,22 +263,22 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
       }
     } catch (_) {
       setState(() =>
-          error = 'Check time windows, dates, quantities and delivery ranges.');
+          error = context.splyzo.checkTimeWindowsDatesQuantitiesAndDelivery);
       return;
     }
     final ok = await showDialog<bool>(
         context: context,
         builder: (d) => AlertDialog(
-                title: const Text('Submit revision for review?'),
-                content: const Text(
-                    'Existing approved promises stay in effect until a new revision is approved.'),
+                title: Text(context.splyzo.submitRevisionForReview),
+                content: Text(
+                    context.splyzo.existingApprovedPromisesStayInEffectUntil),
                 actions: [
                   TextButton(
                       onPressed: () => Navigator.pop(d, false),
-                      child: const Text('Cancel')),
+                      child: Text(context.splyzo.cancel)),
                   FilledButton(
                       onPressed: () => Navigator.pop(d, true),
-                      child: const Text('Submit'))
+                      child: Text(context.splyzo.submit))
                 ]));
     if (!mounted || ok != true || !canSubmit) return;
     final random = Random.secure();
@@ -294,8 +295,7 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
     if (wasUncertain && !retrySupported) return;
     if (pendingCreated != null &&
         DateTime.now().difference(pendingCreated!) >= const Duration(days: 6)) {
-      setState(() => error =
-          'This saved revision is too old to retry safely. Contact support to check its review history.');
+      setState(() => error = context.splyzo.thisSavedRevisionIsTooOldTo);
       return;
     }
     setState(() {
@@ -326,7 +326,7 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
         pendingBody = null;
         pendingKey = null;
         uncertain = false;
-        notice = 'Revision submitted for approval.';
+        notice = context.splyzo.revisionSubmittedForApproval;
       });
       await load();
     } on SupplierV21Exception catch (e) {
@@ -418,8 +418,8 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
         error = null;
       });
     } on FormatException {
-      setState(() => error =
-          'Choose non-overlapping shop hours with closing after opening.');
+      setState(() =>
+          error = context.splyzo.chooseNonOverlappingShopHoursWithClosing);
     }
   }
 
@@ -445,7 +445,7 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
         error = null;
       });
     } on FormatException {
-      setState(() => error = 'Review the selected closure dates.');
+      setState(() => error = context.splyzo.reviewSelectedClosureDates);
     }
   }
 
@@ -462,16 +462,16 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
       final leave = await showDialog<bool>(
           context: context,
           builder: (d) => AlertDialog(
-                  title: const Text('Leave unconfirmed submission?'),
-                  content: const Text(
-                      'The revision may already exist. Your saved request can be reopened and retried safely on this device.'),
+                  title: Text(context.splyzo.leaveUnconfirmedSubmission),
+                  content: Text(
+                      context.splyzo.revisionMayAlreadyExistYourSavedRequest),
                   actions: [
                     TextButton(
                         onPressed: () => Navigator.pop(d, false),
-                        child: const Text('Stay')),
+                        child: Text(context.splyzo.stay)),
                     FilledButton(
                         onPressed: () => Navigator.pop(d, true),
-                        child: const Text('Leave'))
+                        child: Text(context.splyzo.leave))
                   ]));
       if (!mounted || leave != true || busy) return;
     }
@@ -486,15 +486,14 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
           child: ListView(padding: const EdgeInsets.all(20), children: [
         Row(children: [
           Expanded(
-              child: Text('Availability and delivery promises',
+              child: Text(context.splyzo.availabilityAndDeliveryPromises,
                   style: Theme.of(context).textTheme.titleLarge)),
           IconButton(
               tooltip: context.splyzo.close,
               onPressed: busy ? null : () => unawaited(closeView()),
               icon: const Icon(Icons.close))
         ]),
-        const Text(
-            'Stock remains managed in Inventory. Opening hours and delivery estimates require admin approval. All dates and times are IST.'),
+        Text(context.splyzo.stockRemainsManagedInInventoryOpeningHours),
         SegmentedButton<String>(
             segments: const [
               ButtonSegment(value: 'schedules', label: Text('Shop hours')),

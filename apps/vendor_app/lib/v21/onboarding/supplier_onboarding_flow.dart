@@ -64,17 +64,17 @@ class _SupplierOnboardingFlowState extends State<SupplierOnboardingFlow> {
     if (e is SupplierV21Exception) {
       return switch (e.problem) {
         SupplierV21Problem.authentication =>
-          'Your Clerk session expired. Please sign in again.',
+          context.splyzo.yourClerkSessionExpiredPleaseSignIn,
         SupplierV21Problem.forbidden =>
-          'This account is not permitted to access that application.',
+          context.splyzo.thisAccountIsNotPermittedToAccess,
         SupplierV21Problem.conflict =>
-          'The server rejected a duplicate or conflicting action. Refresh and review before retrying.',
+          context.splyzo.serverRejectedDuplicateOrConflictingActionRefresh,
         SupplierV21Problem.network =>
-          'The request may have reached the server. Refresh to check the result before retrying.',
-        _ => 'Could not load supplier applications. Please retry.',
+          context.splyzo.requestMayHaveReachedServerRefreshTo,
+        _ => context.splyzo.couldNotLoadSupplierApplicationsPleaseRetry,
       };
     }
-    return 'The application response could not be verified. No approval or access is assumed.';
+    return context.splyzo.applicationResponseCouldNotBeVerifiedNo;
   }
 
   Future<void> load({String? openId}) async {
@@ -327,15 +327,15 @@ class _SupplierOnboardingFlowState extends State<SupplierOnboardingFlow> {
       final discard = await showDialog<bool>(
         context: context,
         builder: (dialog) => AlertDialog(
-          title: const Text('Discard registration?'),
-          content: const Text('Your unsaved business details will be lost.'),
+          title: Text(context.splyzo.discardRegistration),
+          content: Text(context.splyzo.yourUnsavedBusinessDetailsWillBeLost),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(dialog, false),
-                child: const Text('Keep editing')),
+                child: Text(context.splyzo.keepEditing)),
             FilledButton(
                 onPressed: () => Navigator.pop(dialog, true),
-                child: const Text('Discard')),
+                child: Text(context.splyzo.discard)),
           ],
         ),
       );
@@ -360,11 +360,11 @@ class _SupplierOnboardingFlowState extends State<SupplierOnboardingFlow> {
   @override
   Widget build(BuildContext context) {
     if (!sessionOk) {
-      return const Scaffold(
+      return Scaffold(
         body: SafeArea(
             child: Center(
                 child: BuildToStatePanel(
-          title: 'Secure account required',
+          title: context.splyzo.secureAccountRequired,
           message: 'Sign in again before viewing your private applications.',
           icon: Icons.lock_outline_rounded,
         ))),

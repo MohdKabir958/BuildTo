@@ -192,12 +192,12 @@ class OrdersPage extends StatelessWidget {
 
 Future<void> launchCustomerPayment(Data payment) async {
   if (kIsWeb) {
-    throw const CustomerProblem('Open the Android app to use secure checkout.');
+    throw const CustomerProblem.of(
+        CustomerProblemKind.openAndroidAppToUseSecureCheckout);
   }
   if (payment['providerOrderId'] == null || field(payment, 'keyId').isEmpty) {
-    throw const CustomerProblem(
-      'Payment not confirmed yet. Check status before trying again.',
-    );
+    throw const CustomerProblem.of(
+        CustomerProblemKind.paymentNotConfirmedYetCheckStatusBefore);
   }
   final result = Completer<void>();
   final sdk = Razorpay();
@@ -225,9 +225,8 @@ Future<void> launchCustomerPayment(Data payment) async {
       if (!result.isCompleted) {
         sdk.clear();
         result.completeError(
-          const CustomerProblem(
-            'Unable to open secure payment. Refresh your order before retrying.',
-          ),
+          const CustomerProblem.of(
+              CustomerProblemKind.unableToOpenSecurePaymentRefreshYour),
         );
       }
     },
@@ -324,12 +323,12 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                         onPressed: () => showDialog<void>(
                           context: context,
                           builder: (c) => AlertDialog(
-                            title: const Text('Order reference'),
+                            title: Text(context.splyzo.orderReference),
                             content: SelectableText(field(o, 'publicNumber')),
                             actions: [
                               TextButton(
                                   onPressed: () => Navigator.pop(c),
-                                  child: const Text('Close'))
+                                  child: Text(context.splyzo.close))
                             ],
                           ),
                         ),
@@ -360,11 +359,11 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
               'AUTHORIZED',
               'CAPTURED_NEEDS_REVIEW',
             ].contains(payStatus))
-              const Padding(
-                padding: EdgeInsets.only(top: 12),
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
                 child: Text(
-                  'Payment is being verified. Refresh this order before starting another payment.',
-                  style: TextStyle(color: muted, fontSize: 12),
+                  context.splyzo.paymentIsBeingVerifiedRefreshThisOrder,
+                  style: const TextStyle(color: muted, fontSize: 12),
                 ),
               ),
             if (payStatus == 'PENDING' && field(o, 'status') == 'PLACED') ...[
@@ -377,14 +376,12 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                     .where((p) => ['CREATED', 'PENDING'].contains(p['status']))
                     .toList();
                 if (active.isEmpty) {
-                  throw const CustomerProblem(
-                    'No active payment window was found. Refresh this order for its latest status.',
-                  );
+                  throw const CustomerProblem.of(
+                      CustomerProblemKind.noActivePaymentWindowWasFoundRefresh);
                 }
                 if (active.length != 1) {
-                  throw const CustomerProblem(
-                    'Payment status is unclear. Contact support before paying again.',
-                  );
+                  throw const CustomerProblem.of(CustomerProblemKind
+                      .paymentStatusIsUnclearContactSupportBefore);
                 }
                 final payment = object(await api.call(
                   '/api/v2/orders/${widget.id}/payments/${field(active.single, 'id')}/resume',
@@ -575,7 +572,8 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                                                           child: const Text(
                                                               'Close'))
                                                     ])),
-                                        child: const Text('Return terms')),
+                                        child:
+                                            Text(context.splyzo.returnTerms)),
                                   ],
                                 ),
                               ),
@@ -691,8 +689,8 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                 // it unchanged — no client preview/rollback dance.
                 final addressId = s.address?['id']?.toString() ?? '';
                 if (addressId.isEmpty) {
-                  throw const CustomerProblem(
-                      'Choose your delivery address first, then reorder.');
+                  throw const CustomerProblem.of(CustomerProblemKind
+                      .chooseYourDeliveryAddressFirstThenReorder);
                 }
                 final epoch = s.epoch;
                 final addressEpoch = s.addressEpoch;
@@ -705,8 +703,8 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                           '${field(item, 'quantity')} ${field(item, 'unitCode')}',
                 ];
                 if (items.isEmpty) {
-                  throw const CustomerProblem(
-                      'This order has no items to reorder.');
+                  throw const CustomerProblem.of(
+                      CustomerProblemKind.thisOrderHasNoItemsToReorder);
                 }
                 Future<bool> confirmReplace(Data cart,
                     {bool changed = false}) async {
@@ -913,11 +911,11 @@ Future<bool> confirm(BuildContext c, String title, String text) async =>
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(d, false),
-            child: const Text('Go back'),
+            child: Text(c.splyzo.goBack),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(d, true),
-            child: const Text('Confirm'),
+            child: Text(c.splyzo.confirm),
           ),
         ],
       ),
@@ -930,8 +928,8 @@ Future<CustomerPage> _orderListPage(CustomerApi api, String path) async {
   final result = await api.call(path);
   if (result is List) {
     if (result.any((row) => row is! Map)) {
-      throw const CustomerProblem(
-          'Order records could not be read. Try again.');
+      throw const CustomerProblem.of(
+          CustomerProblemKind.orderRecordsCouldNotBeReadTry);
     }
     // Bare array at/above the server cap may hide more rows: disclose
     // truncation instead of presenting the partial list as complete.
@@ -941,7 +939,8 @@ Future<CustomerPage> _orderListPage(CustomerApi api, String path) async {
   if (result is Map) {
     return page(Map<String, dynamic>.from(result));
   }
-  throw const CustomerProblem('Order records could not be read. Try again.');
+  throw const CustomerProblem.of(
+      CustomerProblemKind.orderRecordsCouldNotBeReadTry);
 }
 
 class PaymentAttemptsPage extends StatelessWidget {
@@ -1133,8 +1132,8 @@ class ShipmentsPage extends StatelessWidget {
                       Text(switch (object(p['failureReview'])['disposition']) {
                         'REPLACE' =>
                           _replacementTrackingMessage(p, result.items),
-                        'LEAVE_UNDELIVERED' =>
-                          'Reviewed: rejected quantities remain undelivered. Contact Support for separate financial review.',
+                        'LEAVE_UNDELIVERED' => c.splyzo
+                            .reviewedRejectedQuantitiesRemainUndeliveredContactSupport,
                         _ =>
                           'Awaiting explicit Support disposition. No refund or replacement has been automatically issued.',
                       }),
@@ -1174,12 +1173,13 @@ class ShipmentsPage extends StatelessWidget {
                         await showDialog<void>(
                           context: c,
                           builder: (d) => AlertDialog(
-                            title: const Text('Verify actual handover'),
+                            title: Text(c.splyzo.verifyActualHandover),
                             content: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                const Text(
-                                  'Check the materials and confirm the actual accepted quantities and rejection reasons before sharing this code. All rejected means failed handover, not delivery.',
+                                Text(
+                                  c.splyzo
+                                      .checkMaterialsAndConfirmActualAcceptedQuantities,
                                 ),
                                 const SizedBox(height: 20),
                                 Text(
@@ -1190,14 +1190,19 @@ class ShipmentsPage extends StatelessWidget {
                                     letterSpacing: 5,
                                   ),
                                 ),
-                                Text(
-                                    'Expires: ${DateTime.tryParse(field(otp, 'expiresAt'))?.toLocal().toString().split('.').first ?? '5 minutes after issue'}'),
+                                Text(c.splyzo.expiresLine(
+                                    DateTime.tryParse(field(otp, 'expiresAt'))
+                                            ?.toLocal()
+                                            .toString()
+                                            .split('.')
+                                            .first ??
+                                        '5 minutes after issue')),
                               ],
                             ),
                             actions: [
                               TextButton(
                                 onPressed: () => Navigator.pop(d),
-                                child: const Text('Done'),
+                                child: Text(c.splyzo.done),
                               ),
                             ],
                           ),
@@ -1438,9 +1443,8 @@ class _ReturnEditorState extends State<ReturnEditor> {
                     );
                     if (file == null) return;
                     if (await file.length() > 10 * 1024 * 1024) {
-                      throw const CustomerProblem(
-                        'Choose a file smaller than 10 MiB.',
-                      );
+                      throw const CustomerProblem.of(
+                          CustomerProblemKind.chooseFileSmallerThan10Mib);
                     }
                     final ext = file.name.split('.').last.toLowerCase();
                     final mime = ext == 'pdf'
@@ -1451,7 +1455,8 @@ class _ReturnEditorState extends State<ReturnEditor> {
                                 ? 'image/jpeg'
                                 : null;
                     if (mime == null) {
-                      throw const CustomerProblem('Choose a JPEG, PNG or PDF.');
+                      throw const CustomerProblem.of(
+                          CustomerProblemKind.chooseJpegPngOrPdf);
                     }
                     final asset = object(
                       await api.call(
@@ -1490,15 +1495,13 @@ class _ReturnEditorState extends State<ReturnEditor> {
           const SizedBox(height: 16),
           ActionButton('Submit return request', () async {
             if (selected.isEmpty || reason.text.trim().length < 12) {
-              throw const CustomerProblem(
-                'Choose materials and explain the issue in at least 12 characters.',
-              );
+              throw const CustomerProblem.of(
+                  CustomerProblemKind.chooseMaterialsAndExplainIssueInAt);
             }
             for (final id in selected) {
               if (scaled(quantities[id]!.text.trim(), 3) <= BigInt.zero) {
-                throw const CustomerProblem(
-                  'Return quantity must be positive.',
-                );
+                throw const CustomerProblem.of(
+                    CustomerProblemKind.returnQuantityMustBePositive);
               }
             }
             await api.call(
@@ -1658,15 +1661,13 @@ class _ReviewPageState extends State<ReviewPage> {
               const SizedBox(height: 20),
               ActionButton('Submit review', () async {
                 if (!eligible.any((s) => s['id'] == supplierOrder)) {
-                  throw const CustomerProblem(
-                    'Choose an unreviewed delivered supplier order.',
-                  );
+                  throw const CustomerProblem.of(CustomerProblemKind
+                      .chooseUnreviewedDeliveredSupplierOrder);
                 }
                 if (comment.text.trim().isNotEmpty &&
                     comment.text.trim().length < 8) {
-                  throw const CustomerProblem(
-                    'Use at least 8 characters for your review.',
-                  );
+                  throw const CustomerProblem.of(
+                      CustomerProblemKind.useAtLeast8CharactersForYour);
                 }
                 await api.call(
                   '/api/v2/orders/${widget.orderId}/reviews',
@@ -1679,7 +1680,7 @@ class _ReviewPageState extends State<ReviewPage> {
                   },
                 );
                 if (c.mounted) {
-                  notice(c, 'Review submitted for moderation.');
+                  notice(c, c.splyzo.reviewSubmittedForModeration);
                   Navigator.pop(c);
                 }
               }),

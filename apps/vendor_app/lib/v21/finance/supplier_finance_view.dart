@@ -143,11 +143,11 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
         ordersTruncated = false;
         error = switch (e) {
           SupplierV21Exception(problem: SupplierV21Problem.authentication) =>
-            'Clerk session expired. Sign in to continue.',
+            context.splyzo.clerkSessionExpiredSignInToContinue,
           SupplierV21Exception(problem: SupplierV21Problem.forbidden) ||
           SupplierV21Exception(problem: SupplierV21Problem.notFound) =>
-            'Supplier finance permission or business access changed.',
-          _ => 'Finance records could not be verified. Old data is hidden.',
+            context.splyzo.supplierFinancePermissionOrBusinessAccessChanged,
+          _ => context.splyzo.financeRecordsCouldNotBeVerifiedOld,
         };
       });
     }
@@ -215,14 +215,15 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
 
   String _failure(Object error) => switch (error) {
         SupplierV21Exception(problem: SupplierV21Problem.conflict) =>
-          'Backend state conflict. Payment, tax registration or return approval may be incomplete.',
+          context.splyzo.backendStateConflictPaymentTaxRegistrationOr,
         SupplierV21Exception(problem: SupplierV21Problem.forbidden) ||
         SupplierV21Exception(problem: SupplierV21Problem.notFound) =>
-          'Supplier permission changed. Recheck your role.',
+          context.splyzo.supplierPermissionChangedRecheckYourRole,
         SupplierV21Exception(problem: SupplierV21Problem.network) =>
-          'Outcome unknown. Refresh before trying again; do not duplicate an invoice or receipt.',
-        FormatException() => 'Check the receipt reference and entered details.',
-        _ => 'Action was not confirmed. Refresh the server records.',
+          context.splyzo.outcomeUnknownRefreshBeforeTryingAgainDo,
+        FormatException() =>
+          context.splyzo.checkReceiptReferenceAndEnteredDetails,
+        _ => context.splyzo.actionWasNotConfirmedRefreshServerRecords,
       };
 
   Future<void> _issueInvoice(SupplierOrder order) async {
@@ -230,16 +231,16 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
     final approved = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Issue GST document?'),
-        content: const Text(
-            'Splyzo creates the invoice number, GST, taxable amounts and snapshots from the authoritative order. You cannot supply prices or tax. This is a statutory record.'),
+        title: Text(context.splyzo.issueGstDocument),
+        content:
+            Text(context.splyzo.splyzoCreatesInvoiceNumberGstTaxableAmounts),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel')),
+              child: Text(context.splyzo.cancel)),
           FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Issue server-calculated document')),
+              child: Text(context.splyzo.issueServerCalculatedDocument)),
         ],
       ),
     );
@@ -268,16 +269,16 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
     final approved = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Issue full-return GST credit note?'),
-        content: const Text(
-            'Only a complete physically received return qualifies, and the issuer must be independent of its goods receiver. Splyzo validates this and calculates all tax. Issuing a credit note is not a refund.'),
+        title: Text(context.splyzo.issueFullReturnGstCreditNote),
+        content: Text(
+            context.splyzo.onlyCompletePhysicallyReceivedReturnQualifiesAnd),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel')),
+              child: Text(context.splyzo.cancel)),
           FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Ask backend to issue')),
+              child: Text(context.splyzo.askBackendToIssue)),
         ],
       ),
     );
@@ -324,13 +325,13 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
         context: context,
         builder: (ctx) => StatefulBuilder(
             builder: (ctx, change) => AlertDialog(
-                  title: const Text('Record cash from delivery'),
+                  title: Text(context.splyzo.recordCashFromDelivery),
                   content: SingleChildScrollView(
                       child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Text(
-                          'This records a cash-collection claim, NOT verified payment. Independent Splyzo finance review is required.'),
+                      Text(context
+                          .splyzo.thisRecordsCashCollectionClaimNotVerified),
                       const SizedBox(height: 12),
                       DropdownButtonFormField<String>(
                           initialValue: selected,
@@ -367,7 +368,7 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
                     TextButton(
                         onPressed:
                             busy ? null : () => Navigator.pop(ctx, false),
-                        child: const Text('Cancel')),
+                        child: Text(context.splyzo.cancel)),
                     FilledButton(
                         onPressed: busy || uncertain
                             ? null
@@ -392,7 +393,8 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
                                     uncertain = e is SupplierV21Exception &&
                                         e.problem == SupplierV21Problem.network;
                                     error = uncertain
-                                        ? 'Outcome uncertain. Close and refresh; never submit a new receipt intent.'
+                                        ? context.splyzo
+                                            .outcomeUncertainCloseAndRefreshNeverSubmit
                                         : 'Receipt not accepted. Confirm customer COD selection, delivery and reference.';
                                   });
                                 }

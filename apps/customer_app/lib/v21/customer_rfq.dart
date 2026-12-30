@@ -4,6 +4,7 @@ import 'customer_design.dart';
 import 'customer_catalog.dart';
 import 'customer_checkout.dart';
 import 'customer_orders.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 
 class RfqsPage extends StatefulWidget {
   const RfqsPage({super.key});
@@ -95,9 +96,8 @@ class _NewRfqPageState extends State<NewRfqPage> {
     final offers = await api.offers(field(product, 'id'));
     if (!mounted) return;
     if (offers.isEmpty) {
-      throw const CustomerProblem(
-        'No supplier offers are available to invite for this material yet.',
-      );
+      throw const CustomerProblem.of(
+          CustomerProblemKind.noSupplierOffersAreAvailableToInvite);
     }
     final unit = await showDialog<String>(
       context: context,
@@ -129,7 +129,8 @@ class _NewRfqPageState extends State<NewRfqPage> {
     );
     if (quantity == null) return;
     if (scaled(quantity, 3) <= BigInt.zero) {
-      throw const CustomerProblem('Quantity must be positive.');
+      throw const CustomerProblem.of(
+          CustomerProblemKind.quantityMustBePositive);
     }
     setState(() {
       lines.add({
@@ -284,9 +285,8 @@ class _NewRfqPageState extends State<NewRfqPage> {
                 () async {
                   if (submitted == null) {
                     if (lines.isEmpty || addressId == null || invited.isEmpty) {
-                      throw const CustomerProblem(
-                        'Add materials, select an address and invite suppliers.',
-                      );
+                      throw const CustomerProblem.of(CustomerProblemKind
+                          .addMaterialsSelectAddressAndInviteSuppliers);
                     }
                     final a = addresses.firstWhere((a) => a['id'] == addressId);
                     setState(
@@ -580,8 +580,11 @@ class RfqDetailPage extends StatelessWidget {
                         else
                           ActionButton('Ask supplier to update quote',
                               () async {
-                            if (!await confirm(c, 'Request a stocked revision?',
-                                'The supplier must link approved stocked offers. This does not accept the quotation or create an order.')) {
+                            if (!await confirm(
+                                c,
+                                c.splyzo.requestStockedRevision,
+                                c.splyzo
+                                    .supplierMustLinkApprovedStockedOffersThis)) {
                               return;
                             }
                             await api.call('/api/v2/rfqs/$id/open',
@@ -592,8 +595,11 @@ class RfqDetailPage extends StatelessWidget {
                           rows(q['lines'])
                               .any((line) => line['listingId'] == null))
                         ActionButton('Request stocked revision', () async {
-                          if (!await confirm(c, 'Reopen this quotation?',
-                              'Any unpaid provisional order will be cancelled. A funded order cannot be reopened. You will need to accept the revised quotation again.')) {
+                          if (!await confirm(
+                              c,
+                              c.splyzo.reopenThisQuotation,
+                              c.splyzo
+                                  .anyUnpaidProvisionalOrderWillBeCancelled)) {
                             return;
                           }
                           await api.call('/api/v2/rfqs/$id/open',

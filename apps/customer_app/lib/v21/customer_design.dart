@@ -180,10 +180,10 @@ class _ActionButtonState extends State<ActionButton> {
           notice(
             context,
             e is CustomerProblem
-                ? e.message
+                ? e.localizedMessage(context.splyzo)
                 : e is FormatException
                     ? e.message
-                    : 'Unable to complete this action. Please retry.',
+                    : context.splyzo.unableToCompleteThisActionPleaseRetry,
           );
         }
       } finally {
@@ -407,14 +407,15 @@ class _RemotePageState<T> extends State<RemotePage<T>> {
           final problem =
               s.error is CustomerProblem ? s.error as CustomerProblem : null;
           final status = problem?.status;
+          final strings = context.splyzo;
           final heading = switch (status ?? 0) {
-            401 => 'Sign in again',
-            403 => 'Access unavailable',
+            401 => strings.signInAgain,
+            403 => strings.accessUnavailable,
             404 => widget.title == null
-                ? 'This item is unavailable'
+                ? strings.thisItemIsUnavailable
                 : '${widget.title} unavailable',
-            429 => 'Too many requests',
-            >= 500 => 'Service temporarily unavailable',
+            429 => strings.tooManyRequests,
+            >= 500 => strings.serviceTemporarilyUnavailable,
             _ => 'Could not load ${widget.title?.toLowerCase() ?? 'this page'}',
           };
           return ListView(
@@ -423,14 +424,15 @@ class _RemotePageState<T> extends State<RemotePage<T>> {
               EmptyState(
                 heading,
                 status == 404
-                    ? 'The requested information is unavailable. Refresh to check again. If it still cannot be loaded, contact support.'
-                    : problem?.message ?? 'Please try again.',
+                    ? strings.requestedInformationIsUnavailableRefreshToCheck
+                    : problem?.localizedMessage(strings) ??
+                        strings.pleaseTryAgain,
                 icon: status == 401 || status == 403
                     ? Icons.lock_outline
                     : status == 404
                         ? Icons.info_outline
                         : Icons.cloud_off_outlined,
-                action: ActionButton('Retry', reload),
+                action: ActionButton(strings.retry, reload),
               ),
             ],
           );
@@ -498,10 +500,13 @@ class SignedIn extends StatelessWidget {
                   icon: Icons.arrow_forward,
                 ),
               ),
-              if (s.authNotice != null)
+              if (s.authProblem != null || s.authNotice != null)
                 Padding(
                   padding: const EdgeInsets.all(20),
-                  child: Text(s.authNotice!, textAlign: TextAlign.center),
+                  child: Text(
+                      s.authProblem?.localizedMessage(context.splyzo) ??
+                          s.authNotice!.localized(context.splyzo),
+                      textAlign: TextAlign.center),
                 ),
             ],
           );
@@ -659,8 +664,8 @@ class _CustomerPagedListState extends State<CustomerPagedList> {
         _loadingMore = false;
         if (first && items.isEmpty) {
           _error = e is CustomerProblem
-              ? e.message
-              : 'Could not load. Please try again.';
+              ? e.localizedMessage(context.splyzo)
+              : context.splyzo.couldNotLoadPleaseTryAgain;
         } else {
           _moreError = true;
         }

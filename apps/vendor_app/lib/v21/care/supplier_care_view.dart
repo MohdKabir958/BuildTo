@@ -113,10 +113,10 @@ class _SupplierCareViewState extends State<SupplierCareView> {
         loading = false;
         error = switch (e) {
           SupplierV21Exception(problem: SupplierV21Problem.authentication) =>
-            'Your session expired. Sign in again.',
+            context.splyzo.yourSessionExpiredSignInAgain,
           SupplierV21Exception(problem: SupplierV21Problem.forbidden) ||
           SupplierV21Exception(problem: SupplierV21Problem.notFound) =>
-            'Supplier membership or this order is no longer authorized.',
+            context.splyzo.supplierMembershipOrThisOrderIsNo,
           _ => 'Returns and reviews could not be verified. Old data is hidden.',
         };
       });
@@ -137,17 +137,18 @@ class _SupplierCareViewState extends State<SupplierCareView> {
     final yes = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: const Text('Confirm returned goods'),
+        title: Text(context.splyzo.confirmReturnedGoods),
         content: SingleChildScrollView(
             child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text(
-                'Enter cumulative quantities actually received, including zero for missing goods, and their condition. This never issues a refund or restocks materials.'),
+            Text(context
+                .splyzo.enterCumulativeQuantitiesActuallyReceivedIncludingZero),
             for (final line in item.items) ...[
               const SizedBox(height: 12),
-              Text(
-                  'Material ${line.orderItemId.substring(line.orderItemId.length - 8)} · approved ${line.quantity}'),
+              Text(context.splyzo.materialApprovedLine(
+                  line.orderItemId.substring(line.orderItemId.length - 8),
+                  line.quantity)),
               TextField(
                   controller: quantities[line.orderItemId],
                   keyboardType:
@@ -165,10 +166,10 @@ class _SupplierCareViewState extends State<SupplierCareView> {
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(dialog, false),
-              child: const Text('Cancel')),
+              child: Text(context.splyzo.cancel)),
           FilledButton(
               onPressed: () => Navigator.pop(dialog, true),
-              child: const Text('Goods physically received')),
+              child: Text(context.splyzo.goodsPhysicallyReceived)),
         ],
       ),
     );
@@ -191,11 +192,11 @@ class _SupplierCareViewState extends State<SupplierCareView> {
         SupplierV21Exception(problem: SupplierV21Problem.conflict) =>
           'Return is not currently approved for receipt. Refresh to review.',
         SupplierV21Exception(problem: SupplierV21Problem.network) =>
-          'Receipt outcome is uncertain. Refresh before attempting again.',
+          context.splyzo.receiptOutcomeIsUncertainRefreshBeforeAttempting,
         SupplierV21Exception(problem: SupplierV21Problem.forbidden) ||
         SupplierV21Exception(problem: SupplierV21Problem.notFound) =>
-          'Supplier permission was changed. Recheck access.',
-        _ => 'Physical receipt not confirmed. Refresh before trying again.',
+          context.splyzo.supplierPermissionWasChangedRecheckAccess,
+        _ => context.splyzo.physicalReceiptNotConfirmedRefreshBeforeTrying,
       };
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(message)));

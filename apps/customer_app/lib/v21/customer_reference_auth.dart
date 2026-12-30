@@ -3,6 +3,7 @@ import 'package:splyzo_ui/splyzo_ui.dart';
 
 import 'customer_api.dart';
 import 'customer_design.dart';
+import 'customer_session.dart' show CustomerNoticeText;
 import 'customer_reference_home.dart';
 import 'customer_workspace.dart';
 
@@ -41,16 +42,18 @@ class _SplyzoReferenceAuthScreenState extends State<SplyzoReferenceAuthScreen> {
       if (!mounted) return;
       if (s.signedIn) {
         if (Navigator.of(context).canPop()) Navigator.of(context).pop();
+      } else if (s.authProblem != null) {
+        notice(context, s.authProblem!.localizedMessage(context.splyzo));
       } else if (s.authNotice != null) {
-        notice(context, s.authNotice!);
+        notice(context, s.authNotice!.localized(context.splyzo));
       }
     } catch (error) {
       if (mounted) {
         notice(
           context,
           error is CustomerProblem
-              ? error.message
-              : 'Secure sign-in could not open. Please try again.',
+              ? error.localizedMessage(context.splyzo)
+              : context.splyzo.secureSignInCouldNotOpenPlease,
         );
       }
     } finally {

@@ -9,6 +9,7 @@ import '../inventory/supplier_inventory_models.dart';
 import '../inventory/supplier_inventory_repository.dart';
 import '../orders/supplier_orders_repository.dart';
 import 'supplier_shipments_repository.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 
 /// S10: supplier fulfils its own construction order. This screen never
 /// creates an OTP, marks local delivery or bypasses the customer handover.
@@ -89,11 +90,11 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
         loading = false;
         error = switch (e) {
           SupplierV21Exception(problem: SupplierV21Problem.authentication) =>
-            'Clerk session expired.',
+            context.splyzo.clerkSessionExpired,
           SupplierV21Exception(problem: SupplierV21Problem.forbidden) ||
           SupplierV21Exception(problem: SupplierV21Problem.notFound) =>
-            'Supplier access was revoked or this order is unavailable.',
-          _ => 'Could not verify live shipments. Stale data is hidden.',
+            context.splyzo.supplierAccessWasRevokedOrThisOrder,
+          _ => context.splyzo.couldNotVerifyLiveShipmentsStaleData,
         };
       });
     }
@@ -101,19 +102,19 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
 
   String actionError(Object e) => switch (e) {
         SupplierV21Exception(problem: SupplierV21Problem.conflict) =>
-          'Shipment state or stock allocation changed. Refresh before a new action.',
+          context.splyzo.shipmentStateOrStockAllocationChangedRefresh,
         SupplierV21Exception(problem: SupplierV21Problem.network) =>
-          'Outcome uncertain. Refresh shipments before trying again.',
+          context.splyzo.outcomeUncertainRefreshShipmentsBeforeTryingAgain,
         SupplierV21Exception(problem: SupplierV21Problem.rateLimited) =>
-          'Too many attempts. Customer OTP may be temporarily locked.',
+          context.splyzo.tooManyAttemptsCustomerOtpMayBe,
         SupplierV21Exception(problem: SupplierV21Problem.validation) =>
-          'The backend rejected this handover or quantity. Check the details.',
+          context.splyzo.backendRejectedThisHandoverOrQuantityCheck,
         SupplierV21Exception(problem: SupplierV21Problem.forbidden) ||
         SupplierV21Exception(problem: SupplierV21Problem.notFound) =>
-          'Supplier access changed. Recheck current permissions.',
+          context.splyzo.supplierAccessChangedRecheckCurrentPermissions,
         FormatException() =>
-          'Check the exact quantity, warehouse and form details.',
-        _ => 'Shipment action not confirmed. Refresh before trying again.',
+          context.splyzo.checkExactQuantityWarehouseAndFormDetails,
+        _ => context.splyzo.shipmentActionNotConfirmedRefreshBeforeTrying,
       };
 
   void report(Object e) {
@@ -132,9 +133,9 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
     final available = warehouses.where((w) => w.active).toList();
     if (available.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
-              'No active warehouse found. Please activate a warehouse in the Stock tab first.'),
+              context.splyzo.noActiveWarehouseFoundPleaseActivateWarehouse),
         ),
       );
       return;
@@ -269,7 +270,7 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                         TextButton(
                           onPressed:
                               busy ? null : () => Navigator.pop(sheet, false),
-                          child: const Text('Cancel'),
+                          child: Text(context.splyzo.cancel),
                         ),
                       BuildToPrimaryButton(
                         label: uncertain
@@ -300,8 +301,8 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                                             }
                                           }
                                         } on FormatException {
-                                          change(() => notice =
-                                              'Enter a valid quantity greater than zero for every selected product, no more than ordered.');
+                                          change(() => notice = context.splyzo
+                                              .enterValidQuantityGreaterThanZeroFor);
                                           return;
                                         }
                                         change(() {
@@ -378,13 +379,13 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: Text('$expected shipment?'),
-        content: Text('Only Splyzo can confirm the next shipment status. '
-            'Shipment: ${shipment.shipmentNumber}'),
+        title: Text(context.splyzo.shipmentConfirmTitle(expected)),
+        content: Text(context.splyzo.onlySplyzoCanConfirmNextShipmentStatus +
+            context.splyzo.shipmentNumberLine(shipment.shipmentNumber)),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(dialog, false),
-              child: const Text('Cancel')),
+              child: Text(context.splyzo.cancel)),
           FilledButton(
               onPressed: () => Navigator.pop(dialog, true),
               child: Text(expected)),
@@ -427,14 +428,13 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
             builder: (dialog, change) => PopScope(
               canPop: !busy,
               child: AlertDialog(
-                title: const Text('Customer delivery OTP'),
+                title: Text(context.splyzo.customerDeliveryOtp),
                 content: SingleChildScrollView(
                     child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                        'Ask the customer to issue a fresh OTP from their own order. Never generate it here. OTP expires after five minutes.'),
+                    Text(context.splyzo.askCustomerToIssueFreshOtpFrom),
                     const SizedBox(height: 14),
                     TextField(
                       controller: code,
@@ -452,8 +452,8 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                         decoration: const InputDecoration(
                             labelText: 'Received by (optional)')),
                     const SizedBox(height: 12),
-                    const Text(
-                        'Enter the quantity actually accepted for each material. If all quantities are zero, this records a failed handover and opens a support review, not a delivery.'),
+                    Text(context
+                        .splyzo.enterQuantityActuallyAcceptedForEachMaterial),
                     for (final item in shipment.items) ...[
                       TextField(
                           controller: accepted[item.orderItemId],
@@ -535,7 +535,8 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                                         SupplierV21Problem.invalidResponse,
                                       }.contains(e.problem);
                                   notice = uncertain
-                                      ? 'Outcome uncertain. Close and refresh before any retry.'
+                                      ? context.splyzo
+                                          .outcomeUncertainCloseAndRefreshBeforeAny
                                       : e is FormatException
                                           ? e.message.toString()
                                           : 'Verification failed, expired or locked. Use a valid customer-issued code. Never guess.';
@@ -543,7 +544,7 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                               }
                             }
                           },
-                    child: const Text('Confirm delivery'),
+                    child: Text(context.splyzo.confirmDelivery),
                   ),
                 ],
               ),
@@ -577,14 +578,14 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
         builder: (dialog) {
           routeCompleted = ModalRoute.of(dialog)?.completed;
           return AlertDialog(
-            title: const Text('Cancel shipment?'),
+            title: Text(context.splyzo.cancelShipment),
             content: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Cancelling releases the allocated warehouse stock back to inventory. '
-                  'Only shipments before dispatch can be cancelled.',
+                Text(
+                  context.splyzo
+                      .cancellingReleasesAllocatedWarehouseStockBackTo1230,
                 ),
                 const SizedBox(height: 12),
                 TextField(
@@ -601,12 +602,12 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(dialog),
-                child: const Text('Back'),
+                child: Text(context.splyzo.back),
               ),
               FilledButton(
                 onPressed: () =>
                     Navigator.pop(dialog, reasonController.text.trim()),
-                child: const Text('Confirm cancel'),
+                child: Text(context.splyzo.confirmCancel),
               ),
             ],
           );
@@ -830,10 +831,10 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                     Text('Support case: ${shipment.failureCaseNumber}'),
                     Text(switch (shipment.rejectionDisposition) {
                       'REPLACE' => replacementNextStep(shipment),
-                      'LEAVE_UNDELIVERED' =>
-                        'Reviewed: rejected quantities remain undelivered. Contact Support for separate financial review.',
-                      _ =>
-                        'Keep rejected goods separate from sellable stock. Await explicit Support disposition.',
+                      'LEAVE_UNDELIVERED' => context.splyzo
+                          .reviewedRejectedQuantitiesRemainUndeliveredContactSupport,
+                      _ => context
+                          .splyzo.keepRejectedGoodsSeparateFromSellableStock,
                     }),
                   ] else if (shipment.handoverVerified &&
                       shipment.status != SupplierShipmentStatus.failed)

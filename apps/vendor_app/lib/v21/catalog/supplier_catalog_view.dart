@@ -87,14 +87,13 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
       setState(() {
         error = switch (e) {
           SupplierV21Exception(problem: SupplierV21Problem.authentication) =>
-            'Your Clerk session expired. Verify your account again.',
+            context.splyzo.yourClerkSessionExpiredVerifyYourAccount,
           SupplierV21Exception(problem: SupplierV21Problem.forbidden) ||
           SupplierV21Exception(problem: SupplierV21Problem.notFound) =>
-            'Supplier permission changed. Recheck your active membership.',
+            context.splyzo.supplierPermissionChangedRecheckYourActiveMembership,
           SupplierV21Exception(problem: SupplierV21Problem.network) =>
-            'Cannot reach Splyzo. Previous listing data has been hidden.',
-          _ =>
-            'Unable to verify the current catalog. No stale data is displayed.',
+            context.splyzo.cannotReachSplyzoPreviousListingDataHas,
+          _ => context.splyzo.unableToVerifyCurrentCatalogNoStale,
         };
         loading = false;
       });
@@ -119,8 +118,8 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
       ),
     );
     if (mounted && result != null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Listing saved. Check its approval status.'),
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(context.splyzo.listingSavedCheckItsApprovalStatus),
       ));
     }
     if (mounted) await refresh();

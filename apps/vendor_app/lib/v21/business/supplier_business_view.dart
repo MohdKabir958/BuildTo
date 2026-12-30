@@ -137,16 +137,16 @@ class _SupplierBusinessViewState extends State<SupplierBusinessView> {
                 final confirmed = await showDialog<bool>(
                   context: context,
                   builder: (dialog) => AlertDialog(
-                    title: const Text('Sign out?'),
-                    content: const Text('Unsaved forms will be closed.'),
+                    title: Text(context.splyzo.signOut70d4),
+                    content: Text(context.splyzo.unsavedFormsWillBeClosed),
                     actions: [
                       TextButton(
                         onPressed: () => Navigator.pop(dialog, false),
-                        child: const Text('Stay signed in'),
+                        child: Text(context.splyzo.staySignedIn),
                       ),
                       FilledButton(
                         onPressed: () => Navigator.pop(dialog, true),
-                        child: const Text('Sign out'),
+                        child: Text(context.splyzo.signOut),
                       ),
                     ],
                   ),
@@ -171,7 +171,7 @@ class _SupplierBusinessViewState extends State<SupplierBusinessView> {
               key: const Key('supplier-more-back'),
               onPressed: () => setState(() => section = null),
               icon: const Icon(Icons.arrow_back_rounded),
-              label: const Text('Back to More'),
+              label: Text(context.splyzo.backToMore),
             ),
           ),
           Expanded(

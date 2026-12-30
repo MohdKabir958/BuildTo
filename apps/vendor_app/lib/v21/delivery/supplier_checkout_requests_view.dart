@@ -77,16 +77,16 @@ class _SupplierCheckoutRequestsViewState
         final yes = await showDialog<bool>(
             context: context,
             builder: (dialog) => AlertDialog(
-                    title: const Text('Withdraw delivery confirmation?'),
-                    content: const Text(
-                        'The customer must request a new price quote and confirm delivery again.'),
+                    title: Text(context.splyzo.withdrawDeliveryConfirmation),
+                    content: Text(
+                        context.splyzo.customerMustRequestNewPriceQuoteAnd),
                     actions: [
                       TextButton(
                           onPressed: () => Navigator.pop(dialog, false),
-                          child: const Text('Cancel')),
+                          child: Text(context.splyzo.cancel)),
                       FilledButton(
                           onPressed: () => Navigator.pop(dialog, true),
-                          child: const Text('Withdraw'))
+                          child: Text(context.splyzo.withdraw))
                     ]));
         if (!mounted || yes != true) return;
         await widget.repository.revokeCheckout(widget.supplierId, id);
@@ -101,16 +101,16 @@ class _SupplierCheckoutRequestsViewState
         final yes = await showDialog<bool>(
             context: context,
             builder: (dialog) => AlertDialog(
-                    title: const Text('Confirm delivery window?'),
-                    content: Text(
-                        '${dateLabel(from)} to ${dateLabel(until)}. Confirm only if you can deliver the listed quantities.'),
+                    title: Text(context.splyzo.confirmDeliveryWindow),
+                    content: Text(context.splyzo.deliveryWindowConfirmBody(
+                        dateLabel(from), dateLabel(until))),
                     actions: [
                       TextButton(
                           onPressed: () => Navigator.pop(dialog, false),
-                          child: const Text('Cancel')),
+                          child: Text(context.splyzo.cancel)),
                       FilledButton(
                           onPressed: () => Navigator.pop(dialog, true),
-                          child: const Text('Confirm delivery'))
+                          child: Text(context.splyzo.confirmDelivery))
                     ]));
         if (!mounted || yes != true) return;
         await widget.repository
@@ -119,9 +119,9 @@ class _SupplierCheckoutRequestsViewState
       if (mounted) await reload();
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text(
-                'Delivery update was not confirmed. Check the latest request before trying again.')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content:
+                Text(context.splyzo.deliveryUpdateWasNotConfirmedCheckLatest)));
         await reload();
       }
     } finally {
@@ -131,12 +131,14 @@ class _SupplierCheckoutRequestsViewState
 
   @override
   Widget build(BuildContext context) => Scaffold(
-      appBar: AppBar(title: const Text('Customer delivery requests'), actions: [
-        IconButton(
-            tooltip: context.splyzo.refresh,
-            onPressed: busy ? null : () => reload(reset: true),
-            icon: const Icon(Icons.refresh))
-      ]),
+      appBar: AppBar(
+          title: Text(context.splyzo.customerDeliveryRequests),
+          actions: [
+            IconButton(
+                tooltip: context.splyzo.refresh,
+                onPressed: busy ? null : () => reload(reset: true),
+                icon: const Icon(Icons.refresh))
+          ]),
       body: SafeArea(
           child: FutureBuilder<Map<String, dynamic>>(
               future: request,

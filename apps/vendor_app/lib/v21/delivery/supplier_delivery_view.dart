@@ -83,11 +83,11 @@ class _SupplierDeliveryViewState extends State<SupplierDeliveryView> {
         loading = false;
         error = switch (e) {
           SupplierV21Exception(problem: SupplierV21Problem.authentication) =>
-            'Please sign in again.',
+            context.splyzo.sessionExpiredBody,
           SupplierV21Exception(problem: SupplierV21Problem.forbidden) ||
           SupplierV21Exception(problem: SupplierV21Problem.notFound) =>
-            'Your account access has changed. Check access again.',
-          _ => 'Could not load your delivery areas. Try again.',
+            context.splyzo.yourAccountAccessHasChangedCheckAccess,
+          _ => context.splyzo.couldNotLoadYourDeliveryAreasTry,
         };
       });
     }
@@ -101,13 +101,14 @@ class _SupplierDeliveryViewState extends State<SupplierDeliveryView> {
       if (!mounted) return;
       final message = switch (e) {
         SupplierV21Exception(problem: SupplierV21Problem.network) =>
-          'Network outcome is uncertain. Refresh coverage before retrying.',
+          context.splyzo.networkOutcomeIsUncertainRefreshCoverageBefore,
         SupplierV21Exception(problem: SupplierV21Problem.conflict) =>
-          'Area settings changed. Refresh and try again.',
+          context.splyzo.areaSettingsChangedRefreshAndTryAgain,
         SupplierV21Exception(problem: SupplierV21Problem.forbidden) ||
         SupplierV21Exception(problem: SupplierV21Problem.notFound) =>
-          'Your supplier permission changed. Recheck access.',
-        FormatException() => 'Check exact rupee amounts and selected area.',
+          context.splyzo.yourSupplierPermissionChangedRecheckAccess,
+        FormatException() =>
+          context.splyzo.checkExactRupeeAmountsAndSelectedArea,
         _ => 'Settings were not confirmed. Refresh before trying again.',
       };
       ScaffoldMessenger.of(context)
@@ -274,7 +275,7 @@ class _SupplierDeliveryViewState extends State<SupplierDeliveryView> {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (dialog) => AlertDialog(
-          title: const Text('Minimum order amount'),
+          title: Text(context.splyzo.minimumOrderAmount),
           content: TextField(
             controller: controller,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -283,10 +284,10 @@ class _SupplierDeliveryViewState extends State<SupplierDeliveryView> {
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(dialog, false),
-                child: const Text('Cancel')),
+                child: Text(context.splyzo.cancel)),
             TextButton(
                 onPressed: () => Navigator.pop(dialog, true),
-                child: const Text('Save minimum')),
+                child: Text(context.splyzo.saveMinimum)),
           ],
         ),
       );
@@ -313,7 +314,7 @@ class _SupplierDeliveryViewState extends State<SupplierDeliveryView> {
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(dialog, false),
-              child: const Text('Cancel')),
+              child: Text(context.splyzo.cancel)),
           TextButton(
               onPressed: () => Navigator.pop(dialog, true),
               child: Text(next ? 'Enable' : 'Disable')),
@@ -547,7 +548,7 @@ class _SupplierDeliveryViewState extends State<SupplierDeliveryView> {
                         repository: widget.repository,
                         supplierId: widget.supplierId))),
                 icon: const Icon(Icons.local_shipping_outlined),
-                label: const Text('Customer delivery requests')),
+                label: Text(context.splyzo.customerDeliveryRequests)),
           const SizedBox(height: 22),
           const BuildToSectionHeading(
             title: 'Your delivery areas',
@@ -615,7 +616,8 @@ class _SupplierDeliveryViewState extends State<SupplierDeliveryView> {
                                     const SizedBox(height: 12),
                                     ListTile(
                                       leading: const Icon(Icons.currency_rupee),
-                                      title: const Text('Minimum order amount'),
+                                      title: Text(
+                                          context.splyzo.minimumOrderAmount),
                                       onTap: () {
                                         Navigator.pop(sheet);
                                         unawaited(editMinimum(item));
@@ -754,8 +756,8 @@ class _FreightRateEditorState extends State<_FreightRateEditor> {
       }
     } catch (_) {
       if (mounted) {
-        setState(() => error =
-            'Enter a vehicle class, exact amounts and positive capacities.');
+        setState(() =>
+            error = context.splyzo.enterVehicleClassExactAmountsAndPositive);
       }
     } finally {
       if (mounted) setState(() => saving = false);

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../api/supplier_v21_api.dart';
 import '../design/buildto_components.dart';
 import 'supplier_application_models.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 
 typedef PrivateEvidenceSelection = ({
   String mediaId,
@@ -51,7 +52,7 @@ class _PrivateEvidenceLinkSheetState extends State<PrivateEvidenceLinkSheet> {
       final length = await selected.length();
       if (!mounted) return;
       if (length == 0 || length > 10 * 1024 * 1024) {
-        setState(() => error = 'Choose a file up to 10 MB.');
+        setState(() => error = context.splyzo.chooseFileUpTo10Mb);
         return;
       }
       setState(() {
@@ -60,7 +61,7 @@ class _PrivateEvidenceLinkSheetState extends State<PrivateEvidenceLinkSheet> {
       });
     } catch (_) {
       if (mounted) {
-        setState(() => error = 'Could not open the file picker. Try again.');
+        setState(() => error = context.splyzo.couldNotOpenFilePickerTryAgain);
       }
     }
   }
@@ -89,18 +90,17 @@ class _PrivateEvidenceLinkSheetState extends State<PrivateEvidenceLinkSheet> {
       if (mounted) {
         setState(() => error = switch (failure.problem) {
               SupplierV21Problem.authentication =>
-                'Your session expired. Sign in again.',
+                context.splyzo.yourSessionExpiredSignInAgain,
               SupplierV21Problem.network =>
-                'Upload was interrupted. Check your connection and retry.',
+                context.splyzo.uploadWasInterruptedCheckYourConnectionAnd,
               SupplierV21Problem.rateLimited =>
-                'Upload limit reached. Please try later.',
-              _ =>
-                'Could not upload this document. Please retry or contact support.',
+                context.splyzo.uploadLimitReachedPleaseTryLater,
+              _ => context.splyzo.couldNotUploadThisDocumentPleaseRetry,
             });
       }
     } catch (_) {
       if (mounted) {
-        setState(() => error = 'Choose a valid PDF, JPEG or PNG up to 10 MB.');
+        setState(() => error = context.splyzo.chooseValidPdfJpegOrPngUp);
       }
     } finally {
       if (mounted) setState(() => busy = false);

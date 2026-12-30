@@ -155,7 +155,8 @@ class _SupplierRegistrationWizardState
       }
       if (step == 0 &&
           SupplierRegistrationDraft.validateSlug(_draft().slug) != null) {
-        setState(() => error = 'Use a business name with letters or numbers.');
+        setState(
+            () => error = context.splyzo.useBusinessNameWithLettersOrNumbers);
         return;
       }
       setState(() {
@@ -166,8 +167,7 @@ class _SupplierRegistrationWizardState
       return;
     }
     if (!_allValid()) {
-      setState(
-          () => error = 'One or more details are invalid. Review all steps.');
+      setState(() => error = context.splyzo.oneOrMoreDetailsAreInvalidReview);
       return;
     }
     _submit();
@@ -193,13 +193,12 @@ class _SupplierRegistrationWizardState
       }
       setState(() {
         if (e is FormatException) {
-          error =
-              'Unexpected application response. Refresh your applications before trying again.';
+          error = context.splyzo
+              .unexpectedApplicationResponseRefreshYourApplicationsBefore;
         } else {
           // Network timeouts may occur *after* the server has submitted it.
           // Never automatically retry a POST on an uncertain outcome.
-          error =
-              'Could not confirm submission. Return to applications and refresh before retrying.';
+          error = context.splyzo.couldNotConfirmSubmissionReturnToApplications;
         }
       });
     } finally {
@@ -396,7 +395,9 @@ class _SupplierRegistrationWizardState
             const SizedBox(width: 12),
             Expanded(
                 child: BuildToPrimaryButton(
-                    label: step == 3 ? 'Submit application' : 'Continue',
+                    label: step == 3
+                        ? 'Submit application'
+                        : context.splyzo.continueLabel,
                     onPressed: _next,
                     busy: busy)),
           ]),

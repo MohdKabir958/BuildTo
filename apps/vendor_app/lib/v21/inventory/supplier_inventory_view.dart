@@ -97,13 +97,13 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
         loading = false;
         error = switch (e) {
           SupplierV21Exception(problem: SupplierV21Problem.authentication) =>
-            'Your session expired. Sign in again.',
+            context.splyzo.yourSessionExpiredSignInAgain,
           SupplierV21Exception(problem: SupplierV21Problem.forbidden) ||
           SupplierV21Exception(
             problem: SupplierV21Problem.notFound,
           ) =>
-            'Supplier permissions changed. Recheck your membership.',
-          _ => 'Could not load stock. Try again.',
+            context.splyzo.supplierPermissionsChangedRecheckYourMembership,
+          _ => context.splyzo.couldNotLoadStockTryAgain,
         };
       });
     }
@@ -126,13 +126,12 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
         context: context,
         builder: (dialog) => StatefulBuilder(
           builder: (dialog, change) => AlertDialog(
-            title: const Text('New warehouse'),
+            title: Text(context.splyzo.newWarehouse),
             content: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text(
-                      'After adding a warehouse, turn it on before adding stock.'),
+                  Text(context.splyzo.afterAddingWarehouseTurnItOnBefore),
                   const SizedBox(height: 12),
                   TextField(
                     controller: code,
@@ -159,7 +158,7 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
             actions: [
               TextButton(
                 onPressed: busy ? null : () => Navigator.pop(dialog, false),
-                child: const Text('Cancel'),
+                child: Text(context.splyzo.cancel),
               ),
               FilledButton(
                 onPressed: busy
@@ -181,7 +180,8 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
                             change(() {
                               notice = e is SupplierV21Exception &&
                                       e.problem == SupplierV21Problem.network
-                                  ? 'Outcome uncertain. Refresh warehouses before trying again.'
+                                  ? context.splyzo
+                                      .outcomeUncertainRefreshWarehousesBeforeTryingAgain
                                   : 'Warehouse not saved. Check the code and permissions.';
                               busy = false;
                             });
@@ -217,7 +217,7 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialog, false),
-            child: const Text('Cancel'),
+            child: Text(context.splyzo.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialog, true),
@@ -239,7 +239,7 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Unable to ${nextState ? "activate" : "deactivate"}. Refresh your warehouse list.',
+              context.splyzo.warehouseStateError(nextState),
             ),
           ),
         );
@@ -335,7 +335,7 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
     await refresh();
     if (mounted && result == StockActionResult.saved) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Stock entry saved.')),
+        SnackBar(content: Text(context.splyzo.stockEntrySaved)),
       );
     }
   }

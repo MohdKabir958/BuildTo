@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:splyzo_ui/splyzo_ui.dart';
 
 typedef Data = Map<String, dynamic>;
 Data object(Object? value) =>
@@ -37,9 +38,6 @@ class CustomerPage {
   bool get capped => truncated && nextCursor == null;
 }
 
-const _unexpectedResponse = 'Unexpected service response. Please retry.';
-const _listTooLong = 'This list is too long to load completely. Please retry.';
-
 /// Server cap for legacy bare-array list responses. A bare array at or
 /// above the cap may hide more rows, so it is truncated, never complete.
 const customerBareArrayCap = 100;
@@ -48,19 +46,23 @@ CustomerPage page(Object? value) {
   if (value is! Map ||
       value['items'] is! List ||
       !value.containsKey('nextCursor')) {
-    throw const CustomerProblem(_unexpectedResponse);
+    throw const CustomerProblem.of(
+        CustomerProblemKind.unexpectedServiceResponsePleaseRetry);
   }
   final next = value['nextCursor'];
   if (next != null && (next is! String || next.isEmpty)) {
-    throw const CustomerProblem(_unexpectedResponse);
+    throw const CustomerProblem.of(
+        CustomerProblemKind.unexpectedServiceResponsePleaseRetry);
   }
   for (final key in ['hasMore', 'truncated']) {
     if (value.containsKey(key) && value[key] is! bool) {
-      throw const CustomerProblem(_unexpectedResponse);
+      throw const CustomerProblem.of(
+          CustomerProblemKind.unexpectedServiceResponsePleaseRetry);
     }
   }
   if ((value['items'] as List).any((item) => item is! Map)) {
-    throw const CustomerProblem(_unexpectedResponse);
+    throw const CustomerProblem.of(
+        CustomerProblemKind.unexpectedServiceResponsePleaseRetry);
   }
   final truncated =
       value['truncated'] == true || value['hasMore'] == true || next != null;
@@ -142,11 +144,267 @@ String quantityStep(
   return decimal(next, 3);
 }
 
+/// Known customer error kinds. The English text stays available via
+/// [CustomerProblem.message] for tests/logs; user surfaces render
+/// [CustomerProblem.localizedMessage] in the chosen language. Unknown
+/// server messages keep the server text (no kind).
+enum CustomerProblemKind {
+  cartPriceCouldNotBeReadRefresh,
+  selectedDealCouldNotBeVerifiedOpen,
+  addMaterialsSelectAddressAndInviteSuppliers,
+  checkAndAcceptCurrentDeliveryWindows,
+  checkYourPreviousOrderBeforePlacingAnother,
+  checkoutCouldNotBeVerifiedCheckLatest,
+  checkoutIsTemporarilyUnavailableYourCartIs,
+  chooseJpegPngOrPdf,
+  chooseFileSmallerThan10Mib,
+  chooseUnreviewedDeliveredSupplierOrder,
+  chooseMaterialsAndExplainIssueInAt,
+  chooseYourDeliveryAddressFirstThenReorder,
+  configureTrustedHttpsApiOrigin,
+  couldNotConfirmSavedAddress,
+  couldNotFindIndianDeliveryAddressSearch,
+  couldNotLoadAllRecordsPleaseRetry,
+  couldNotLoadAllSitesTryAgain,
+  couldNotSaveOrderRecoveryDetailsCheck,
+  couldNotVerifySuggestionRetrySameRequest,
+  couldNotVerifyConversation,
+  couldNotVerifyThisCheckoutPleaseCheck,
+  deliveryAddressChangedPleaseCheckAgain,
+  deliveryAddressOrAccountChangedOpenDeals,
+  deliveryConfirmationCouldNotBeVerifiedCheck,
+  documentUploadIsTemporarilyUnavailable,
+  enterMessage,
+  enterProjectName,
+  enterSiteNameChooseAvailableAddressAnd,
+  invalidRequest,
+  locationPermissionIsUnavailableYouCanSearch,
+  materialDetailsCouldNotBeVerified,
+  noActivePaymentWindowWasFoundRefresh,
+  noSupplierOffersAreAvailableToInvite,
+  openAndroidAppToUseSecureCheckout,
+  orderNotConfirmedCheckAgain,
+  orderNotConfirmedCheckYourOrdersBefore,
+  orderRecordsCouldNotBeReadTry,
+  orderRecoveryDetailsCouldNotBeVerified,
+  paymentNotConfirmedYetCheckStatusBefore,
+  paymentNotConfirmedYetCheckYourOrder,
+  paymentStatusIsUnclearContactSupportBefore,
+  pleaseAddSubjectAndMessageOfAt,
+  pleaseCheckDetailsAndTryAgain,
+  productSuggestionsAreNotAvailableOnThis,
+  quantityMustBePositive,
+  returnQuantityMustBePositive,
+  secureSignInIsNotConfiguredFor,
+  signInToContinue,
+  signInCouldNotConnectPleaseRetry,
+  signOutCouldNotCompletePleaseRetry,
+  signedOutOnThisDeviceButRemote,
+  connectionIsTakingTooLongPleaseRetry,
+  publishedPolicyCouldNotBeReadPlease,
+  serviceIsTemporarilyUnavailablePleaseRetry,
+  serviceReturnedUnreadableResponsePleaseRetry,
+  thisActionIsNotAvailableForYour,
+  thisBuildIsNotConfiguredForProduction,
+  thisDealCouldNotBeVerifiedRefresh,
+  thisDealIsNoLongerAvailableFor,
+  thisItemOrServiceIsUnavailable,
+  thisListIsTooLongToLoad,
+  thisOrderHasNoItemsToReorder,
+  thisPriceQuoteCouldNotBeVerified,
+  thisPriceQuoteExpiredReviewLatestPrices,
+  tooManyRequestsPleaseWaitAndRetry,
+  turnOnLocationServicesOrSearchManually,
+  unableToConnectCheckYourInternetAnd,
+  unableToOpenSecurePaymentRefreshYour,
+  unexpectedServiceResponsePleaseRetry,
+  useAtLeast8CharactersForYour,
+  useLettersNumbersSpacesOrHyphenTo,
+  yourAccountChangedOpenNewSuggestion,
+  yourAccountChangedPleaseTryAgain,
+  yourAccountCouldNotBeVerifiedPlease,
+  yourAccountIsBeingPreparedPleaseRetry,
+  yourAccountIsNotReadyPleaseRetry,
+  yourCartChangedOnAnotherDeviceRefresh,
+  yourPriceQuoteExpiredCheckLatestPrice,
+  yourSessionChangedRefreshToContinue,
+  yourSessionExpiredSignInAgain,
+}
+
+extension CustomerProblemKindText on CustomerProblemKind {
+  String localized(SplyzoStrings strings) => switch (this) {
+        CustomerProblemKind.cartPriceCouldNotBeReadRefresh =>
+          strings.cartPriceCouldNotBeReadRefresh,
+        CustomerProblemKind.selectedDealCouldNotBeVerifiedOpen =>
+          strings.selectedDealCouldNotBeVerifiedOpen,
+        CustomerProblemKind.addMaterialsSelectAddressAndInviteSuppliers =>
+          strings.addMaterialsSelectAddressAndInviteSuppliers,
+        CustomerProblemKind.checkAndAcceptCurrentDeliveryWindows =>
+          strings.checkAndAcceptCurrentDeliveryWindows,
+        CustomerProblemKind.checkYourPreviousOrderBeforePlacingAnother =>
+          strings.checkYourPreviousOrderBeforePlacingAnother,
+        CustomerProblemKind.checkoutCouldNotBeVerifiedCheckLatest =>
+          strings.checkoutCouldNotBeVerifiedCheckLatest,
+        CustomerProblemKind.checkoutIsTemporarilyUnavailableYourCartIs =>
+          strings.checkoutIsTemporarilyUnavailableYourCartIs,
+        CustomerProblemKind.chooseJpegPngOrPdf => strings.chooseJpegPngOrPdf,
+        CustomerProblemKind.chooseFileSmallerThan10Mib =>
+          strings.chooseFileSmallerThan10Mib,
+        CustomerProblemKind.chooseUnreviewedDeliveredSupplierOrder =>
+          strings.chooseUnreviewedDeliveredSupplierOrder,
+        CustomerProblemKind.chooseMaterialsAndExplainIssueInAt =>
+          strings.chooseMaterialsAndExplainIssueInAt,
+        CustomerProblemKind.chooseYourDeliveryAddressFirstThenReorder =>
+          strings.chooseYourDeliveryAddressFirstThenReorder,
+        CustomerProblemKind.configureTrustedHttpsApiOrigin =>
+          strings.configureTrustedHttpsApiOrigin,
+        CustomerProblemKind.couldNotConfirmSavedAddress =>
+          strings.couldNotConfirmSavedAddress,
+        CustomerProblemKind.couldNotFindIndianDeliveryAddressSearch =>
+          strings.couldNotFindIndianDeliveryAddressSearch,
+        CustomerProblemKind.couldNotLoadAllRecordsPleaseRetry =>
+          strings.couldNotLoadAllRecordsPleaseRetry,
+        CustomerProblemKind.couldNotLoadAllSitesTryAgain =>
+          strings.couldNotLoadAllSitesTryAgain,
+        CustomerProblemKind.couldNotSaveOrderRecoveryDetailsCheck =>
+          strings.couldNotSaveOrderRecoveryDetailsCheck,
+        CustomerProblemKind.couldNotVerifySuggestionRetrySameRequest =>
+          strings.couldNotVerifySuggestionRetrySameRequest,
+        CustomerProblemKind.couldNotVerifyConversation =>
+          strings.couldNotVerifyConversation,
+        CustomerProblemKind.couldNotVerifyThisCheckoutPleaseCheck =>
+          strings.couldNotVerifyThisCheckoutPleaseCheck,
+        CustomerProblemKind.deliveryAddressChangedPleaseCheckAgain =>
+          strings.deliveryAddressChangedPleaseCheckAgain,
+        CustomerProblemKind.deliveryAddressOrAccountChangedOpenDeals =>
+          strings.deliveryAddressOrAccountChangedOpenDeals,
+        CustomerProblemKind.deliveryConfirmationCouldNotBeVerifiedCheck =>
+          strings.deliveryConfirmationCouldNotBeVerifiedCheck,
+        CustomerProblemKind.documentUploadIsTemporarilyUnavailable =>
+          strings.documentUploadIsTemporarilyUnavailable,
+        CustomerProblemKind.enterMessage => strings.enterMessage,
+        CustomerProblemKind.enterProjectName => strings.enterProjectName,
+        CustomerProblemKind.enterSiteNameChooseAvailableAddressAnd =>
+          strings.enterSiteNameChooseAvailableAddressAnd,
+        CustomerProblemKind.invalidRequest => strings.invalidRequest,
+        CustomerProblemKind.locationPermissionIsUnavailableYouCanSearch =>
+          strings.locationPermissionIsUnavailableYouCanSearch,
+        CustomerProblemKind.materialDetailsCouldNotBeVerified =>
+          strings.materialDetailsCouldNotBeVerified,
+        CustomerProblemKind.noActivePaymentWindowWasFoundRefresh =>
+          strings.noActivePaymentWindowWasFoundRefresh,
+        CustomerProblemKind.noSupplierOffersAreAvailableToInvite =>
+          strings.noSupplierOffersAreAvailableToInvite,
+        CustomerProblemKind.openAndroidAppToUseSecureCheckout =>
+          strings.openAndroidAppToUseSecureCheckout,
+        CustomerProblemKind.orderNotConfirmedCheckAgain =>
+          strings.orderNotConfirmedCheckAgain,
+        CustomerProblemKind.orderNotConfirmedCheckYourOrdersBefore =>
+          strings.orderNotConfirmedCheckYourOrdersBefore,
+        CustomerProblemKind.orderRecordsCouldNotBeReadTry =>
+          strings.orderRecordsCouldNotBeReadTry,
+        CustomerProblemKind.orderRecoveryDetailsCouldNotBeVerified =>
+          strings.orderRecoveryDetailsCouldNotBeVerified,
+        CustomerProblemKind.paymentNotConfirmedYetCheckStatusBefore =>
+          strings.paymentNotConfirmedYetCheckStatusBefore,
+        CustomerProblemKind.paymentNotConfirmedYetCheckYourOrder =>
+          strings.paymentNotConfirmedYetCheckYourOrder,
+        CustomerProblemKind.paymentStatusIsUnclearContactSupportBefore =>
+          strings.paymentStatusIsUnclearContactSupportBefore,
+        CustomerProblemKind.pleaseAddSubjectAndMessageOfAt =>
+          strings.pleaseAddSubjectAndMessageOfAt,
+        CustomerProblemKind.pleaseCheckDetailsAndTryAgain =>
+          strings.pleaseCheckDetailsAndTryAgain,
+        CustomerProblemKind.productSuggestionsAreNotAvailableOnThis =>
+          strings.productSuggestionsAreNotAvailableOnThis,
+        CustomerProblemKind.quantityMustBePositive =>
+          strings.quantityMustBePositive,
+        CustomerProblemKind.returnQuantityMustBePositive =>
+          strings.returnQuantityMustBePositive,
+        CustomerProblemKind.secureSignInIsNotConfiguredFor =>
+          strings.secureSignInIsNotConfiguredFor,
+        CustomerProblemKind.signInToContinue => strings.signInToContinue,
+        CustomerProblemKind.signInCouldNotConnectPleaseRetry =>
+          strings.signInCouldNotConnectPleaseRetry,
+        CustomerProblemKind.signOutCouldNotCompletePleaseRetry =>
+          strings.signOutCouldNotCompletePleaseRetry,
+        CustomerProblemKind.signedOutOnThisDeviceButRemote =>
+          strings.signedOutOnThisDeviceButRemote,
+        CustomerProblemKind.connectionIsTakingTooLongPleaseRetry =>
+          strings.connectionIsTakingTooLongPleaseRetry,
+        CustomerProblemKind.publishedPolicyCouldNotBeReadPlease =>
+          strings.publishedPolicyCouldNotBeReadPlease,
+        CustomerProblemKind.serviceIsTemporarilyUnavailablePleaseRetry =>
+          strings.serviceIsTemporarilyUnavailablePleaseRetry,
+        CustomerProblemKind.serviceReturnedUnreadableResponsePleaseRetry =>
+          strings.serviceReturnedUnreadableResponsePleaseRetry,
+        CustomerProblemKind.thisActionIsNotAvailableForYour =>
+          strings.thisActionIsNotAvailableForYour,
+        CustomerProblemKind.thisBuildIsNotConfiguredForProduction =>
+          strings.thisBuildIsNotConfiguredForProduction,
+        CustomerProblemKind.thisDealCouldNotBeVerifiedRefresh =>
+          strings.thisDealCouldNotBeVerifiedRefresh,
+        CustomerProblemKind.thisDealIsNoLongerAvailableFor =>
+          strings.thisDealIsNoLongerAvailableFor,
+        CustomerProblemKind.thisItemOrServiceIsUnavailable =>
+          strings.thisItemOrServiceIsUnavailable,
+        CustomerProblemKind.thisListIsTooLongToLoad =>
+          strings.thisListIsTooLongToLoad,
+        CustomerProblemKind.thisOrderHasNoItemsToReorder =>
+          strings.thisOrderHasNoItemsToReorder,
+        CustomerProblemKind.thisPriceQuoteCouldNotBeVerified =>
+          strings.thisPriceQuoteCouldNotBeVerified,
+        CustomerProblemKind.thisPriceQuoteExpiredReviewLatestPrices =>
+          strings.thisPriceQuoteExpiredReviewLatestPrices,
+        CustomerProblemKind.tooManyRequestsPleaseWaitAndRetry =>
+          strings.tooManyRequestsPleaseWaitAndRetry,
+        CustomerProblemKind.turnOnLocationServicesOrSearchManually =>
+          strings.turnOnLocationServicesOrSearchManually,
+        CustomerProblemKind.unableToConnectCheckYourInternetAnd =>
+          strings.unableToConnectCheckYourInternetAnd,
+        CustomerProblemKind.unableToOpenSecurePaymentRefreshYour =>
+          strings.unableToOpenSecurePaymentRefreshYour,
+        CustomerProblemKind.unexpectedServiceResponsePleaseRetry =>
+          strings.unexpectedServiceResponsePleaseRetry,
+        CustomerProblemKind.useAtLeast8CharactersForYour =>
+          strings.useAtLeast8CharactersForYour,
+        CustomerProblemKind.useLettersNumbersSpacesOrHyphenTo =>
+          strings.useLettersNumbersSpacesOrHyphenTo,
+        CustomerProblemKind.yourAccountChangedOpenNewSuggestion =>
+          strings.yourAccountChangedOpenNewSuggestion,
+        CustomerProblemKind.yourAccountChangedPleaseTryAgain =>
+          strings.yourAccountChangedPleaseTryAgain,
+        CustomerProblemKind.yourAccountCouldNotBeVerifiedPlease =>
+          strings.yourAccountCouldNotBeVerifiedPlease,
+        CustomerProblemKind.yourAccountIsBeingPreparedPleaseRetry =>
+          strings.yourAccountIsBeingPreparedPleaseRetry,
+        CustomerProblemKind.yourAccountIsNotReadyPleaseRetry =>
+          strings.yourAccountIsNotReadyPleaseRetry,
+        CustomerProblemKind.yourCartChangedOnAnotherDeviceRefresh =>
+          strings.yourCartChangedOnAnotherDeviceRefresh,
+        CustomerProblemKind.yourPriceQuoteExpiredCheckLatestPrice =>
+          strings.yourPriceQuoteExpiredCheckLatestPrice,
+        CustomerProblemKind.yourSessionChangedRefreshToContinue =>
+          strings.yourSessionChangedRefreshToContinue,
+        CustomerProblemKind.yourSessionExpiredSignInAgain =>
+          strings.yourSessionExpiredSignInAgain,
+      };
+  String get english => localized(const SplyzoStrings(SplyzoLanguage.english));
+}
+
 class CustomerProblem implements Exception {
-  const CustomerProblem(this.message, {this.status, this.code});
-  final String message;
+  const CustomerProblem(String message, {this.status, this.code})
+      : _message = message,
+        kind = null;
+  const CustomerProblem.of(this.kind, {this.status, this.code})
+      : _message = null;
+  final String? _message;
+  final CustomerProblemKind? kind;
   final int? status;
   final String? code;
+  String get message => _message ?? kind!.english;
+  String localizedMessage(SplyzoStrings strings) =>
+      kind?.localized(strings) ?? message;
   @override
   String toString() => message;
 }
@@ -179,7 +437,8 @@ class CustomerApi {
             (release ||
                 u.scheme != 'http' ||
                 !['localhost', '127.0.0.1', '10.0.2.2'].contains(u.host)))) {
-      throw const CustomerProblem('Configure a trusted HTTPS API origin.');
+      throw const CustomerProblem.of(
+          CustomerProblemKind.configureTrustedHttpsApiOrigin);
     }
     return u.replace(path: '');
   }
@@ -217,7 +476,7 @@ class CustomerApi {
         path.contains('..') ||
         path.contains('?') ||
         path.contains('#')) {
-      throw const CustomerProblem('Invalid request.');
+      throw const CustomerProblem.of(CustomerProblemKind.invalidRequest);
     }
     final scope = _scope;
     final headers = <String, String>{
@@ -226,7 +485,8 @@ class CustomerApi {
     };
     void checkScope() {
       if (scope != _scope) {
-        throw const CustomerProblem('Your account changed. Please try again.');
+        throw const CustomerProblem.of(
+            CustomerProblemKind.yourAccountChangedPleaseTryAgain);
       }
     }
 
@@ -250,7 +510,8 @@ class CustomerApi {
         final t = await token();
         checkScope();
         if (t == null || t.isEmpty) {
-          throw const CustomerProblem('Sign in to continue.', status: 401);
+          throw const CustomerProblem.of(CustomerProblemKind.signInToContinue,
+              status: 401);
         }
         headers['Authorization'] = 'Bearer $t';
       }
@@ -275,9 +536,8 @@ class CustomerApi {
       try {
         decoded = jsonDecode(res.body);
       } catch (_) {
-        throw const CustomerProblem(
-          'The service returned an unreadable response. Please retry.',
-        );
+        throw const CustomerProblem.of(
+            CustomerProblemKind.serviceReturnedUnreadableResponsePleaseRetry);
       }
       if (res.statusCode < 200 || res.statusCode >= 300) {
         final error = object(object(decoded)['error']);
@@ -292,61 +552,63 @@ class CustomerApi {
           r'^/api/v2/orders/[^/]+/(payments|cod)(/|$)',
         ).hasMatch(path);
         final accountRequest = path == '/api/v2/me';
-        const messages = {
+        const kinds = {
           'CART_VERSION_CONFLICT':
-              'Your cart changed on another device. Refresh and review it.',
+              CustomerProblemKind.yourCartChangedOnAnotherDeviceRefresh,
           'QUOTE_EXPIRED':
-              'This price quote expired. Review the latest prices.',
+              CustomerProblemKind.thisPriceQuoteExpiredReviewLatestPrices,
           'MEDIA_STORAGE_UNAVAILABLE':
-              'Document upload is temporarily unavailable.',
+              CustomerProblemKind.documentUploadIsTemporarilyUnavailable,
           'PROFILE_NOT_PROVISIONED':
-              'Your account is being prepared. Please retry in a moment.',
+              CustomerProblemKind.yourAccountIsBeingPreparedPleaseRetry,
           'INVALID_SEARCH':
-              'Use letters, numbers, spaces or a hyphen to search.',
+              CustomerProblemKind.useLettersNumbersSpacesOrHyphenTo,
         };
         if (paymentRequest || accountRequest) {
           // Keep the response code for diagnostics, never raw provider text.
           debugPrint('Customer service error: HTTP ${res.statusCode}');
         }
+        final kind = kinds[code] ??
+            (res.statusCode == 401
+                ? CustomerProblemKind.yourSessionExpiredSignInAgain
+                : res.statusCode == 403
+                    ? CustomerProblemKind.thisActionIsNotAvailableForYour
+                    : res.statusCode == 404
+                        ? CustomerProblemKind.thisItemOrServiceIsUnavailable
+                        : res.statusCode == 429
+                            ? CustomerProblemKind
+                                .tooManyRequestsPleaseWaitAndRetry
+                            : res.statusCode >= 500
+                                ? CustomerProblemKind
+                                    .serviceIsTemporarilyUnavailablePleaseRetry
+                                : paymentRequest
+                                    ? CustomerProblemKind
+                                        .paymentNotConfirmedYetCheckYourOrder
+                                    : accountRequest
+                                        ? CustomerProblemKind
+                                            .yourAccountCouldNotBeVerifiedPlease
+                                        : null);
+        if (kind != null) {
+          throw CustomerProblem.of(kind, status: res.statusCode, code: code);
+        }
+        // Unknown 4xx: preserve the server's own message.
         throw CustomerProblem(
-          messages[code] ??
-              (res.statusCode == 401
-                  ? 'Your session expired. Sign in again.'
-                  : res.statusCode == 403
-                      ? 'This action is not available for your account.'
-                      : res.statusCode == 404
-                          ? 'This item or service is unavailable.'
-                          : res.statusCode == 429
-                              ? 'Too many requests. Please wait and retry.'
-                              : res.statusCode >= 500
-                                  ? 'The service is temporarily unavailable. Please retry.'
-                                  : paymentRequest
-                                      ? 'Payment not confirmed yet. Check your order status before trying again.'
-                                      : accountRequest
-                                          ? 'Your account could not be verified. Please sign in again.'
-                                          : field(
-                                              error,
-                                              'message',
-                                              'Please check the details and try again.',
-                                            )),
+          field(error, 'message', 'Please check the details and try again.'),
           status: res.statusCode,
           code: code,
         );
       }
       if (decoded is! Map || !decoded.containsKey('data')) {
-        throw const CustomerProblem(
-          'Unexpected service response. Please retry.',
-        );
+        throw const CustomerProblem.of(
+            CustomerProblemKind.unexpectedServiceResponsePleaseRetry);
       }
       return decoded['data'];
     } on TimeoutException {
-      throw const CustomerProblem(
-        'The connection is taking too long. Please retry.',
-      );
+      throw const CustomerProblem.of(
+          CustomerProblemKind.connectionIsTakingTooLongPleaseRetry);
     } on http.ClientException {
-      throw const CustomerProblem(
-        'Unable to connect. Check your internet and retry.',
-      );
+      throw const CustomerProblem.of(
+          CustomerProblemKind.unableToConnectCheckYourInternetAnd);
     }
   }
 
@@ -373,15 +635,16 @@ class CustomerApi {
       });
       if (raw is List) {
         if (cursor != null) {
-          throw const CustomerProblem(
-              'Unexpected service response. Please retry.');
+          throw const CustomerProblem.of(
+              CustomerProblemKind.unexpectedServiceResponsePleaseRetry);
         }
         if (raw.length >= customerBareArrayCap) {
-          throw const CustomerProblem(_listTooLong);
+          throw const CustomerProblem.of(
+              CustomerProblemKind.thisListIsTooLongToLoad);
         }
         if (raw.any((row) => row is! Map)) {
-          throw const CustomerProblem(
-              'Unexpected service response. Please retry.');
+          throw const CustomerProblem.of(
+              CustomerProblemKind.unexpectedServiceResponsePleaseRetry);
         }
         return rows(raw);
       }
@@ -390,10 +653,11 @@ class CustomerApi {
       if (!result.truncated) return items;
       cursor = result.nextCursor;
       if (cursor == null || !seen.add(cursor)) {
-        throw const CustomerProblem(_listTooLong);
+        throw const CustomerProblem.of(
+            CustomerProblemKind.thisListIsTooLongToLoad);
       }
     }
-    throw const CustomerProblem(_listTooLong);
+    throw const CustomerProblem.of(CustomerProblemKind.thisListIsTooLongToLoad);
   }
 
   /// One page of a cursor-paged list endpoint for CustomerPagedList.
@@ -449,7 +713,8 @@ class CustomerApi {
       await call('/api/v2/catalog/products/$productId', authenticated: false),
     );
     if (result['id'] != productId) {
-      throw const CustomerProblem('Material details could not be verified.');
+      throw const CustomerProblem.of(
+          CustomerProblemKind.materialDetailsCouldNotBeVerified);
     }
     return result;
   }
@@ -604,8 +869,8 @@ class CustomerApi {
     List<String> dailyDealIds = const [],
   }) async {
     if (dailyDealIds.any((id) => id.trim().isEmpty)) {
-      throw const CustomerProblem(
-          'A selected deal could not be verified. Open deals again.');
+      throw const CustomerProblem.of(
+          CustomerProblemKind.selectedDealCouldNotBeVerifiedOpen);
     }
     return object(
       await call(
@@ -630,8 +895,8 @@ class CustomerApi {
   Future<Data> place(String quote, String key,
       {List<String> deliveryConfirmationIds = const []}) async {
     if (deliveryConfirmationIds.any((id) => id.trim().isEmpty)) {
-      throw const CustomerProblem(
-          'Delivery confirmation could not be verified. Check the latest windows.');
+      throw const CustomerProblem.of(
+          CustomerProblemKind.deliveryConfirmationCouldNotBeVerifiedCheck);
     }
     final order = object(
       await call(
@@ -646,8 +911,8 @@ class CustomerApi {
       ),
     );
     if (order['id'] is! String || (order['id'] as String).trim().isEmpty) {
-      throw const CustomerProblem(
-          'Order not confirmed. Check your orders before trying again.');
+      throw const CustomerProblem.of(
+          CustomerProblemKind.orderNotConfirmedCheckYourOrdersBefore);
     }
     return order;
   }
@@ -696,7 +961,7 @@ BigInt estimatedLinePaise(Data line) {
     return (scaled(unitPrice, 4) * scaled(quantity, 3) + BigInt.from(50000)) ~/
         BigInt.from(100000);
   } on FormatException {
-    throw const CustomerProblem(
-        'A cart price could not be read. Refresh your cart before checkout.');
+    throw const CustomerProblem.of(
+        CustomerProblemKind.cartPriceCouldNotBeReadRefresh);
   }
 }

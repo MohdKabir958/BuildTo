@@ -86,12 +86,11 @@ class _SupplierRfqViewState extends State<SupplierRfqView> {
         busy = false;
         error = switch (e) {
           SupplierV21Exception(problem: SupplierV21Problem.authentication) =>
-            'Your session expired. Sign in again.',
+            context.splyzo.yourSessionExpiredSignInAgain,
           SupplierV21Exception(problem: SupplierV21Problem.forbidden) ||
           SupplierV21Exception(problem: SupplierV21Problem.notFound) =>
-            'Supplier RFQ access was changed or revoked.',
-          _ =>
-            'Could not verify invitations. Previously loaded RFQs are hidden.',
+            context.splyzo.supplierRfqAccessWasChangedOrRevoked,
+          _ => context.splyzo.couldNotVerifyInvitationsPreviouslyLoadedRfqs,
         };
       });
     }
@@ -626,21 +625,21 @@ class _QuoteEditorState extends State<_QuoteEditor> {
         outcomeUncertain = e.problem == SupplierV21Problem.network;
         error = switch (e.problem) {
           SupplierV21Problem.network =>
-            'Submission may have committed. Close and refresh quote history before trying again.',
+            context.splyzo.submissionMayHaveCommittedCloseAndRefresh,
           SupplierV21Problem.conflict =>
-            'This RFQ or quotation was revised. Refresh the invitation.',
+            context.splyzo.thisRfqOrQuotationWasRevisedRefresh,
           SupplierV21Problem.authentication ||
           SupplierV21Problem.forbidden ||
           SupplierV21Problem.notFound =>
-            'Supplier access is not verified. Do not submit again.',
-          _ => 'Quote was not confirmed. Check values or contact support.',
+            context.splyzo.supplierAccessIsNotVerifiedDoNot,
+          _ => context.splyzo.quoteWasNotConfirmedCheckValuesOr,
         };
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
         saving = false;
-        error = 'Enter valid, exact unit prices, GST percentages and freight.';
+        error = context.splyzo.enterValidExactUnitPricesGstPercentages;
       });
     }
   }

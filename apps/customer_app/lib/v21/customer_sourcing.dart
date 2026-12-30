@@ -84,15 +84,15 @@ class _SuggestProductPageState extends State<SuggestProductPage> {
                       ? 'Send suggestion'
                       : 'Retry same suggestion', () async {
                 if (submitEpoch != null && submitEpoch != session.epoch) {
-                  throw const CustomerProblem(
-                      'Your account changed. Open a new suggestion.');
+                  throw const CustomerProblem.of(
+                      CustomerProblemKind.yourAccountChangedOpenNewSuggestion);
                 }
                 if (submitted == null) {
                   if (!form.currentState!.validate()) return;
                   final epoch = session.epoch;
                   if (!await session.api.supports('sourcing.requests')) {
-                    throw const CustomerProblem(
-                        'Product suggestions are not available on this server yet.');
+                    throw const CustomerProblem.of(CustomerProblemKind
+                        .productSuggestionsAreNotAvailableOnThis);
                   }
                   if (!mounted || session.epoch != epoch) return;
                   submitEpoch = epoch;
@@ -139,8 +139,8 @@ class _SuggestProductPageState extends State<SuggestProductPage> {
                 if (!context.mounted || submitEpoch != session.epoch) return;
                 final id = field(result, 'id');
                 if (id.isEmpty) {
-                  throw const CustomerProblem(
-                      'Could not verify suggestion. Retry the same request.');
+                  throw const CustomerProblem.of(CustomerProblemKind
+                      .couldNotVerifySuggestionRetrySameRequest);
                 }
                 Navigator.of(context).pushReplacement(MaterialPageRoute(
                   builder: (_) => SuggestionDetailPage(id),

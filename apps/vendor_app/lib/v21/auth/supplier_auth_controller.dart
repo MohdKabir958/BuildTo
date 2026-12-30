@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter/foundation.dart';
 import 'package:kraveo_ui/kraveo_ui.dart' show ClerkIdentity;
+import 'package:splyzo_ui/splyzo_ui.dart';
 import '../api/supplier_v21_api.dart';
 import '../api/supplier_v21_models.dart';
 import 'supplier_clerk_port.dart';
@@ -16,6 +17,68 @@ import '../shipments/supplier_shipments_repository.dart';
 import '../care/supplier_care_repository.dart';
 import '../finance/supplier_finance_repository.dart';
 import '../notifications/supplier_notifications.dart';
+
+/// Auth notices stored as kinds so they render in the chosen language
+/// at display time (the controller has no BuildContext). [notice] and
+/// [resumeFailure] keep English for tests/logs.
+enum SupplierAuthNotice {
+  clerkCouldNotConnectCheckYourInternet,
+  checkingYourSignInYourUnsavedChanges,
+  clerkReturnedIncompleteAccountSession,
+  backendReturnedInvalidSupplierAccessRecord,
+  couldNotVerifyYourSupplierAccountPlease,
+  couldNotVerifyAccessYourUnsavedChanges,
+  thisSupplierDoesNotBelongToYour,
+  supplierPermissionsChangedRefreshYourAccount,
+  couldNotVerifyThisSupplierPleaseRetry,
+  signInWasCancelled,
+  clerkSignInCouldNotOpenCheck,
+  signedOutLocallyRemoteRevocationWasNot,
+  accessIsHiddenHereNativeSignOut,
+  yourSessionExpiredSignInAgain,
+  thisAccountDoesNotCurrentlyHaveAccess,
+  splyzoIsNotConfiguredForThisBuild,
+  secureAccountVerificationIsUnavailablePleaseRetry,
+}
+
+extension SupplierAuthNoticeText on SupplierAuthNotice {
+  String localized(SplyzoStrings strings) => switch (this) {
+        SupplierAuthNotice.clerkCouldNotConnectCheckYourInternet =>
+          strings.clerkCouldNotConnectCheckYourInternet,
+        SupplierAuthNotice.checkingYourSignInYourUnsavedChanges =>
+          strings.checkingYourSignInYourUnsavedChanges,
+        SupplierAuthNotice.clerkReturnedIncompleteAccountSession =>
+          strings.clerkReturnedIncompleteAccountSession,
+        SupplierAuthNotice.backendReturnedInvalidSupplierAccessRecord =>
+          strings.backendReturnedInvalidSupplierAccessRecord,
+        SupplierAuthNotice.couldNotVerifyYourSupplierAccountPlease =>
+          strings.couldNotVerifyYourSupplierAccountPlease,
+        SupplierAuthNotice.couldNotVerifyAccessYourUnsavedChanges =>
+          strings.couldNotVerifyAccessYourUnsavedChanges,
+        SupplierAuthNotice.thisSupplierDoesNotBelongToYour =>
+          strings.thisSupplierDoesNotBelongToYour,
+        SupplierAuthNotice.supplierPermissionsChangedRefreshYourAccount =>
+          strings.supplierPermissionsChangedRefreshYourAccount,
+        SupplierAuthNotice.couldNotVerifyThisSupplierPleaseRetry =>
+          strings.couldNotVerifyThisSupplierPleaseRetry,
+        SupplierAuthNotice.signInWasCancelled => strings.signInWasCancelled,
+        SupplierAuthNotice.clerkSignInCouldNotOpenCheck =>
+          strings.clerkSignInCouldNotOpenCheck,
+        SupplierAuthNotice.signedOutLocallyRemoteRevocationWasNot =>
+          strings.signedOutLocallyRemoteRevocationWasNot,
+        SupplierAuthNotice.accessIsHiddenHereNativeSignOut =>
+          strings.accessIsHiddenHereNativeSignOut,
+        SupplierAuthNotice.yourSessionExpiredSignInAgain =>
+          strings.yourSessionExpiredSignInAgain,
+        SupplierAuthNotice.thisAccountDoesNotCurrentlyHaveAccess =>
+          strings.thisAccountDoesNotCurrentlyHaveAccess,
+        SupplierAuthNotice.splyzoIsNotConfiguredForThisBuild =>
+          strings.splyzoIsNotConfiguredForThisBuild,
+        SupplierAuthNotice.secureAccountVerificationIsUnavailablePleaseRetry =>
+          strings.secureAccountVerificationIsUnavailablePleaseRetry,
+      };
+  String get english => localized(const SplyzoStrings(SplyzoLanguage.english));
+}
 
 enum SupplierAccessStage {
   starting,
@@ -50,7 +113,7 @@ class SupplierAuthController extends ChangeNotifier {
   SupplierV21Membership? _activeSupplier;
   String? _fingerprint;
   String? _selectedId;
-  String? _notice;
+  SupplierAuthNotice? _notice;
   int _generation = 0;
   bool _started = false;
   bool _disposed = false;
@@ -59,17 +122,19 @@ class SupplierAuthController extends ChangeNotifier {
   bool _resumeChecking = false;
   bool _nativeIdentityPending = false;
   bool _nativeProbe = false;
-  String? _resumeFailure;
+  SupplierAuthNotice? _resumeFailure;
 
   bool get resumeChecking => _resumeChecking;
-  String? get resumeFailure => _resumeFailure;
+  String? get resumeFailure => _resumeFailure?.english;
+  SupplierAuthNotice? get resumeFailureKind => _resumeFailure;
   bool get resumeBlocked =>
       _nativeIdentityPending || _resumeChecking || _resumeFailure != null;
 
   SupplierAccessStage get stage => _stage;
   SupplierV21Identity? get account => _account;
   SupplierV21Membership? get activeSupplier => _activeSupplier;
-  String? get notice => _notice;
+  String? get notice => _notice?.english;
+  SupplierAuthNotice? get noticeKind => _notice;
   bool get busy => _busy;
   String? get signedInEmail => _clerk.identity.value.email;
 
@@ -170,8 +235,7 @@ class SupplierAuthController extends ChangeNotifier {
     } catch (_) {
       if (_disposed || _fingerprint != null || silent && _busy) return;
       _stage = SupplierAccessStage.signedOut;
-      _notice = 'Clerk could not connect. Check your internet connection, '
-          'then tap Sign in, Create account or Retry connection.';
+      _notice = SupplierAuthNotice.clerkCouldNotConnectCheckYourInternet;
     } finally {
       if (!silent) _busy = false;
       _publish();
@@ -193,8 +257,7 @@ class SupplierAuthController extends ChangeNotifier {
     _generation++;
     _nativeIdentityPending = true;
     _resumeChecking = false;
-    _resumeFailure =
-        'Checking your sign-in. Your unsaved changes are kept here.';
+    _resumeFailure = SupplierAuthNotice.checkingYourSignInYourUnsavedChanges;
     _publish();
   }
 
@@ -215,7 +278,7 @@ class SupplierAuthController extends ChangeNotifier {
     }
     if (!_validNativeIdentity(state)) {
       _fingerprint = null;
-      _notice = 'Clerk returned an incomplete account session.';
+      _notice = SupplierAuthNotice.clerkReturnedIncompleteAccountSession;
       _clear(SupplierAccessStage.sessionExpired);
       return;
     }
@@ -305,13 +368,13 @@ class SupplierAuthController extends ChangeNotifier {
     } on FormatException {
       if (_current(generation, fingerprint)) {
         _stage = SupplierAccessStage.accessDenied;
-        _notice = 'The backend returned an invalid supplier access record.';
+        _notice = SupplierAuthNotice.backendReturnedInvalidSupplierAccessRecord;
         _publish();
       }
     } catch (_) {
       if (_current(generation, fingerprint)) {
         _stage = SupplierAccessStage.unavailable;
-        _notice = 'Could not verify your supplier account. Please retry.';
+        _notice = SupplierAuthNotice.couldNotVerifyYourSupplierAccountPlease;
         _publish();
       }
     }
@@ -392,7 +455,7 @@ class SupplierAuthController extends ChangeNotifier {
           error.problem == SupplierV21Problem.server ||
           error.problem == SupplierV21Problem.rateLimited) {
         _resumeFailure =
-            'Could not verify access. Your unsaved changes are kept here.';
+            SupplierAuthNotice.couldNotVerifyAccessYourUnsavedChanges;
       } else {
         _account = null;
         _selectedId = null;
@@ -404,7 +467,7 @@ class SupplierAuthController extends ChangeNotifier {
     } catch (_) {
       if (!_current(generation, fingerprint)) return;
       _resumeFailure =
-          'Could not verify access. Your unsaved changes are kept here.';
+          SupplierAuthNotice.couldNotVerifyAccessYourUnsavedChanges;
     } finally {
       if (_current(generation, fingerprint)) {
         _resumeChecking = false;
@@ -428,7 +491,7 @@ class SupplierAuthController extends ChangeNotifier {
       _selectedId = null;
       _activeSupplier = null;
       _stage = SupplierAccessStage.accessDenied;
-      _notice = 'This supplier does not belong to your verified account.';
+      _notice = SupplierAuthNotice.thisSupplierDoesNotBelongToYour;
       _publish();
       return;
     }
@@ -449,13 +512,14 @@ class SupplierAuthController extends ChangeNotifier {
     } on FormatException {
       if (_current(generation, fingerprint)) {
         _stage = SupplierAccessStage.accessDenied;
-        _notice = 'Supplier permissions changed. Refresh your account.';
+        _notice =
+            SupplierAuthNotice.supplierPermissionsChangedRefreshYourAccount;
         _publish();
       }
     } catch (_) {
       if (_current(generation, fingerprint)) {
         _stage = SupplierAccessStage.unavailable;
-        _notice = 'Could not verify this supplier. Please retry.';
+        _notice = SupplierAuthNotice.couldNotVerifyThisSupplierPleaseRetry;
         _publish();
       }
     }
@@ -512,12 +576,12 @@ class SupplierAuthController extends ChangeNotifier {
     };
     _notice = switch (_stage) {
       SupplierAccessStage.sessionExpired =>
-        'Your session expired. Sign in again.',
+        SupplierAuthNotice.yourSessionExpiredSignInAgain,
       SupplierAccessStage.accessDenied =>
-        'This account does not currently have access to that supplier.',
+        SupplierAuthNotice.thisAccountDoesNotCurrentlyHaveAccess,
       SupplierAccessStage.misconfigured =>
-        'Splyzo is not configured for this build.',
-      _ => 'Secure account verification is unavailable. Please retry.',
+        SupplierAuthNotice.splyzoIsNotConfiguredForThisBuild,
+      _ => SupplierAuthNotice.secureAccountVerificationIsUnavailablePleaseRetry,
     };
     _publish();
   }
@@ -532,7 +596,7 @@ class SupplierAuthController extends ChangeNotifier {
       final signedIn = await _clerk.authenticate(mode: mode);
       if (_disposed) return;
       if (!signedIn) {
-        _notice = 'Sign-in was cancelled.';
+        _notice = SupplierAuthNotice.signInWasCancelled;
       } else {
         final prior = _fingerprint;
         _onNativeIdentity();
@@ -547,8 +611,7 @@ class SupplierAuthController extends ChangeNotifier {
       }
     } catch (_) {
       if (!_disposed) {
-        _notice = 'Clerk sign-in could not open. Check your internet '
-            'connection and try again.';
+        _notice = SupplierAuthNotice.clerkSignInCouldNotOpenCheck;
       }
     } finally {
       _busy = false;
@@ -569,12 +632,11 @@ class SupplierAuthController extends ChangeNotifier {
     try {
       final revoked = await _clerk.signOut();
       if (!_disposed && !revoked) {
-        _notice = 'Signed out locally; remote revocation was not confirmed.';
+        _notice = SupplierAuthNotice.signedOutLocallyRemoteRevocationWasNot;
       }
     } catch (_) {
       if (!_disposed) {
-        _notice =
-            'Access is hidden here. Native sign-out could not be confirmed; retry or close the app.';
+        _notice = SupplierAuthNotice.accessIsHiddenHereNativeSignOut;
       }
     } finally {
       _busy = false;

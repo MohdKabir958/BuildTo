@@ -64,7 +64,8 @@ class _SupplierPhotoReviewViewState extends State<SupplierPhotoReviewView> {
       }
     } catch (_) {
       if (mounted) {
-        setState(() => error = 'Unable to verify your photo submissions.');
+        setState(
+            () => error = context.splyzo.unableToVerifyYourPhotoSubmissions);
       }
     } finally {
       if (mounted) setState(() => loading = false);
@@ -84,8 +85,8 @@ class _SupplierPhotoReviewViewState extends State<SupplierPhotoReviewView> {
       if (mounted) setState(() => error = e.message);
     } catch (_) {
       if (mounted) {
-        setState(
-            () => error = 'Action not confirmed. Refresh before retrying.');
+        setState(() =>
+            error = context.splyzo.actionNotConfirmedRefreshBeforeRetrying);
       }
     } finally {
       if (mounted) setState(() => busy = false);
@@ -137,7 +138,8 @@ class _SupplierPhotoReviewViewState extends State<SupplierPhotoReviewView> {
       final bytes = await widget.repository.photoPreview(supplier, id);
       if (mounted) setState(() => preview = bytes);
     } catch (_) {
-      if (mounted) setState(() => error = 'Private preview unavailable.');
+      if (mounted)
+        setState(() => error = context.splyzo.privatePreviewUnavailable);
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -220,10 +222,10 @@ class _SupplierPhotoReviewViewState extends State<SupplierPhotoReviewView> {
                                         final yes = await showDialog<bool>(
                                             context: context,
                                             builder: (d) => AlertDialog(
-                                                    title: const Text(
-                                                        'Withdraw photo?'),
-                                                    content: const Text(
-                                                        'This submission will no longer be reviewed.'),
+                                                    title: Text(context
+                                                        .splyzo.withdrawPhoto),
+                                                    content: Text(context.splyzo
+                                                        .thisSubmissionWillNoLongerBeReviewed),
                                                     actions: [
                                                       TextButton(
                                                           onPressed: () =>
@@ -235,15 +237,15 @@ class _SupplierPhotoReviewViewState extends State<SupplierPhotoReviewView> {
                                                           onPressed: () =>
                                                               Navigator.pop(
                                                                   d, true),
-                                                          child: const Text(
-                                                              'Withdraw'))
+                                                          child: Text(context
+                                                              .splyzo.withdraw))
                                                     ]));
                                         if (mounted && yes == true) {
                                           await run(() => widget.repository
                                               .withdrawPhoto(supplier, row.id));
                                         }
                                       },
-                                child: const Text('Withdraw')),
+                                child: Text(context.splyzo.withdraw)),
                         ]),
                       ]))),
       ]));

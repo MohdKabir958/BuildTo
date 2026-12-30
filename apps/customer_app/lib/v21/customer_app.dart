@@ -218,9 +218,8 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
                 '.invalid',
                 '.example',
               ].any(origin.host.endsWith)) {
-            throw const CustomerProblem(
-              'This build is not configured for production.',
-            );
+            throw const CustomerProblem.of(
+                CustomerProblemKind.thisBuildIsNotConfiguredForProduction);
           }
         }
         final auth = NativeCustomerIdentity();
@@ -334,7 +333,7 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
           if (mounted) {
             final c = nav.currentState?.overlay?.context;
             if (c != null && c.mounted) {
-              notice(c, 'Sign in to save your delivery address.');
+              notice(c, context.splyzo.signInToSaveYourDeliveryAddress);
             }
           }
           return;

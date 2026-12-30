@@ -90,23 +90,23 @@ class _SupplierDashboardViewState extends State<SupplierDashboardView> {
     }
   }
 
-  static String _message(Object error) {
+  String _message(Object error) {
     if (error is SupplierV21Exception) {
       return switch (error.problem) {
         SupplierV21Problem.authentication =>
-          'Your Clerk session needs verification before loading business data.',
+          context.splyzo.yourClerkSessionNeedsVerificationBeforeLoading,
         SupplierV21Problem.forbidden ||
         SupplierV21Problem.notFound =>
-          'Your supplier access has changed. Recheck your active membership.',
+          context.splyzo.yourSupplierAccessHasChangedRecheckYour,
         SupplierV21Problem.network ||
         SupplierV21Problem.rateLimited =>
-          'Could not refresh business data. Check your connection and retry.',
+          context.splyzo.couldNotRefreshBusinessDataCheckYour,
         SupplierV21Problem.server =>
-          'The Splyzo dashboard service is temporarily unavailable.',
-        _ => 'Unable to verify the supplier dashboard response.',
+          context.splyzo.splyzoDashboardServiceIsTemporarilyUnavailable,
+        _ => context.splyzo.unableToVerifySupplierDashboardResponse,
       };
     }
-    return 'Unable to verify the supplier dashboard response. No previous figures are displayed.';
+    return context.splyzo.unableToVerifyDashboardNoPreviousFigures;
   }
 
   @override

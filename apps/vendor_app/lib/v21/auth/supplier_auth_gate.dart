@@ -280,7 +280,8 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
                                 const BuildToLoadingIndicator(),
                               const SizedBox(height: 16),
                               Text(
-                                controller.resumeFailure ??
+                                controller.resumeFailureKind
+                                        ?.localized(SplyzoStrings(_language)) ??
                                     SplyzoStrings(_language)
                                         .checkingAccountAccess,
                                 textAlign: TextAlign.center,
@@ -533,7 +534,7 @@ class _SupplierAccessView extends StatelessWidget {
       title: title,
       subtitle: description,
       icon: icon,
-      message: controller.notice,
+      message: controller.noticeKind?.localized(strings),
       email: controller.signedInEmail,
       actions: switch (stage) {
         SupplierAccessStage.signedOut ||

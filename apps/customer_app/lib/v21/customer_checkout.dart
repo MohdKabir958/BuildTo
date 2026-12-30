@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:splyzo_ui/splyzo_ui.dart';
 import 'customer_api.dart';
 import 'customer_design.dart';
+import 'customer_session.dart' show CustomerNoticeText;
 import 'customer_return_terms.dart';
 import 'customer_orders.dart';
 import 'customer_workspace.dart';
@@ -167,7 +168,7 @@ class _CartContentsState extends State<_CartContents> {
       if (problem.code == 'CART_VERSION_CONFLICT') widget.reload();
     } catch (_) {
       if (mounted) {
-        setState(() => error = 'Couldn’t update your cart. Try again.');
+        setState(() => error = context.splyzo.couldnTUpdateYourCartTryAgain);
       }
     } finally {
       if (mounted) setState(() => pending = null);
@@ -188,8 +189,8 @@ class _CartContentsState extends State<_CartContents> {
       }
     } on FormatException {
       if (mounted) {
-        setState(() =>
-            error = 'A cart quantity could not be read. Refresh your cart.');
+        setState(
+            () => error = context.splyzo.cartQuantityCouldNotBeReadRefresh);
       }
     }
   }
@@ -207,8 +208,8 @@ class _CartContentsState extends State<_CartContents> {
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
           EmptyState(
-            'Cart could not be read',
-            problem.message,
+            context.splyzo.cartCouldNotBeRead,
+            problem.localizedMessage(context.splyzo),
             icon: Icons.cloud_off_outlined,
             action: ActionButton('Retry', () async => widget.reload()),
           ),
@@ -227,7 +228,7 @@ class _CartContentsState extends State<_CartContents> {
         (sum, item) => sum + estimatedLinePaise(item),
       );
     } on CustomerProblem catch (problem) {
-      priceError = problem.message;
+      priceError = problem.localizedMessage(context.splyzo);
     }
     final addressId = session.address?['id'];
     final addressReady = addressId is String && addressId.trim().isNotEmpty;
@@ -280,7 +281,8 @@ class _CartContentsState extends State<_CartContents> {
                   ),
                 ),
               ],
-              if (session.shoppingNotice != null) Text(session.shoppingNotice!),
+              if (session.shoppingNotice != null)
+                Text(session.shoppingNotice!.localized(context.splyzo)),
               if (session.pendingCheckout != null)
                 ActionButton('Check previous order', () async {
                   final attempt = session.pendingCheckout!;
@@ -302,12 +304,15 @@ class _CartContentsState extends State<_CartContents> {
                       await session.clearPendingCheckout();
                       if (context.mounted) {
                         notice(context,
-                            'Saved checkout could not be verified and was cleared. No order was placed with incomplete details. Review a new price.');
+                            context.splyzo.savedCheckoutCouldNotBeVerifiedAnd);
                       }
                       return;
                     }
-                    if (!await confirm(context, 'Recover previous checkout?',
-                        'Check the same order request for ${money(saved['totalPaise'])}. No new order request will be created.')) {
+                    if (!await confirm(
+                        context,
+                        context.splyzo.recoverPreviousCheckout,
+                        context.splyzo
+                            .recoverCheckoutBody(money(saved['totalPaise'])))) {
                       return;
                     }
                     if (!context.mounted) return;
@@ -332,7 +337,7 @@ class _CartContentsState extends State<_CartContents> {
                         await session.clearPendingCheckout();
                         if (context.mounted) {
                           notice(context,
-                              'No order was placed. Review a new price and delivery confirmation.');
+                              context.splyzo.noOrderWasPlacedReviewNewPrice);
                         }
                         return;
                       }
@@ -340,8 +345,8 @@ class _CartContentsState extends State<_CartContents> {
                     }
                   }
                   if (orderId.isEmpty) {
-                    throw const CustomerProblem(
-                        'Order not confirmed. Check again.');
+                    throw const CustomerProblem.of(
+                        CustomerProblemKind.orderNotConfirmedCheckAgain);
                   }
                   await session.clearPendingCheckout(placed: true);
                   if (context.mounted) push(context, OrderPage(orderId));
@@ -452,7 +457,8 @@ class _CartContentsState extends State<_CartContents> {
                             try {
                               version = cartVersion(cart);
                             } on CustomerProblem catch (problem) {
-                              notice(context, problem.message);
+                              notice(context,
+                                  problem.localizedMessage(context.splyzo));
                               return;
                             }
                             await Navigator.of(context).push(
@@ -816,17 +822,17 @@ class _AskDialogState extends State<_AskDialog> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(c),
-            child: const Text('Cancel'),
+            child: Text(context.splyzo.cancel),
           ),
           FilledButton(
             onPressed: () {
               if (control.text.trim().length < widget.min) {
-                notice(c, 'Enter at least ${widget.min} characters.');
+                notice(c, c.splyzo.enterAtLeastChars(widget.min));
                 return;
               }
               Navigator.pop(c, control.text.trim());
             },
-            child: const Text('Continue'),
+            child: Text(c.splyzo.continueLabel),
           ),
         ],
       );
@@ -1060,8 +1066,8 @@ class _CheckoutPageState extends State<CheckoutPage> {
                   if (cursor == null || !seen.add(cursor)) break;
                 }
                 if (!complete) {
-                  throw const CustomerProblem(
-                      'Could not load all sites. Try again.');
+                  throw const CustomerProblem.of(
+                      CustomerProblemKind.couldNotLoadAllSitesTryAgain);
                 }
                 final eligibleSites = sites
                     .where((a) =>
@@ -1187,9 +1193,8 @@ class _CheckoutPageState extends State<CheckoutPage> {
                           if (problem.code ==
                               'COMMISSION_POLICY_NOT_CONFIGURED') {
                             setState(() => quote = null);
-                            throw const CustomerProblem(
-                              'Checkout is temporarily unavailable. Your cart is saved.',
-                            );
+                            throw const CustomerProblem.of(CustomerProblemKind
+                                .checkoutIsTemporarilyUnavailableYourCartIs);
                           }
                           rethrow;
                         }
@@ -1268,7 +1273,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
                 ),
               const SizedBox(height: 20),
               if (requiresDelivery) ...[
-                const Section('Confirm delivery'),
+                Section(context.splyzo.confirmDelivery),
                 const Text(
                     'Each supplier must confirm a delivery window before you can place the order.'),
                 if (deliveryRestartRequired)
@@ -1355,8 +1360,8 @@ class _CheckoutPageState extends State<CheckoutPage> {
                                 quote = fresh;
                                 deliveryAccepted = false;
                               });
-                              throw const CustomerProblem(
-                                  'Checkout could not be verified. Check the latest price.');
+                              throw const CustomerProblem.of(CustomerProblemKind
+                                  .checkoutCouldNotBeVerifiedCheckLatest);
                             }
                             setState(() {
                               quote = fresh;
@@ -1400,15 +1405,15 @@ class _CheckoutPageState extends State<CheckoutPage> {
                     : () async {
                         final activeQuote = quote!;
                         if (!validateQuote(activeQuote)) {
-                          throw const CustomerProblem(
-                              'This price quote could not be verified. Check a new price.');
+                          throw const CustomerProblem.of(CustomerProblemKind
+                              .thisPriceQuoteCouldNotBeVerified);
                         }
                         final expiry =
                             DateTime.tryParse(field(activeQuote, 'expiresAt'));
                         if (expiry == null || !expiry.isAfter(DateTime.now())) {
                           setState(invalidateQuote);
-                          throw const CustomerProblem(
-                              'Your price quote expired. Check the latest price.');
+                          throw const CustomerProblem.of(CustomerProblemKind
+                              .yourPriceQuoteExpiredCheckLatestPrice);
                         }
                         final ids = requiresDelivery
                             ? currentConfirmations
@@ -1417,8 +1422,8 @@ class _CheckoutPageState extends State<CheckoutPage> {
                             : <String>[];
                         if (requiresDelivery &&
                             (!deliveryReady || !deliveryAccepted)) {
-                          throw const CustomerProblem(
-                              'Check and accept the current delivery windows.');
+                          throw const CustomerProblem.of(CustomerProblemKind
+                              .checkAndAcceptCurrentDeliveryWindows);
                         }
                         setState(() => placing = true);
                         try {
@@ -1538,8 +1543,8 @@ class _CheckoutPageState extends State<CheckoutPage> {
                         );
                         final orderId = order['id'];
                         if (orderId is! String || orderId.trim().isEmpty) {
-                          throw const CustomerProblem(
-                              'Order not confirmed. Check your orders before trying again.');
+                          throw const CustomerProblem.of(CustomerProblemKind
+                              .orderNotConfirmedCheckYourOrdersBefore);
                         }
                         if (context.mounted) {
                           Navigator.of(context).pushReplacement(

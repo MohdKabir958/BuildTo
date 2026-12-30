@@ -68,7 +68,8 @@ class _SupplierExactProductPickerState
       });
     } catch (_) {
       if (mounted && ticket == generation) {
-        setState(() => error = 'Could not load approved products. Retry.');
+        setState(
+            () => error = context.splyzo.couldNotLoadApprovedProductsRetry);
       }
     } finally {
       if (mounted && ticket == generation) setState(() => loading = false);

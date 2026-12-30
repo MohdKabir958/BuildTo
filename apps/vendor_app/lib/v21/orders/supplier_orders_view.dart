@@ -122,11 +122,11 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
         loading = false;
         error = switch (exception) {
           SupplierV21Exception(problem: SupplierV21Problem.authentication) =>
-            'Your Clerk session has expired.',
+            context.splyzo.yourClerkSessionHasExpired,
           SupplierV21Exception(problem: SupplierV21Problem.forbidden) ||
           SupplierV21Exception(problem: SupplierV21Problem.notFound) =>
-            'Your approved supplier membership could not be verified.',
-          _ => 'Order queue unavailable. Previous order details were cleared.',
+            context.splyzo.yourApprovedSupplierMembershipCouldNotBe,
+          _ => context.splyzo.orderQueueUnavailablePreviousOrderDetailsWere,
         };
       });
     }
@@ -159,14 +159,14 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
 
   String failure(Object e) => switch (e) {
         SupplierV21Exception(problem: SupplierV21Problem.conflict) =>
-          'Backend rejected the transition. Payment, COD selection, committed stock or order status may have changed.',
+          context.splyzo.backendRejectedTransitionPaymentCodSelectionCommitted,
         SupplierV21Exception(problem: SupplierV21Problem.forbidden) ||
         SupplierV21Exception(problem: SupplierV21Problem.notFound) =>
-          'Supplier permission changed. Recheck access before acting.',
+          context.splyzo.supplierPermissionChangedRecheckAccessBeforeActing,
         SupplierV21Exception(problem: SupplierV21Problem.network) =>
-          'Outcome unknown. Refresh orders before attempting another action.',
-        FormatException() => 'Check the rejection reason and try again.',
-        _ => 'Could not confirm the order decision. Refresh the queue.',
+          context.splyzo.outcomeUnknownRefreshOrdersBeforeAttemptingAnother,
+        FormatException() => context.splyzo.checkRejectionReasonAndTryAgain,
+        _ => context.splyzo.couldNotConfirmOrderDecisionRefreshQueue,
       };
 
   Future<void> accept(SupplierOrder order) async {
@@ -181,16 +181,15 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
       final yes = await showDialog<bool>(
         context: context,
         builder: (dialog) => AlertDialog(
-          title: const Text('Accept supplier order?'),
-          content: const Text(
-              'Splyzo will check payment or cash-on-delivery eligibility and reserved stock before confirming this order.'),
+          title: Text(context.splyzo.acceptSupplierOrder),
+          content: Text(context.splyzo.splyzoWillCheckPaymentOrCashOn),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(dialog, false),
-                child: const Text('Cancel')),
+                child: Text(context.splyzo.cancel)),
             FilledButton(
                 onPressed: () => Navigator.pop(dialog, true),
-                child: const Text('Confirm acceptance')),
+                child: Text(context.splyzo.confirmAcceptance)),
           ],
         ),
       );
@@ -243,7 +242,7 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
             actions: [
               TextButton(
                   onPressed: () => Navigator.pop(dialog),
-                  child: const Text('Cancel')),
+                  child: Text(context.splyzo.cancel)),
               TextButton(
                   onPressed: () => Navigator.pop(dialog, reason.text.trim()),
                   child: Text(context.splyzo.cancel)),

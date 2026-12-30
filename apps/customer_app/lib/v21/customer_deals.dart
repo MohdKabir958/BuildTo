@@ -4,6 +4,7 @@ import 'customer_catalog.dart';
 import 'customer_checkout.dart';
 import 'customer_design.dart';
 import 'customer_orders.dart' show confirm;
+import 'package:splyzo_ui/splyzo_ui.dart';
 
 class DailyDealCard extends StatelessWidget {
   const DailyDealCard(
@@ -73,22 +74,24 @@ class DailyDealCard extends StatelessWidget {
                         if (!context.mounted || quantity == null) return;
                         if (session.epoch != epoch ||
                             session.address?['id'] != address) {
-                          throw const CustomerProblem(
-                              'Delivery address or account changed. Open deals again.');
+                          throw const CustomerProblem.of(CustomerProblemKind
+                              .deliveryAddressOrAccountChangedOpenDeals);
                         }
                         final listing = field(deal, 'listingId');
                         if (listing.trim().isEmpty ||
                             field(deal, 'dailyDealId').trim().isEmpty) {
-                          throw const CustomerProblem(
-                              'This deal could not be verified. Refresh deals.');
+                          throw const CustomerProblem.of(CustomerProblemKind
+                              .thisDealCouldNotBeVerifiedRefresh);
                         }
                         final cart = await session.api.cart();
                         final existing = cartItems(cart)
                             .where((item) => item['listingId'] == listing);
                         if (!context.mounted) return;
                         if (existing.isNotEmpty &&
-                            !await confirm(context, 'Update cart quantity?',
-                                'Replace the existing quantity with $quantity to request this deal?')) {
+                            !await confirm(
+                                context,
+                                context.splyzo.updateCartQuantity,
+                                context.splyzo.replaceQuantityDeal(quantity))) {
                           return;
                         }
                         if (!context.mounted ||
@@ -107,8 +110,8 @@ class DailyDealCard extends StatelessWidget {
                         if (!end.isAfter(DateTime.now()) ||
                             current['canAdd'] != true ||
                             current['areaId'] != area) {
-                          throw const CustomerProblem(
-                              'This deal is no longer available for your address. Refresh deals.');
+                          throw const CustomerProblem.of(CustomerProblemKind
+                              .thisDealIsNoLongerAvailableFor);
                         }
                         await session.api.setLine(
                             listing, quantity, cartVersion(cart),

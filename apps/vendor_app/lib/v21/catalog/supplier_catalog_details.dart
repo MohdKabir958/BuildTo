@@ -87,16 +87,16 @@ class _SupplierListingDetailsState extends State<SupplierListingDetails> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Submit this listing for review?'),
-        content: const Text(
-            'The catalog administrator must approve this listing before it becomes public.'),
+        title: Text(context.splyzo.submitThisListingForReview),
+        content: Text(
+            context.splyzo.catalogAdministratorMustApproveThisListingBefore),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('Back')),
+              child: Text(context.splyzo.back)),
           FilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('Submit for approval')),
+              child: Text(context.splyzo.submitForApproval)),
         ],
       ),
     );
@@ -114,18 +114,18 @@ class _SupplierListingDetailsState extends State<SupplierListingDetails> {
       if (!mounted) return;
       setState(() => error = switch (e.problem) {
             SupplierV21Problem.conflict =>
-              'A newer version exists. Close and refresh the listing before submitting.',
+              context.splyzo.newerVersionExistsCloseAndRefreshListing,
             SupplierV21Problem.forbidden ||
             SupplierV21Problem.notFound =>
-              'Supplier permission changed. Recheck access before continuing.',
+              context.splyzo
+                  .supplierPermissionChangedRecheckAccessBeforeContinuing,
             SupplierV21Problem.network =>
-              'Submission outcome is uncertain. Close and refresh to check status.',
-            _ =>
-              'Cannot submit this listing. Verify the product and try again.',
+              context.splyzo.submissionOutcomeIsUncertainCloseAndRefresh,
+            _ => context.splyzo.cannotSubmitThisListingVerifyProductAnd,
           });
     } catch (_) {
       if (mounted) {
-        setState(() => error = 'Could not verify submission response.');
+        setState(() => error = context.splyzo.couldNotVerifySubmissionResponse);
       }
     } finally {
       if (mounted) setState(() => busy = false);
@@ -209,7 +209,7 @@ class _SupplierListingDetailsState extends State<SupplierListingDetails> {
                   child: OutlinedButton.icon(
                     onPressed: busy ? null : () => unawaited(submit()),
                     icon: const Icon(Icons.send_outlined),
-                    label: const Text('Submit for approval'),
+                    label: Text(context.splyzo.submitForApproval),
                   ),
                 ),
               ],
@@ -348,8 +348,8 @@ class _SupplierTierEditorState extends State<SupplierTierEditor> {
           minOrderQty: widget.listing.minOrderQty,
           unitPrice: widget.listing.unitPrice);
     } catch (_) {
-      setState(() => error = 'Check exact quantity and price values: '
-          'minimums must rise and unit prices cannot increase.');
+      setState(() =>
+          error = context.splyzo.checkExactQuantityAndPriceValuesMinimums);
       return;
     }
     setState(() {
@@ -366,17 +366,18 @@ class _SupplierTierEditorState extends State<SupplierTierEditor> {
         uncertain = e.problem == SupplierV21Problem.network;
         error = switch (e.problem) {
           SupplierV21Problem.conflict =>
-            'A newer listing version exists. Close and refresh before editing pricing.',
+            context.splyzo.newerListingVersionExistsCloseAndRefresh,
           SupplierV21Problem.network =>
-            'Pricing outcome is uncertain. Close and refresh before another change.',
+            context.splyzo.pricingOutcomeIsUncertainCloseAndRefresh,
           SupplierV21Problem.forbidden ||
           SupplierV21Problem.notFound =>
-            'Supplier permissions changed. Close and recheck access.',
-          _ => 'Pricing was not confirmed. Review the tier rules.',
+            context.splyzo.supplierPermissionsChangedCloseAndRecheckAccess,
+          _ => context.splyzo.pricingWasNotConfirmedReviewTierRules,
         };
       });
     } catch (_) {
-      if (mounted) setState(() => error = 'Unable to save price tiers.');
+      if (mounted)
+        setState(() => error = context.splyzo.unableToSavePriceTiers);
     } finally {
       if (mounted) setState(() => busy = false);
     }

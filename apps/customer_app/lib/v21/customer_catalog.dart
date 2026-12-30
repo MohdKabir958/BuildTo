@@ -1921,8 +1921,11 @@ Future<void> showAddSupplierSheet(BuildContext context, Data product) async {
     );
   } catch (error) {
     if (context.mounted) {
-      notice(context,
-          error is CustomerProblem ? error.message : strings.couldNotOpen);
+      notice(
+          context,
+          error is CustomerProblem
+              ? error.localizedMessage(strings)
+              : strings.couldNotOpen);
     }
   }
 }
@@ -1990,7 +1993,7 @@ class _CatalogPageState extends State<CatalogPage> {
     if (search.length > 80) {
       setState(() {
         loading = false;
-        error = 'Use 80 characters or fewer to search materials.';
+        error = context.splyzo.use80CharactersOrFewerToSearch;
         cursor = null;
       });
       return;
@@ -2040,8 +2043,8 @@ class _CatalogPageState extends State<CatalogPage> {
       setState(() {
         loading = false;
         error = problem is CustomerProblem
-            ? problem.message
-            : 'Could not load materials. Try again.';
+            ? problem.localizedMessage(context.splyzo)
+            : context.splyzo.couldNotLoadMaterialsTryAgain;
         if (!more) cursor = null;
       });
     }
@@ -3028,8 +3031,9 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
                         } catch (error) {
                           if (mounted) {
                             setState(() => _cartError = error is CustomerProblem
-                                ? error.message
-                                : 'Could not add this material. Please try again.');
+                                ? error.localizedMessage(context.splyzo)
+                                : context
+                                    .splyzo.couldNotAddThisMaterialPleaseTry);
                           }
                         }
                       },
@@ -3139,8 +3143,8 @@ Future<void> _addOfferToCart(
   );
   if (!context.mounted || selectedEpoch != s.epoch) return;
   if ((s.address == null ? '' : field(s.address!, 'id')) != selectedAddress) {
-    throw const CustomerProblem(
-        'Delivery address changed. Please check again.');
+    throw const CustomerProblem.of(
+        CustomerProblemKind.deliveryAddressChangedPleaseCheckAgain);
   }
   if (current['legacy'] != true && current['canAdd'] != true) {
     throw CustomerProblem(
@@ -3249,15 +3253,15 @@ class _OfferCardState extends State<OfferCard> {
                       body: {},
                     );
                     if (context.mounted) {
-                      notice(context, 'Saved to your wishlist');
+                      notice(context, context.splyzo.savedToYourWishlist);
                     }
                   } catch (e) {
                     if (context.mounted) {
                       notice(
                         context,
                         e is CustomerProblem
-                            ? e.message
-                            : 'Unable to save this offer.',
+                            ? e.localizedMessage(context.splyzo)
+                            : context.splyzo.unableToSaveThisOffer,
                       );
                     }
                   }

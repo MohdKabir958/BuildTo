@@ -183,7 +183,7 @@ class ProfilePage extends StatelessWidget {
           ActionButton(SplyzoLanguageScope.of(c).signOut, () async {
             if (await confirm(
               c,
-              'Sign out?',
+              c.splyzo.signOut70d4,
               'Your saved orders and sites remain securely in your account.',
             )) {
               await s.signOut();
@@ -275,7 +275,7 @@ class AddressesPage extends StatelessWidget {
                                   : 'Deliver here',
                               () async {
                                 s.chooseAddress(a);
-                                notice(c, 'Delivery site selected');
+                                notice(c, c.splyzo.deliverySiteSelected);
                                 if (returnOnSelection && c.mounted) {
                                   Navigator.pop(c);
                                 }
@@ -314,8 +314,8 @@ class AddressesPage extends StatelessWidget {
                                     notice(
                                       c,
                                       e is CustomerProblem
-                                          ? e.message
-                                          : 'Unable to delete address.',
+                                          ? e.localizedMessage(c.splyzo)
+                                          : c.splyzo.unableToDeleteAddress,
                                     );
                                   }
                                 }
@@ -449,8 +449,11 @@ class _AddressEditorState extends State<AddressEditor> {
       });
     } catch (e) {
       if (mounted) {
-        notice(context,
-            e is CustomerProblem ? e.message : 'Could not find your location.');
+        notice(
+            context,
+            e is CustomerProblem
+                ? e.localizedMessage(context.splyzo)
+                : context.splyzo.couldNotFindYourLocation);
       }
     } finally {
       if (mounted) setState(() => recapturing = false);
@@ -694,8 +697,8 @@ class _AddressEditorState extends State<AddressEditor> {
                   return;
                 }
                 if (field(result, 'id').isEmpty) {
-                  throw const CustomerProblem(
-                      'Could not confirm the saved address.');
+                  throw const CustomerProblem.of(
+                      CustomerProblemKind.couldNotConfirmSavedAddress);
                 }
                 s.chooseAddress(result);
                 Navigator.pop(c);
@@ -776,7 +779,7 @@ class _WishlistPageState extends State<WishlistPage> {
                         if (mounted) setState(() => _generation++);
                       } catch (e) {
                         if (c.mounted) {
-                          notice(c, 'Unable to remove saved offer.');
+                          notice(c, c.splyzo.unableToRemoveSavedOffer);
                         }
                       }
                     },
@@ -901,8 +904,8 @@ class CheckoutEntryPage extends StatelessWidget {
             await Future.wait([s.api.cart(), s.api.checkoutQuote(quoteId)]);
         final cart = results[0], quote = results[1];
         if (field(quote, 'id') != quoteId) {
-          throw const CustomerProblem(
-              'Could not verify this checkout. Please check your cart.');
+          throw const CustomerProblem.of(
+              CustomerProblemKind.couldNotVerifyThisCheckoutPleaseCheck);
         }
         cartVersion(cart); // throws a handled error on a corrupt cart
         return {'cart': cart, 'quote': quote};
@@ -1429,9 +1432,8 @@ class _NewSupportPageState extends State<NewSupportPage> {
           ActionButton('Send request', () async {
             if (subject.text.trim().length < 8 ||
                 message.text.trim().length < 8) {
-              throw const CustomerProblem(
-                'Please add a subject and message of at least 8 characters each.',
-              );
+              throw const CustomerProblem.of(
+                  CustomerProblemKind.pleaseAddSubjectAndMessageOfAt);
             }
             final result = object(
               await api.call(
@@ -1515,8 +1517,8 @@ class _ConversationPageState extends State<ConversationPage> {
                         ));
                         if (!mounted || s.epoch != epoch) return;
                         if (field(page, 'id') != widget.id) {
-                          throw const CustomerProblem(
-                              'Could not verify the conversation.');
+                          throw const CustomerProblem.of(
+                              CustomerProblemKind.couldNotVerifyConversation);
                         }
                         setState(() {
                           final seen = older.map((m) => m['id']).toSet();
@@ -1564,7 +1566,8 @@ class _ConversationPageState extends State<ConversationPage> {
             const SizedBox(height: 12),
             ActionButton('Send reply', () async {
               if (text.text.trim().length < 2) {
-                throw const CustomerProblem('Enter a message.');
+                throw const CustomerProblem.of(
+                    CustomerProblemKind.enterMessage);
               }
               await s.api.call(
                 '/api/v2/support/cases/${widget.id}/messages',
@@ -1602,8 +1605,8 @@ class ContentPage extends StatelessWidget {
               await api.call('/api/v2/content/$slug', authenticated: false));
           if (field(page, 'slug') != slug ||
               field(page, 'body').trim().isEmpty) {
-            throw const CustomerProblem(
-                'The published policy could not be read. Please try again.');
+            throw const CustomerProblem.of(
+                CustomerProblemKind.publishedPolicyCouldNotBeReadPlease);
           }
           return page;
         } on CustomerProblem catch (error) {
@@ -1666,10 +1669,12 @@ Future<List<Data>> _workspacePages(CustomerApi api, String path) async {
     cursor = result.nextCursor;
     if (cursor == null || !seen.add(cursor)) {
       // Capped or repeated cursor: never present a partial list as complete.
-      throw const CustomerProblem('Could not load all records. Please retry.');
+      throw const CustomerProblem.of(
+          CustomerProblemKind.couldNotLoadAllRecordsPleaseRetry);
     }
   }
-  throw const CustomerProblem('Could not load all records. Please retry.');
+  throw const CustomerProblem.of(
+      CustomerProblemKind.couldNotLoadAllRecordsPleaseRetry);
 }
 
 class ProjectsPage extends StatelessWidget {
@@ -1690,8 +1695,8 @@ class ProjectsPage extends StatelessWidget {
               s.api.addresses(),
             ]);
             if (epoch != s.epoch) {
-              throw const CustomerProblem(
-                  'Your session changed. Refresh to continue.');
+              throw const CustomerProblem.of(
+                  CustomerProblemKind.yourSessionChangedRefreshToContinue);
             }
             return {
               'projects': result[0],
@@ -2013,7 +2018,8 @@ class _ProjectEditorState extends State<_ProjectEditor> {
                 ? null
                 : () async {
                     if (name.text.trim().isEmpty) {
-                      throw const CustomerProblem('Enter a project name.');
+                      throw const CustomerProblem.of(
+                          CustomerProblemKind.enterProjectName);
                     }
                     if (epoch != s.epoch) return;
                     await s.api.call(
@@ -2172,8 +2178,8 @@ class _NewSitePageState extends State<NewSitePage> {
                         if (name.text.trim().isEmpty ||
                             selectedAddress == null ||
                             unavailableProject) {
-                          throw const CustomerProblem(
-                              'Enter a site name, choose an available address and review its project.');
+                          throw const CustomerProblem.of(CustomerProblemKind
+                              .enterSiteNameChooseAvailableAddressAnd);
                         }
                         if (epoch != s.epoch) return;
                         await api.call(

@@ -442,7 +442,7 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
       });
     } catch (_) {
       if (mounted) {
-        setState(() => error = 'Unable to open this photo. Try again.');
+        setState(() => error = context.splyzo.unableToOpenThisPhotoTryAgain);
       }
     } finally {
       SupplierPhotoPickerActivity.end();
@@ -477,25 +477,24 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
     if (busy || uncertain) return;
     FocusScope.of(context).unfocus();
     if (photoBytes != null && remainingSlots == 0) {
-      setState(() => error =
-          'The gallery is full. Remove the selected photo or refresh the gallery capacity.');
+      setState(() => error = context.splyzo.galleryIsFullRemoveSelectedPhotoOr);
       return;
     }
     if (form.currentState?.validate() != true) {
       setState(() => error =
-          'Check the highlighted fields, including product details and price.');
+          context.splyzo.checkHighlightedFieldsIncludingProductDetailsAnd);
       return;
     }
     if (widget.original == null &&
         selectedProduct == null &&
         productName.text.trim().isEmpty) {
-      setState(() => error = 'Enter the product you have in your warehouse.');
+      setState(() => error = context.splyzo.enterProductYouHaveInYourWarehouse);
       return;
     }
     if (widget.original == null &&
         widget.masters.categories.isNotEmpty &&
         categoryId == null) {
-      setState(() => error = 'Choose a category, such as cement or steel.');
+      setState(() => error = context.splyzo.chooseCategorySuchAsCementOrSteel);
       return;
     }
     CatalogListingInput input;
@@ -540,7 +539,7 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
       if (!mounted) return;
       setState(() {
         busy = false;
-        error = 'Check the price, GST, and order quantities.';
+        error = context.splyzo.checkPriceGstAndOrderQuantities;
       });
       return;
     }
@@ -600,10 +599,10 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
         }
         error = switch (e.problem) {
           SupplierV21Problem.conflict =>
-            'The listing changed. Close and refresh before editing again.',
+            context.splyzo.listingChangedCloseAndRefreshBeforeEditing,
           SupplierV21Problem.forbidden ||
           SupplierV21Problem.notFound =>
-            'Your supplier access changed. Recheck permission before editing.',
+            context.splyzo.yourSupplierAccessChangedRecheckPermissionBefore,
           SupplierV21Problem.network ||
           SupplierV21Problem.server ||
           SupplierV21Problem.invalidResponse ||
@@ -624,8 +623,7 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
           () {
             uncertain = true;
             retryAllowed = false;
-            error =
-                'We could not confirm the save. Check your products before making another change.';
+            error = context.splyzo.weCouldNotConfirmSaveCheckYour;
           },
         );
       }
@@ -654,10 +652,12 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(dialog, false),
-              child: Text(uncertain ? 'Stay here' : 'Keep editing')),
+              child: Text(uncertain
+                  ? context.splyzo.stayHere
+                  : context.splyzo.keepEditing)),
           FilledButton(
               onPressed: () => Navigator.pop(dialog, true),
-              child: Text(uncertain ? 'Close' : 'Discard')),
+              child: Text(uncertain ? 'Close' : context.splyzo.discard)),
         ],
       ),
     );
@@ -1075,7 +1075,7 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                                   ? 'Retry same product'
                                   : 'Close and check')
                               : widget.original == null
-                                  ? 'Submit for approval'
+                                  ? context.splyzo.submitForApproval
                                   : 'Save changes',
                           icon: Icons.check_rounded,
                           busy: busy,
