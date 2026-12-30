@@ -322,11 +322,17 @@ class MasterListing {
     this.unitCode,
     this.unitPrice,
     this.minOrderQty,
+    this.packSize,
+    this.stepQty,
+    this.taxRateBps,
+    this.taxInclusive,
   });
   final String id;
   final bool on;
   final int version;
-  final String? unitCode, unitPrice, minOrderQty;
+  final String? unitCode, unitPrice, minOrderQty, packSize, stepQty;
+  final int? taxRateBps;
+  final bool? taxInclusive;
 
   factory MasterListing.fromJson(Object? input) {
     final data = catalogObject(input);
@@ -344,6 +350,13 @@ class MasterListing {
           data['unitPrice'] == null ? null : catalogPrice(data['unitPrice']),
       minOrderQty:
           data['minOrderQty'] == null ? null : catalogQty(data['minOrderQty']),
+      packSize: data['packSize'] == null ? null : catalogQty(data['packSize']),
+      stepQty: data['stepQty'] == null ? null : catalogQty(data['stepQty']),
+      taxRateBps: data['taxRateBps'] == null
+          ? null
+          : catalogInt(data['taxRateBps'], max: 10000),
+      taxInclusive:
+          data['taxInclusive'] is bool ? data['taxInclusive'] as bool : null,
     );
   }
 
@@ -354,6 +367,10 @@ class MasterListing {
         unitCode: unitCode,
         unitPrice: unitPrice,
         minOrderQty: minOrderQty,
+        packSize: packSize,
+        stepQty: stepQty,
+        taxRateBps: taxRateBps,
+        taxInclusive: taxInclusive,
       );
 }
 

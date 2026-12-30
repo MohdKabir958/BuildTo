@@ -255,7 +255,7 @@ void main() {
       () async {
     final service = repository(MockClient((request) async {
       expect(request.method, 'POST');
-      expect(request.url.path, '/api/v2/me/product-suggestions');
+      expect(request.url.path, '/api/v2/suppliers/$supplier/sourcing');
       expect(request.headers['Idempotency-Key'], 'supplier-picker-1');
       final body = jsonDecode(request.body) as Map<String, dynamic>;
       expect(body['materialName'], 'White cement');
@@ -264,12 +264,14 @@ void main() {
       return ok({'id': listingId}, code: 201);
     }));
     await service.requestMissingProduct(
+      supplierId: supplier,
       name: ' White cement ',
       note: 'Any brand, 25 kg',
       idempotencyKey: 'supplier-picker-1',
     );
     await expectLater(
-      service.requestMissingProduct(name: 'x', idempotencyKey: 'k-12345678'),
+      service.requestMissingProduct(
+          supplierId: supplier, name: 'x', idempotencyKey: 'k-12345678'),
       throwsFormatException,
     );
   });

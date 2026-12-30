@@ -132,6 +132,7 @@ class SupplierCatalogRepository {
   /// supplier only names what is missing; the team decides and adds it.
   /// No category is sent (supplier does not choose one).
   Future<void> requestMissingProduct({
+    required String supplierId,
     required String name,
     String? note,
     required String idempotencyKey,
@@ -143,7 +144,7 @@ class SupplierCatalogRepository {
     final detail = note?.trim();
     await client.request(
       'POST',
-      '/api/v2/me/product-suggestions',
+      '/api/v2/suppliers/${catalogId(supplierId)}/sourcing',
       body: {
         'materialName': material,
         'searchContext': 'supplier-picker',

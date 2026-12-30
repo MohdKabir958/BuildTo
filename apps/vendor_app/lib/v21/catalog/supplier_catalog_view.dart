@@ -204,12 +204,12 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
           (product.allowedUnitCodes.isEmpty
               ? 'PIECE'
               : product.allowedUnitCodes.first),
-      packSize: '1',
+      packSize: listing?.packSize ?? '1',
       minOrderQty: listing?.minOrderQty ?? '1',
-      stepQty: '1',
+      stepQty: listing?.stepQty ?? '1',
       unitPrice: listing?.unitPrice ?? '1',
-      taxRateBps: 0,
-      taxInclusive: true,
+      taxRateBps: listing?.taxRateBps ?? 0,
+      taxInclusive: listing?.taxInclusive ?? true,
       expectedVersion: listing?.version,
     );
   }
@@ -325,7 +325,10 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
       isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
-      builder: (_) => _MissingSheet(repository: widget.repository),
+      builder: (_) => _MissingSheet(
+        repository: widget.repository,
+        supplierId: widget.supplierId,
+      ),
     );
     if (mounted && sent == true) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -891,12 +894,16 @@ class _ToggleSheetState extends State<_ToggleSheet> {
   late final _min = TextEditingController(
     text: widget.product.myListing?.minOrderQty ?? '1',
   );
-  final _gst = TextEditingController(text: '18');
+  late final _gst = TextEditingController(
+    text: widget.product.myListing?.taxRateBps == null
+        ? '18'
+        : (widget.product.myListing!.taxRateBps! / 100).toString(),
+  );
   late String? _unit = widget.product.myListing?.unitCode ??
       (widget.product.allowedUnitCodes.isEmpty
           ? null
           : widget.product.allowedUnitCodes.first);
-  bool _gstIncluded = true;
+  late bool _gstIncluded = widget.product.myListing?.taxInclusive ?? true;
   String? _error;
 
   @override
@@ -914,9 +921,9 @@ class _ToggleSheetState extends State<_ToggleSheet> {
       final input = MasterToggleInput(
         on: true,
         unitCode: _unit!,
-        packSize: '1',
+        packSize: widget.product.myListing?.packSize ?? '1',
         minOrderQty: _min.text.trim(),
-        stepQty: '1',
+        stepQty: widget.product.myListing?.stepQty ?? '1',
         unitPrice: _price.text.trim(),
         taxRateBps: catalogTaxBasisPoints(_gst.text.trim()),
         taxInclusive: _gstIncluded,
@@ -1102,8 +1109,9 @@ class _ToggleSheetState extends State<_ToggleSheet> {
 /// Missing-product request sheet: name + optional brand/size only, sent
 /// through the existing sourcing suggestion flow for the team to add.
 class _MissingSheet extends StatefulWidget {
-  const _MissingSheet({required this.repository});
+  const _MissingSheet({required this.repository, required this.supplierId});
   final SupplierCatalogRepository repository;
+  final String supplierId;
 
   @override
   State<_MissingSheet> createState() => _MissingSheetState();
@@ -1139,6 +1147,7 @@ class _MissingSheetState extends State<_MissingSheet> {
     });
     try {
       await widget.repository.requestMissingProduct(
+        supplierId: widget.supplierId,
         name: _name.text,
         note: _note.text,
         idempotencyKey: _key,

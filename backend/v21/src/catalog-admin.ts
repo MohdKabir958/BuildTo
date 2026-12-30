@@ -144,6 +144,8 @@ export async function updateProduct(db:PrismaClient,actor:string,id:string,input
    if(data.optionKey!==undefined||data.optionLabel!==undefined)await validateOption(tx,previous.familyId,key,label,id);
    if(data.active===true){
      await validateCategory(tx,previous.categoryId);
+     const photo=await tx.productGalleryImage.findFirst({where:{productId:id,image:{reviewStatus:'APPROVED'}},select:{imageId:true}});
+     if(!photo)throw new ApiError(422,'PRODUCT_PHOTO_REQUIRED','Add an approved gallery photo before publishing.');
      if(previous.familyId)await validateFamily(tx,previous.familyId,previous.categoryId,previous.brandId,true);
    }
    if(data.specification!==undefined||data.active===true) data.specification=await validateTypedSpecs(tx,previous.categoryId,data.specification??specification(previous.specification),previous.specification,previous.physicalIdentityLocked);

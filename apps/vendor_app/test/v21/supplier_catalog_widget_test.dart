@@ -67,7 +67,7 @@ class PickerServer {
           'nextCursor': null,
         });
       }
-      if (path.endsWith('/me/product-suggestions')) {
+      if (path.endsWith('/sourcing')) {
         suggestions.add(jsonDecode(req.body) as Map<String, dynamic>);
         return data({'id': listingId}, code: 201);
       }
