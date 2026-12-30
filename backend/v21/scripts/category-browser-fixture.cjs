@@ -13,7 +13,15 @@ async function main(){
   await db.adminMembership.create({data:{userId:u.id,role,active:true}});identities[token]=u.clerkUserId;
  }
  const legacyCategory=await db.category.create({data:{slug:'ci-product-review',name:'CI Product Review',active:true}});
- await db.product.create({data:{code:'CI-LEGACY-REVIEW',name:'CI Legacy Review Product',categoryId:legacyCategory.id,active:false}});
+ const legacyProduct=await db.product.create({data:{code:'CI-LEGACY-REVIEW',name:'CI Legacy Review Product',categoryId:legacyCategory.id,active:false}});
+ // Publish gate (Batch 9): the review product needs an approved gallery
+ // photo before the Admin UI will publish it, on new and old backends alike.
+ if(db.catalogImage&&db.productGalleryImage){
+  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=','base64');
+  const photo=await db.catalogImage.create({data:{mimeType:'image/png',bytes:png,reviewStatus:'APPROVED'}});
+  await db.productGalleryImage.create({data:{productId:legacyProduct.id,imageId:photo.id,position:0}});
+  await db.product.update({where:{id:legacyProduct.id},data:{imageUrl:'/api/v2/catalog/images/'+photo.id}});
+ }
  // The older deployed schema intentionally has no family/definition delegates.
  if(db.productFamily&&db.categoryAttributeDefinition&&db._runtimeDataModel?.models?.Product?.fields?.some(f=>f.name==='physicalIdentityLocked')){
   const family=await db.productFamily.create({data:{code:'CI-LOCKED-FAMILY',name:'CI Listed cement family',categoryId:legacyCategory.id,active:true}});

@@ -131,6 +131,9 @@ export function createV21App(deps:AppDependencies) {
     if(['POST','PUT','PATCH'].includes(req.method) && req.path.startsWith('/api/v2/') &&
        !(req.method==='POST'&&/^\/api\/v2\/admin\/catalog\/products\/[0-9a-f-]+\/gallery$/i.test(req.path)) &&
        !(req.method==='POST'&&/^\/api\/v2\/admin\/catalog\/categories\/[0-9a-f-]+\/image$/i.test(req.path)) &&
+       // Batch 9 removed supplier product-photo routes: they must answer
+       // 404 for every method/content type, not 415 from this JSON gate.
+       !/^\/api\/v2\/suppliers\/[0-9a-f-]+\/product-photos(\/.*)?$/i.test(req.path) &&
        !req.is('application/json'))return next(new ApiError(415,'JSON_REQUIRED','Content-Type must be application/json.'));
     next();
   });

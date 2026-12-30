@@ -32,6 +32,17 @@ const send=(method,url,token,data,headers={})=>{
  return data===undefined?req:req.send(data);
 };
 const store={};
+// Direct-DB active masters must still carry the approved gallery photo the
+// publish gate requires (Batch 9); seeding active without one is legacy only.
+async function addApprovedPhoto(productId){
+ const image=await db.catalogImage.create({data:{mimeType:'image/jpeg',
+  bytes:Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAUAQEAAAAAAAAAAAAAAAAAAAAA/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8AvwH/2Q==','base64'),
+  reviewStatus:'APPROVED'}});
+ await db.productGalleryImage.create({data:{productId,imageId:image.id,position:0}});
+ await db.product.update({where:{id:productId},
+  data:{imageUrl:'/api/v2/catalog/images/'+image.id}});
+ return image.id;
+}
 test('setup signed-user-equivalent fixture and create admin-owned category/brand/product',async()=>{
  const admin=await db.user.create({data:{clerkUserId:subject(),displayName:'Catalog Admin'}});
  const seller=await db.user.create({data:{clerkUserId:subject(),displayName:'Seller Manager'}});
@@ -74,6 +85,14 @@ test('setup signed-user-equivalent fixture and create admin-owned category/brand
  store.productId=product.body.data.id;
  const before=await http.get('/api/v2/catalog/products?categoryId='+store.categoryId);
  assert.equal(before.status,200);assert.equal(before.body.data.items.length,0);
+ // Publish gate (Batch 9): no approved gallery photo, no publish.
+ const blocked=await send('patch','/api/v2/admin/catalog/products/'+store.productId,'admin',{active:true});
+ assert.equal(blocked.status,422,JSON.stringify(blocked.body));
+ assert.equal(blocked.body.error.code,'PRODUCT_PHOTO_REQUIRED');
+ const jpeg=Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAUAQEAAAAAAAAAAAAAAAAAAAAA/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8AvwH/2Q==','base64');
+ const gallery=await http.post('/api/v2/admin/catalog/products/'+store.productId+'/gallery')
+  .set(H('admin')).set('Content-Type','image/jpeg').send(jpeg);
+ assert.equal(gallery.status,201,JSON.stringify(gallery.body));
  const publication=await send('patch','/api/v2/admin/catalog/products/'+store.productId,'admin',{active:true});
  assert.equal(publication.status,200);assert.equal(publication.body.data.active,true);
  const after=await http.get('/api/v2/catalog/products?categoryId='+store.categoryId);
@@ -152,6 +171,7 @@ test('supplier lists an admin master product; SKU auto-generated, offer needs re
  const category=await db.category.create({data:{slug:slug(),name:'Warehouse category',active:true}});
  const product=await db.product.create({data:{code:'WH-'+id().slice(0,8).toUpperCase(),
   name:'Warehouse Cement 53',categoryId:category.id,active:true}});
+ await addApprovedPhoto(product.id);
  const url='/api/v2/suppliers/'+store.supplier.id+'/listings';
  const created=await send('post',url,'seller',{
   productId:product.id,unitCode:'BAG',unitPrice:'250.0000',
@@ -185,7 +205,9 @@ test('Batch 9: supplier photo routes are gone; admin gallery photo is served',as
  const uploaded=await http.post('/api/v2/admin/catalog/products/'+store.productId+'/gallery')
   .set(H('admin')).set('Content-Type','image/jpeg').send(jpeg);
  assert.equal(uploaded.status,201,JSON.stringify(uploaded.body));
- const imageId=uploaded.body.data.items[0].imageId;
+ // Setup already added the publish-gate photo; the new upload is last.
+ assert.equal(uploaded.body.data.items.length,2);
+ const imageId=uploaded.body.data.items.at(-1).imageId;
  const file=await http.get('/api/v2/catalog/images/'+imageId);
  assert.equal(file.status,200);
  assert.equal(file.headers['content-type'],'image/jpeg');
@@ -310,6 +332,7 @@ test('category cannot deactivate while active products remain',async()=>{
 test('rejected and pending offers cannot self-publish through supplier edits, tier replacement or submit',async()=>{
  const category=await db.category.create({data:{slug:slug(),name:'Moderation fixture',active:true}});
  const product=await db.product.create({data:{code:'MOD-'+id().toUpperCase(),name:'Moderation product',categoryId:category.id,active:true}});
+ await addApprovedPhoto(product.id);
  const offer=await db.supplierListing.create({data:{supplierId:store.supplier.id,productId:product.id,sku:'MOD-'+id().toUpperCase(),unitCode:'BAG',unitPrice:'100',status:'PENDING',active:false}});
  const url='/api/v2/suppliers/'+store.supplier.id+'/listings/'+offer.id;
  const review='/api/v2/admin/catalog/listings/'+offer.id+'/review';
@@ -343,6 +366,7 @@ test('configured category units are enforced for existing products and proposals
  const url='/api/v2/suppliers/'+store.supplier.id+'/listings';
  const category=await db.category.create({data:{slug:slug(),name:'Allowed unit test category',active:true}});
  const product=await db.product.create({data:{code:'UNIT-'+id().toUpperCase(),name:'Published unit test material',categoryId:category.id,active:true}});
+ await addApprovedPhoto(product.id);
  const visible=await http.get('/api/v2/catalog/products?categoryId='+category.id);assert.equal(visible.status,200);assert(visible.body.data.items.some(p=>p.id===product.id));
  const base={unitCode:'BAG',packSize:'1',minOrderQty:'1',stepQty:'1',unitPrice:'100',taxRateBps:0,taxInclusive:true};
  await db.unitOfMeasure.upsert({where:{code:'KG'},create:{code:'KG',name:'Kilogram',dimension:'MASS',scale:3,active:true},update:{active:true}});

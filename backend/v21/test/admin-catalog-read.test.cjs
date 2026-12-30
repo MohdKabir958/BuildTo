@@ -120,7 +120,17 @@ test('T04/T05 master families, typed specifications, distinct options, listing l
  assert.equal((await send('post','products',{...base,code:'DUP-'+tag})).body.error.code,'DUPLICATE_OPTION');
  assert.equal((await send('patch','products/'+p25.id,{netWeightKg:'25.5'})).status,200);
  assert.equal((await send('patch','products/'+p25.id,{netWeightKg:'25'})).status,200);
- for(const p of [p25,p50])assert.equal((await send('patch','products/'+p.id,{active:true})).status,200);
+ // Publish gate (Batch 9): no approved gallery photo, no publish.
+ const blocked=await send('patch','products/'+p25.id,{active:true});
+ assert.equal(blocked.status,422,JSON.stringify(blocked.body));
+ assert.equal(blocked.body.error.code,'PRODUCT_PHOTO_REQUIRED');
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=','base64');
+ for(const p of [p25,p50]){
+  const gallery=await api.post(root+'products/'+p.id+'/gallery')
+   .set('Authorization','Bearer catalog').set('Content-Type','image/png').send(png);
+  assert.equal(gallery.status,201,JSON.stringify(gallery.body));
+  assert.equal((await send('patch','products/'+p.id,{active:true})).status,200);
+ }
  assert.equal((await send('patch','families/'+family.id,{active:false})).body.error.code,'FAMILY_IN_USE');
  const supplier=await db.supplier.create({data:{slug:'master-'+tag.toLowerCase(),legalName:'Master supplier',displayName:'Master supplier',approval:'APPROVED'}});
  const unit=await db.unitOfMeasure.create({data:{code:'MS'+tag,name:'Bag',dimension:'COUNT',active:true}});

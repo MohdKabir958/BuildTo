@@ -103,16 +103,30 @@ test('admin creates category, brand, master products and gallery photo',async()=
    code:'B9-'+id().slice(0,8).toUpperCase(),name,categoryId:st.categoryId,
    brandId:st.brandId,hsnCode:'2523',specification:{grade:'53'}});
   assert.equal(res.status,201,JSON.stringify(res.body));
-  assert.equal((await send('patch','/api/v2/admin/catalog/products/'+res.body.data.id,
+  const productId=res.body.data.id;
+  // Publish gate (Batch 9): admin product needs an approved gallery photo
+  // before it can be published; suppliers can never supply that photo.
+  const blocked=await send('patch','/api/v2/admin/catalog/products/'+productId,
+   'admin',{active:true});
+  assert.equal(blocked.status,422,JSON.stringify(blocked.body));
+  assert.equal(blocked.body.error.code,'PRODUCT_PHOTO_REQUIRED');
+  const gallery=await api.post('/api/v2/admin/catalog/products/'+productId+'/gallery')
+   .set('Authorization','Bearer admin').set('Content-Type','image/jpeg').send(jpeg);
+  assert.equal(gallery.status,201,JSON.stringify(gallery.body));
+  assert.equal((await send('patch','/api/v2/admin/catalog/products/'+productId,
    'admin',{active:true})).status,200);
-  return res.body.data.id;
+  return {id:productId,coverId:gallery.body.data.items[0].imageId};
  };
- st.productId=await mkProduct('B9 Cement A');
- st.noPhotoId=await mkProduct('B9 Cement B');
- const gallery=await api.post('/api/v2/admin/catalog/products/'+st.productId+'/gallery')
-  .set('Authorization','Bearer admin').set('Content-Type','image/jpeg').send(jpeg);
- assert.equal(gallery.status,201,JSON.stringify(gallery.body));
- st.coverId=gallery.body.data.items[0].imageId;
+ const main=await mkProduct('B9 Cement A');
+ st.productId=main.id;st.coverId=main.coverId;
+ const legacy=await mkProduct('B9 Cement B');
+ st.noPhotoId=legacy.id;
+ // Legacy state only: an already-active master whose approved photo was
+ // revoked/detached before the publish gate existed. Seeded directly, not
+ // through the admin API, so the supplier toggle photo gate stays tested
+ // without weakening the publish gate above.
+ await db.productGalleryImage.deleteMany({where:{productId:st.noPhotoId}});
+ await db.product.update({where:{id:st.noPhotoId},data:{imageUrl:null}});
 });
 
 test('supplier master list: cover, allowed units, search, truthful cursor',async()=>{

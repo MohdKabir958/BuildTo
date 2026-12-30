@@ -122,6 +122,11 @@ try{
    await page.screenshot({path:out+'/10-required-product-spec.png',fullPage:true});
   }
   await page.getByLabel('Cement grade *',{exact:true}).selectOption('53');await action('Save product option');await notice('Product saved.');
+  // Publish gate (Batch 9): add the approved gallery photo before publish.
+  const productList=await page.request.get('http://127.0.0.1:4174/api/v2/admin/catalog/products?limit=50',{headers});
+  const savedProduct=(await productList.json()).data.items.find(x=>x.code==='CI-CEMENT-'+kg);assert(savedProduct,'saved product option must be listed');
+  const galleryUpload=await page.request.post('http://127.0.0.1:4174/api/v2/admin/catalog/products/'+savedProduct.id+'/gallery',{headers:{...headers,'Content-Type':'image/png'},data:png});
+  assert.equal(galleryUpload.status(),201,await galleryUpload.text());
   await action('Publish option');await action('Confirm status');await notice('Master status saved.');
  }
  await option(25);await option(50);
