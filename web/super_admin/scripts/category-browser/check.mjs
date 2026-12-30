@@ -68,7 +68,7 @@ try{
  await page.getByLabel('Popular order (optional)').fill('3');await page.getByLabel('Display order').fill('7');await action('Save category');await notice('Category saved.');
  await page.getByRole('checkbox',{name:/\(BAG\)/i}).check();await action('Save selling units');await notice('Selling units saved.');
  await page.getByLabel('Specification code (e.g. bag_weight)').fill('strength');await page.getByLabel('Customer-facing specification name').fill('Strength');await page.getByLabel('Value format').selectOption('DECIMAL');await page.getByLabel('Measurement unit (e.g. kg)').fill('MPa');await page.getByLabel('Required',{exact:true}).check();await action('Save specification');await notice('Specification saved.');
- const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aW4sAAAAASUVORK5CYII=','base64');
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=','base64');
  await page.getByLabel('Choose image').setInputFiles({name:'cover.png',mimeType:'image/png',buffer:png});await action('Upload image');await notice('Category image saved.');
  await page.screenshot({path:out+'/01-saved-category.png',fullPage:true});
  await page.reload();await visible(page.getByRole('button',{name:'New category',exact:true}));await select('CI Cement Bags');

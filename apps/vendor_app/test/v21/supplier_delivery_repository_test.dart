@@ -13,6 +13,7 @@ const rate = '123e4567-e89b-42d3-a456-426614174003';
 
 http.Response ok(Object? data) =>
     http.Response(jsonEncode({'data': data}), 200);
+
 /// Batch 8 cursor-page envelope for list endpoints.
 Map<String, Object?> paged(Object? items,
         {String? nextCursor, bool truncated = false}) =>
@@ -22,7 +23,6 @@ Map<String, Object?> paged(Object? items,
       'hasMore': truncated,
       'truncated': truncated,
     };
-
 
 SupplierDeliveryRepository repository(http.Client client) =>
     SupplierDeliveryRepository(SupplierV21Api(

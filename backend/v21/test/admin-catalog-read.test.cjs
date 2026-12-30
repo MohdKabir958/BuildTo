@@ -75,7 +75,7 @@ test('T01/T02 category setup: authorized graph, images, typed rules, archive and
  assert.equal((await send('put',p+'/specifications/strength',{...definition,label:'Strength',valueType:'DECIMAL',unitLabel:'Pa',choices:null})).status,409);
  assert.equal((await send('put',p+'/specifications/grade',{...definition,valueType:'TEXT',choices:null})).status,409);
  assert.equal((await send('put',p+'/specifications/grade',{...edited,active:false})).status,200);
- const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aW4sAAAAASUVORK5CYII=','base64');
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=','base64'); // real decodable 1x1 PNG: uploads are decoded/re-encoded, magic bytes alone no longer pass
  assert.equal((await api.post(p+'/image').set('Authorization','Bearer denied').set('Content-Type','image/png').send(png)).status,403);
  assert.equal((await api.post(p+'/image').set('Authorization','Bearer catalog').set('Content-Type','image/png').send(Buffer.from('not png'))).status,415);
  const upload=await api.post(p+'/image').set('Authorization','Bearer catalog').set('Content-Type','image/png').send(png);assert.equal(upload.status,201,JSON.stringify(upload.body));
@@ -160,7 +160,7 @@ test('Admin gallery preserves order, privacy, ownership and stale-write protecti
  const product=await db.product.create({data:{code:'GALLERY-'+tag.toUpperCase(),name:'Gallery cement',categoryId:category.id,active:true}});
  const other=await db.product.create({data:{code:'OTHER-GALLERY-'+tag.toUpperCase(),name:'Other gallery cement',categoryId:category.id,active:true}});
  const path='/api/v2/admin/catalog/products/'+product.id+'/gallery';
- const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aW4sAAAAASUVORK5CYII=','base64');
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=','base64'); // real decodable 1x1 PNG: uploads are decoded/re-encoded, magic bytes alone no longer pass
  const upload=(p=path,who='catalog')=>api.post(p).set('Authorization','Bearer '+who).set('Content-Type','image/png').send(png);
  const save=(expectedImageIds,imageIds,who='catalog')=>api.put(path).set('Authorization','Bearer '+who).send({expectedImageIds,imageIds});
  assert.equal((await get(api,path,'finance')).status,403);assert.equal((await upload(path,'finance')).status,403);

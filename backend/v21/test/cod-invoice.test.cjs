@@ -194,7 +194,7 @@ test('supplier cash claim requires delivered shipment with verified handover',as
  assert.equal(child.codRecordedPaise,11800n);assert.equal(child.codVerifiedPaise,0n);
  const order=await call('get',customerUrl(),'customer');
  assert.equal(order.body.data.paymentStatus,'COD_RECORDED_UNVERIFIED');
- assert.equal((await call('get',url,'finance')).body.data.items.length,1);
+ assert.equal((await call('get',url,'finance')).body.data.length,1); // complete receipt array, not a cursor page
  assert.equal((await call('get',url,'outsider')).status,404);
 });
 test('independent admin finance posts balanced immutable journal before COD verification',async()=>{

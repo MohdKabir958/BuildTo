@@ -163,7 +163,7 @@ test('full 12-slot gallery: revoke one photo, preserve private review history, a
  assert.equal((await db.product.findUniqueOrThrow({where:{id:productId}})).imageUrl,photos[1].imageUrl);
  const retained=await db.catalogImage.findUniqueOrThrow({where:{id:revoked.id}});
  assert.equal(retained.reviewStatus,'REJECTED');assert.equal(retained.proposedProductId,productId);
- assert.equal(retained.uploadedBySupplierId,supplier.id);assert.deepEqual(Buffer.from(retained.bytes),jpeg);
+ assert.equal(retained.uploadedBySupplierId,supplier.id);assert.equal(retained.mimeType,'image/jpeg');assert.deepEqual([...Buffer.from(retained.bytes).subarray(0,3)],[255,216,255]); // retained history is the re-encoded EXIF-stripped JPEG, not raw upload bytes
  assert.equal((await api.get(revoked.imageUrl)).status,404);
  assert.equal((await H(api.get(revoked.previewUrl),'a')).status,200);
  assert.equal((await H(api.get(revoked.previewUrl),'b')).status,404);

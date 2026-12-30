@@ -207,9 +207,9 @@ void main() {
             200);
       }
       return http.Response(
-            '{"data":{"items":[],"nextCursor":null,"hasMore":false,'
-            '"truncated":false}}',
-            200);
+          '{"data":{"items":[],"nextCursor":null,"hasMore":false,'
+          '"truncated":false}}',
+          200);
     });
     final controller = SupplierAuthController(
         clerk: clerk,

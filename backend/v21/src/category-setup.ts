@@ -78,6 +78,7 @@ export async function saveCategoryDefinition(db:PrismaClient,userId:string,id:st
 }
 export async function uploadCategoryImage(db:PrismaClient,userId:string,id:string,body:unknown,declared:string){
  if(!Buffer.isBuffer(body)||!body.length)throw new ApiError(415,'UNSUPPORTED_IMAGE','Choose a supported image file.');
+ await requireAdminPermission(db,userId,'CATALOG_APPROVE'); // before decode; manager() re-checks in tx
  const {mimeType,bytes:safeBytes}=await sanitizeCatalogPhoto(body,declared);
  return serializable(db,async tx=>{
   const access=await manager(tx,userId);const old=await lockCategory(tx,id);

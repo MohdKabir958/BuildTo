@@ -73,8 +73,7 @@ class SupplierV21Identity {
         suppliers is! List<dynamic> ||
         suppliers.length > 100 ||
         (truncated != null && truncated is! bool) ||
-        (nextCursor != null &&
-            (nextCursor is! String || nextCursor.isEmpty))) {
+        (nextCursor != null && (nextCursor is! String || nextCursor.isEmpty))) {
       throw const FormatException('Malformed supplier account projection');
     }
     final memberships =

@@ -53,6 +53,7 @@ const input = CatalogListingInput(
 );
 http.Response ok(Object object, {int code = 200}) =>
     http.Response(jsonEncode({'data': object}), code);
+
 /// Batch 8 cursor-page envelope for list endpoints.
 Map<String, Object?> paged(Object? items,
         {String? nextCursor, bool truncated = false}) =>

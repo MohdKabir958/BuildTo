@@ -36,9 +36,7 @@ class SupplierApplicationsApi {
       (cursor) async => (await client.get('/api/v2/me/supplier-applications',
               query: cursor == null ? null : {'cursor': cursor}))
           .data,
-      (data) => catalogPageList(
-          data,
-          SupplierApplicationSummary.fromJson,
+      (data) => catalogPageList(data, SupplierApplicationSummary.fromJson,
           (SupplierApplicationSummary item) => item.id,
           max: 50),
     );

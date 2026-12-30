@@ -82,10 +82,12 @@ class _SupplierCareViewState extends State<SupplierCareView> {
         widget.repository.reviewsPage(widget.supplierId),
       ]);
       if (!mounted || ticket != generation) return;
-      final orderPage = base[0]
-          as ({List<SupplierOrder> items, String? nextCursor, bool truncated});
-      final reviewPage =
-          base[1] as SupplierListPage<SupplierCustomerReview>;
+      final orderPage = base[0] as ({
+        List<SupplierOrder> items,
+        String? nextCursor,
+        bool truncated
+      });
+      final reviewPage = base[1] as SupplierListPage<SupplierCustomerReview>;
       final recent = orderPage.items;
       final feedback = reviewPage.items;
       final preferred = orderId ?? selectedOrder;

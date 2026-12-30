@@ -66,6 +66,7 @@ Map<String, Object?> quote() => {
 
 http.Response ok(Object? data, {int status = 200}) =>
     http.Response(jsonEncode({'data': data}), status);
+
 /// Batch 8 cursor-page envelope for list endpoints.
 Map<String, Object?> paged(Object? items,
         {String? nextCursor, bool truncated = false}) =>
@@ -75,7 +76,6 @@ Map<String, Object?> paged(Object? items,
       'hasMore': truncated,
       'truncated': truncated,
     };
-
 
 SupplierRfqRepository repository(http.Client client) =>
     SupplierRfqRepository(SupplierV21Api(

@@ -109,8 +109,11 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
         if (read) widget.finance.payoutsPage(widget.supplierId),
       ]);
       if (!mounted || ticket != generation) return;
-      final orderPage = data[0]
-          as ({List<SupplierOrder> items, String? nextCursor, bool truncated});
+      final orderPage = data[0] as ({
+        List<SupplierOrder> items,
+        String? nextCursor,
+        bool truncated
+      });
       final nextOrders = orderPage.items;
       final payoutPage =
           read ? data[3] as SupplierListPage<SupplierPayout> : null;

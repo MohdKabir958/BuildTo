@@ -36,6 +36,7 @@ SupplierOrdersRepository repository(http.Client httpClient) =>
 
 http.Response ok(Object? data) =>
     http.Response(jsonEncode({'data': data}), 200);
+
 /// Batch 8 cursor-page envelope for list endpoints.
 Map<String, Object?> paged(Object? items,
         {String? nextCursor, bool truncated = false}) =>
@@ -45,7 +46,6 @@ Map<String, Object?> paged(Object? items,
       'hasMore': truncated,
       'truncated': truncated,
     };
-
 
 void main() {
   test('supplier-scoped queue uses authenticated V2.1 route', () async {
@@ -62,8 +62,7 @@ void main() {
   test('ordersPage consumes {items,nextCursor} and sends cursor', () async {
     final repo = repository(MockClient((request) async {
       expect(request.url.queryParameters['cursor'], 'cursor-1');
-      return ok(paged([orderDto()],
-          nextCursor: 'cursor-2', truncated: true));
+      return ok(paged([orderDto()], nextCursor: 'cursor-2', truncated: true));
     }));
     final page = await repo.ordersPage(supplier, cursor: 'cursor-1');
     expect(page.items.single.id, order);

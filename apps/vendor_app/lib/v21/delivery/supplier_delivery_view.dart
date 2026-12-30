@@ -502,8 +502,7 @@ class _SupplierDeliveryViewState extends State<SupplierDeliveryView> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                          '$activeCount active areas',
+                      Text('$activeCount active areas',
                           style: Theme.of(context).textTheme.titleMedium),
                       const SizedBox(height: 4),
                       Text(

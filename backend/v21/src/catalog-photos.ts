@@ -126,6 +126,8 @@ async function reviewer(tx:Tx,actorId:string){
  return requireAdminPermission(tx,actorId,'CATALOG_APPROVE');
 }
 export async function storeProductPhoto(db:PrismaClient,actorId:string,supplierId:string,bytes:Buffer,declared:string) {
+ // Authorize before the expensive decode; seller() re-checks inside the tx.
+ await requireSupplierPermission(db,actorId,supplierId,'CATALOG_WRITE');
  const {mimeType,bytes:safeBytes}=await sanitizeCatalogPhoto(bytes,declared);
  return serializable(db,async tx=>{
   await seller(tx,actorId,supplierId);
@@ -315,6 +317,7 @@ export async function saveAdminGallery(db:PrismaClient,actor:string,id:string,in
 export async function uploadAdminGalleryPhoto(db:PrismaClient,actor:string,id:string,body:unknown,declared:string){
  uuid(id,'productId');
  if(!Buffer.isBuffer(body)||!body.length)throw new ApiError(415,'UNSUPPORTED_IMAGE','Choose a supported image file.');
+ await requireAdminPermission(db,actor,'CATALOG_APPROVE'); // before decode; reviewer() re-checks in tx
  const {mimeType,bytes:safeBytes}=await sanitizeCatalogPhoto(body,declared);
  return serializable(db,async tx=>{
   const access=await reviewer(tx,actor);const old=await lockGallery(tx,id);

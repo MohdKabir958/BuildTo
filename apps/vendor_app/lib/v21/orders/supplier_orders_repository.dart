@@ -242,12 +242,8 @@ class SupplierOrdersRepository {
 
   /// Batch 8 pagination: {items, nextCursor, hasMore, truncated}. A
   /// legacy bare array is still accepted as a single exhausted page.
-  Future<
-      ({
-        List<SupplierOrder> items,
-        String? nextCursor,
-        bool truncated
-      })> ordersPage(String supplierId, {String? cursor}) async {
+  Future<({List<SupplierOrder> items, String? nextCursor, bool truncated})>
+      ordersPage(String supplierId, {String? cursor}) async {
     final data = (await client.get(_scope(supplierId),
             query: {if (cursor != null) 'cursor': cursor}))
         .data;

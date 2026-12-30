@@ -91,7 +91,10 @@ async function notifyOwners(tx:Prisma.TransactionClient,supplierId:string,title:
  let cursor:string|null=null;
  for(;;){
   const owners:{userId:string}[]=await tx.supplierMember.findMany({
-   where:{supplierId,role:'OWNER',active:true,revokedAt:null,
+   // No active:true here: an applicant OWNER member stays inactive until
+   // approval, and CHANGES_REQUESTED/REJECTED notices must still reach
+   // them. Revoked members and inactive/deleted users stay excluded.
+   where:{supplierId,role:'OWNER',revokedAt:null,
     user:{status:'ACTIVE',deletedAt:null},...(cursor?{userId:{gt:cursor}}:{})},
    select:{userId:true},orderBy:{userId:'asc'},take:100});
   await notifyUsers(tx,owners.map(o=>o.userId),title,body,supplierId,'SUPPLIER_APPLICATION_DECISION',decision);

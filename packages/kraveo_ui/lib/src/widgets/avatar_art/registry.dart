@@ -41,19 +41,22 @@ void paintSilhouette(Canvas c) {
   fill(c, blob([20, 108, 24, 76, 50, 62, 76, 76, 80, 108]), tone);
 }
 
-bool isValidAvatarId(int? id) => id != null && id >= 1 && id <= kAvatarSpecs.length;
+bool isValidAvatarId(int? id) =>
+    id != null && id >= 1 && id <= kAvatarSpecs.length;
 
 /// Draws avatar [id] (1-based; null or out of range = placeholder) filling [size].
 void paintAvatar(Canvas canvas, Size size, int? id) {
   canvas.save();
   canvas.scale(size.shortestSide / 100);
   final valid = isValidAvatarId(id);
-  canvas.drawRect(const Rect.fromLTWH(0, 0, 100, 100), Paint()..color = valid ? kAvatarSpecs[id! - 1].bg : KraveoPalette.sand);
+  canvas.drawRect(const Rect.fromLTWH(0, 0, 100, 100),
+      Paint()..color = valid ? kAvatarSpecs[id! - 1].bg : KraveoPalette.sand);
   // subtle radial highlight, top-left
   canvas.drawRect(
     const Rect.fromLTWH(0, 0, 100, 100),
     Paint()
-      ..shader = Gradient.radial(const Offset(28, 20), 95, const [Color(0x59FFFFFF), Color(0x00FFFFFF)]),
+      ..shader = Gradient.radial(const Offset(28, 20), 95,
+          const [Color(0x59FFFFFF), Color(0x00FFFFFF)]),
   );
   if (valid) {
     kAvatarSpecs[id! - 1].paint(canvas);

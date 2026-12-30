@@ -16,15 +16,23 @@ void paintGaruda(Canvas c) {
     at(c, 33, 44, -58, (c) => fill(c, drop(18, 9), Hue.terracotta));
   });
   // chest + collar
-  fill(c, blob([16, 106, 18, 84, 36, 70, 50, 76, 64, 70, 82, 84, 84, 106]), Hue.gold);
-  fill(c, poly([31, 72, 50, 92, 69, 72, 63, 69, 50, 80, 37, 69]), Hue.forestMid);
+  fill(c, blob([16, 106, 18, 84, 36, 70, 50, 76, 64, 70, 82, 84, 84, 106]),
+      Hue.gold);
+  fill(
+      c, poly([31, 72, 50, 92, 69, 72, 63, 69, 50, 80, 37, 69]), Hue.forestMid);
   dot(c, 50, 88, 3.4, Hue.goldSoft);
   // head
   dot(c, 50, 48, 24, Hue.gold);
   mirrored(c, (c) => oval(c, 41.5, 53, 10.5, 12, Hue.cream));
   mirrored(c, (c) {
     eye(c, 41, 48, 5.2);
-    line(c, Path()..moveTo(31, 38)..lineTo(46, 43), Hue.ink, 2.8);
+    line(
+        c,
+        Path()
+          ..moveTo(31, 38)
+          ..lineTo(46, 43),
+        Hue.ink,
+        2.8);
   });
   // hooked beak
   final beak = Path()
@@ -40,10 +48,25 @@ void paintGaruda(Canvas c) {
 /// 6 - Hamsa: elegant white swan in profile, facing right.
 void paintHamsa(Canvas c) {
   // water ripples
-  line(c, Path()..moveTo(6, 92)..quadraticBezierTo(18, 86, 30, 92), Hue.white.withValues(alpha: .55), 2.4);
-  line(c, Path()..moveTo(70, 94)..quadraticBezierTo(84, 88, 96, 94), Hue.white.withValues(alpha: .55), 2.4);
+  line(
+      c,
+      Path()
+        ..moveTo(6, 92)
+        ..quadraticBezierTo(18, 86, 30, 92),
+      Hue.white.withValues(alpha: .55),
+      2.4);
+  line(
+      c,
+      Path()
+        ..moveTo(70, 94)
+        ..quadraticBezierTo(84, 88, 96, 94),
+      Hue.white.withValues(alpha: .55),
+      2.4);
   // body + tail
-  fill(c, blob([8, 84, 26, 68, 58, 66, 80, 76, 92, 70, 84, 92, 50, 100, 18, 98]), Hue.white);
+  fill(
+      c,
+      blob([8, 84, 26, 68, 58, 66, 80, 76, 92, 70, 84, 92, 50, 100, 18, 98]),
+      Hue.white);
   // folded wing
   fill(c, blob([28, 80, 40, 70, 62, 72, 74, 82, 56, 90, 36, 90]), Hue.mist);
   fill(c, blob([36, 84, 46, 77, 62, 79, 66, 84, 52, 88]), Hue.indigoSoft);
@@ -117,6 +140,12 @@ void paintGriffin(Canvas c) {
   // eye
   dot(c, 55, 44, 6.4, Hue.gold);
   bead(c, 56, 44, 3.8);
-  line(c, Path()..moveTo(64, 34)..lineTo(48, 39), Hue.ink, 3);
+  line(
+      c,
+      Path()
+        ..moveTo(64, 34)
+        ..lineTo(48, 39),
+      Hue.ink,
+      3);
   blush(c, 50, 55, 4.4, Hue.terracotta);
 }

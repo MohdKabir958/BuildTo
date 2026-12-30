@@ -55,6 +55,7 @@ SupplierDashboardRepository repo(http.Client client) =>
 
 http.Response response(Object data, {int status = 200}) => http.Response(
     jsonEncode({'data': data, 'requestId': 'dashboard-request'}), status);
+
 /// Batch 8 cursor-page envelope for list endpoints.
 Map<String, Object?> paged(Object? items,
         {String? nextCursor, bool truncated = false}) =>
@@ -64,7 +65,6 @@ Map<String, Object?> paged(Object? items,
       'hasMore': truncated,
       'truncated': truncated,
     };
-
 
 void main() {
   test('owner dashboard uses scoped GETs and honest per-section counts',
@@ -170,8 +170,7 @@ void main() {
     ]) {
       final dashboard = repo(MockClient((request) async {
         if (request.url.path.endsWith('/orders')) {
-          return response(
-              badOrders is List ? paged(badOrders) : badOrders);
+          return response(badOrders is List ? paged(badOrders) : badOrders);
         }
         return response(paged([]));
       }));

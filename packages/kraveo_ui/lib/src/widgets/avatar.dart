@@ -11,7 +11,8 @@ const int kAvatarCount = 15;
 /// Ids 1..[kAvatarCount] are mythical creatures; anything else (null, 0, out of range)
 /// renders a neutral silhouette placeholder. [ring] adds a 3px accent ring inside [size].
 class KAvatar extends StatelessWidget {
-  const KAvatar({super.key, required this.id, this.size = 56, this.ring = false});
+  const KAvatar(
+      {super.key, required this.id, this.size = 56, this.ring = false});
   final int? id;
   final double size;
   final bool ring;
@@ -19,21 +20,29 @@ class KAvatar extends StatelessWidget {
   static bool isValid(int? id) => id != null && id >= 1 && id <= kAvatarCount;
 
   /// Human name of avatar [id] ("Garuda", ...), or null for an invalid id.
-  static String? nameOf(int? id) => isValid(id) ? kAvatarSpecs[id! - 1].name : null;
+  static String? nameOf(int? id) =>
+      isValid(id) ? kAvatarSpecs[id! - 1].name : null;
 
   @override
   Widget build(BuildContext context) {
-    final label = isValid(id) ? '${kAvatarSpecs[id! - 1].name} avatar' : 'Avatar placeholder';
+    final label = isValid(id)
+        ? '${kAvatarSpecs[id! - 1].name} avatar'
+        : 'Avatar placeholder';
     const ringWidth = 3.0, ringGap = 2.0;
     final inset = ring ? ringWidth + ringGap : 0.0;
     Widget art = SizedBox(
       width: size - inset * 2,
       height: size - inset * 2,
-      child: ClipOval(child: CustomPaint(painter: _AvatarPainter(isValid(id) ? id : null), isComplex: true)),
+      child: ClipOval(
+          child: CustomPaint(
+              painter: _AvatarPainter(isValid(id) ? id : null),
+              isComplex: true)),
     );
     if (ring) {
       art = DecoratedBox(
-        decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: context.k.accent, width: ringWidth)),
+        decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: context.k.accent, width: ringWidth)),
         child: Padding(padding: const EdgeInsets.all(ringGap), child: art),
       );
     }
@@ -41,7 +50,8 @@ class KAvatar extends StatelessWidget {
       label: label,
       image: true,
       excludeSemantics: true,
-      child: SizedBox(width: size, height: size, child: RepaintBoundary(child: art)),
+      child: SizedBox(
+          width: size, height: size, child: RepaintBoundary(child: art)),
     );
   }
 }
@@ -62,7 +72,8 @@ class _AvatarPainter extends CustomPainter {
 
 /// 5 x 3 grid to choose an avatar. Reports the chosen id (1..kAvatarCount).
 class KAvatarPicker extends StatelessWidget {
-  const KAvatarPicker({super.key, required this.selectedId, required this.onChanged});
+  const KAvatarPicker(
+      {super.key, required this.selectedId, required this.onChanged});
   final int? selectedId;
   final ValueChanged<int> onChanged;
 
@@ -100,7 +111,11 @@ class KAvatarPicker extends StatelessWidget {
                     padding: const EdgeInsets.all(2),
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      border: Border.all(color: selectedId == i ? selectColor : Colors.transparent, width: 3),
+                      border: Border.all(
+                          color: selectedId == i
+                              ? selectColor
+                              : Colors.transparent,
+                          width: 3),
                     ),
                     child: KAvatar(id: i, size: cell - 10),
                   ),

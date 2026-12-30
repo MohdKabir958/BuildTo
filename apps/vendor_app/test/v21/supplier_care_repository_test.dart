@@ -40,6 +40,7 @@ Map<String, Object?> reviewDto() => {
     };
 http.Response ok(Object? data) =>
     http.Response(jsonEncode({'data': data}), 200);
+
 /// Batch 8 cursor-page envelope for list endpoints.
 Map<String, Object?> paged(Object? items,
         {String? nextCursor, bool truncated = false}) =>

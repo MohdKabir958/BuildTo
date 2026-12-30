@@ -193,7 +193,10 @@ jobs:
           set +e
           log=/tmp/guard-splyzo.log
           : > "$log"
-          flutter pub get --enforce-lockfile 2>&1 | tee -a "$log"
+          # No --enforce-lockfile here: splyzo_ui is a library package with
+          # no committed pubspec.lock (only the apps commit locks, and they
+          # keep --enforce-lockfile below), so enforcing fails outright.
+          flutter pub get 2>&1 | tee -a "$log"
           status=${PIPESTATUS[0]}
           if [ "$status" -eq 0 ]; then
             flutter analyze --no-fatal-infos 2>&1 | tee -a "$log"

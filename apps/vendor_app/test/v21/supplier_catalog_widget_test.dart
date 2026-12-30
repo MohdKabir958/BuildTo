@@ -15,6 +15,7 @@ const product = '123e4567-e89b-12d3-a456-426614174020';
 
 http.Response data(Object object) =>
     http.Response(jsonEncode({'data': object}), 200);
+
 /// Batch 8 cursor-page envelope for list endpoints.
 Map<String, Object?> paged(Object? items,
         {String? nextCursor, bool truncated = false}) =>
@@ -24,7 +25,6 @@ Map<String, Object?> paged(Object? items,
       'hasMore': truncated,
       'truncated': truncated,
     };
-
 
 class CatalogServer {
   bool forbidden = false;

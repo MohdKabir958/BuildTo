@@ -79,8 +79,7 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
       ]);
       if (!mounted || ticket != generation) return;
       final fetchedWarehouses = rows[0] as List<SupplierWarehouse>;
-      final balancePage =
-          rows[1] as SupplierListPage<SupplierStockBalance>;
+      final balancePage = rows[1] as SupplierListPage<SupplierStockBalance>;
       final fetchedBalances = balancePage.items;
       final fetchedListings = rows[2] as List<CatalogListing>;
       // Supplier-scoped endpoints are independently bounded; a stock row
@@ -408,8 +407,7 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                          '${warehouses.length} warehouses',
+                      Text('${warehouses.length} warehouses',
                           style: Theme.of(context).textTheme.titleMedium),
                       const SizedBox(height: 4),
                       Text('Stock held for customer orders cannot be moved.',

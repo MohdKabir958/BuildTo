@@ -73,8 +73,7 @@ class _SupplierRfqViewState extends State<SupplierRfqView> {
     });
     if (!widget.canQuote) return;
     try {
-      final result =
-          await widget.repository.invitationsPage(widget.supplierId);
+      final result = await widget.repository.invitationsPage(widget.supplierId);
       if (!mounted || ticket != generation) return;
       setState(() {
         invitations = result.items;
@@ -242,8 +241,7 @@ class _SupplierRfqViewState extends State<SupplierRfqView> {
                   ],
                 ),
               )),
-          if (invitationsTruncated)
-            Text(context.splyzo.moreListItemsExist),
+          if (invitationsTruncated) Text(context.splyzo.moreListItemsExist),
         ],
       ),
     );

@@ -32,8 +32,10 @@ class KraveoTokens extends ThemeExtension<KraveoTokens> {
   final double minTap;
   final double textScale;
 
-  Color get success => isDark ? const Color(0xFF86D69B) : const Color(0xFF176B37);
-  Color get warning => isDark ? const Color(0xFFFFCE7A) : const Color(0xFF865000);
+  Color get success =>
+      isDark ? const Color(0xFF86D69B) : const Color(0xFF176B37);
+  Color get warning =>
+      isDark ? const Color(0xFFFFCE7A) : const Color(0xFF865000);
   Color get error => isDark ? const Color(0xFFFFA6AC) : const Color(0xFFB42332);
   Color get info => isDark ? const Color(0xFFA6CDFF) : const Color(0xFF245CA2);
 
@@ -99,9 +101,11 @@ class KraveoTokens extends ThemeExtension<KraveoTokens> {
   KraveoTokens copyWith({bool? isDark}) => this;
 
   @override
-  KraveoTokens lerp(ThemeExtension<KraveoTokens>? other, double t) => t < 0.5 ? this : (other as KraveoTokens? ?? this);
+  KraveoTokens lerp(ThemeExtension<KraveoTokens>? other, double t) =>
+      t < 0.5 ? this : (other as KraveoTokens? ?? this);
 }
 
 extension KraveoContext on BuildContext {
-  KraveoTokens get k => Theme.of(this).extension<KraveoTokens>() ?? KraveoTokens.customer;
+  KraveoTokens get k =>
+      Theme.of(this).extension<KraveoTokens>() ?? KraveoTokens.customer;
 }

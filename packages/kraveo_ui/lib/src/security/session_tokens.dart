@@ -13,8 +13,8 @@ class SecureSessionTokens {
         .catchError((Object _) {})
         .then((_) => action())
         .whenComplete(() {
-          if (identical(_queues[key], next)) _queues.remove(key);
-        });
+      if (identical(_queues[key], next)) _queues.remove(key);
+    });
     _queues[key] = next;
     return next;
   }
