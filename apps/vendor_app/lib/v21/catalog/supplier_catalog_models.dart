@@ -167,220 +167,16 @@ enum CatalogListingStatus {
   bool get canPrice => this != archived && this != suspended;
 }
 
-class CatalogAttributeDefinition {
-  const CatalogAttributeDefinition({
-    required this.key,
-    required this.label,
-    required this.type,
-    required this.required,
-    this.unitLabel,
-    this.choices = const [],
-  });
-  final String key, label, type;
-  final bool required;
-  final String? unitLabel;
-  final List<String> choices;
-
-  factory CatalogAttributeDefinition.fromJson(Object? input) {
-    final row = catalogObject(input);
-    final key = catalogString(row['key'], max: 40);
-    final type = catalogString(row['valueType'], max: 16);
-    if (!RegExp(r'^[a-z][a-z0-9_]{0,39}$').hasMatch(key) ||
-        !['TEXT', 'INTEGER', 'DECIMAL', 'BOOLEAN', 'CHOICE'].contains(type) ||
-        row['required'] is! bool) {
-      throw const FormatException('Invalid category specification');
-    }
-    return CatalogAttributeDefinition(
-      key: key,
-      label: catalogString(row['label']),
-      type: type,
-      required: row['required'] as bool,
-      unitLabel: row['unitLabel'] == null
-          ? null
-          : catalogString(row['unitLabel'], max: 40),
-      choices: row['choices'] == null
-          ? const []
-          : catalogList(
-              row['choices'],
-              (v) => catalogString(v, max: 160),
-              (String v) => v,
-              max: 50,
-            ),
-    );
-  }
-
-  Object? parse(String? raw) {
-    final value = (raw ?? '').trim();
-    if (value.isEmpty) {
-      if (required) throw FormatException('Enter $label.');
-      return null;
-    }
-    switch (type) {
-      case 'TEXT':
-        return catalogString(value, max: 240);
-      case 'CHOICE':
-        if (choices.contains(value)) return value;
-        break;
-      case 'BOOLEAN':
-        if (value == 'Yes') return true;
-        if (value == 'No') return false;
-        break;
-      case 'INTEGER':
-        final number = int.tryParse(value);
-        if (RegExp(r'^-?[0-9]+$').hasMatch(value) &&
-            number != null &&
-            number.abs() <= 9007199254740991) {
-          return number;
-        }
-        break;
-      case 'DECIMAL':
-        final number = double.tryParse(value);
-        if (RegExp(r'^-?[0-9]+(?:\.[0-9]+)?$').hasMatch(value) &&
-            number != null &&
-            number.isFinite &&
-            number.abs() <= 1e12) {
-          return number;
-        }
-        break;
-    }
-    throw FormatException('Enter a valid $label.');
-  }
-}
-
 class CatalogCategory {
-  const CatalogCategory(
-    this.id,
-    this.name, {
-    this.parentId,
-    this.allowedUnitCodes = const [],
-    this.attributeDefinitions,
-  });
+  const CatalogCategory(this.id, this.name, {this.parentId});
   final String id, name;
   final String? parentId;
-  final List<String> allowedUnitCodes;
-  final List<CatalogAttributeDefinition>? attributeDefinitions;
   factory CatalogCategory.fromJson(Object? input) {
     final data = catalogObject(input);
     return CatalogCategory(
       catalogId(data['id']),
       catalogString(data['name']),
       parentId: data['parentId'] == null ? null : catalogId(data['parentId']),
-      allowedUnitCodes: data['allowedUnitCodes'] == null
-          ? const []
-          : catalogList(
-              data['allowedUnitCodes'],
-              (v) => catalogString(v, max: 20),
-              (String v) => v,
-            ),
-      attributeDefinitions: data['attributeDefinitions'] == null
-          ? null
-          : catalogList(
-              data['attributeDefinitions'],
-              CatalogAttributeDefinition.fromJson,
-              (CatalogAttributeDefinition v) => v.key,
-              max: 100,
-            ),
-    );
-  }
-}
-
-String catalogCategoryLabel(
-  CatalogCategory item,
-  List<CatalogCategory> categories,
-) {
-  final labels = <String>[item.name];
-  final seen = <String>{item.id};
-  final byId = {for (final category in categories) category.id: category};
-  var parent = item.parentId;
-  while (parent != null && seen.add(parent)) {
-    final category = byId[parent];
-    if (category == null) break;
-    labels.insert(0, category.name);
-    parent = category.parentId;
-  }
-  return labels.join(' / ');
-}
-
-class CatalogUnit {
-  const CatalogUnit(this.code, this.name);
-  final String code, name;
-  factory CatalogUnit.fromJson(Object? input) {
-    final data = catalogObject(input);
-    final code = catalogString(data['code'], max: 20);
-    if (!_sku.hasMatch(code)) throw const FormatException('Invalid unit code');
-    return CatalogUnit(code, catalogString(data['name']));
-  }
-}
-
-class CatalogProduct {
-  const CatalogProduct({
-    required this.id,
-    required this.code,
-    required this.name,
-    required this.categoryId,
-    required this.categoryName,
-    this.brandName,
-    this.description,
-    this.optionLabel,
-    this.netWeightKg,
-    this.specification = const {},
-  });
-  final String id, code, name, categoryId, categoryName;
-  final String? brandName, description, optionLabel, netWeightKg;
-  final Map<String, dynamic> specification;
-  String get exactLabel => [
-        name,
-        if (optionLabel != null) optionLabel!,
-        if (netWeightKg != null) '${netWeightKg!} kg',
-        code,
-      ].join(' · ');
-  factory CatalogProduct.fromJson(Object? input) {
-    final data = catalogObject(input);
-    final cat = catalogObject(data['category']);
-    final brand = data['brand'];
-    return CatalogProduct(
-      id: catalogId(data['id']),
-      code: catalogString(data['code']),
-      name: catalogString(data['name']),
-      categoryId: catalogId(cat['id']),
-      categoryName: catalogString(cat['name']),
-      brandName:
-          brand == null ? null : catalogString(catalogObject(brand)['name']),
-      optionLabel: data['optionLabel'] == null
-          ? null
-          : catalogString(data['optionLabel']),
-      netWeightKg:
-          data['netWeightKg'] == null ? null : catalogQty(data['netWeightKg']),
-      specification: data['specification'] == null
-          ? const {}
-          : Map.unmodifiable(catalogObject(data['specification'])),
-      description: data['description'] == null
-          ? null
-          : catalogString(data['description'], max: 3000),
-    );
-  }
-}
-
-class CatalogProductPage {
-  const CatalogProductPage(
-    this.items,
-    this.nextCursor, {
-    this.truncated = false,
-  });
-  final List<CatalogProduct> items;
-  final String? nextCursor;
-  final bool truncated;
-  factory CatalogProductPage.fromJson(Object? input) {
-    final page = catalogPageList(
-      input,
-      CatalogProduct.fromJson,
-      (CatalogProduct x) => x.id,
-      max: 25,
-    );
-    return CatalogProductPage(
-      page.items,
-      page.nextCursor == null ? null : catalogId(page.nextCursor),
-      truncated: page.truncated,
     );
   }
 }
@@ -511,6 +307,132 @@ class CatalogListing {
               (data['imageUrl'] as String).startsWith('/api/v2/catalog/images/')
           ? data['imageUrl'] as String
           : null,
+    );
+  }
+}
+
+/// Batch 9: a ready master product the supplier can only turn ON/OFF.
+/// The supplier never creates it, uploads its photo or picks its category;
+/// name, photo, category and allowed units all come from the master list.
+class MasterListing {
+  const MasterListing({
+    required this.id,
+    required this.on,
+    required this.version,
+    this.unitCode,
+    this.unitPrice,
+    this.minOrderQty,
+  });
+  final String id;
+  final bool on;
+  final int version;
+  final String? unitCode, unitPrice, minOrderQty;
+
+  factory MasterListing.fromJson(Object? input) {
+    final data = catalogObject(input);
+    if (data['on'] is! bool) {
+      throw const FormatException('Invalid master listing state');
+    }
+    return MasterListing(
+      id: catalogId(data['id']),
+      on: data['on'] as bool,
+      version: catalogInt(data['version']),
+      unitCode: data['unitCode'] == null
+          ? null
+          : catalogString(data['unitCode'], max: 20),
+      unitPrice:
+          data['unitPrice'] == null ? null : catalogPrice(data['unitPrice']),
+      minOrderQty:
+          data['minOrderQty'] == null ? null : catalogQty(data['minOrderQty']),
+    );
+  }
+
+  MasterListing copyWith({bool? on, int? version}) => MasterListing(
+        id: id,
+        on: on ?? this.on,
+        version: version ?? this.version,
+        unitCode: unitCode,
+        unitPrice: unitPrice,
+        minOrderQty: minOrderQty,
+      );
+}
+
+class MasterProduct {
+  const MasterProduct({
+    required this.id,
+    required this.name,
+    required this.code,
+    required this.categoryId,
+    required this.categoryName,
+    required this.allowedUnitCodes,
+    this.brandName,
+    this.imageUrl,
+    this.myListing,
+  });
+  final String id, name, code, categoryId, categoryName;
+  final String? brandName, imageUrl;
+  final List<String> allowedUnitCodes;
+  final MasterListing? myListing;
+
+  bool get on => myListing?.on ?? false;
+
+  MasterProduct withListing(MasterListing? listing) => MasterProduct(
+        id: id,
+        name: name,
+        code: code,
+        categoryId: categoryId,
+        categoryName: categoryName,
+        allowedUnitCodes: allowedUnitCodes,
+        brandName: brandName,
+        imageUrl: imageUrl,
+        myListing: listing,
+      );
+
+  factory MasterProduct.fromJson(Object? input) {
+    final data = catalogObject(input);
+    final image = data['imageUrl'];
+    return MasterProduct(
+      id: catalogId(data['id']),
+      name: catalogString(data['name'], max: 240),
+      code: catalogString(data['code'], max: 100),
+      categoryId: catalogId(data['categoryId']),
+      categoryName: catalogString(data['categoryName']),
+      brandName:
+          data['brandName'] == null ? null : catalogString(data['brandName']),
+      // Only our own catalog image path is ever rendered; anything else
+      // from the wire is dropped, never loaded as a remote URL.
+      imageUrl: image is String && image.startsWith('/api/v2/catalog/images/')
+          ? image
+          : null,
+      allowedUnitCodes: data['allowedUnitCodes'] == null
+          ? const []
+          : catalogList(
+              data['allowedUnitCodes'],
+              (v) => catalogString(v, max: 20),
+              (String v) => v,
+              max: 50,
+            ),
+      myListing: data['myListing'] == null
+          ? null
+          : MasterListing.fromJson(data['myListing']),
+    );
+  }
+}
+
+class MasterProductPage {
+  const MasterProductPage(this.items, this.nextCursor);
+  final List<MasterProduct> items;
+  final String? nextCursor;
+  factory MasterProductPage.fromJson(Object? input) {
+    final page = catalogPageList(
+      input,
+      MasterProduct.fromJson,
+      (MasterProduct x) => x.id,
+      max: 100,
+    );
+    return MasterProductPage(
+      page.items,
+      page.nextCursor == null ? null : catalogId(page.nextCursor),
     );
   }
 }

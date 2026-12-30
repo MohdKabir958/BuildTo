@@ -12,6 +12,7 @@ import '../catalog/supplier_catalog_view.dart';
 import '../inventory/supplier_inventory_repository.dart';
 import '../inventory/supplier_inventory_view.dart';
 import '../delivery/supplier_delivery_repository.dart';
+import '../delivery/supplier_delivery_view.dart';
 import '../business/supplier_business_view.dart';
 import '../rfq/supplier_rfq_repository.dart';
 import '../orders/supplier_orders_repository.dart';
@@ -427,6 +428,37 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
                           SupplierV21Role.catalog,
                         }.contains(widget.verifiedSupplier!.role),
                         onRecheckAccess: widget.onRefresh,
+                        // Stock and delivery keep their existing screens;
+                        // My products only links to them.
+                        onOpenStock: () => setState(
+                          () => selected = BuildToSupplierTab.stock,
+                        ),
+                        onOpenDelivery: widget.deliveryRepository == null
+                            ? () => setState(
+                                  () => selected = BuildToSupplierTab.more,
+                                )
+                            : () => Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => Scaffold(
+                                      body: SafeArea(
+                                        child: SupplierDeliveryView(
+                                          supplierId: widget
+                                              .verifiedSupplier!.supplierId,
+                                          repository:
+                                              widget.deliveryRepository!,
+                                          canWrite: const {
+                                            SupplierV21Role.owner,
+                                            SupplierV21Role.manager,
+                                            SupplierV21Role.fulfillment,
+                                          }.contains(
+                                            widget.verifiedSupplier!.role,
+                                          ),
+                                          onRecheckAccess: widget.onRefresh,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
                       )
                     else
                       _RestrictedTab(
