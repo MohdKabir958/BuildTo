@@ -7,8 +7,8 @@ import {createCategory,updateCategory,createBrand,createProduct,updateProduct,ad
 import {adminCategories,adminBrands,adminProducts} from './catalog-admin-read';
 import {families,createFamily,updateFamily,productSetupDetail} from './product-setup';
 import {categoryDetail,saveCategoryUnits,saveCategoryDefinition,uploadCategoryImage,categoryImagePreview} from './category-setup';
-import {createListing,ownListings,ownApprovedListings,updateListing,submitListing,replacePriceTiers,pendingListings,reviewListing,adminListingPage} from './catalog-listings';
-import {productPhotoContentType,readProductPhoto,storeProductPhoto,supplierPhoto,adminPhoto,supplierPhotos,adminPhotos,withdrawSupplierPhoto,reviewCatalogPhoto,adminProductGallery,adminPhotoPreview,saveAdminGallery,uploadAdminGalleryPhoto,supplierPhotoPreview,submitSupplierGalleryPhoto,supplierPhotoPage} from './catalog-photos';
+import {createListing,ownListings,ownApprovedListings,updateListing,submitListing,replacePriceTiers,pendingListings,reviewListing,adminListingPage,toggleMasterProduct,supplierMasterProducts} from './catalog-listings';
+import {productPhotoContentType,readProductPhoto,adminPhoto,adminPhotos,reviewCatalogPhoto,adminProductGallery,adminPhotoPreview,saveAdminGallery,uploadAdminGalleryPhoto} from './catalog-photos';
 
 const queryString=(x:unknown,name:string):string|undefined=>{
  if(x===undefined)return undefined;
@@ -96,26 +96,11 @@ export function registerProtectedCatalog(app:Express,db:PrismaClient,auth:Reques
  app.get(a+'/listings/pending',auth,handlers((req,res)=>pendingListings(db,owned(res),req.query)));
  app.post(a+'/listings/:listingId/review',auth,handlers((req,res)=>
    reviewListing(db,owned(res),req.params.listingId,req.body)));
- app.post('/api/v2/suppliers/:supplierId/product-photos',auth,
-  express.raw({limit:'8mb',type:req=>productPhotoContentType(String(req.headers['content-type']||''))!==null}),
-  async(req,res,next)=>{
-   try{
-    if(!Buffer.isBuffer(req.body)||req.body.length===0)
-     throw new ApiError(415,'UNSUPPORTED_IMAGE','Use a JPEG, PNG, WebP, GIF, BMP, HEIC, or AVIF photo.');
-    const saved=await storeProductPhoto(db,owned(res),req.params.supplierId,req.body,String(req.header('content-type')||''));
-    res.status(201).json({data:saved,requestId:res.locals.requestId});
-   }catch(error){next(error);}
-  });
- const photos='/api/v2/suppliers/:supplierId/product-photos';
+ // Batch 9: no supplier product-photo routes at all (upload/list/page/
+ // preview/submit/delete removed). Admin gallery + legacy photo review stay.
  const sendPhoto=(read:(req:Request,res:Response)=>Promise<{mimeType:string;bytes:Uint8Array}>):RequestHandler=>async(req,res,next)=>{
   try{const photo=await read(req,res);res.setHeader('Cache-Control','private, no-store');res.setHeader('X-Content-Type-Options','nosniff');res.type(photo.mimeType).send(Buffer.from(photo.bytes));}catch(e){next(e);}
  };
- app.get(photos,auth,handlers((req,res)=>supplierPhotos(db,owned(res),req.params.supplierId,req.query)));
- app.get(photos+'/page',auth,handlers((req,res)=>supplierPhotoPage(db,owned(res),req.params.supplierId,queryString(req.query.listingId,'listingId'),queryString(req.query.cursor,'cursor'),queryString(req.query.productId,'productId'))));
- app.get(photos+'/:imageId/preview',auth,handlers((req,res)=>supplierPhotoPreview(db,owned(res),req.params.supplierId,req.params.imageId)));
- app.post(photos+'/:imageId/submit',auth,handlers((req,res)=>submitSupplierGalleryPhoto(db,owned(res),req.params.supplierId,req.params.imageId,req.body)));
- app.get(photos+'/:imageId',auth,sendPhoto((req,res)=>supplierPhoto(db,owned(res),req.params.supplierId,req.params.imageId)));
- app.delete(photos+'/:imageId',auth,handlers((req,res)=>withdrawSupplierPhoto(db,owned(res),req.params.supplierId,req.params.imageId)));
  app.get(a+'/products/:productId/gallery',auth,handlers((req,res)=>adminProductGallery(db,owned(res),req.params.productId)));
  app.put(a+'/products/:productId/gallery',auth,handlers((req,res)=>saveAdminGallery(db,owned(res),req.params.productId,req.body)));
  app.post(a+'/products/:productId/gallery',auth,express.raw({limit:'8mb',type:req=>productPhotoContentType(String(req.headers['content-type']||''))!==null}),created((req,res)=>uploadAdminGalleryPhoto(db,owned(res),req.params.productId,req.body,String(req.header('content-type')||''))));
@@ -123,6 +108,15 @@ export function registerProtectedCatalog(app:Express,db:PrismaClient,auth:Reques
  app.get(a+'/photos',auth,handlers((req,res)=>adminPhotos(db,owned(res),queryString(req.query.cursor,'cursor'))));
  app.get(a+'/photos/:imageId',auth,sendPhoto((req,res)=>adminPhoto(db,owned(res),req.params.imageId)));
  app.post(a+'/photos/:imageId/review',auth,handlers((req,res)=>reviewCatalogPhoto(db,owned(res),req.params.imageId,req.body)));
+ const m='/api/v2/suppliers/:supplierId/master-products';
+ app.get(m,auth,handlers((req,res)=>supplierMasterProducts(db,owned(res),req.params.supplierId,{
+   search:queryString(req.query.search,'search'),
+   categoryId:queryString(req.query.categoryId,'categoryId'),
+   cursor:queryString(req.query.cursor,'cursor'),
+   limit:queryString(req.query.limit,'limit'),
+   selectedOnly:queryString(req.query.selectedOnly,'selectedOnly')})));
+ app.put(m+'/:productId/toggle',auth,handlers((req,res)=>
+   toggleMasterProduct(db,owned(res),req.params.supplierId,req.params.productId,req.body)));
  const s='/api/v2/suppliers/:supplierId/listings';
  app.get(s,auth,handlers((req,res)=>ownListings(db,owned(res),req.params.supplierId,req.query)));
  app.get(s+'/approved',auth,handlers((req,res)=>ownApprovedListings(db,owned(res),req.params.supplierId,queryString(req.query.cursor,'cursor'))));

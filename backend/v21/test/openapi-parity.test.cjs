@@ -74,6 +74,16 @@ const DTO_KEYS={
   'dispatchedAt','deliveredAt','createdAt','handoverMethod','handoverVerified','failureReview',
   'replacementForShipmentId','items','events'],
 };
+// catalog-listings.ts supplierMasterProducts() items[] and
+// toggleMasterProduct() return (listingDTO keys + on).
+DTO_KEYS.MasterProductItem=['id','code','name','description','brand','category',
+ 'coverImageId','coverImageUrl','hasApprovedPhoto','allowedUnitCodes','myListing'];
+DTO_KEYS.MasterListingState=['id','on','unitCode','packSize','minOrderQty','stepQty',
+ 'maxOrderQty','unitPrice','mrpPaise','taxRateBps','taxInclusive','status','active','version'];
+DTO_KEYS.MasterToggleData=['id','productId','supplierId','supplierName','sku','unitCode',
+ 'packSize','minOrderQty','stepQty','maxOrderQty','unitPrice','mrpPaise','taxRateBps',
+ 'taxInclusive','status','active','version','productName','imageUrl','publishedAt',
+ 'priceTiers','priceTiersTruncated','on'];
 DTO_KEYS.DailyDealAdminListItem=[...DTO_KEYS.DailyDealAdmin,'listingLabel','areaLabel'];
 
 test('every operation has a unique operationId',()=>{
@@ -252,6 +262,7 @@ test('status parity: 201 only where the handler creates; both only replay',()=>{
   '/api/v2/admin/finance/suppliers/{supplierId}/beneficiaries',
   '/api/v2/admin/finance/settlements/{settlementId}/payout-intent',
   '/api/v2/me/product-suggestions',
+  '/api/v2/suppliers/{supplierId}/sourcing',
   '/api/v2/rfqs/{rfqId}/quotes/{quoteId}/order',
  ]);
  for(const {method,path,op} of ops){
@@ -280,4 +291,28 @@ test('GET/PATCH parity: same resource, same typed data schema',()=>{
   ref('patch','/api/v2/admin/promotions/{promotionId}'));
  assert.equal(ref201('post','/api/v2/admin/catalog/families'),
   ref('patch','/api/v2/admin/catalog/families/{familyId}'));
+});
+
+test('Batch 9 master catalog: supplier photo routes gone, toggle/list typed',()=>{
+ for(const path of Object.keys(spec.paths))
+  assert.ok(!path.includes('/product-photos'),`${path} supplier photo route must be removed`);
+ const create=schemas.ListingCreate;
+ assert.deepEqual(sorted(create.required),['productId','unitCode','unitPrice']);
+ for(const forbidden of ['productName','categoryId','imageUrl','description','specification'])
+  assert.ok(!(forbidden in create.properties),`ListingCreate must not accept ${forbidden}`);
+ assert.ok(!schemas.NewProductListingProposal,'supplier product proposal schema removed');
+ const toggle=spec.paths['/api/v2/suppliers/{supplierId}/master-products/{productId}/toggle'].put;
+ assert.equal(toggle.requestBody.content['application/json'].schema.$ref,
+  '#/components/schemas/MasterToggleInput');
+ assert.deepEqual(sorted(schemas.MasterToggleInput.required),['on']);
+ assert.deepEqual(sorted(Object.keys(schemas.MasterToggleInput.properties)),
+  ['expectedVersion','maxOrderQty','minOrderQty','mrpPaise','on','packSize','stepQty',
+   'taxInclusive','taxRateBps','unitCode','unitPrice']);
+ const list=spec.paths['/api/v2/suppliers/{supplierId}/master-products'].get;
+ assert.deepEqual(sorted(list.parameters.map(x=>x.name)),
+  ['categoryId','cursor','limit','search','selectedOnly','supplierId']);
+ const sourcing=spec.paths['/api/v2/suppliers/{supplierId}/sourcing'].post;
+ assert.equal(sourcing.requestBody.content['application/json'].schema.$ref,
+  '#/components/schemas/MissingProductSuggestionInput');
+ assert.deepEqual(schemas.MissingProductSuggestionInput.required,['materialName']);
 });

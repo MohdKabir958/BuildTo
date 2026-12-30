@@ -1,11 +1,11 @@
 import sharp from 'sharp';
 import {Prisma,PrismaClient} from '../../generated/buildto-v21';
 import {ApiError} from './errors';
-import {requireSupplierPermission,requireAdminPermission,isUuid} from './permissions';
+import {requireAdminPermission,isUuid} from './permissions';
 import {serializable} from './transaction';
 import {record,uuid} from './catalog-validation';
 import {activeCategoryIds,visibleProductWhere} from './catalog-visibility';
-import {parsePageQuery,pageResult,keysetWhere,type PageQuery} from './pagination';
+import {pageResult} from './pagination';
 
 type Tx=Prisma.TransactionClient;
 export const MAX_PHOTO_BYTES=8*1024*1024;
@@ -168,26 +168,9 @@ export async function sanitizeCatalogPhoto(bytes:Buffer,declared:string):
 }
 const missing=()=>new ApiError(404,'NOT_FOUND','Photo not found.');
 const pathFor=(id:string)=>'/api/v2/catalog/images/'+id;
-const ownPath=(supplierId:string,id:string)=>'/api/v2/suppliers/'+supplierId+'/product-photos/'+id;
-async function seller(tx:Tx,actorId:string,supplierId:string){
- if(!isUuid(supplierId))throw missing();
- await tx.$queryRaw`SELECT "supplierId" FROM "SupplierMember" WHERE "supplierId"=${supplierId}::uuid AND "userId"=${actorId}::uuid FOR SHARE`;
- await tx.$queryRaw`SELECT id FROM "Supplier" WHERE id=${supplierId}::uuid FOR SHARE`;
- return requireSupplierPermission(tx,actorId,supplierId,'CATALOG_WRITE');
-}
 async function reviewer(tx:Tx,actorId:string){
  await tx.$queryRaw`SELECT "userId" FROM "AdminMembership" WHERE "userId"=${actorId}::uuid FOR SHARE`;
  return requireAdminPermission(tx,actorId,'CATALOG_APPROVE');
-}
-export async function storeProductPhoto(db:PrismaClient,actorId:string,supplierId:string,bytes:Buffer,declared:string) {
- // Authorize before the expensive decode; seller() re-checks inside the tx.
- await requireSupplierPermission(db,actorId,supplierId,'CATALOG_WRITE');
- const {mimeType,bytes:safeBytes}=await sanitizeCatalogPhoto(bytes,declared);
- return serializable(db,async tx=>{
-  await seller(tx,actorId,supplierId);
-  const row=await tx.catalogImage.create({data:{mimeType,bytes:safeBytes,uploadedByUserId:actorId,uploadedBySupplierId:supplierId,reviewStatus:'DRAFT'},select:{id:true,reviewStatus:true}});
-  return {id:row.id,reviewStatus:row.reviewStatus,imageUrl:pathFor(row.id),previewUrl:ownPath(supplierId,row.id)};
- });
 }
 export async function readProductPhoto(db:PrismaClient,id:string) {
  if(!isUuid(id))throw missing();
@@ -200,13 +183,6 @@ export async function readProductPhoto(db:PrismaClient,id:string) {
   if(!row)throw missing();return row;
  });
 }
-export async function supplierPhoto(db:PrismaClient,actorId:string,supplierId:string,id:string){
- if(!isUuid(id))throw missing();
- await requireSupplierPermission(db,actorId,supplierId,'CATALOG_WRITE');
- const row=await db.catalogImage.findFirst({where:{id,uploadedBySupplierId:supplierId},select:{mimeType:true,bytes:true}});
- if(!row)throw missing();
- return row;
-}
 export async function adminPhoto(db:PrismaClient,actorId:string,id:string){
  await requireAdminPermission(db,actorId,'CATALOG_APPROVE');
  if(!isUuid(id))throw missing();
@@ -215,37 +191,11 @@ export async function adminPhoto(db:PrismaClient,actorId:string,id:string){
  return row;
 }
 const meta={id:true,reviewStatus:true,proposedProductId:true,uploadedBySupplierId:true,createdAt:true} as const;
-export async function supplierPhotos(db:PrismaClient,actorId:string,supplierId:string,q?:PageQuery){
- await requireSupplierPermission(db,actorId,supplierId,'CATALOG_WRITE');
- const {limit,cursor}=parsePageQuery(q,'Photo',100);
- const anchor=cursor?await db.catalogImage.findFirst({
-  where:{uploadedBySupplierId:supplierId,id:uuid(cursor,'cursor')},select:{id:true,createdAt:true}}):null;
- if(cursor&&!anchor)throw new ApiError(404,'NOT_FOUND','Photo cursor not found.');
- const rows=await db.catalogImage.findMany({
-  where:{uploadedBySupplierId:supplierId,...keysetWhere('createdAt','desc',anchor)},
-  select:meta,orderBy:[{createdAt:'desc'},{id:'desc'}],take:limit+1});
- return pageResult(rows,limit,row=>({...row,previewUrl:ownPath(supplierId,row.id)}));
-}
 export async function adminPhotos(db:PrismaClient,actorId:string,cursor?:string){
  await requireAdminPermission(db,actorId,'CATALOG_APPROVE');
  if(cursor)uuid(cursor,'cursor');
  const rows=await db.catalogImage.findMany({where:{reviewStatus:'DRAFT',...(cursor?{id:{gt:cursor}}:{})},select:{...meta,proposedProduct:{select:{name:true,code:true}},uploadedBySupplier:{select:{displayName:true}},galleryEntries:{select:{productId:true,product:{select:{name:true,code:true}}}}},orderBy:{id:'asc'},take:51});
  return pageResult(rows,50,row=>row);
-}
-// Existing listing create/edit paths may propose only a photo owned by their
-// supplier. They never mutate the shared master gallery or its public cover.
-export async function proposeCatalogImage(tx:Tx,imageUrl:string,supplierId:string,productId:string){
- const id=imageUrl.split('/').pop()??'';
- if(!isUuid(id))throw missing();
- await tx.$queryRaw`SELECT id FROM "Product" WHERE id=${productId}::uuid FOR UPDATE`;
- const row=await tx.catalogImage.findFirst({where:{id,uploadedBySupplierId:supplierId,reviewStatus:'DRAFT',OR:[{proposedProductId:null},{proposedProductId:productId}]},select:{proposedProductId:true}});
- if(!row)throw missing();
- if(row.proposedProductId===productId)return;
- const used=await tx.productGalleryImage.count({where:{productId}});
- const queued=await tx.catalogImage.count({where:{proposedProductId:productId,reviewStatus:'DRAFT',galleryEntries:{none:{productId}}}});
- if(used+queued>=12)throw new ApiError(409,'GALLERY_FULL','All 12 gallery slots are occupied or awaiting review.');
- const saved=await tx.catalogImage.updateMany({where:{id,uploadedBySupplierId:supplierId,reviewStatus:'DRAFT',proposedProductId:null},data:{proposedProductId:productId}});
- if(!saved.count)throw missing();
 }
 // Called inside the same serializable transaction as the photo status/audit
 // update. Retain the image row and proposal; only detach gallery slots.
@@ -261,21 +211,6 @@ async function detachRejectedGallerySlots(tx:Tx,id:string,entries:{productId:str
  }
  await tx.productGalleryImage.deleteMany({where:{imageId:id}});
  for(const productId of affected)await refreshApprovedCover(tx,productId);
-}
-export async function withdrawSupplierPhoto(db:PrismaClient,actorId:string,supplierId:string,id:string){
- if(!isUuid(id))throw missing();
- return serializable(db,async tx=>{
-  const access=await seller(tx,actorId,supplierId);
-  await tx.$queryRaw`SELECT id FROM "CatalogImage" WHERE id=${id}::uuid AND "uploadedBySupplierId"=${supplierId}::uuid FOR UPDATE`;
-  const row=await tx.catalogImage.findFirst({where:{id,uploadedBySupplierId:supplierId},select:{reviewStatus:true,proposedProductId:true,galleryEntries:{select:{productId:true,position:true}}}});
-  if(!row)throw missing();
-  if(row.reviewStatus!=='DRAFT')throw new ApiError(409,'PHOTO_REVIEWED','Only an unreviewed draft can be withdrawn.');
-  const saved=await tx.catalogImage.updateMany({where:{id,uploadedBySupplierId:supplierId,reviewStatus:'DRAFT'},data:{reviewStatus:'REJECTED'}});
-  if(!saved.count)throw new ApiError(409,'PHOTO_REVIEWED','Photo already reviewed.');
-  await detachRejectedGallerySlots(tx,id,row.galleryEntries);
-  await tx.auditEvent.create({data:{actorUserId:actorId,actorSupplierId:supplierId,actorRole:'SUPPLIER_'+access.role,action:'CATALOG_PHOTO_WITHDRAWN',entityType:'CatalogImage',entityId:id,beforeState:{reviewStatus:row.reviewStatus,proposedProductId:row.proposedProductId,galleryEntries:row.galleryEntries},afterState:{reviewStatus:'REJECTED',releasedSlots:row.galleryEntries}}});
-  return {id,reviewStatus:'REJECTED'};
- });
 }
 export async function reviewCatalogPhoto(db:PrismaClient,actorId:string,id:string,input:unknown){
  if(!isUuid(id))throw missing();
@@ -386,36 +321,3 @@ export async function uploadAdminGalleryPhoto(db:PrismaClient,actor:string,id:st
  });
 }
 
-export async function supplierPhotoPreview(db:PrismaClient,actorId:string,supplierId:string,id:string){
- const row=await supplierPhoto(db,actorId,supplierId,id);
- const mime=productPhotoContentType(row.mimeType);
- if(!mime||row.bytes.length>MAX_PHOTO_BYTES)throw new ApiError(415,'UNSUPPORTED_IMAGE','Photo cannot be previewed.');
- return {dataUrl:'data:'+mime+';base64,'+Buffer.from(row.bytes).toString('base64')};
-}
-export async function submitSupplierGalleryPhoto(db:PrismaClient,actorId:string,supplierId:string,id:string,input:unknown){
- uuid(id,'imageId');const body=record(input,['listingId']);const listingId=uuid(body.listingId,'listingId');
- return serializable(db,async tx=>{
-  const access=await seller(tx,actorId,supplierId);
-  const listing=await tx.supplierListing.findFirst({where:{id:listingId,supplierId,deletedAt:null,status:{not:'ARCHIVED'}},select:{productId:true}});
-  if(!listing)throw missing();
-  await proposeCatalogImage(tx,pathFor(id),supplierId,listing.productId);
-  return {id,reviewStatus:'DRAFT',proposedProductId:listing.productId};
- });
-}
-
-export async function supplierPhotoPage(db:PrismaClient,actorId:string,supplierId:string,listingId:string|undefined,cursor?:string,productId?:string){
- if(Boolean(listingId)===Boolean(productId))throw new ApiError(400,'INVALID_QUERY','Choose a listing or product.');
- if(listingId)uuid(listingId,'listingId');if(productId)uuid(productId,'productId');if(cursor)uuid(cursor,'cursor');
- return serializable(db,async tx=>{
-  await requireSupplierPermission(tx,actorId,supplierId,'CATALOG_WRITE');
-  const listing=listingId?await tx.supplierListing.findFirst({where:{id:listingId,supplierId,deletedAt:null},select:{productId:true}}):null;
-  const product=productId?await tx.product.findFirst({where:{id:productId,active:true,category:{active:true}},select:{id:true}}):null;
-  const target=listing?.productId??product?.id;
-  if(!target)throw missing();
-  const used=await tx.productGalleryImage.count({where:{productId:target}});
-  const queued=await tx.catalogImage.count({where:{proposedProductId:target,reviewStatus:'DRAFT',galleryEntries:{none:{productId:target}}}});
-  const remainingSlots=Math.max(0,12-used-queued);
-  const rows=await tx.catalogImage.findMany({where:{uploadedBySupplierId:supplierId,OR:[{proposedProductId:target},{proposedProductId:null,reviewStatus:'DRAFT'}],...(cursor?{id:{gt:cursor}}:{})},select:meta,orderBy:{id:'asc'},take:51});
-  return {...pageResult(rows,50,row=>({...row,previewUrl:ownPath(supplierId,row.id)})),remainingSlots,maxSlots:12};
- });
-}

@@ -128,7 +128,7 @@ test('pricing rejects floats, missing keys, unsupported fields, cross supplier a
  const listingPublic=await http.get(publicUrl);
  assert.equal(listingPublic.status,200);assert.equal(listingPublic.body.data.items.length,1);
 });
-test('supplier proposal accepts admin category definitions and protects master identity',async()=>{
+test('Batch 9: supplier cannot create product, choose category or edit master identity',async()=>{
  const category=await db.category.create({data:{slug:slug(),name:'Typed proposal category',active:true}});
  await db.categoryAttributeDefinition.create({data:{categoryId:category.id,key:'grade',label:'Grade',valueType:'CHOICE',choices:['43','53'],required:true}});
  const categories=await http.get('/api/v2/catalog/categories');
@@ -136,80 +136,69 @@ test('supplier proposal accepts admin category definitions and protects master i
  assert(categories.body.data.items.find(c=>c.id===category.id).attributeDefinitions.some(d=>d.key==='grade'&&d.required));
  const url='/api/v2/suppliers/'+store.supplier.id+'/listings';
  const base={productName:'Typed Cement Proposal',categoryId:category.id,unitCode:'BAG',unitPrice:'300.00',description:'A sample material description.'};
- const missing=await send('post',url,'seller',base,{'Idempotency-Key':key()});
- assert.equal(missing.status,422);assert.equal(missing.body.error.code,'REQUIRED_SPECIFICATION');
- const invalid=await send('post',url,'seller',{...base,specification:{grade:'99'}},{'Idempotency-Key':key()});
- assert.equal(invalid.status,422);assert.equal(invalid.body.error.code,'INVALID_TYPED_SPECIFICATION');
- const valid=await send('post',url,'seller',{...base,specification:{grade:'53'}},{'Idempotency-Key':key()});
- assert.equal(valid.status,201,JSON.stringify(valid.body));
- const product=await db.product.findUnique({where:{id:valid.body.data.productId}});
- assert.equal(product.active,false);assert.equal(product.description,base.description);assert.deepEqual(product.specification,{grade:'53'});
- const mutation=await send('post',url,'seller',{productId:store.productId,sku:'IMM-'+id().toUpperCase(),unitCode:'BAG',unitPrice:'300',description:'Overwrite'},{'Idempotency-Key':key()});
- assert.equal(mutation.status,400);assert.equal(mutation.body.error.code,'IMMUTABLE_PRODUCT_DETAILS');
+ for(const attempt of [base,{...base,specification:{grade:'53'}},
+   {productId:store.productId,unitCode:'BAG',unitPrice:'300',categoryId:category.id},
+   {productId:store.productId,unitCode:'BAG',unitPrice:'300',imageUrl:'/api/v2/catalog/images/'+id()},
+   {productId:store.productId,unitCode:'BAG',unitPrice:'300',description:'Overwrite'},
+   {productId:store.productId,unitCode:'BAG',unitPrice:'300',specification:{grade:'53'}}]){
+  const res=await send('post',url,'seller',attempt,{'Idempotency-Key':key()});
+  assert.equal(res.status,422,JSON.stringify(res.body));
+  assert.equal(res.body.error.code,'MASTER_CATALOG_ONLY');
+ }
+ assert.equal(await db.product.count({where:{name:'Typed Cement Proposal'}}),0);
 });
 
-test('supplier names a warehouse product but master and offer require admin publication',async()=>{
+test('supplier lists an admin master product; SKU auto-generated, offer needs review',async()=>{
+ const category=await db.category.create({data:{slug:slug(),name:'Warehouse category',active:true}});
+ const product=await db.product.create({data:{code:'WH-'+id().slice(0,8).toUpperCase(),
+  name:'Warehouse Cement 53',categoryId:category.id,active:true}});
  const url='/api/v2/suppliers/'+store.supplier.id+'/listings';
  const created=await send('post',url,'seller',{
-  productName:'Warehouse Cement 53',unitCode:'BAG',unitPrice:'250.0000',
+  productId:product.id,unitCode:'BAG',unitPrice:'250.0000',
   taxRateBps:1800,taxInclusive:true,
  },{'Idempotency-Key':key()});
  assert.equal(created.status,201,JSON.stringify(created.body));
  assert.equal(created.body.data.status,'PENDING');
  assert.equal(created.body.data.active,false);
  assert.equal(created.body.data.productName,'Warehouse Cement 53');
- const productId=created.body.data.productId,listingId=created.body.data.id;
- const urlReview='/api/v2/admin/catalog/listings/'+listingId+'/review';
- assert.equal((await http.get('/api/v2/catalog/products/'+productId)).status,404);
- assert.equal((await send('post',urlReview,'admin',{decision:'APPROVE',expectedVersion:0})).status,422);
- assert.equal((await send('patch','/api/v2/admin/catalog/products/'+productId,'admin',{active:true})).status,200);
- assert.equal((await http.get('/api/v2/catalog/listings?productId='+productId)).body.data.items.length,0);
- const approved=await send('post',urlReview,'admin',{decision:'APPROVE',expectedVersion:0});assert.equal(approved.status,200,JSON.stringify(approved.body));
+ assert.match(created.body.data.sku,/^WAREHOUSE-CEMENT-53-BAG-[0-9A-F]{8}$/);
+ const listingId=created.body.data.id;
+ assert.equal((await http.get('/api/v2/catalog/listings?productId='+product.id)).body.data.items.length,0);
+ const approved=await send('post','/api/v2/admin/catalog/listings/'+listingId+'/review','admin',{decision:'APPROVE',expectedVersion:0});
+ assert.equal(approved.status,200,JSON.stringify(approved.body));
  const visible=await http.get('/api/v2/catalog/products?search=Warehouse%20Cement');
  assert.equal(visible.status,200);
  assert(visible.body.data.items.some(item=>item.name==='Warehouse Cement 53'));
 });
-test('supplier photo stays private until independent catalog approval, then is served',async()=>{
- const jpeg=Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAUAQEAAAAAAAAAAAAAAAAAAAAA/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8AvwH/2Q==','base64'); // real 1x1 JPEG: uploads are decoded/re-encoded, magic bytes alone no longer pass
- const uploaded=await http.post('/api/v2/suppliers/'+store.supplier.id+'/product-photos')
-  .set(H('seller')).set('Content-Type','image/jpeg').send(jpeg);
+
+test('Batch 9: supplier photo routes are gone; admin gallery photo is served',async()=>{
+ const jpeg=Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAUAQEAAAAAAAAAAAAAAAAAAAAA/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8AvwH/2Q==','base64'); // real 1x1 JPEG
+ const photos='/api/v2/suppliers/'+store.supplier.id+'/product-photos';
+ assert.equal((await http.post(photos).set(H('seller')).set('Content-Type','image/jpeg').send(jpeg)).status,404);
+ assert.equal((await send('get',photos,'seller')).status,404);
+ assert.equal((await send('get',photos+'/page?productId='+store.productId,'seller')).status,404);
+ assert.equal((await send('get',photos+'/'+id()+'/preview','seller')).status,404);
+ assert.equal((await send('post',photos+'/'+id()+'/submit','seller',{listingId:store.listingId})).status,404);
+ assert.equal((await send('get',photos+'/'+id(),'seller')).status,404);
+ assert.equal((await send('delete',photos+'/'+id(),'seller')).status,404);
+ // Admin gallery upload still works and the approved cover is public.
+ const uploaded=await http.post('/api/v2/admin/catalog/products/'+store.productId+'/gallery')
+  .set(H('admin')).set('Content-Type','image/jpeg').send(jpeg);
  assert.equal(uploaded.status,201,JSON.stringify(uploaded.body));
- const imageUrl=uploaded.body.data.imageUrl;
- const created=await send('post','/api/v2/suppliers/'+store.supplier.id+'/listings','seller',{
-  productName:'Photo Cement',unitCode:'BAG',unitPrice:'10.0000',
-  taxRateBps:1800,taxInclusive:true,imageUrl,
- },{'Idempotency-Key':key()});
- assert.equal(created.status,201,JSON.stringify(created.body));
- assert.equal(created.body.data.imageUrl,null);
- assert.equal(uploaded.body.data.reviewStatus,'DRAFT');
- assert.equal((await http.get(imageUrl)).status,404);
- assert.equal((await send('get',uploaded.body.data.previewUrl,'seller')).status,200);
- assert.equal((await send('patch','/api/v2/admin/catalog/products/'+created.body.data.productId,'admin',{active:true})).status,200);
- const approval=await send('post','/api/v2/admin/catalog/photos/'+uploaded.body.data.id+'/review','admin',{decision:'APPROVED'});
- assert.equal(approval.status,200,JSON.stringify(approval.body));
- const file=await http.get(imageUrl);
+ const imageId=uploaded.body.data.items[0].imageId;
+ const file=await http.get('/api/v2/catalog/images/'+imageId);
  assert.equal(file.status,200);
  assert.equal(file.headers['content-type'],'image/jpeg');
- const found=await http.get('/api/v2/catalog/products?search=Photo%20Cement');
- assert(found.body.data.items.some(item=>item.name==='Photo Cement'&&item.imageUrl===imageUrl));
- const gif=Buffer.from('R0lGODlhAQABAIAAAExpcQAAACH5BAUAAAAALAAAAAABAAEAAAICRAEAOw==','base64');
- const gifUpload=await http.post('/api/v2/suppliers/'+store.supplier.id+'/product-photos')
-  .set(H('seller')).set('Content-Type','image/gif').send(gif);
- assert.equal(gifUpload.status,201,JSON.stringify(gifUpload.body));
+ const junk=await http.post('/api/v2/admin/catalog/products/'+store.productId+'/gallery')
+  .set(H('admin')).set('Content-Type','image/gif').send(Buffer.from('not-a-photo'));
+ assert.equal(junk.status,415);
  const heic=Buffer.alloc(16);
  heic.writeUInt32BE(16,0);heic.write('ftyp',4);heic.write('heic',8);
- const heicUpload=await http.post('/api/v2/suppliers/'+store.supplier.id+'/product-photos')
-  .set(H('seller')).set('Content-Type','image/heic').send(heic);
- assert.equal(heicUpload.status,415,JSON.stringify(heicUpload.body)); // undecodable HEIC fails closed, never stored raw with EXIF
- const junk=await http.post('/api/v2/suppliers/'+store.supplier.id+'/product-photos')
-  .set(H('seller')).set('Content-Type','image/gif').send(Buffer.from('not-a-photo'));
- assert.equal(junk.status,415);
- const huge=Buffer.alloc(8*1024*1024+1,0);
- huge[0]=0xff;huge[1]=0xd8;huge[2]=0xff;
- const tooBig=await http.post('/api/v2/suppliers/'+store.supplier.id+'/product-photos')
-  .set(H('seller')).set('Content-Type','image/jpeg').send(huge);
- assert.equal(tooBig.status,413);
+ const heicUpload=await http.post('/api/v2/admin/catalog/products/'+store.productId+'/gallery')
+  .set(H('admin')).set('Content-Type','image/heic').send(heic);
+ assert.equal(heicUpload.status,415); // undecodable HEIC fails closed, never stored raw with EXIF
 });
+
 test('verified supplier listings stay public through tier changes',async()=>{
  const url='/api/v2/suppliers/'+store.supplier.id+'/listings/'+store.listingId;
  let price=await send('put',url+'/price-tiers','seller',{
@@ -362,7 +351,7 @@ test('configured category units are enforced for existing products and proposals
  const existing=await send('post',url,'seller',{...base,productId:product.id,sku:'UNIT-'+id().toUpperCase()},{'Idempotency-Key':key()});
  assert.equal(existing.status,422,JSON.stringify(existing.body));assert.equal(existing.body.error.code,'CATEGORY_UNIT_NOT_ALLOWED');
  const proposal=await send('post',url,'seller',{...base,categoryId:category.id,productName:'Unit test material'},{'Idempotency-Key':key()});
- assert.equal(proposal.status,422,JSON.stringify(proposal.body));assert.equal(proposal.body.error.code,'CATEGORY_UNIT_NOT_ALLOWED');
+ assert.equal(proposal.status,422,JSON.stringify(proposal.body));assert.equal(proposal.body.error.code,'MASTER_CATALOG_ONLY');
  const valid=await send('post',url,'seller',{...base,unitCode:'KG',productId:product.id,sku:'UNIT-'+id().toUpperCase()},{'Idempotency-Key':key()});assert.equal(valid.status,201,JSON.stringify(valid.body));
  }finally{await db.categoryAllowedUnit.deleteMany({where:{categoryId:category.id,unitCode:'KG'}});}
 });
