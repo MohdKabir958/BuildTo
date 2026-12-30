@@ -376,8 +376,9 @@ class _SupplierTierEditorState extends State<SupplierTierEditor> {
         };
       });
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(() => error = context.splyzo.unableToSavePriceTiers);
+      }
     } finally {
       if (mounted) setState(() => busy = false);
     }

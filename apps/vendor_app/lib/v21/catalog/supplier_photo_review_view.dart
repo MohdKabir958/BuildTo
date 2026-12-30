@@ -138,8 +138,9 @@ class _SupplierPhotoReviewViewState extends State<SupplierPhotoReviewView> {
       final bytes = await widget.repository.photoPreview(supplier, id);
       if (mounted) setState(() => preview = bytes);
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(() => error = context.splyzo.privatePreviewUnavailable);
+      }
     } finally {
       if (mounted) setState(() => busy = false);
     }
