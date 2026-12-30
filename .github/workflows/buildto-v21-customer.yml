@@ -9,6 +9,7 @@ on:
       - 'backend/v21/src/catalog-routes.ts'
       - 'backend/v21/test/customer-catalog.test.cjs'
       - '.github/workflows/buildto-v21-customer.yml'
+      - 'scripts/qa/guard_failure_comment.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -33,19 +34,42 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - run: dart format --output=none --set-exit-if-changed lib/v21 test/v21
       - run: flutter analyze --no-pub --no-fatal-infos lib/v21 test/v21
-      - name: Customer tests with failure comment
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Customer tests
+        id: flutter-tests
+        continue-on-error: true
         run: |
           set +e
           flutter test --no-pub --concurrency=2 test/v21 > /tmp/flutter-test.log 2>&1
           code=$?
           tail -80 /tmp/flutter-test.log
-          if [ $code -ne 0 ]; then
-            { echo 'Batch7 customer flutter failure:'; grep -E '\[E\]|Some tests failed' /tmp/flutter-test.log | head -60; echo ---TAIL---; tail -80 /tmp/flutter-test.log; } > /tmp/fail.txt
-            python3 -c "import json,os,urllib.request; body=open('/tmp/fail.txt').read(); req=urllib.request.Request('https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/issues/${{ github.event.pull_request.number }}/comments',data=json.dumps({'body':body}).encode(),headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json'}); urllib.request.urlopen(req)" || true
-          fi
           exit $code
+      - name: Comment failure on PR (updated in place)
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.flutter-tests.outcome == 'failure' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          python3 "$GITHUB_WORKSPACE/scripts/qa/guard_failure_comment.py"
+          --marker customer-flutter-tests
+          --title "customer flutter tests failed"
+          --log "Customer flutter tests=/tmp/flutter-test.log"
+      - name: Resolve stale failure comment on PR
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.flutter-tests.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          python3 "$GITHUB_WORKSPACE/scripts/qa/guard_failure_comment.py"
+          --marker customer-flutter-tests
+          --title "customer flutter tests failed"
+          --resolve
+      - name: Fail job if tests failed
+        if: ${{ !cancelled() && steps.flutter-tests.outcome == 'failure' }}
+        run: exit 1
       - run: flutter build bundle --debug --no-pub --dart-define=BUILDTO_CUSTOMER_V21=true --dart-define=AUTH_MODE=clerk-test --dart-define=BUILDTO_V21_API_BASE_URL=https://buildto-v21-staging.onrender.com
   customer-api:
     runs-on: ubuntu-latest

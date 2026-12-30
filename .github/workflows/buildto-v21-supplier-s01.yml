@@ -8,6 +8,7 @@ on:
       - 'apps/vendor_app/lib/main.dart'
       - 'apps/vendor_app/docs/v21/S01-FOUNDATION.md'
       - '.github/workflows/buildto-v21-supplier-s01.yml'
+      - 'scripts/qa/guard_failure_comment.py'
   workflow_dispatch:
 
 permissions:
@@ -35,8 +36,40 @@ jobs:
         working-directory: apps/vendor_app
         run: flutter analyze --no-pub lib/v21 test/v21
       - name: Run responsive widget and API contract tests
+        id: flutter-tests
+        continue-on-error: true
         working-directory: apps/vendor_app
-        run: flutter test --no-pub --concurrency=2 test/v21 2>&1 | tee /tmp/flutter-test.log; test ${PIPESTATUS[0]} -eq 0 || { { echo 'Batch7 vendor flutter failure:'; grep -E '\[E\]|Some tests failed' /tmp/flutter-test.log | head -60; echo ---TAIL---; tail -60 /tmp/flutter-test.log; } > /tmp/fail.txt; GH_TOKEN=${{ github.token }} gh pr comment ${{ github.event.pull_request.number }} --body-file /tmp/fail.txt || true; exit 1; }
+        run: |
+          set -uo pipefail
+          flutter test --no-pub --concurrency=2 test/v21 2>&1 | tee /tmp/flutter-test.log
+          exit "${PIPESTATUS[0]}"
+      - name: Comment failure on PR (updated in place)
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.flutter-tests.outcome == 'failure' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          python3 "$GITHUB_WORKSPACE/scripts/qa/guard_failure_comment.py"
+          --marker supplier-s01-tests
+          --title "supplier S01 widget/API tests failed"
+          --log "Supplier S01 tests=/tmp/flutter-test.log"
+      - name: Resolve stale failure comment on PR
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.flutter-tests.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          python3 "$GITHUB_WORKSPACE/scripts/qa/guard_failure_comment.py"
+          --marker supplier-s01-tests
+          --title "supplier S01 widget/API tests failed"
+          --resolve
+      - name: Fail job if tests failed
+        if: ${{ !cancelled() && steps.flutter-tests.outcome == 'failure' }}
+        run: exit 1
       - name: Build authenticated Supplier bundle
         working-directory: apps/vendor_app
         run: flutter build bundle --debug --no-pub --dart-define=BUILDTO_SUPPLIER_V21=true
