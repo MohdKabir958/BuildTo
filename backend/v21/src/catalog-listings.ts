@@ -377,6 +377,13 @@ export async function reviewListing(db:PrismaClient,actor:string,id:string,paylo
    }
    await tx.supplierPriceTier.updateMany({where:{listingId:id,active:false,effectiveUntil:null},
     data:{active:true}});
+   // Collapse duplicates BEFORE publishing: the partial unique index
+   // (one visible offer per supplier+product) rejects the publish itself
+   // while a sibling is still visible. Same transaction, so a failed
+   // publish rolls the collapse back too.
+   await forceOffListings(tx,{actorId:actor,actorRole:'ADMIN_'+access.role,
+    reason:'DUPLICATE_COLLAPSED',
+    where:{supplierId:row.supplierId,productId:row.productId,id:{not:id}}});
   }
   await casUpdate(tx,id,version,{
    status:decision==='APPROVE'?'APPROVED':decision==='REJECT'?'REJECTED':'SUSPENDED',
@@ -386,11 +393,6 @@ export async function reviewListing(db:PrismaClient,actor:string,id:string,paylo
   if(decision!=='APPROVE')await tx.supplierPriceTier.updateMany({
    where:{listingId:id,active:true},data:{active:false}
   });
-  if(decision==='APPROVE')
-   // One visible offer per supplier+product, any unit.
-   await forceOffListings(tx,{actorId:actor,actorRole:'ADMIN_'+access.role,
-    reason:'DUPLICATE_COLLAPSED',
-    where:{supplierId:row.supplierId,productId:row.productId,id:{not:id}}});
   await audit(tx,actor,id,'ADMIN_LISTING_'+String(decision==='APPROVE'?'APPROVED':decision==='REJECT'?'REJECTED':'SUSPENDED'),'ADMIN_'+access.role,row.supplierId);
   return listingDTO((await tx.supplierListing.findUniqueOrThrow({where:{id},select})));
  });
@@ -605,6 +607,14 @@ export async function toggleMasterProduct(db:PrismaClient,actorId:string,supplie
    taxInclusive:(data.taxInclusive as boolean|undefined)??existing?.taxInclusive??true,
    status:'APPROVED' as const,active:true,publishedAt:now,
   };
+  // Collapse every other visible row (duplicate same unit AND other units)
+  // BEFORE publishing, with its own audit mapping: the partial unique
+  // index (one visible offer per supplier+product) rejects the publish
+  // itself while a sibling is still visible. Same transaction, so a
+  // failed publish rolls the collapse back too.
+  await forceOffListings(tx,{actorId,actorRole:'SUPPLIER_'+access.role,
+   reason:'DUPLICATE_COLLAPSED',
+   where:{supplierId,productId,...(existing?{id:{not:existing.id}}:{})}});
   let listingId:string;
   if(existing){
    await casUpdate(tx,existing.id,existing.version,values);
@@ -616,11 +626,6 @@ export async function toggleMasterProduct(db:PrismaClient,actorId:string,supplie
     select:{id:true}});
    listingId=created.id;
   }
-  // Collapse every other visible row (duplicate same unit AND other units)
-  // with its own audit mapping; exactly one offer stays visible.
-  await forceOffListings(tx,{actorId,actorRole:'SUPPLIER_'+access.role,
-   reason:'DUPLICATE_COLLAPSED',
-   where:{supplierId,productId,id:{not:listingId}}});
   await tx.supplierPriceTier.updateMany({
    where:{listingId,active:false,effectiveUntil:null},data:{active:true}});
   await audit(tx,actorId,listingId,'MASTER_TOGGLE_ON','SUPPLIER_'+access.role,supplierId);

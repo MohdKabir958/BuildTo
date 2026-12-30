@@ -239,6 +239,39 @@ test('B3 OFF hides every unit/duplicate; DB forbids second visible offer',async(
  st.version=on.body.data.version;
 });
 
+test('B3b approve/toggle collapse a visible sibling instead of P2002',async()=>{
+ // Admin approval over an already-visible sibling (category-browser CI):
+ // collapse must precede publish or the one-visible unique index rejects it.
+ const p1=await product('N145 Collapse Approve');
+ const visible1=await seedListing(p1.id,{});
+ const pending=await seedListing(p1.id,
+  {status:'PENDING',active:false,publishedAt:null,unitPrice:'351.125'});
+ const approve=await send('post',
+  '/api/v2/admin/catalog/listings/'+pending.id+'/review','admin',
+  {decision:'APPROVE',expectedVersion:pending.version});
+ assert.equal(approve.status,200,JSON.stringify(approve.body));
+ const collapsed1=await db.supplierListing.findUniqueOrThrow(
+  {where:{id:visible1.id}});
+ assert.equal(collapsed1.active,false);assert.equal(collapsed1.publishedAt,null);
+ assert.equal(await auditCount(visible1.id,'MASTER_FORCED_OFF'),1);
+ const approvedRow=await db.supplierListing.findUniqueOrThrow(
+  {where:{id:pending.id}});
+ assert.equal(approvedRow.status,'APPROVED');assert.equal(approvedRow.active,true);
+ assert.ok(approvedRow.publishedAt);
+ // Toggle ON another unit over a visible BAG sibling: same collapse order.
+ const p2=await product('N145 Collapse Toggle');
+ const visible2=await seedListing(p2.id,{});
+ const draftKg=await seedListing(p2.id,
+  {unitCode:'KG',status:'DRAFT',active:false,publishedAt:null});
+ const on=await send('put',toggleUrl(p2.id),'seller',
+  {on:true,unitCode:'KG',unitPrice:'300',expectedVersion:draftKg.version});
+ assert.equal(on.status,200,JSON.stringify(on.body));
+ assert.equal(on.body.data.id,draftKg.id);assert.equal(on.body.data.on,true);
+ const collapsed2=await db.supplierListing.findUniqueOrThrow(
+  {where:{id:visible2.id}});
+ assert.equal(collapsed2.active,false);assert.equal(collapsed2.publishedAt,null);
+});
+
 test('B4 REJECTED/SUSPENDED/ARCHIVED/PENDING cannot be sidestepped',async()=>{
  for(const status of ['REJECTED','SUSPENDED','ARCHIVED','PENDING']){
   const p=await product('N145 Locked '+status);
