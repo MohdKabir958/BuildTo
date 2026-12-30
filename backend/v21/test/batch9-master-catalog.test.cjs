@@ -34,7 +34,6 @@ const jpeg=Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////
 const masterUrl=()=>'/api/v2/suppliers/'+st.supplier.id+'/master-products';
 const toggleUrl=productId=>masterUrl()+'/'+productId+'/toggle';
 const offersUrl=productId=>'/api/v2/me/catalog/products/'+productId+'/offers?addressId='+st.address.id;
-let scheduleBase=Date.now()-60000,scheduleStep=0;
 async function schedule(closed){
  const latest=await db.supplierOperatingSchedule.findFirst({
   where:{supplierId:st.supplier.id},orderBy:{revision:'desc'}});
@@ -42,9 +41,13 @@ async function schedule(closed){
   supplierId:st.supplier.id,revision:(latest?.revision??0)+1,
   timezone:'Asia/Kolkata',
   weeklyHours:Array.from({length:7},()=>closed?[]:[[0,1440]]),exceptions:{}}});
+ // DB check: APPROVED requires effectiveFrom >= reviewedAt. Use one
+ // monotonic instant just in the past, like checkout/best-selling fixtures.
+ const at=new Date(Math.max(Date.now()-1000,
+  (latest?.effectiveFrom?.getTime()??0)+1));
  return db.supplierOperatingSchedule.update({where:{id:row.id},data:{
-  reviewStatus:'APPROVED',reviewedByUserId:st.admin.id,reviewedAt:new Date(),
-  effectiveFrom:new Date(scheduleBase+(scheduleStep++)*1000)}});
+  reviewStatus:'APPROVED',reviewedByUserId:st.admin.id,reviewedAt:at,
+  effectiveFrom:at}});
 }
 
 test('fixture: admin, approved supplier, nearby customer, COD settings',async()=>{

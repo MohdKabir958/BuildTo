@@ -52,7 +52,7 @@ async function legacyCase(){
  const productRow=()=>page.getByRole('row').filter({hasText:'CI-LEGACY-REVIEW'});
  await productRow().getByRole('button',{name:'Publish',exact:true}).click();await action('Confirm');await visible(productRow().getByText('Published',{exact:true}));
  await page.reload();await page.getByRole('tab',{name:'Products',exact:true}).click();await visible(productRow().getByText('Published',{exact:true}));
- await productRow().getByRole('button',{name:'Deactivate',exact:true}).click();await action('Confirm');await visible(productRow().getByText('Inactive',{exact:true}));
+ await productRow().getByRole('button',{name:'Deactivate',exact:true}).click();await action('Confirm');await visible(productRow().getByText('Not published',{exact:true}));
  assert.equal(await page.getByLabel('Product setup').count(),0);assert.equal(await page.getByRole('tab',{name:'Gallery and photos'}).count(),0);assert.equal(await page.getByRole('tab',{name:'Supplier offers',exact:true}).count(),0);assert.deepEqual(unsupported,[]);
  await page.screenshot({path:out+'/07-legacy-product-review.png',fullPage:true});console.log('PASS legacy product review publish/deactivate/reload and no advanced product setup.');
  await page.goto(url+'?role=finance');await visible(page.getByRole('alert').filter({hasText:'catalog approval permission'}));assert.equal(await page.getByRole('button',{name:'Create category',exact:true}).count(),0);
@@ -167,31 +167,40 @@ try{
   console.log('PASS listed legacy '+kind+' description-only PATCH and reload; specifications unchanged.');
  }
  await page.getByRole('tab',{name:'Gallery and photos'}).click();
- const gallery=page.getByRole('region',{name:'Product gallery'}),queue=page.getByRole('region',{name:'Photo review queue'});
- await page.getByLabel('Gallery product').selectOption({label:'CI Listed cement 50 kg (CI-LOCKED-50)'});
- await visible(gallery.getByText('No gallery photos.'));
+ const gallery=page.getByRole('region',{name:'Product gallery'});
+ // Batch 9: no supplier-photo review queue in the Admin UI any more.
+ assert.equal(await page.getByLabel('Photo review queue').count(),0);
+ await page.getByLabel('Gallery product').selectOption({label:'CI Listed cement 50 kg (CI-LOCKED-50) · CI Product Review'});
+ await visible(gallery.getByText(/No gallery photos yet/));
  const pending=await page.request.get('http://127.0.0.1:4174/api/v2/admin/catalog/photos',{headers});
  const pendingItems=(await pending.json()).data.items;assert.equal(pendingItems.length,2);
  const first=pendingItems[0].id,second=pendingItems[1].id;
  const publicPhoto=id=>page.request.get('http://127.0.0.1:4174/api/v2/catalog/images/'+id);
  assert.equal((await publicPhoto(first)).status(),404);
- await queue.getByRole('button',{name:'Preview photo '+first}).click();await visible(page.getByAltText('Selected catalog photo'));
- await queue.getByRole('button',{name:'Approve photo '+first}).click();await action('Confirm photo decision');await notice('Photo approved.');
+ // Legacy pending photos are still moderated through the admin API:
+ // approval attaches the photo to its proposed product gallery.
+ const approveLegacy=await page.request.post('http://127.0.0.1:4174/api/v2/admin/catalog/photos/'+first+'/review',{headers,data:{decision:'APPROVED'}});
+ assert.equal(approveLegacy.status(),200,await approveLegacy.text());
  assert.equal((await publicPhoto(first)).status(),200);
- await queue.getByRole('button',{name:'Reject photo '+second}).click();await action('Confirm photo decision');await notice('Photo rejected.');assert.equal((await publicPhoto(second)).status(),404);
- for(let i=0;i<2;i++){await page.getByLabel('Gallery photo file').setInputFiles({name:'gallery.png',mimeType:'image/png',buffer:png});await action('Upload gallery photo');await notice('Gallery photo uploaded.');}
+ const rejectLegacy=await page.request.post('http://127.0.0.1:4174/api/v2/admin/catalog/photos/'+second+'/review',{headers,data:{decision:'REJECTED'}});
+ assert.equal(rejectLegacy.status(),200,await rejectLegacy.text());
+ assert.equal((await publicPhoto(second)).status(),404);
+ await gallery.getByRole('button',{name:'Reload gallery (discard edits)',exact:true}).click();
+ await visible(gallery.getByText('1 / 12 photos'));
+ await gallery.getByRole('button',{name:'Preview photo 1',exact:true}).click();await visible(page.getByAltText('Selected catalog photo'));
+ for(let i=0;i<2;i++){await page.getByLabel('Gallery photo file').setInputFiles({name:'gallery.png',mimeType:'image/png',buffer:png});await action('Upload gallery photo (approved immediately)');await notice('Gallery photo uploaded and approved.');}
  await visible(gallery.getByText('3 / 12 photos'));
  const galleryPath='http://127.0.0.1:4174/api/v2/admin/catalog/products/'+pendingItems[0].proposedProductId+'/gallery';
  const readGallery=async()=>{const r=await page.request.get(galleryPath,{headers});assert.equal(r.status(),200);return (await r.json()).data.items.map(x=>x.imageId);};
  const before=await readGallery();assert.equal(before.length,3);assert.equal(before[0],first);
  await gallery.getByRole('button',{name:'Set cover photo 3'}).click();await action('Save gallery order');await notice('Gallery saved.');
  const order=[before[2],before[0],before[1]];assert.deepEqual(await readGallery(),order);
- await page.reload();await page.getByRole('tab',{name:'Gallery and photos'}).click();await page.getByLabel('Gallery product').selectOption({label:'CI Listed cement 50 kg (CI-LOCKED-50)'});await visible(gallery.getByText('3 / 12 photos'));
+ await page.reload();await page.getByRole('tab',{name:'Gallery and photos'}).click();await page.getByLabel('Gallery product').selectOption({label:'CI Listed cement 50 kg (CI-LOCKED-50) · CI Product Review'});await visible(gallery.getByText('3 / 12 photos'));
  assert.deepEqual(await readGallery(),order);
  await gallery.getByRole('button',{name:'Remove photo 2'}).click();await action('Save gallery order');await action('Confirm gallery save');await notice('Gallery saved.');
  assert.deepEqual(await readGallery(),[order[0],order[2]]);assert.equal((await publicPhoto(first)).status(),404);
  await page.screenshot({path:out+'/13-gallery-reloaded.png',fullPage:true});console.log('PASS Admin private preview, independent approval/rejection, 3 ordered photos, cover reorder, reload and detach.');
- await page.getByLabel('Gallery product').selectOption({label:'CI Shared photo A (CI-SHARED-A)'});
+ await page.getByLabel('Gallery product').selectOption({label:'CI Shared photo A (CI-SHARED-A) · CI Shared gallery'});
  await visible(gallery.getByText('1 / 12 photos'));
  const sharedProductId=await page.getByLabel('Gallery product').inputValue();
  const sharedPath='http://127.0.0.1:4174/api/v2/admin/catalog/products/'+sharedProductId+'/gallery';
@@ -201,10 +210,10 @@ try{
  await gallery.getByRole('button',{name:'Revoke approval for photo 1'}).click();
  const [revoked]=await Promise.all([page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/photos/'+shared+'/review')),action('Confirm photo decision')]);
  assert.equal(revoked.status(),200,await revoked.text());assert.deepEqual(revoked.request().postDataJSON(),{decision:'REJECTED',expectedReviewStatus:'APPROVED'});
- await notice('Photo approval revoked.');await visible(gallery.getByText('No gallery photos.'));
+ await notice('Photo approval revoked.');await visible(gallery.getByText(/No gallery photos yet/));
  assert.equal((await publicPhoto(shared)).status(),404);
  await page.reload();await page.getByRole('tab',{name:'Gallery and photos'}).click();
- await page.getByLabel('Gallery product').selectOption({label:'CI Shared photo B (CI-SHARED-B)'});await visible(gallery.getByText('No gallery photos.'));
+ await page.getByLabel('Gallery product').selectOption({label:'CI Shared photo B (CI-SHARED-B) · CI Shared gallery'});await visible(gallery.getByText(/No gallery photos yet/));
  assert.equal((await publicPhoto(shared)).status(),404);
  await page.screenshot({path:out+'/14-gallery-revoked-shared.png',fullPage:true});console.log('PASS revoke approval across shared product galleries and category cover, public photo unavailable after reload.');
  await page.getByRole('tab',{name:'Supplier offers',exact:true}).click();
