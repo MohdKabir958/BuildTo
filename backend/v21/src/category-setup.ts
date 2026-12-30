@@ -4,6 +4,7 @@ import {record,uuid,code,requiredString,boolean,integer} from './catalog-validat
 import {requireAdminPermission} from './permissions';
 import {serializable} from './transaction';
 import {sanitizeCatalogPhoto} from './catalog-photos';
+import {forceOffListings} from './catalog-forced-off';
 type Tx=Prisma.TransactionClient;
 export const categorySetupSelect={id:true,parentId:true,slug:true,name:true,displayOrder:true,popularOrder:true,imageId:true,active:true,createdAt:true} as const;
 export function categorySetupDTO(c:Prisma.CategoryGetPayload<{select:typeof categorySetupSelect}>){return {...c,createdAt:c.createdAt.toISOString()};}
@@ -48,6 +49,12 @@ export async function saveCategoryUnits(db:PrismaClient,userId:string,id:string,
   const before=await tx.categoryAllowedUnit.findMany({where:{categoryId:id},orderBy:{unitCode:'asc'}});
   await tx.categoryAllowedUnit.updateMany({where:{categoryId:id,unitCode:{notIn:codes}},data:{active:false}});
   for(const unitCode of codes)await tx.categoryAllowedUnit.upsert({where:{categoryId_unitCode:{categoryId:id,unitCode}},create:{categoryId:id,unitCode,active:true},update:{active:true}});
+  if(codes.length)
+   // Removing a selling unit forces off offers using it in this category;
+   // re-adding the unit later must not resurrect them.
+   await forceOffListings(tx,{actorId:userId,actorRole:'ADMIN_'+access.role,
+    reason:'CATEGORY_UNIT_REMOVED',
+    where:{unitCode:{notIn:codes},product:{categoryId:id}}});
   const after=await tx.categoryAllowedUnit.findMany({where:{categoryId:id},orderBy:{unitCode:'asc'}});
   await audit(tx,userId,id,'CATEGORY_UNITS_UPDATED',before,after,access.role);return detail(tx,id);
  });

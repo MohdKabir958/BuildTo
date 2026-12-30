@@ -6,6 +6,7 @@ import {serializable} from './transaction';
 import {record,uuid} from './catalog-validation';
 import {activeCategoryIds,visibleProductWhere} from './catalog-visibility';
 import {pageResult} from './pagination';
+import {forceOffIfNoApprovedPhoto} from './catalog-forced-off';
 
 type Tx=Prisma.TransactionClient;
 export const MAX_PHOTO_BYTES=8*1024*1024;
@@ -191,11 +192,23 @@ export async function adminPhoto(db:PrismaClient,actorId:string,id:string){
  return row;
 }
 const meta={id:true,reviewStatus:true,proposedProductId:true,uploadedBySupplierId:true,createdAt:true} as const;
+// Legacy DRAFT queue (Batch 9 migration policy): supplier photo upload is
+// removed, so every DRAFT row is legacy. Admin either adopts it (approve:
+// attaches to its proposed/gallery product as a master photo, independent
+// reviewer required for supplier uploads) or rejects it (detaches every
+// gallery slot). Nothing is auto-deleted and no new DRAFT can be created;
+// the queue drains to empty and stays empty. Provenance and the allowed
+// decisions are explicit so the admin UI never guesses.
 export async function adminPhotos(db:PrismaClient,actorId:string,cursor?:string){
  await requireAdminPermission(db,actorId,'CATALOG_APPROVE');
  if(cursor)uuid(cursor,'cursor');
- const rows=await db.catalogImage.findMany({where:{reviewStatus:'DRAFT',...(cursor?{id:{gt:cursor}}:{})},select:{...meta,proposedProduct:{select:{name:true,code:true}},uploadedBySupplier:{select:{displayName:true}},galleryEntries:{select:{productId:true,product:{select:{name:true,code:true}}}}},orderBy:{id:'asc'},take:51});
- return pageResult(rows,50,row=>row);
+ const rows=await db.catalogImage.findMany({where:{reviewStatus:'DRAFT',...(cursor?{id:{gt:cursor}}:{})},select:{...meta,uploadedByUserId:true,proposedProduct:{select:{name:true,code:true}},uploadedBySupplier:{select:{displayName:true}},galleryEntries:{select:{productId:true,position:true,product:{select:{name:true,code:true}}}}},orderBy:{id:'asc'},take:51});
+ return pageResult(rows,50,row=>({...row,
+  source:row.uploadedBySupplierId?'LEGACY_SUPPLIER'
+   :row.uploadedByUserId?'LEGACY_ADMIN':'LEGACY_UNKNOWN',
+  attached:row.galleryEntries.length>0,
+  canApprove:!!row.proposedProductId||row.galleryEntries.length>0,
+  canReject:true}));
 }
 // Called inside the same serializable transaction as the photo status/audit
 // update. Retain the image row and proposal; only detach gallery slots.
@@ -250,6 +263,10 @@ export async function reviewCatalogPhoto(db:PrismaClient,actorId:string,id:strin
   if(decision==='REJECTED'){
    await detachRejectedGallerySlots(tx,id,row.galleryEntries);
    if(row.categoryCovers.length)await tx.category.updateMany({where:{imageId:id},data:{imageId:null}});
+   // Losing the last approved photo forces the product's offers off;
+   // adding a photo later must not resurrect them without a re-toggle.
+   for(const productId of [...affected].sort())
+    await forceOffIfNoApprovedPhoto(tx,{actorId,actorRole:'ADMIN_'+access.role,productId});
   }else{
    for(const productId of [...affected].sort()){
     await tx.$queryRaw`SELECT id FROM "Product" WHERE id=${productId}::uuid FOR UPDATE`;
@@ -299,6 +316,7 @@ export async function saveAdminGallery(db:PrismaClient,actor:string,id:string,in
   await tx.productGalleryImage.deleteMany({where:{productId:id}});
   if(ids.length)await tx.productGalleryImage.createMany({data:ids.map((imageId,position)=>({productId:id,imageId,position,createdAt:byId.get(imageId)!.createdAt}))});
   await refreshApprovedCover(tx,id);
+  await forceOffIfNoApprovedPhoto(tx,{actorId:actor,actorRole:'ADMIN_'+access.role,productId:id});
   await tx.auditEvent.create({data:{actorUserId:actor,actorRole:'ADMIN_'+access.role,action:'CATALOG_GALLERY_UPDATED',entityType:'Product',entityId:id,beforeState:{imageIds:expected},afterState:{imageIds:ids}}});
   return {items:await galleryRows(tx,id)};
  });

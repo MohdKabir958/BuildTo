@@ -3,6 +3,10 @@
 Kabir's lock: **admin creates products, photos and categories; a supplier
 only toggles admin master products on/off and sets their own commercial
 terms** (price, quantities, tax). Enforced server-side, not just in UI.
+Neo PR #145 blockers B1–B7/B9 (backend side) are implemented here; the
+vendor app must consume the flat picker fields, accept `id:null` /
+`myListing:null` on OFF-never-listed, and may omit `expectedVersion` /
+`unitCode` on OFF.
 
 ## API contract
 
@@ -10,119 +14,188 @@ terms** (price, quantities, tax). Enforced server-side, not just in UI.
   active master product. `productName`, `categoryId`, `imageUrl`,
   `description`, `specification` → `422 MASTER_CATALOG_ONLY`. `sku` optional,
   server-generated (`<NAME>-<UNIT>-<nonce>`) when omitted. Still creates a
-  `PENDING` listing for admin review (legacy path).
+  `PENDING` listing for admin review (legacy path). Create cannot sidestep
+  an admin decision: a `REJECTED`/`SUSPENDED`/`ARCHIVED`/`PENDING` row for
+  the same unit with no reusable `DRAFT`/`APPROVED` row → `409`.
 - `PATCH .../listings/:listingId` — same master fields → 422; commercial
-  fields only.
-- Supplier product-photo routes **removed entirely**:
-  `POST/GET /suppliers/:id/product-photos`, `/page`, `/:imageId`,
-  `/:imageId/preview`, `/:imageId/submit`, `DELETE /:imageId` → 404.
-  Admin gallery (`/admin/catalog/products/:id/gallery`) and admin review of
-  legacy photos (`/admin/catalog/photos*`) stay; EXIF-stripping sanitizer
-  unchanged.
+  fields only. Editing a customer-visible approved offer re-checks the
+  photo gate and taxable-GST verification. Submit-for-review requires an
+  approved gallery photo.
+- Supplier product-photo routes **removed entirely** (404). Admin gallery
+  (`/admin/catalog/products/:id/gallery`) and admin review of legacy photos
+  (`/admin/catalog/photos*`) stay; EXIF-stripping sanitizer unchanged.
 - `GET /api/v2/suppliers/:supplierId/master-products?search&categoryId&cursor&limit&selectedOnly`
-  — active masters in active categories (ancestry-checked), name-ordered
-  keyset pagination with truthful `nextCursor/hasMore/truncated`, gallery
-  cover id/url, `hasApprovedPhoto`, category/brand, `allowedUnitCodes`
-  (category rule, or all active units when no rule — same semantics as the
-  write path), and `myListing` toggle state. `selectedOnly=true` is the
-  supplier "My Products" list.
+  — name-ordered keyset pagination with truthful
+  `nextCursor/hasMore/truncated`. Each item carries **both** shapes:
+  flat vendor fields (`categoryId/categoryName/categorySlug`,
+  `brandId/brandName/brandSlug` — explicit nulls when no brand,
+  `imageUrl`, `hasPhoto`) and nested mirrors (`category`, `brand`,
+  `coverImageId/coverImageUrl`, `hasApprovedPhoto`), plus `productActive`,
+  `allowedUnitCodes`, `defaultTaxRateBps`, `gstVerified`, and `myListing`
+  (unit, pack/step/min/max, price, `mrpPaise`, tax, status, version,
+  `availableQty`, `stockStatus`). The page carries `supplierReadiness`.
+  `selectedOnly=true` is the supplier "My Products" list: it shows every
+  ON product **even if** the master/category/family was deactivated or the
+  photo revoked, so the supplier can always switch it off. A suspended or
+  unapproved supplier member can still read the picker/selected list and
+  toggle OFF; ON stays denied (404) by the permission layer.
 - `PUT /api/v2/suppliers/:supplierId/master-products/:productId/toggle`
-  body `{on, unitCode, packSize, minOrderQty, stepQty, maxOrderQty,
+  body `{on, unitCode?, packSize, minOrderQty, stepQty, maxOrderQty,
   unitPrice, mrpPaise, taxRateBps, taxInclusive, expectedVersion?}`.
-  - `on=true`: supplier must be APPROVED and not suspended (permission layer
-    denies suspended/unapproved suppliers with 404), master + category
-    ancestry + family active, an **approved gallery photo must exist**
+  `expectedVersion:null` means omitted (first ON); `unitCode` may be null
+  or omitted on OFF.
+  - **One visible offer per supplier+product across ALL units** (B3):
+    toggling ON collapses every other unit/duplicate row off with audit;
+    OFF switches every unit and duplicate off. A partial unique index
+    enforces this in the database.
+  - `on=true`: supplier APPROVED and not suspended, master + category
+    ancestry + family active, **approved gallery photo required**
     (`422 MASTER_PHOTO_REQUIRED`), unit active and category-allowed,
     price > 0, `max >= min`, existing price tiers must not exceed the new
-    price. Upserts the supplier+product+unit listing to
-    `APPROVED/active/publishedAt=now` — no separate review, because product,
-    category and photo are already admin-approved. Audit `MASTER_TOGGLE_ON`.
-    An admin-`SUSPENDED` listing cannot be toggled back on (409).
-  - `on=false`: `active=false, publishedAt=null`, audit `MASTER_TOGGLE_OFF`.
-    Idempotent: already-off is a no-op (no version bump, no audit spam);
-    no listing at all returns the same DTO keys with null identity and
-    `on=false`. Returns listing DTO + `on` in both directions.
+    price. Admin decisions are respected (B4): `REJECTED` (with no
+    reusable row), `SUSPENDED` or `ARCHIVED` siblings block toggle ON
+    (`409`), and a `PENDING` row blocks instant approval until admin
+    review finishes. Upserts to `APPROVED/active/publishedAt=now`.
+    Audit `MASTER_TOGGLE_ON`.
+  - `on=false`: product-level OFF (all units/duplicates),
+    `active=false, publishedAt=null`, audit `MASTER_TOGGLE_OFF` per row.
+    Idempotent: already-off is a no-op; never-listed returns `id:null`,
+    `myListing:null`, `on:false`. Both directions return the listing DTO
+    + `on` + `myListing` + `readiness`.
+  - Terms truth (B7): explicit MRP zero or below the selling price →
+    `422 MRP_BELOW_PRICE`; a stale carried MRP/max overtaken by a price/min
+    rise is cleared instead of trapping the supplier; pack/step/max/MRP
+    carry over from the existing listing. GST: a new toggle defaults to
+    18% **only** for a verified REGULAR GST supplier, otherwise 0; an
+    explicit taxable rate without verified REGULAR GSTIN →
+    `422 GST_SUPPLIER_UNVERIFIED`. `readiness` reports supplier
+    approval/suspension, GST verification, stock, service-area count,
+    flat delivery-rate count, store-hours state, blockers and
+    `customerVisibleNow` — ON with no stock/closed hours/no delivery
+    setup is allowed but truthfully reported as not customer-visible.
 - Missing product: `POST /api/v2/suppliers/:supplierId/sourcing`
-  `{materialName, notes?, ...}` (Idempotency-Key required) verifies supplier
-  membership and writes into the existing sourcing queue admins already
-  review at `GET /api/v2/admin/catalog/sourcing`. No second inbox.
-- Customer eligibility was verified, not changed: address offers/catalog
-  already require listing `active + APPROVED + publishedAt`, stock ≥ minimum
-  order, open operating hours, flat delivery rate/service area, approved
-  unsuspended supplier, and active master/category/family. Toggle OFF,
-  stock 0 and closed store therefore all hide the offer (covered by
-  `batch9-master-catalog.test.cjs`).
+  `{materialName, brandText?, notes?/note?, ...}` (Idempotency-Key
+  required). Identity is separated (B6): `customerId` is the acting user,
+  `originSupplierId` is the supplier that asked, `assignedSupplierId`
+  stays null until admin assignment. Membership check, identity,
+  idempotency, creation, notice and audit happen in one transaction;
+  supplier idempotency is scoped per supplier and separated from the
+  customer path. Admin list/detail/review expose `originType`,
+  `originSupplierId`, `originSupplierName`; `brandText` and the note are
+  preserved for admin. No second inbox.
+- Customer eligibility: address offers/catalog, featured, daily deals,
+  best-selling, nearby suppliers, cart, checkout, wishlist and offer
+  availability all require listing `active + APPROVED + publishedAt`,
+  **approved gallery photo on the master**, stock ≥ minimum order, open
+  operating hours, flat delivery rate/service area, approved unsuspended
+  supplier, and active master/category/family. Legacy duplicate visible
+  rows collapse to the oldest row per supplier+product on every read path.
 
-## Schema / migration decision: no DDL
+## Forced-off policy (B5) — no silent resurrection
 
-No Prisma schema change and no migration in this slice.
+Legacy visible-but-invalid offers are switched off **in the database**,
+not merely hidden by read filters, so reactivating a master/supplier can
+never silently resurrect them. Each forced-off writes a
+`MASTER_FORCED_OFF` audit row (before/after/reason) and an outbox event.
+Triggers: product deactivation, category deactivation (whole subtree),
+family deactivation, category selling-unit removal, last approved gallery
+photo removed/revoked/gallery-save, and supplier leaving `APPROVED`
+(suspension/rejection). Cart lines on a forced-off/archived listing read
+unavailable and fail checkout; order name/SKU/price snapshots are never
+rewritten.
 
-- A `@@unique([supplierId, productId, unitCode])` was considered and
-  rejected for now: legacy data may already hold duplicates (different SKUs
-  / pack sizes for the same unit), so the migration could fail on staging,
-  and it would outlaw legitimate legacy rows before they are mapped. The
-  toggle instead collapses duplicates deterministically: it updates the
-  oldest supplier+product+unit row and switches the rest off, so exactly
-  one toggled offer per unit is ever customer-visible. Revisit the unique
-  index after the duplicate report below is empty on staging.
-- Existing supplier-created products: they are ordinary `Product` rows.
-  Inactive ones stay invisible and cannot be toggled on (422); admin either
-  activates them as masters (with category + approved gallery photo) or
-  leaves them inactive. Nothing is deleted by this change.
-- Existing listings keep working: APPROVED/active ones stay customer-visible
-  under the same eligibility rules; PENDING ones can still be admin-reviewed;
-  toggling a product with an existing listing updates that listing in place.
-- Orders/cart: order items and cart lines reference listings and carry
-  name/SKU/price snapshots, so toggling off or remapping a master never
-  rewrites history. A toggled-off listing in a cart fails checkout
-  eligibility like any unpublished listing.
+## Legacy DRAFT photos (B9)
+
+Supplier upload routes are gone, so every `DRAFT` catalog image is legacy.
+Nothing is auto-deleted. The admin queue (`GET /admin/catalog/photos`)
+stays backend-supported and reports provenance per row: `source`
+(`LEGACY_SUPPLIER`/`LEGACY_ADMIN`/`LEGACY_UNKNOWN`), `attached`,
+`canApprove`, `canReject`, `uploadedByUserId`, plus supplier/product/
+gallery details. Admin may adopt/approve a legacy draft (independent
+reviewer required for supplier uploads) or reject/detach it; the queue
+drains to empty by decision, not deletion. Losing the last approved photo
+forces that product's offers off (above).
+
+## Schema / migration
+
+Migration `20261230_splyzo_batch9_master_catalog_invariants`:
+
+- Adds `ProductSourcingRequest.originSupplierId` (FK, index).
+- Forces off, with per-listing audit/outbox mapping: (1) non-`APPROVED`
+  active/published rows (`ADMIN_DECISION`), (2) active/published rows
+  whose product has no approved gallery photo (`LEGACY_NO_PHOTO`),
+  (3) duplicate visible rows per supplier+product keeping the oldest
+  (`DUPLICATE_COLLAPSED`).
+- Creates partial unique index
+  `SupplierListing_one_visible_offer_per_product` on
+  `("supplierId","productId")` where active + APPROVED + published +
+  not deleted.
+- Rollback: drop the index and `originSupplierId` column; forced-off
+  listings stay off until a supplier re-toggles (that is the point — no
+  resurrection). No data is deleted by the migration.
+- Approved legacy `MediaAsset` catalog images are **not** gallery photos
+  and do not satisfy the photo gate; media-only masters need an admin
+  gallery upload before their offers can be visible (staging check below).
 
 ### Staging data checks (read-only, run before deploy)
 
 ```sql
--- duplicate supplier+product+unit listings (toggle collapses these)
-SELECT "supplierId","productId","unitCode",COUNT(*)
-FROM "SupplierListing" WHERE "deletedAt" IS NULL
-GROUP BY 1,2,3 HAVING COUNT(*) > 1;
+-- duplicate visible offers the migration will collapse (keep oldest)
+SELECT "supplierId","productId",COUNT(*) FROM "SupplierListing"
+WHERE active AND status='APPROVED' AND "publishedAt" IS NOT NULL
+  AND "deletedAt" IS NULL
+GROUP BY 1,2 HAVING COUNT(*) > 1;
 
--- active masters a supplier cannot toggle on yet (no approved photo)
+-- visible offers the migration will force off (no approved gallery photo)
+SELECT l.id,l."supplierId",l."productId" FROM "SupplierListing" l
+WHERE l.active AND l.status='APPROVED' AND l."publishedAt" IS NOT NULL
+  AND l."deletedAt" IS NULL AND NOT EXISTS (
+  SELECT 1 FROM "ProductGalleryImage" g
+  JOIN "CatalogImage" i ON i.id=g."imageId"
+  WHERE g."productId"=l."productId" AND i."reviewStatus"='APPROVED');
+
+-- active masters a supplier cannot toggle on yet (no approved photo;
+-- includes media-only masters that need a gallery upload)
 SELECT p.id,p.code,p.name FROM "Product" p
 WHERE p.active AND NOT EXISTS (
   SELECT 1 FROM "ProductGalleryImage" g
   JOIN "CatalogImage" i ON i.id=g."imageId"
   WHERE g."productId"=p.id AND i."reviewStatus"='APPROVED');
 
--- supplier-created products still inactive (admin: adopt as master or leave)
-SELECT p.id,p.code,p.name FROM "Product" p
-WHERE NOT p.active AND EXISTS (
-  SELECT 1 FROM "AuditEvent" a
-  WHERE a."entityType"='Product' AND a."entityId"=p.id::text
-    AND a.action='SUPPLIER_PRODUCT_CREATED');
-
--- legacy supplier photos awaiting admin review
-SELECT COUNT(*) FROM "CatalogImage"
-WHERE "reviewStatus"='DRAFT' AND "uploadedBySupplierId" IS NOT NULL;
+-- legacy DRAFT photos awaiting admin decision (queue must drain to 0)
+SELECT COUNT(*) FROM "CatalogImage" WHERE "reviewStatus"='DRAFT';
 ```
 
 ### Staging deploy + rollback plan
 
-1. Run the checks above on staging; admin adds approved gallery photos to
-   active masters that lack one, adopts or leaves inactive supplier
-   products, reviews the legacy photo queue.
-2. Deploy backend (no `prisma migrate deploy` needed — no migration).
-3. Smoke: supplier master list → toggle on → customer address offers →
-   COD order → toggle off → offer gone; supplier create/photo attempts 422/404.
-4. Rollback is code-only: redeploy the previous backend build. No DDL to
-   reverse. Listings created/approved by toggle remain valid APPROVED
-   listings under the old code; `MASTER_TOGGLE_ON/OFF` audit rows and
-   sourcing suggestions are inert data. Supplier photo routes returning on
-   rollback is the only behavior change to announce.
+1. Run the checks above; admin adds approved gallery photos to active
+   masters that lack one (especially media-only masters), reviews the
+   legacy DRAFT queue, and notes duplicate/no-photo counts the migration
+   will force off.
+2. Deploy backend with `prisma migrate deploy` (migration above), then
+   verify the partial unique index exists and forced-off audit rows match
+   the pre-deploy counts.
+3. Smoke: supplier master list (flat fields) → toggle on (no
+   `expectedVersion`) → customer address offers → COD order → toggle off
+   (no `unitCode`) → offer gone; OFF never-listed returns `id:null`.
+4. Rollback: redeploy previous backend, drop the partial unique index and
+   `originSupplierId` column if required. Forced-off listings stay off
+   until re-toggled; audit/outbox rows are inert data. Supplier photo
+   routes returning on rollback is the behavior change to announce.
 
 ## Tests
 
-- `backend/v21/test/batch9-master-catalog.test.cjs` — DB E2E above
-  (explicit integration-DB allowlist guard via `integration-db.cjs`).
-- `listing-create-contract.test.cjs` — parser + OpenAPI master lock.
-- `openapi-parity.test.cjs` — photo routes absent, toggle/list/sourcing typed.
-- `catalog.test.cjs`, `v11-photo-moderation.test.cjs` — updated from
-  supplier-create/photo flows to master-lock + admin-gallery/legacy-review.
+- `backend/v21/test/neo-pr145-backend.test.cjs` — DB behavioural suite
+  B1–B7/B9 (picker flat contract, first-ON null version, OFF all
+  units/duplicates + DB unique index, admin locks, legacy no-photo
+  invisibility, forced-off/no-resurrect, cart/order snapshots, sourcing
+  origin/replay, legacy photo queue, suspension forced-off + OFF while
+  suspended).
+- `backend/v21/test/neo-pr145-contract.test.cjs` +
+  `fixtures/master-catalog-contract.json` — shared wire contract fixture
+  (backend/vendor) and OpenAPI shape checks.
+- `backend/v21/test/batch9-master-catalog.test.cjs` — original Batch 9 E2E.
+- `openapi-parity.test.cjs`, `listing-create-contract.test.cjs`,
+  `catalog.test.cjs`, `v11-photo-moderation.test.cjs`.
+- Fixtures seeding approved listings now attach an approved gallery photo
+  via `approveProductPhoto` in `integration-db.cjs`, matching production.

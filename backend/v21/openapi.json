@@ -17788,6 +17788,34 @@
                               },
                               "priceTiersTruncated": {
                                 "type": "boolean"
+                              },
+                              "hasApprovedPhoto": {
+                                "type": "boolean"
+                              },
+                              "productCode": {
+                                "type": "string"
+                              },
+                              "productActive": {
+                                "type": "boolean"
+                              },
+                              "supplierApproval": {
+                                "type": "string"
+                              },
+                              "supplierSuspended": {
+                                "type": "boolean"
+                              },
+                              "approvalBlockReason": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "canApprove": {
+                                "type": "boolean"
+                              },
+                              "canReject": {
+                                "type": "boolean"
+                              },
+                              "canSuspend": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -17812,7 +17840,16 @@
                               "imageUrl",
                               "publishedAt",
                               "priceTiers",
-                              "priceTiersTruncated"
+                              "priceTiersTruncated",
+                              "hasApprovedPhoto",
+                              "productCode",
+                              "productActive",
+                              "supplierApproval",
+                              "supplierSuspended",
+                              "approvalBlockReason",
+                              "canApprove",
+                              "canReject",
+                              "canSuspend"
                             ],
                             "additionalProperties": false
                           }
@@ -33215,7 +33252,7 @@
         "additionalProperties": false
       },
       "AdminPhotosPage": {
-        "description": "Response data exactly as returned by adminPhotos (key set derived from the handler DTO; see openapi-parity ratchet).",
+        "description": "Legacy DRAFT photo queue: supplier upload is removed, so every DRAFT is legacy. Admin adopts (approve, independent reviewer for supplier uploads) or rejects (detaches gallery slots); nothing is auto-deleted.",
         "type": "object",
         "properties": {
           "items": {
@@ -33244,7 +33281,29 @@
                 },
                 "proposedProduct": {},
                 "uploadedBySupplier": {},
-                "galleryEntries": {}
+                "galleryEntries": {},
+                "uploadedByUserId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "nullable": true
+                },
+                "source": {
+                  "type": "string",
+                  "enum": [
+                    "LEGACY_SUPPLIER",
+                    "LEGACY_ADMIN",
+                    "LEGACY_UNKNOWN"
+                  ]
+                },
+                "attached": {
+                  "type": "boolean"
+                },
+                "canApprove": {
+                  "type": "boolean"
+                },
+                "canReject": {
+                  "type": "boolean"
+                }
               },
               "required": [
                 "id",
@@ -33254,7 +33313,12 @@
                 "createdAt",
                 "proposedProduct",
                 "uploadedBySupplier",
-                "galleryEntries"
+                "galleryEntries",
+                "uploadedByUserId",
+                "source",
+                "attached",
+                "canApprove",
+                "canReject"
               ],
               "additionalProperties": false
             }
@@ -33379,6 +33443,22 @@
                 "lastActorId": {
                   "type": "string",
                   "format": "uuid"
+                },
+                "originSupplierId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "nullable": true
+                },
+                "originType": {
+                  "type": "string",
+                  "enum": [
+                    "CUSTOMER",
+                    "SUPPLIER"
+                  ]
+                },
+                "originSupplierName": {
+                  "type": "string",
+                  "nullable": true
                 }
               },
               "required": [
@@ -33401,7 +33481,10 @@
                 "duplicateOfId",
                 "resolutionNote",
                 "version",
-                "lastActorId"
+                "lastActorId",
+                "originSupplierId",
+                "originType",
+                "originSupplierName"
               ],
               "additionalProperties": false
             }
@@ -33538,6 +33621,22 @@
           },
           "historyTruncated": {
             "type": "boolean"
+          },
+          "originSupplierId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "originType": {
+            "type": "string",
+            "enum": [
+              "CUSTOMER",
+              "SUPPLIER"
+            ]
+          },
+          "originSupplierName": {
+            "type": "string",
+            "nullable": true
           }
         },
         "required": [
@@ -33562,7 +33661,10 @@
           "version",
           "lastActorId",
           "history",
-          "historyTruncated"
+          "historyTruncated",
+          "originSupplierId",
+          "originType",
+          "originSupplierName"
         ],
         "additionalProperties": false
       },
@@ -33635,6 +33737,22 @@
           "history": {},
           "historyTruncated": {
             "type": "boolean"
+          },
+          "originSupplierId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "originType": {
+            "type": "string",
+            "enum": [
+              "CUSTOMER",
+              "SUPPLIER"
+            ]
+          },
+          "originSupplierName": {
+            "type": "string",
+            "nullable": true
           }
         },
         "required": [
@@ -33659,7 +33777,10 @@
           "version",
           "lastActorId",
           "history",
-          "historyTruncated"
+          "historyTruncated",
+          "originSupplierId",
+          "originType",
+          "originSupplierName"
         ],
         "additionalProperties": false
       },
@@ -35011,6 +35132,22 @@
             "type": "string",
             "format": "uuid",
             "nullable": true
+          },
+          "originSupplierId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "originType": {
+            "type": "string",
+            "enum": [
+              "CUSTOMER",
+              "SUPPLIER"
+            ]
+          },
+          "originSupplierName": {
+            "type": "string",
+            "nullable": true
           }
         },
         "required": [
@@ -35026,13 +35163,16 @@
           "status",
           "createdAt",
           "updatedAt",
-          "sourcedProductId"
+          "sourcedProductId",
+          "originSupplierId",
+          "originType",
+          "originSupplierName"
         ]
       },
       "MasterProductItem": {
         "type": "object",
         "additionalProperties": false,
-        "description": "Admin master product as seen by one supplier, with that supplier's toggle state.",
+        "description": "Admin master product as seen by one supplier, with that supplier's toggle state. Flat vendor fields (categoryId/categoryName/brandId/brandName/imageUrl/hasPhoto) are the picker contract; nested category/brand and cover* mirror them. brandId/brandName are null when the master has no brand.",
         "required": [
           "id",
           "code",
@@ -35044,7 +35184,20 @@
           "coverImageUrl",
           "hasApprovedPhoto",
           "allowedUnitCodes",
-          "myListing"
+          "myListing",
+          "active",
+          "familyId",
+          "categoryId",
+          "categoryName",
+          "categorySlug",
+          "brandId",
+          "brandName",
+          "brandSlug",
+          "imageUrl",
+          "hasPhoto",
+          "productActive",
+          "defaultTaxRateBps",
+          "gstVerified"
         ],
         "properties": {
           "id": {
@@ -35129,6 +35282,53 @@
               }
             ],
             "nullable": true
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "familyId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "categoryId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "categoryName": {
+            "type": "string"
+          },
+          "categorySlug": {
+            "type": "string"
+          },
+          "brandId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "brandName": {
+            "type": "string",
+            "nullable": true
+          },
+          "brandSlug": {
+            "type": "string",
+            "nullable": true
+          },
+          "imageUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "hasPhoto": {
+            "type": "boolean"
+          },
+          "productActive": {
+            "type": "boolean"
+          },
+          "defaultTaxRateBps": {
+            "type": "integer"
+          },
+          "gstVerified": {
+            "type": "boolean"
           }
         }
       },
@@ -35149,7 +35349,9 @@
           "taxInclusive",
           "status",
           "active",
-          "version"
+          "version",
+          "availableQty",
+          "stockStatus"
         ],
         "properties": {
           "id": {
@@ -35196,6 +35398,13 @@
           },
           "version": {
             "type": "integer"
+          },
+          "availableQty": {
+            "type": "string",
+            "nullable": true
+          },
+          "stockStatus": {
+            "type": "string"
           }
         }
       },
@@ -35206,7 +35415,8 @@
           "items",
           "nextCursor",
           "hasMore",
-          "truncated"
+          "truncated",
+          "supplierReadiness"
         ],
         "properties": {
           "items": {
@@ -35224,13 +35434,16 @@
           },
           "truncated": {
             "type": "boolean"
+          },
+          "supplierReadiness": {
+            "$ref": "#/components/schemas/MasterReadiness"
           }
         }
       },
       "MasterToggleInput": {
         "type": "object",
         "additionalProperties": false,
-        "description": "unitCode and unitPrice are required when toggling on a product with no existing listing for that unit; omitted commercial fields keep existing values.",
+        "description": "unitCode and unitPrice are required when toggling on a product with no existing listing for that unit; omitted commercial fields keep existing values, except stale carried maxOrderQty/mrpPaise that a rise overtakes are cleared instead of trapping the supplier.",
         "required": [
           "on"
         ],
@@ -35242,7 +35455,8 @@
           "unitCode": {
             "type": "string",
             "pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f])\\s*[A-Z0-9][A-Z0-9._-]{0,19}\\s*$",
-            "description": "Trimmed uppercase code, maximum 20 characters."
+            "description": "Required when toggling on; null/omitted allowed when toggling off (all units go off).",
+            "nullable": true
           },
           "packSize": {
             "type": "string",
@@ -35274,13 +35488,13 @@
             "type": "string",
             "nullable": true,
             "pattern": "^(?:0|[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6]|9223372036854775807)$",
-            "description": "Nonnegative integer-string paise, at most signed 64-bit maximum; null allowed."
+            "description": "Nonnegative integer-string paise; must be at least the selling price (zero/below-price is 422). Null clears MRP."
           },
           "taxRateBps": {
             "type": "integer",
             "minimum": 0,
             "maximum": 10000,
-            "default": 0
+            "description": "Omitted on a new toggle defaults to 1800 (18%) only for a verified regular GST supplier, otherwise 0; explicit taxable rate without verification is 422."
           },
           "taxInclusive": {
             "type": "boolean",
@@ -35288,12 +35502,14 @@
           },
           "expectedVersion": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "nullable": true,
+            "description": "Null or omitted on first toggle (no listing yet); otherwise the current listing version."
           }
         }
       },
       "MasterToggleData": {
-        "description": "Listing DTO plus on. Toggling off with no listing returns the same keys with null identity fields and on=false.",
+        "description": "Listing DTO plus on, myListing (null when never listed; id is null only in that case) and readiness. Toggling off hides every unit/duplicate and always works for a member, even when suspended or the master deactivated.",
         "type": "object",
         "properties": {
           "id": {
@@ -35382,6 +35598,17 @@
           },
           "on": {
             "type": "boolean"
+          },
+          "myListing": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MasterListingState"
+              }
+            ],
+            "nullable": true
+          },
+          "readiness": {
+            "$ref": "#/components/schemas/MasterReadiness"
           }
         },
         "required": [
@@ -35407,14 +35634,16 @@
           "publishedAt",
           "priceTiers",
           "priceTiersTruncated",
-          "on"
+          "on",
+          "myListing",
+          "readiness"
         ],
         "additionalProperties": false
       },
       "MissingProductSuggestionInput": {
         "type": "object",
         "additionalProperties": false,
-        "description": "Missing master product request: name plus optional note; admins review in the sourcing queue.",
+        "description": "Missing master product request: name plus optional brandText (vendor sheet detail) and notes/note; admins review in the sourcing queue with the origin supplier identity recorded server-side.",
         "required": [
           "materialName"
         ],
@@ -35452,6 +35681,88 @@
             "type": "string",
             "maxLength": 100,
             "nullable": true
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 2000,
+            "nullable": true
+          }
+        }
+      },
+      "MasterReadiness": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Server-truth sellability: ON is not selling without stock, service area, flat delivery rate and open hours.",
+        "required": [
+          "customerVisibleNow",
+          "blockers",
+          "stockStatus",
+          "availableQty",
+          "serviceAreaCount",
+          "deliveryRateCount",
+          "storeStatus",
+          "nextOpening",
+          "gstVerified",
+          "defaultTaxRateBps"
+        ],
+        "properties": {
+          "customerVisibleNow": {
+            "type": "boolean"
+          },
+          "blockers": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "LISTING_OFF",
+                "SUPPLIER_NOT_APPROVED",
+                "STOCK_UNVERIFIED",
+                "OUT_OF_STOCK",
+                "NO_SERVICE_AREA",
+                "NO_DELIVERY_RATE",
+                "STORE_CLOSED",
+                "HOURS_UNVERIFIED",
+                "PRODUCT_INACTIVE",
+                "NO_APPROVED_PHOTO"
+              ]
+            }
+          },
+          "stockStatus": {
+            "type": "string",
+            "enum": [
+              "SUFFICIENT",
+              "OUT_OF_STOCK",
+              "UNVERIFIED"
+            ]
+          },
+          "availableQty": {
+            "type": "string",
+            "nullable": true
+          },
+          "serviceAreaCount": {
+            "type": "integer"
+          },
+          "deliveryRateCount": {
+            "type": "integer"
+          },
+          "storeStatus": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "CLOSED",
+              "UNVERIFIED"
+            ]
+          },
+          "nextOpening": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "gstVerified": {
+            "type": "boolean"
+          },
+          "defaultTaxRateBps": {
+            "type": "integer"
           }
         }
       }

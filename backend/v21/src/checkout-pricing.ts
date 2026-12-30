@@ -4,7 +4,7 @@ import {computeDiscount} from './promotion-service';
 import {requireCommissionPolicy} from './commission-policy';
 import {requireMarketplaceSettings,MarketplaceSettingsSnapshot} from './marketplace-settings';
 import {splitOrderGst} from './checkout-tax';
-import {activeCategoryIds,visibleProductWhere} from './catalog-visibility';
+import {activeCategoryIds,visibleProductWhere,sellableProductWhere} from './catalog-visibility';
 import {resolveReturnTerms} from './return-policy';
 import {selectedDeals,validateCheckoutDeal} from './checkout-deals';
 import {evaluateOfferAvailability} from './offer-availability';
@@ -127,7 +127,7 @@ export async function priceCheckout(tx:Tx,customerId:string,opts:{
  const listings=await tx.supplierListing.findMany({where:{
   id:{in:listingIds},active:true,status:'APPROVED',publishedAt:{not:null,lte:now},deletedAt:null,
   supplier:{approval:'APPROVED',suspendedAt:null},
-  product:visibleProductWhere(ids),unit:{active:true}
+  product:sellableProductWhere(ids),unit:{active:true}
  },select:{
   id:true,supplierId:true,sku:true,unitCode:true,unitPrice:true,version:true,
   minOrderQty:true,maxOrderQty:true,stepQty:true,packSize:true,taxRateBps:true,taxInclusive:true,

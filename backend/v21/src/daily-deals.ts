@@ -5,7 +5,7 @@ import {checkedQuantity} from './checkout-validation';
 import {requireAdminPermission} from './permissions';
 import {serializable} from './transaction';
 import {orderableAddressCtes,priceableListingSql} from './home-eligibility';
-import {activeCategoryIds,visibleProductWhere} from './catalog-visibility';
+import {activeCategoryIds,visibleProductWhere,sellableProductWhere,approvedPhotoListingSql,canonicalVisibleListingSql} from './catalog-visibility';
 type Tx=Prisma.TransactionClient;
 const invalid=(message:string)=>new ApiError(400,'INVALID_DAILY_DEAL',message);
 const conflict=(message:string)=>new ApiError(409,'DAILY_DEAL_CONFLICT',message);
@@ -52,7 +52,7 @@ async function exactListing(tx:Tx,listingId:string,now:Date){
  await tx.$queryRaw`SELECT id FROM "SupplierListing" WHERE id=${listingId}::uuid FOR UPDATE`;
  const ids=await activeCategoryIds(tx);
  const l=await tx.supplierListing.findFirst({where:{id:listingId,status:'APPROVED',active:true,deletedAt:null,publishedAt:{not:null,lte:now},
- supplier:{approval:'APPROVED',suspendedAt:null},product:visibleProductWhere(ids),unit:{active:true}}});
+ supplier:{approval:'APPROVED',suspendedAt:null},product:sellableProductWhere(ids),unit:{active:true}}});
  if(!l)throw unavailable('Choose a currently published, eligible listing.');
  return l;
 }
@@ -154,6 +154,8 @@ export async function dailyDealFeed(db:PrismaClient,userId:string,addressInput:u
     AND d."saleUnitCode"=l."unitCode" AND d."packSize"=l."packSize" AND d."referencePrice"=l."unitPrice" AND d."taxInclusive"=l."taxInclusive" AND d."taxRateBps"=l."taxRateBps"
     AND d."dealPrice">0 AND d."dealPrice"<d."referencePrice" AND l."minOrderQty">0 AND l."stepQty">0 AND stock.qty IS NOT NULL
     AND NOT EXISTS(SELECT 1 FROM "SupplierPriceTier" t WHERE t."listingId"=l.id AND t.active AND t."effectiveFrom"<d."endsAt" AND (t."effectiveUntil" IS NULL OR t."effectiveUntil">d."startsAt"))
+    ${approvedPhotoListingSql()}
+    ${canonicalVisibleListingSql(now)}
   ), capped AS (
    SELECT *,LEAST(stock,"dealMax","maxOrderQty","globalRemaining","customerRemaining") AS cap FROM candidates
   ), orderable AS (

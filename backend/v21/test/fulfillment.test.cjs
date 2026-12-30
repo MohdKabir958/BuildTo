@@ -8,6 +8,7 @@ const {ApiError}=require('../dist/errors.js');
 const {createV21App}=require('../dist/app.js');
 const {InMemoryTestLimiter}=require('../dist/rateLimit.js');
 const {holdOrderItemStock,commitOrderItemStock}=require('../dist/inventory-reservations.js');
+const {approveProductPhoto}=require('./integration-db.cjs');
 require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();
 test.after(async()=>db.$disconnect());
@@ -113,6 +114,7 @@ test('fixture: approved supplier, warehouse stock, separate personnel and unpaid
   code:'SHIP'+id().replaceAll('-').slice(0,12).toUpperCase(),
   categoryId:category.id,name:'Cement',active:true
  }});
+ await approveProductPhoto(db,product.id);
  st.listing=await db.supplierListing.create({data:{
   supplierId:st.supplier.id,productId:product.id,
   sku:'SHIP-'+id().replaceAll('-').slice(0,14),

@@ -1,6 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),{randomUUID}=require('node:crypto'),request=require('supertest');
 const {PrismaClient}=require('../../generated/buildto-v21'),{createV21App}=require('../dist/app'),{InMemoryTestLimiter}=require('../dist/rateLimit'),{ApiError}=require('../dist/errors'),{bestSellingFeed}=require('../dist/best-selling');
+const {approveProductPhoto}=require('./integration-db.cjs');
 require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();test.after(()=>db.$disconnect());const k=()=>randomUUID(),tokens={},f={};
 const api=request(createV21App({db,allowedOrigins:[],proxyHops:0,limiter:new InMemoryTestLimiter(),log:()=>{},identityVerifier:{verify:async token=>{if(!tokens[token])throw new ApiError(401,'INVALID_SESSION','Invalid token');return {subject:tokens[token],sessionId:'sess_featured_test'};}}}));
@@ -74,6 +75,7 @@ test('best selling fixtures isolate chosen saved address and use exact physical 
  f.a=await product('4 inch block',{familyId:f.family.id,optionKey:'4',optionLabel:'4 inch'});
  f.b=await product('6 inch block',{familyId:f.family.id,optionKey:'6',optionLabel:'6 inch'});
  f.c=await product('Cement');f.d=await product('Sand');f.e=await product('No qualifying sale');f.hidden=await product('Unavailable popular item');
+ for(const p of [f.a,f.b,f.c,f.d,f.e,f.hidden])await approveProductPhoto(db,p.id);
  f.unit=await db.unitOfMeasure.create({data:{code:'CI'+k().slice(0,8),name:'Bag',dimension:'COUNT',active:true}});
  f.s1=await supplier('Seller one',f.area);f.s2=await supplier('Seller two',f.area);f.s3=await supplier('Different area',f.otherArea);
  await db.supplierMember.create({data:{supplierId:f.s1.s.id,userId:f.seller.id,role:'FULFILLMENT',active:true}});
@@ -180,7 +182,7 @@ test('current address eligibility before pagination, price and supplier count; n
  const featured=await db.homeFeaturedPlacement.create({data:{productId:f.e.id,displayOrder:0}});
  await db.homeFeaturedPlacement.update({where:{id:featured.id},data:{active:true,reviewedByUserId:f.operations.id,reviewedAt:new Date()}});
  const unsold=await db.product.create({data:{code:k(),name:'Paid placement only',categoryId:f.category.id,active:true}});
- await listing(f.s1,unsold,'80');
+ await approveProductPhoto(db,unsold.id);await listing(f.s1,unsold,'80');
  const paid=await db.homeFeaturedPlacement.create({data:{productId:unsold.id,displayOrder:0}});
  await db.homeFeaturedPlacement.update({where:{id:paid.id},data:{active:true,reviewedByUserId:f.operations.id,reviewedAt:new Date()}});
  assert(!(await read()).items.some(x=>x.id===unsold.id));

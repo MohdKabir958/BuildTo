@@ -4,6 +4,7 @@ import {record,uuid,code,requiredString,boolean,requireNonemptyPatch} from './ca
 import {requireAdminPermission} from './permissions';
 import {serializable} from './transaction';
 import {activeCategoryIds} from './catalog-visibility';
+import {forceOffListings} from './catalog-forced-off';
 type Tx=Prisma.TransactionClient;
 export const productSetupSelect={id:true,code:true,name:true,categoryId:true,brandId:true,familyId:true,optionKey:true,optionLabel:true,netWeightKg:true,physicalIdentityLocked:true,description:true,hsnCode:true,specification:true,active:true} as const;
 export function productSetupDTO(p:Prisma.ProductGetPayload<{select:typeof productSetupSelect}>){return {...p,netWeightKg:p.netWeightKg?.toString()??null};}
@@ -106,6 +107,9 @@ export async function updateFamily(db:PrismaClient,actor:string,id:string,input:
   if(data.active===true)await validateCategory(tx,old.categoryId);
   if(data.active===false&&await tx.product.count({where:{familyId:id,active:true}}))throw new ApiError(409,'FAMILY_IN_USE','Archive active product options first.');
   const f=await tx.productFamily.update({where:{id},data,select:familySelect});
+  if(data.active===false&&old.active)
+   await forceOffListings(tx,{actorId:actor,actorRole:'ADMIN_'+access.role,
+    reason:'FAMILY_DEACTIVATED',where:{product:{familyId:id}}});
   await tx.auditEvent.create({data:{actorUserId:actor,actorRole:'ADMIN_'+access.role,entityType:'ProductFamily',entityId:f.id,action:'CATALOG_FAMILY_UPDATED',beforeState:old,afterState:f}});
   return f;
  });

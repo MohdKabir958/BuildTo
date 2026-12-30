@@ -22,4 +22,22 @@ const {assertIntegrationTestDatabase,INTEGRATION_ALLOWLIST_ENV}=
 function assertIntegrationTestDatabaseFromEnv(env=process.env){
  assertIntegrationTestDatabase(env.DATABASE_URL,env[INTEGRATION_ALLOWLIST_ENV]);
 }
-module.exports={assertIntegrationTestDatabaseFromEnv};
+// Batch 9 master-photo gate: a sellable fixture product needs an
+// admin-approved gallery photo, exactly like a published master in
+// production. Suites seeding approved listings call this for their product
+// instead of relying on legacy photo-less visibility.
+const JPEG=Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAUAQEAAAAAAAAAAAAAAAAAAAAA/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8AvwH/2Q==','base64');
+async function approveProductPhoto(db,productId){
+ const existing=await db.productGalleryImage.findFirst({
+  where:{productId,image:{reviewStatus:'APPROVED'}},select:{imageId:true}});
+ if(existing)return existing.imageId;
+ const img=await db.catalogImage.create({data:{mimeType:'image/jpeg',
+  bytes:JPEG,reviewStatus:'APPROVED'}});
+ const count=await db.productGalleryImage.count({where:{productId}});
+ await db.productGalleryImage.create({data:{productId,imageId:img.id,
+  position:count}});
+ await db.product.update({where:{id:productId},
+  data:{imageUrl:'/api/v2/catalog/images/'+img.id}});
+ return img.id;
+}
+module.exports={assertIntegrationTestDatabaseFromEnv,approveProductPhoto};

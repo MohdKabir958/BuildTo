@@ -76,14 +76,20 @@ const DTO_KEYS={
 };
 // catalog-listings.ts supplierMasterProducts() items[] and
 // toggleMasterProduct() return (listingDTO keys + on).
-DTO_KEYS.MasterProductItem=['id','code','name','description','brand','category',
- 'coverImageId','coverImageUrl','hasApprovedPhoto','allowedUnitCodes','myListing'];
+DTO_KEYS.MasterProductItem=['id','code','name','description','active','familyId',
+ 'brand','category','categoryId','categoryName','categorySlug','brandId','brandName',
+ 'brandSlug','imageUrl','coverImageId','coverImageUrl','hasPhoto','hasApprovedPhoto',
+ 'productActive','defaultTaxRateBps','gstVerified','allowedUnitCodes','myListing'];
 DTO_KEYS.MasterListingState=['id','on','unitCode','packSize','minOrderQty','stepQty',
- 'maxOrderQty','unitPrice','mrpPaise','taxRateBps','taxInclusive','status','active','version'];
+ 'maxOrderQty','unitPrice','mrpPaise','taxRateBps','taxInclusive','status','active','version',
+ 'availableQty','stockStatus'];
 DTO_KEYS.MasterToggleData=['id','productId','supplierId','supplierName','sku','unitCode',
  'packSize','minOrderQty','stepQty','maxOrderQty','unitPrice','mrpPaise','taxRateBps',
  'taxInclusive','status','active','version','productName','imageUrl','publishedAt',
- 'priceTiers','priceTiersTruncated','on'];
+ 'priceTiers','priceTiersTruncated','on','myListing','readiness'];
+DTO_KEYS.MasterReadiness=['customerVisibleNow','blockers','stockStatus','availableQty',
+ 'serviceAreaCount','deliveryRateCount','storeStatus','nextOpening','gstVerified',
+ 'defaultTaxRateBps'];
 DTO_KEYS.DailyDealAdminListItem=[...DTO_KEYS.DailyDealAdmin,'listingLabel','areaLabel'];
 
 test('every operation has a unique operationId',()=>{

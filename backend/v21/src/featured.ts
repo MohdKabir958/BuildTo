@@ -3,7 +3,7 @@ import {ApiError} from './errors';
 import {record,uuid,integer,boolean} from './catalog-validation';
 import {requireAdminPermission} from './permissions';
 import {serializable} from './transaction';
-import {activeCategoryIds,visibleProductWhere} from './catalog-visibility';
+import {activeCategoryIds,visibleProductWhere,sellableProductWhere} from './catalog-visibility';
 import {featuredProductCards,type FeaturedSelection} from './catalog-read';
 import {priceableListingSql} from './home-eligibility';
 import {containsLiteral,cappedResult,parseChoiceCursor,keysetWhere} from './pagination';
@@ -214,7 +214,7 @@ export async function merchandisingChoices(db:PrismaClient,userId:string,kind:st
    return cappedResult(rows,50,x=>({id:x.id,label:x.city.name+' / '+x.name}));
   }
   if(kind==='listings'){
-   const scope={active:true,status:'APPROVED' as const,deletedAt:null,publishedAt:{not:null,lte:new Date()},supplier:{approval:'APPROVED' as const,suspendedAt:null},unit:{active:true},product:visibleProductWhere(ids),OR:[{sku:contains},{supplier:{displayName:contains}},{product:{name:contains}}]};
+   const scope={active:true,status:'APPROVED' as const,deletedAt:null,publishedAt:{not:null,lte:new Date()},supplier:{approval:'APPROVED' as const,suspendedAt:null},unit:{active:true},product:sellableProductWhere(ids),OR:[{sku:contains},{supplier:{displayName:contains}},{product:{name:contains}}]};
    if(cursor&&!await tx.supplierListing.findFirst({where:{...scope,id:cursor},select:{id:true}}))throw invalid('Choice cursor not found.');
    const rows=await tx.supplierListing.findMany({where:{...scope,...(cursor?{id:{gt:cursor}}:{})},select:{id:true,sku:true,unitPrice:true,unitCode:true,product:{select:{name:true}},supplier:{select:{displayName:true}}},orderBy:{id:'asc'},take:51});
    return cappedResult(rows,50,x=>({id:x.id,label:x.product.name+' · '+x.supplier.displayName+' · '+x.sku+' · INR '+x.unitPrice.toString()+'/'+x.unitCode}));

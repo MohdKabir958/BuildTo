@@ -3,6 +3,7 @@ const test=require('node:test');const assert=require('node:assert/strict');const
 const request=require('supertest');const {PrismaClient}=require('../../generated/buildto-v21');
 const {createV21App}=require('../dist/app');const {InMemoryTestLimiter}=require('../dist/rateLimit');const {ApiError}=require('../dist/errors');
 const {evaluateOperatingHours}=require('../dist/operating-hours');
+const {approveProductPhoto}=require('./integration-db.cjs');
 require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();test.after(()=>db.$disconnect());
 const k=()=>randomUUID(),tokens={},f={};
@@ -41,6 +42,7 @@ test('offer availability fixtures with independent customers, verified coverage 
  f.product=await db.product.create({data:{code:k(),name:'Cement',categoryId:f.category.id,familyId:f.family.id,optionKey:'bag',optionLabel:'Bag',active:true}});
  const unit=await db.unitOfMeasure.create({data:{code:'CI'+k().slice(0,8),name:'Bag',dimension:'COUNT',active:true}});
  f.listing=await db.supplierListing.create({data:{supplierId:f.s.id,productId:f.product.id,sku:k(),unitCode:unit.code,unitPrice:'100',packSize:'2',status:'APPROVED',active:true,publishedAt:new Date(Date.now()-1000)}});
+ await approveProductPhoto(db,f.product.id);
  f.city=await db.city.create({data:{code:'CI'+k().slice(0,8),name:'Availability city',stateCode:'TG',countryCode:'IN',active:true}});
  f.area=await db.serviceArea.create({data:{cityId:f.city.id,name:'Coverage',postalCodes:['500001'],active:true}});
  await db.supplierServiceArea.create({data:{supplierId:f.s.id,areaId:f.area.id,active:true}});

@@ -9,6 +9,7 @@ const {InMemoryTestLimiter}=require('../dist/rateLimit');
 const {ApiError}=require('../dist/errors');
 const {assertAuthorizedParty}=require('../dist/identity');
 const {calculateFreight}=require('../dist/freight');
+const {approveProductPhoto}=require('./integration-db.cjs');
 require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient(),tokens={},files=new Map(),state={};
 const store={put:async(k,b)=>{files.set(k,b)},get:async k=>files.get(k),remove:async k=>{files.delete(k)}};
@@ -31,6 +32,7 @@ test('fixture: independent identities, active catalog and city',async()=>{
  state.city=await db.city.create({data:{code:'BC'+randomUUID().slice(0,8).toUpperCase(),name:'Completion City',stateCode:'TS',active:true}});
  state.category=await db.category.create({data:{slug:'bc-'+randomUUID(),name:'Materials',active:true}});
  state.product=await db.product.create({data:{code:'BC'+randomUUID().slice(0,12),categoryId:state.category.id,name:'Cement',active:true}});
+ await approveProductPhoto(db,state.product.id);
 });
 test('private uploads validate actual bytes; only owner or independent linked reviewer can read',async()=>{
  assert.equal((await api.post('/api/v2/media').send({})).status,401);

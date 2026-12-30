@@ -4,6 +4,7 @@ const assert=require('node:assert/strict');
 const {randomUUID}=require('node:crypto');
 const {PrismaClient}=require('../../generated/buildto-v21');
 const {customerWishlist,saveWishlist,removeWishlist,customerNotifications,markCustomerNotificationRead}=require('../dist/customer-extras-service.js');
+const {approveProductPhoto}=require('./integration-db.cjs');
 require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();
 test.after(async()=>db.$disconnect());
@@ -13,6 +14,7 @@ test('owned wishlist is repeat-safe, private, and requires published supplier li
  const supplier=await db.supplier.create({data:{slug:'wishlist-'+randomUUID(),displayName:'Materials Seller',legalName:'Seller Ltd',approval:'APPROVED'}});
  const category=await db.category.create({data:{slug:'wish-'+randomUUID(),name:'Wishlist Materials',active:true}});
  const product=await db.product.create({data:{code:'WISH-'+randomUUID(),categoryId:category.id,name:'Wishlist Cement',active:true}});
+ await approveProductPhoto(db,product.id);
  const listing=await db.supplierListing.create({data:{
   supplierId:supplier.id,productId:product.id,sku:'WISH-'+randomUUID(),unitCode:'BAG',unitPrice:'100.0000',
   status:'APPROVED',active:true,publishedAt:new Date()
