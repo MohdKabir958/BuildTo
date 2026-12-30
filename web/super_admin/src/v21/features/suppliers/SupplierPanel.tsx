@@ -3,7 +3,7 @@ import type {FormEvent} from 'react';
 import {AlertCircle,ArrowRight,Building2,CheckCircle2,ClipboardCheck,FileCheck2,FileWarning,RefreshCw,Search,ShieldAlert,ShieldCheck,XCircle} from 'lucide-react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
-import {assertNotRepeatedCursor,mergePage,TruncationBanner} from '../../lib/pagination';
+import {asPage,assertNotRepeatedCursor,mergePage,TruncationBanner} from '../../lib/pagination';
 
 type Approval='DRAFT'|'PENDING'|'UNDER_REVIEW'|'CHANGES_REQUESTED'|'APPROVED'|'REJECTED'|'SUSPENDED';
 type Supplier={
@@ -120,7 +120,7 @@ export function SupplierPanel({currentAdminId,initialId}:{currentAdminId:string;
     throw new Error('Invalid supplier list response');
    if(!signal?.aborted){
     if(reset){setItems(response.data.items);setCursor(response.data.nextCursor);}
-    else{assertNotRepeatedCursor(response.data.nextCursor,next??null);setItems(old=>{const merged=mergePage(old,response.data,next??null);setCursor(merged.nextCursor);return merged.items;});}
+    else{assertNotRepeatedCursor(response.data.nextCursor,next??null);setItems(old=>{const merged=mergePage(old,asPage(response.data),next??null);setCursor(merged.nextCursor);return merged.items;});}
    }
   }catch(e){if(!signal?.aborted)setError(message(e));}
   finally{if(!signal?.aborted)setLoading(false);}

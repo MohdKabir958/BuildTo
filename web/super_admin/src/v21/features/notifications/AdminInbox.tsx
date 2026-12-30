@@ -94,8 +94,12 @@ export function AdminInbox({role,onOpen}:{role:AdminRole;onOpen:(link:AdminDeepL
  const poll=useCallback(async()=>{
   if(!api||busy.current)return;
   busy.current=true;
-  try{const page=await fetchPage();if(page){setUnread(page.unreadCount);setStale(false);}}
-  catch{/* badge keeps last known count, marked stale; next poll retries */
+  try{const page=await fetchPage();if(page){
+    // Refresh items/cursor/capped too: clearing stale on a count-only
+    // update would present an old list as current.
+    setItems(page.items);setCursor(page.nextCursor);setUnread(page.unreadCount);
+    setCapped(page.truncated&&!page.nextCursor);setStale(false);}}
+  catch{/* keep last known list and count, marked stale; next poll retries */
    setStale(true);}
   finally{busy.current=false;}
  },[api,fetchPage]);
@@ -115,7 +119,7 @@ export function AdminInbox({role,onOpen}:{role:AdminRole;onOpen:(link:AdminDeepL
    const page=await fetchPage();
    if(page){setItems(page.items);setCursor(page.nextCursor);setUnread(page.unreadCount);
     setCapped(page.truncated&&!page.nextCursor);setStale(false);}
-  }catch{setError('Notifications could not be loaded. Try again.');}
+  }catch{setStale(true);setError('Notifications could not be loaded. Try again.');}
   finally{setLoading(false);}
  }
  async function loadMore(){
@@ -129,7 +133,7 @@ export function AdminInbox({role,onOpen}:{role:AdminRole;onOpen:(link:AdminDeepL
     setItems(merged.items);setCursor(merged.nextCursor);setUnread(page.unreadCount);
     setCapped(merged.truncated&&!merged.nextCursor);setStale(false);
    }
-  }catch{setError('Earlier notifications could not be loaded. Try again.');}
+  }catch{setStale(true);setError('Earlier notifications could not be loaded. Try again.');}
   finally{setLoading(false);}
  }
  async function openNotice(notice:Notice){
@@ -149,13 +153,15 @@ export function AdminInbox({role,onOpen}:{role:AdminRole;onOpen:(link:AdminDeepL
     // Unread count comes from the server, never a local decrement: use
     // the mark-read response count when provided, otherwise refetch it.
     // A failed refetch marks the badge stale instead of guessing.
-    if(serverUnread!==undefined){setUnread(serverUnread);setStale(false);}
+    if(serverUnread!==undefined){setUnread(serverUnread);}
     else void fetchPage().then(page=>{
-     if(page){setUnread(page.unreadCount);setStale(false);}
+     if(page){setItems(page.items);setCursor(page.nextCursor);setUnread(page.unreadCount);
+      setCapped(page.truncated&&!page.nextCursor);setStale(false);}
     }).catch(()=>setStale(true));
    }catch{
     // No silent success: stay unread, say so, and do not navigate on a
     // response we could not verify.
+    setStale(true);
     setPermission('This notification could not be marked as read, so it was not opened. Try again.');
     return;
    }

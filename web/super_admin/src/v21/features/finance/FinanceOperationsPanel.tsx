@@ -3,7 +3,7 @@ import type {FormEvent} from 'react';
 import {Banknote,Landmark,RefreshCw} from 'lucide-react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
-import {assertNotRepeatedCursor,mergePage,TruncationBanner} from '../../lib/pagination';
+import {asPage,assertNotRepeatedCursor,mergePage,TruncationBanner} from '../../lib/pagination';
 import {humanEnumLabel} from '../../lib/labels';
 
 type Choice={id:string;displayName:string;approval:string;suspended:boolean};
@@ -86,14 +86,14 @@ export function FinanceOperationsPanel({initialCodId}:{initialCodId?:string}={})
   if(!supplierCursor||busy)return;setBusy(true);
   try{const x=await api.get<Page<Choice>>('/api/v2/admin/finance/suppliers?limit=25&cursor='+encodeURIComponent(supplierCursor));
    assertNotRepeatedCursor(x.data.nextCursor,supplierCursor);
-   setSuppliers(old=>{const merged=mergePage(old,x.data,supplierCursor);setSupplierCursor(merged.nextCursor);return merged.items;});
+   const supplierPage=asPage<Choice>(x.data);setSuppliers(old=>{const merged=mergePage(old,supplierPage,supplierCursor);setSupplierCursor(merged.nextCursor);return merged.items;});
   }catch(e){setError(err(e));}finally{setBusy(false);}
  }
  async function moreCod(){
   if(!codCursor||busy)return;setBusy(true);
   try{const x=await api.get<Page<Receipt>>('/api/v2/admin/finance/cod?limit=25&status='+codStatus+'&cursor='+encodeURIComponent(codCursor));
    assertNotRepeatedCursor(x.data.nextCursor,codCursor);
-   setReceipts(old=>{const merged=mergePage(old,x.data,codCursor);setCodCursor(merged.nextCursor);return merged.items;});
+   const codPage=asPage<Receipt>(x.data);setReceipts(old=>{const merged=mergePage(old,codPage,codCursor);setCodCursor(merged.nextCursor);return merged.items;});
   }catch(e){setError(err(e));}finally{setBusy(false);}
  }
  function draft(e:FormEvent<HTMLFormElement>){

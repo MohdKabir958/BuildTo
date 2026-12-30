@@ -2,7 +2,7 @@ import {useCallback,useEffect,useState} from 'react';
 import {ClipboardList,RefreshCw,Search,ShieldCheck} from 'lucide-react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
-import {assertNotRepeatedCursor,mergePage} from '../../lib/pagination';
+import {asPage,assertNotRepeatedCursor,mergePage} from '../../lib/pagination';
 import {humanEnumLabel} from '../../lib/labels';
 
 type Order={id:string;publicNumber:string;status:string;currency:string;totalPaise:string;placedAt:string;
@@ -56,7 +56,7 @@ export function AdminOrdersPanel({initialId}:{initialId?:string}={}){
     throw new Error('Invalid order list response');
    if(!signal?.aborted){
     if(reset){setItems(response.data.items);setCursor(response.data.nextCursor);}
-    else{assertNotRepeatedCursor(response.data.nextCursor,next??null);setItems(old=>{const merged=mergePage(old,response.data,next??null);setCursor(merged.nextCursor);return merged.items;});}
+    else{assertNotRepeatedCursor(response.data.nextCursor,next??null);setItems(old=>{const merged=mergePage(old,asPage(response.data),next??null);setCursor(merged.nextCursor);return merged.items;});}
    }
   }catch(e){if(!signal?.aborted)setError(msg(e));}
   finally{if(!signal?.aborted)setLoading(false);}

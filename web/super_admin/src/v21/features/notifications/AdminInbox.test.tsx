@@ -82,6 +82,18 @@ describe('shared pagination helpers',()=>{
    {items:[{id:'b'}],nextCursor:null,truncated:true},'c1');
   expect(merged.truncated).toBe(true);
  });
+ it('bare-array cap boundaries 99/100/101 and missing meta are strict',()=>{
+  const rows=(n:number)=>Array.from({length:n},(_,i)=>({id:'r'+i}));
+  expect(asPage(rows(99)).truncated).toBe(false);
+  expect(()=>asPage(rows(100))).toThrow(/Truncated/);
+  expect(()=>asPage(rows(101))).toThrow(/Truncated/);
+  expect(cappedPage(rows(99),100)).toMatchObject({truncated:false,maybe:false});
+  expect(cappedPage(rows(100),100)).toMatchObject({truncated:true,maybe:true});
+  expect(cappedPage(rows(101),100)).toMatchObject({truncated:true,maybe:true});
+  expect(()=>asPage({items:[{id:'a'}]})).toThrow();
+  expect(()=>mergePage([{id:'a'}],{items:[{id:'b'}]} as never,'c1')).toThrow();
+  expect(()=>mergePage([{id:'a'}],[{id:'b'}] as never,'c1')).toThrow();
+ });
  it('badge cap 0/99/100',()=>{
   expect(badgeLabel(0)).toBe('');
   expect(badgeLabel(99)).toBe('99');
@@ -209,5 +221,35 @@ describe('admin inbox truncation, stale poll and server unread count',()=>{
   await waitFor(()=>expect(onOpen).toHaveBeenCalled());
   expect(await screen.findByRole('button',{name:'Notifications: 1'})).toBeTruthy();
   expect(calls).toBeGreaterThanOrEqual(3);
+ });
+ it('load failure marks stale and retains items; poll success refreshes items before clearing stale',async()=>{
+  const newer={...notice,id:'44444444-4444-4444-a444-444444444444',title:'Newer notice'};
+  let mode:'ok'|'fail'|'newer'='ok';
+  const get=vi.fn(async()=>{
+   if(mode==='fail')throw new Error('offline');
+   return{data:{items:[mode==='newer'?newer:notice],nextCursor:null,
+    unreadCount:mode==='newer'?5:3},requestId:'n'};});
+  const intervals:{ms:number,cb:()=>void}[]=[];
+  const realSetInterval=window.setInterval;
+  window.setInterval=((cb:()=>void,ms:number)=>{intervals.push({ms,cb});
+   return realSetInterval(()=>{},100000);}) as typeof window.setInterval;
+  try{
+   renderInbox(get);
+   fireEvent.click(await screen.findByRole('button',{name:'Notifications: 3'}));
+   expect(await screen.findByRole('button',{name:/Refund approval needed/})).toBeTruthy();
+   mode='fail';
+   fireEvent.click(screen.getByRole('button',{name:'Close notifications'}));
+   fireEvent.click(screen.getByRole('button',{name:'Notifications: 3'}));
+   expect(await screen.findByText(/Notifications could not be loaded/)).toBeTruthy();
+   expect(screen.getByText(/may be out of date/)).toBeTruthy();
+   expect(screen.getByRole('button',{name:/Refund approval needed/})).toBeTruthy();
+   mode='newer';
+   const poll=intervals.find(i=>i.ms===45000);
+   expect(poll).toBeTruthy();
+   poll!.cb();
+   expect(await screen.findByRole('button',{name:/Newer notice/})).toBeTruthy();
+   await waitFor(()=>expect(screen.queryByText(/may be out of date/)).toBeNull());
+   expect(screen.getByRole('button',{name:'Notifications: 5'})).toBeTruthy();
+  }finally{window.setInterval=realSetInterval;}
  });
 });

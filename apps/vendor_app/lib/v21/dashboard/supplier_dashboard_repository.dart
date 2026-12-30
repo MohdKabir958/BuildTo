@@ -40,7 +40,7 @@ class SupplierDashboardRepository {
     // never presented as exact totals.
     ({Object? items, bool more}) page(Object? data) {
       if (data is List<dynamic>) {
-        return (items: data, more: data.length == 100);
+        return (items: data, more: data.length >= 100);
       }
       final parsed = supplierPageItems(data);
       return (items: parsed.items, more: parsed.truncated);

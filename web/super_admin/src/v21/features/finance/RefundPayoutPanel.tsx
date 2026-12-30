@@ -95,13 +95,13 @@ export function RefundPayoutPanel({initialRefundId}:{initialRefundId?:string}={}
   try{const r=await api.get<{items:Supplier[];nextCursor:string|null}>('/api/v2/admin/finance/suppliers?limit=50&cursor='+encodeURIComponent(requested));
    if(!Array.isArray(r.data.items))throw new Error('Invalid supplier page');
    assertNotRepeatedCursor(r.data.nextCursor,requested);
-   setSuppliers(old=>{const merged=mergePage(old,r.data,requested);setSupplierCursor(merged.nextCursor);return merged.items;});
+   const supplierPage=asPage<Supplier>(r.data);setSuppliers(old=>{const merged=mergePage(old,supplierPage,requested);setSupplierCursor(merged.nextCursor);return merged.items;});
   }catch(e){setError(errors(e));}finally{setBusy(false);}
  }
  async function moreCandidates(){
   if(!candidateCursor||busy||loading)return;
   setBusy(true);setError('');
-  try{const r=await api.get<{items:Candidate[];nextCursor:string|null}>('/api/v2/admin/finance/refund-candidates?limit=25&cursor='+encodeURIComponent(candidateCursor));if(!Array.isArray(r.data.items)||r.data.nextCursor===candidateCursor)throw new Error('Invalid candidate page');setCandidates(old=>{const merged=mergePage(old,r.data,candidateCursor);setCandidateCursor(merged.nextCursor);return merged.items;});}catch(e){setError(errors(e));}finally{setBusy(false);}
+  try{const r=await api.get<{items:Candidate[];nextCursor:string|null}>('/api/v2/admin/finance/refund-candidates?limit=25&cursor='+encodeURIComponent(candidateCursor));const candidatePage=asPage<Candidate>(r.data);if(candidatePage.nextCursor===candidateCursor)throw new Error('Invalid candidate page');setCandidates(old=>{const merged=mergePage(old,candidatePage,candidateCursor);setCandidateCursor(merged.nextCursor);return merged.items;});}catch(e){setError(errors(e));}finally{setBusy(false);}
  }
  const loadSupplier=useCallback(async(id:string,signal?:AbortSignal)=>{
   if(!id){setBanks([]);setBankCursor(null);setSettlements([]);setFinanceTruncated(false);return;}

@@ -1,20 +1,30 @@
 export type Page<T>={items:T[];nextCursor:string|null;hasMore:boolean;truncated:boolean};
 
 /** Backend pagination is {items,nextCursor,hasMore,truncated} (Batch 8);
- * legacy bare arrays are one exhausted page, and older {items,nextCursor}
- * pages still parse. Anything else is a contract break, not empty data.
+ * legacy bare arrays below the server cap are one exhausted page (at or
+ * above the cap they are truncated and asPage throws; cappedPage is the
+ * disclosure path), and older {items,nextCursor} pages still parse.
+ * Missing nextCursor meta is a contract break, not end-of-list. Anything else is a contract break, not empty data.
  * hasMore/truncated, when present, must be booleans; a cursor or an
  * explicit flag means more rows exist even if the other signal is absent
  * (capped typeaheads report truncated:true with nextCursor:null). */
-export function asPage<T>(data:unknown):Page<T>{
- if(Array.isArray(data))return{items:data as T[],nextCursor:null,hasMore:false,truncated:false};
+export const BARE_ARRAY_CAP=100;
+export function asPage<T>(data:unknown,cap:number=BARE_ARRAY_CAP):Page<T>{
+ if(Array.isArray(data)){
+  // A bare array at/above the server cap may hide more rows; treating
+  // it as exhausted would silently truncate. Callers that disclose
+  // truncation use cappedPage instead.
+  if(data.length>=cap)throw new Error('Truncated paginated response');
+  return{items:data as T[],nextCursor:null,hasMore:false,truncated:false};
+ }
  if(data&&typeof data==='object'){
   const row=data as {items?:unknown;nextCursor?:unknown;hasMore?:unknown;truncated?:unknown};
   const flag=(v:unknown):boolean|undefined|null=>
    v===undefined?undefined:typeof v==='boolean'?v:null;
   const hasMore=flag(row.hasMore),truncated=flag(row.truncated);
   if(Array.isArray(row.items)&&hasMore!==null&&truncated!==null&&
-   (row.nextCursor===null||row.nextCursor===undefined||
+   'nextCursor' in row&&
+   (row.nextCursor===null||
     (typeof row.nextCursor==='string'&&row.nextCursor.length>0))){
    const nextCursor=typeof row.nextCursor==='string'?row.nextCursor:null;
    const more=hasMore===true||truncated===true||nextCursor!==null;
@@ -35,7 +45,11 @@ export function assertNotRepeatedCursor(nextCursor:string|null,requestedCursor:s
 
 /** Append a page: dedupe by id. A repeated cursor throws (see above);
  * truncated/hasMore with no cursor still reports more rows exist. */
-export function mergePage<T extends {id:string}>(old:T[],page:{items:T[];nextCursor:string|null;truncated?:boolean;hasMore?:boolean},requestedCursor:string|null):Page<T>{
+export function mergePage<T extends {id:string}>(old:T[],rawPage:{items:T[];nextCursor:string|null;truncated?:boolean;hasMore?:boolean},requestedCursor:string|null):Page<T>{
+ // Strict shape first: a bare array or a page missing nextCursor meta
+ // is a contract break, never a silently complete list.
+ if(Array.isArray(rawPage))throw new Error('Invalid paginated response');
+ const page=asPage<T>(rawPage);
  assertNotRepeatedCursor(page.nextCursor,requestedCursor);
  const seen=new Set(old.map(x=>x.id));
  const more=page.nextCursor!==null||page.truncated===true||page.hasMore===true;
@@ -51,12 +65,11 @@ export const badgeLabel=(unread:number):string=>unread<=0?'':unread>99?'99+':Str
  * truncation exactly (truncated/hasMore/cursor); a legacy bare array at
  * the server cap may hide more rows, flagged `maybe` instead of certain. */
 export function cappedPage<T>(data:unknown,cap:number):Page<T>&{maybe:boolean}{
- const page=asPage<T>(data);
  if(Array.isArray(data)){
   const maybe=data.length>=cap;
-  return {...page,hasMore:maybe,truncated:maybe,maybe};
+  return {items:data as T[],nextCursor:null,hasMore:maybe,truncated:maybe,maybe};
  }
- return {...page,maybe:false};
+ return {...asPage<T>(data,cap),maybe:false};
 }
 
 /** Honest cap notice for lists that cannot page further in this UI.

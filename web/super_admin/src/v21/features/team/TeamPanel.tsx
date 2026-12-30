@@ -5,7 +5,7 @@ import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
 import type {AdminRole} from '../../auth/adminSession';
 import {ADMIN_ROLES} from '../../auth/adminSession';
-import {ROLE_LABELS} from '../../lib/labels';
+import {roleLabel,ROLE_LABELS} from '../../lib/labels';
 
 type TeamMember={
  userId:string;displayName:string;email:string|null;role:AdminRole;active:boolean;
@@ -96,7 +96,7 @@ export function TeamPanel({currentAdminId}:{currentAdminId:string}){
          <tbody>
            {items.map(member=><tr className="border-b border-slate-100" key={member.userId}>
              <td className="py-4 pr-4"><span className="font-bold">{member.displayName}</span><span className="mt-1 block text-xs text-slate-500">{member.email||'No verified email'}</span>{member.userId===currentAdminId&&<span className="mt-1 block text-xs text-[#174C86]">You</span>}</td>
-             <td className="py-4 pr-4"><span className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold">{ROLE_LABELS[member.role]??member.role}</span></td>
+             <td className="py-4 pr-4"><span className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold">{roleLabel(member.role)}</span></td>
              <td className="py-4 pr-4"><span className={`rounded-full px-2.5 py-1 text-xs font-bold ${member.active?'bg-emerald-50 text-emerald-700':'bg-slate-100 text-slate-500'}`}>{member.active?'Active':'Revoked'}</span></td>
              <td className="py-4 text-right">
                {member.active&&member.userId!==currentAdminId&&<div className="flex justify-end gap-2"><button type="button" onClick={()=>setAction({kind:'role',member,role:member.role,reason:''})} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold hover:bg-slate-50" aria-label={'Change role for '+member.displayName}>Change role</button><button type="button" onClick={()=>setAction({kind:'revoke',member,role:member.role,reason:''})} className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50" aria-label={'Revoke '+member.displayName}>Revoke</button></div>}

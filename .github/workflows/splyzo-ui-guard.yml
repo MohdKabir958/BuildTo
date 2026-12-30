@@ -89,6 +89,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Hard-coded UI text ratchet (per-app ceilings, only shrink)
         id: ratchet
         continue-on-error: true
@@ -99,11 +101,22 @@ jobs:
           python3 scripts/qa/dart_literals.py --self-test 2>&1 | tee -a "$log"
           status=${PIPESTATUS[0]}
           if [ "$status" -eq 0 ]; then
-            # Ceilings tightened to actual counts on 2026-12-30
-            # (customer 471, vendor 589; vendor moved 587->589 while
-            # concurrent slices were landing, so re-tighten to the
-            # merged actuals). Only ever lower these.
-            python3 scripts/qa/dart_literals.py customer=488 vendor=589 2>&1 | tee -a "$log"
+            # Ceilings equal the exact actual counts (2026-12-30:
+            # customer 488, vendor 589). Slack fails, growth fails,
+            # and widening versus the base guard file fails: only
+            # ever lower these, in the same change that lowers the
+            # actual count.
+            base_sha="${{ github.event.pull_request.base.sha || github.event.before }}"
+            base_arg=""
+            if [ -n "$base_sha" ] && [ "$base_sha" != "0000000000000000000000000000000000000000" ]; then
+              if git show "$base_sha:.github/workflows/splyzo-ui-guard.yml" > /tmp/base-guard.yml 2>/dev/null; then
+                base_arg="--base-guard /tmp/base-guard.yml"
+              else
+                echo "ERROR: base guard file unreadable at $base_sha; widening cannot be checked" | tee -a "$log"
+                exit 1
+              fi
+            fi
+            python3 scripts/qa/dart_literals.py $base_arg customer=488 vendor=589 2>&1 | tee -a "$log"
             status=${PIPESTATUS[0]}
           fi
           exit "$status"

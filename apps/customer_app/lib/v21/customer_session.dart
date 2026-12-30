@@ -6,6 +6,9 @@ import 'package:kraveo_ui/kraveo_ui.dart'
     show ClerkIdentity, ClerkSessions, GrozoAuthConfig;
 import 'customer_api.dart';
 
+const _remoteSignOutIncomplete =
+    'Signed out on this device, but remote revocation could not complete. Please retry when online.';
+
 abstract class CustomerIdentity {
   ValueListenable<ClerkIdentity> get identity;
   Future<void> initialize();
@@ -291,12 +294,19 @@ class CustomerSession extends ChangeNotifier {
         );
       }
       await auth.initialize();
-      if (_reauthenticate &&
-          auth.identity.value.signedIn &&
-          !await auth.signOut()) {
-        throw const CustomerProblem(
-          'Sign-out could not complete. Please retry.',
-        );
+      if (_reauthenticate && auth.identity.value.signedIn) {
+        bool revoked;
+        try {
+          revoked = await auth.signOut();
+        } catch (_) {
+          revoked = false;
+        }
+        if (!revoked) {
+          _lostAccess();
+          throw const CustomerProblem(
+            'Sign-out could not complete. Please retry.',
+          );
+        }
       }
       if (!auth.identity.value.signedIn &&
           !await auth.authenticate(mode: mode)) {
@@ -343,12 +353,20 @@ class CustomerSession extends ChangeNotifier {
   }
 
   Future<void> signOut() async {
-    final remoteRevoked = await auth.signOut();
+    // Local private state is cleared first and again after the remote
+    // call: a throwing/false remote sign-out must never leave the
+    // previous account's address, deals or checkout on this device.
+    _lostAccess();
+    bool remoteRevoked;
+    try {
+      remoteRevoked = await auth.signOut();
+    } catch (_) {
+      _lostAccess();
+      throw const CustomerProblem(_remoteSignOutIncomplete);
+    }
     _lostAccess();
     if (!remoteRevoked) {
-      throw const CustomerProblem(
-        'Signed out on this device, but remote revocation could not complete. Please retry when online.',
-      );
+      throw const CustomerProblem(_remoteSignOutIncomplete);
     }
   }
 

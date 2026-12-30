@@ -703,7 +703,7 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  '${shipments.length == 100 ? '100+' : shipments.length} deliveries planned',
+                  '${shipments.length >= 100 ? '100+' : shipments.length} deliveries planned',
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
               ),
@@ -844,7 +844,7 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
           const SizedBox(height: 16),
           const Text(
               'Delivery exception requires independent admin approval. No supplier bypass is offered.'),
-          if (shipments.length == 100)
+          if (shipments.length >= 100)
             const Text('Showing at most 100 shipments for this order.'),
         ],
       ),

@@ -3,7 +3,7 @@ import type {FormEvent} from 'react';
 import {FileClock,RefreshCw} from 'lucide-react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
-import {assertNotRepeatedCursor,mergePage} from '../../lib/pagination';
+import {asPage,assertNotRepeatedCursor,mergePage} from '../../lib/pagination';
 import {humanEnumLabel,roleLabel} from '../../lib/labels';
 
 type AuditRow={
@@ -44,7 +44,7 @@ export function AuditPanel(){
           // Repeated cursor: error and retain rows/cursor, never silently
           // present a truncated trail as complete.
           assertNotRepeatedCursor(response.data.nextCursor,next??null);
-          setItems(old=>mergePage(old,response.data,next??null).items);
+          setItems(old=>mergePage(old,asPage(response.data),next??null).items);
           setCursor(response.data.nextCursor);
         }
       }

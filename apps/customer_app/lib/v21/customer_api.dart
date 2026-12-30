@@ -40,6 +40,10 @@ class CustomerPage {
 const _unexpectedResponse = 'Unexpected service response. Please retry.';
 const _listTooLong = 'This list is too long to load completely. Please retry.';
 
+/// Server cap for legacy bare-array list responses. A bare array at or
+/// above the cap may hide more rows, so it is truncated, never complete.
+const customerBareArrayCap = 100;
+
 CustomerPage page(Object? value) {
   if (value is! Map ||
       value['items'] is! List ||
@@ -369,6 +373,13 @@ class CustomerApi {
       });
       if (raw is List) {
         if (cursor != null) {
+          throw const CustomerProblem(
+              'Unexpected service response. Please retry.');
+        }
+        if (raw.length >= customerBareArrayCap) {
+          throw const CustomerProblem(_listTooLong);
+        }
+        if (raw.any((row) => row is! Map)) {
           throw const CustomerProblem(
               'Unexpected service response. Please retry.');
         }

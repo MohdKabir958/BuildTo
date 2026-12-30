@@ -77,4 +77,12 @@ describe('A04 team management UI',()=>{
    expect(screen.getByText('Finance Lead')).toBeTruthy();
    expect(screen.getByRole('button',{name:'Load more'})).toBeTruthy();
  });
+ it('unknown role renders a human label, never the raw value',async()=>{
+   const unknown={userId:'55555555-5555-4555-a555-555555555555',displayName:'Vendor Manager',email:'vm@example.test',role:'SUPPLIER_MANAGER',active:true,createdAt:'2026-11-04T01:00:00Z',revokedAt:null};
+   const api={get:vi.fn(async()=>({data:{items:[items[0],unknown],nextCursor:null},requestId:'p'})),write:vi.fn()};
+   render(<V21ApiProvider client={api as unknown as V21ApiClient}><TeamPanel currentAdminId={ownerId}/></V21ApiProvider>);
+   await screen.findByText('Vendor Manager');
+   expect(screen.getByText('Supplier manager')).toBeTruthy();
+   expect(screen.queryByText('SUPPLIER_MANAGER')).toBeNull();
+ });
 });

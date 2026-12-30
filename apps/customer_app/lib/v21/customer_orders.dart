@@ -933,7 +933,10 @@ Future<CustomerPage> _orderListPage(CustomerApi api, String path) async {
       throw const CustomerProblem(
           'Order records could not be read. Try again.');
     }
-    return CustomerPage(rows(result), null);
+    // Bare array at/above the server cap may hide more rows: disclose
+    // truncation instead of presenting the partial list as complete.
+    return CustomerPage(rows(result), null,
+        truncated: result.length >= customerBareArrayCap);
   }
   if (result is Map) {
     return page(Map<String, dynamic>.from(result));

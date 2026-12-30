@@ -4,7 +4,7 @@ import {Headphones,RefreshCw,ShieldAlert} from 'lucide-react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
 import {ContentAdminPanel} from './ContentAdminPanel';
-import {cappedPage,mergePage,TruncationBanner} from '../../lib/pagination';
+import {asPage,cappedPage,mergePage,TruncationBanner} from '../../lib/pagination';
 import {decimalsEqual} from '../../lib/precision';
 type Case={id:string;publicNumber:string;orderId:string|null;subject:string;priority:string;status:string;createdAt:string;resolvedAt:string|null};
 type Message={id:string;authorId:string;body:string;internal:boolean;createdAt:string};
@@ -92,7 +92,7 @@ export function SupportAdminPanel({initialId}:{initialId?:string}={}){
     throw new Error('Invalid case page');
    // Repeated cursor = contract break, not end-of-list (no silent cap).
    if(response.data.nextCursor===caseCursor)throw new Error('Invalid case page');
-   setCases(old=>{const merged=mergePage(old,response.data,caseCursor);setCaseCursor(merged.nextCursor);
+   setCases(old=>{const merged=mergePage(old,asPage(response.data),caseCursor);setCaseCursor(merged.nextCursor);
     setTruncated(prev=>({...prev,cases:{truncated:merged.truncated&&!merged.nextCursor,maybe:false}}));
     return merged.items;});
   }catch(e){setError(show(e));}finally{setPaging(false);}
