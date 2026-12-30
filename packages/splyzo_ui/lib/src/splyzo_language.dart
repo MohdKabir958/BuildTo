@@ -7396,6 +7396,152 @@ class SplyzoStrings {
         'तैयार रखें: दुकान रजिस्ट्रेशन कागज़, GST कागज़ (अगर GST है)। फोटो या PDF।',
         'Taiyaar rakhein: dukaan registration kagaz, GST kagaz (agar GST hai). Photo ya PDF.',
       );
+
+  // Batch 9 supplier product picker: supplier only turns ready products
+  // ON/OFF and sets price. No product creation, photo or category choice.
+  String get pickerMyProducts =>
+      _pick('My products', 'मेरे प्रोडक्ट', 'Mere product');
+  String get pickerAllProducts =>
+      _pick('All products', 'सभी प्रोडक्ट', 'Sabhi product');
+  String get pickerHelp => _pick(
+    'Turn ON what you sell. Set your price.',
+    'जो बेचते हैं, उसे ON करें। अपना रेट डालें।',
+    'Jo bechte hain, use ON karein. Apna rate daalein.',
+  );
+  String get pickerSearch => _pick(
+    'Search product name',
+    'प्रोडक्ट का नाम खोजें',
+    'Product ka naam khojein',
+  );
+  String get pickerSelling => _pick('Selling', 'बेच रहे हैं', 'Bech rahe hain');
+  String get pickerNotSelling =>
+      _pick('Not selling', 'नहीं बेच रहे', 'Nahi bech rahe');
+  String get pickerStartSelling =>
+      _pick('Start selling', 'बेचना शुरू करें', 'Bechna shuru karein');
+  String get pickerStopSelling =>
+      _pick('Stop selling', 'बेचना बंद करें', 'Bechna band karein');
+  String get pickerStopQuestion => _pick(
+    'Stop selling this?',
+    'क्या यह बेचना बंद करें?',
+    'Kya yeh bechna band karein?',
+  );
+  String get pickerStopHelp => _pick(
+    'Customers will not see this product from your shop.',
+    'ग्राहकों को आपकी दुकान से यह प्रोडक्ट नहीं दिखेगा।',
+    'Customer ko aapki dukaan se yeh product nahi dikhega.',
+  );
+  String get pickerChangePrice =>
+      _pick('Change price', 'रेट बदलें', 'Rate badlein');
+  String get pickerSavePrice => _pick('Save', 'सेव करें', 'Save karein');
+  String get pickerChooseUnit =>
+      _pick('Choose unit', 'इकाई चुनें', 'Ikai chunein');
+  String get pickerCheckPriceMin => _pick(
+    'Check price and minimum order. Both must be more than 0.',
+    'रेट और कम से कम ऑर्डर जांचें। दोनों 0 से ज़्यादा हों।',
+    'Rate aur kam se kam order check karein. Dono 0 se zyada hon.',
+  );
+  String get pickerStockNote => _pick(
+    'Stock is managed in the Stock tab.',
+    'स्टॉक, स्टॉक टैब में संभाला जाता है।',
+    'Stock, Stock tab mein sambhala jata hai.',
+  );
+  String get pickerOpenStock =>
+      _pick('Open stock', 'स्टॉक खोलें', 'Stock kholein');
+  String get pickerDeliveryNote => _pick(
+    'Delivery area and time are in Delivery areas.',
+    'डिलीवरी इलाका और समय, डिलीवरी इलाकों में है।',
+    'Delivery ilaaka aur samay, Delivery ilaakon mein hai.',
+  );
+  String get pickerSaved => _pick(
+    'Saved. Customers can see it now.',
+    'सेव हो गया। ग्राहक अब इसे देख सकते हैं।',
+    'Save ho gaya. Customer ab ise dekh sakte hain.',
+  );
+  String get pickerStopped => _pick(
+    'Stopped. Customers will not see it.',
+    'बंद हो गया। ग्राहक इसे नहीं देखेंगे।',
+    'Band ho gaya. Customer ise nahi dekhenge.',
+  );
+  String get pickerSaveFailed => _pick(
+    'Not saved. Check internet, then try again.',
+    'सेव नहीं हुआ। इंटरनेट जांचकर फिर कोशिश करें।',
+    'Save nahi hua. Internet check karke phir try karein.',
+  );
+  String get pickerSomeNotSaved => _pick(
+    'Some products are not saved. Tap Retry on them.',
+    'कुछ प्रोडक्ट सेव नहीं हुए। उन पर फिर कोशिश दबाएं।',
+    'Kuch product save nahi hue. Un par Retry dabayein.',
+  );
+  String get pickerRetryAll =>
+      _pick('Retry all', 'सभी फिर कोशिश करें', 'Sabhi phir try karein');
+  String get pickerLoadFailed => _pick(
+    'Products did not load. Try again.',
+    'प्रोडक्ट नहीं खुले। फिर कोशिश करें।',
+    'Product nahi khule. Phir try karein.',
+  );
+  String get pickerNoProducts => _pick(
+    'No products here yet.',
+    'यहां अभी कोई प्रोडक्ट नहीं है।',
+    'Yahan abhi koi product nahi hai.',
+  );
+  String get pickerNoMyProducts => _pick(
+    'You have not turned ON any product yet.',
+    'आपने अभी कोई प्रोडक्ट ON नहीं किया है।',
+    'Aapne abhi koi product ON nahi kiya hai.',
+  );
+  String get pickerNoMyProductsHelp => _pick(
+    'Go to All products. Turn ON what you sell.',
+    'सभी प्रोडक्ट में जाएं। जो बेचते हैं, उसे ON करें।',
+    'Sabhi product mein jayein. Jo bechte hain, use ON karein.',
+  );
+  String get pickerSeeAllProducts =>
+      _pick('See all products', 'सभी प्रोडक्ट देखें', 'Sabhi product dekhein');
+  String get pickerMissingButton => _pick(
+    'Product not found? Tell us',
+    'प्रोडक्ट नहीं मिला? हमें बताएं',
+    'Product nahi mila? Humein batayein',
+  );
+  String get pickerMissingTitle => _pick(
+    'Tell us the missing product',
+    'जो प्रोडक्ट नहीं है, वह बताएं',
+    'Jo product nahi hai, woh batayein',
+  );
+  String get pickerMissingHelp => _pick(
+    'Write the name. Our team will check and add it.',
+    'नाम लिखें। हमारी टीम जांचकर जोड़ेगी।',
+    'Naam likhein. Hamari team check karke jodegi.',
+  );
+  String get pickerMissingName =>
+      _pick('Product name', 'प्रोडक्ट का नाम', 'Product ka naam');
+  String get pickerMissingNote => _pick(
+    'Brand or size (if you know)',
+    'ब्रांड या साइज़ (अगर पता है)',
+    'Brand ya size (agar pata hai)',
+  );
+  String get pickerSendRequest =>
+      _pick('Send request', 'मांग भेजें', 'Maang bhejein');
+  String get pickerRequestSent => _pick(
+    'Request sent. Our team will check.',
+    'मांग भेज दी। हमारी टीम जांचेगी।',
+    'Maang bhej di. Hamari team check karegi.',
+  );
+  String get pickerRequestFailed => _pick(
+    'Request not sent. Try again.',
+    'मांग नहीं गई। फिर कोशिश करें।',
+    'Maang nahi gayi. Phir try karein.',
+  );
+  String get pickerWriteName => _pick(
+    'Write the product name.',
+    'प्रोडक्ट का नाम लिखें।',
+    'Product ka naam likhein.',
+  );
+  String get pickerViewOnly => _pick(
+    'You can only see products. Owner or manager can change.',
+    'आप सिर्फ़ प्रोडक्ट देख सकते हैं। मालिक या मैनेजर बदल सकता है।',
+    'Aap sirf product dekh sakte hain. Malik ya manager badal sakta hai.',
+  );
+  String get pickerBackToCategories =>
+      _pick('All types', 'सभी प्रकार', 'Sabhi type');
 }
 
 class SplyzoLanguageScope extends InheritedWidget {

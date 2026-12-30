@@ -11,7 +11,6 @@ const outsider = '123e4567-e89b-12d3-a456-426614174001';
 const product = '123e4567-e89b-12d3-a456-426614174010';
 const listingId = '123e4567-e89b-12d3-a456-426614174020';
 const category = '123e4567-e89b-12d3-a456-426614174030';
-const intent = '123e4567-e89b-42d3-a456-426614174040';
 
 Map<String, Object?> row({
   String status = 'DRAFT',
@@ -38,23 +37,42 @@ Map<String, Object?> row({
       'priceTiers': [],
     };
 
-const input = CatalogListingInput(
-  productId: product,
-  sku: 'CEMENT-43',
+Map<String, Object?> master({bool on = false}) => {
+      'id': product,
+      'name': 'Portland cement 43',
+      'code': 'CEM-43',
+      'categoryId': category,
+      'categoryName': 'Cement',
+      'brandName': 'BuildCo',
+      'imageUrl': '/api/v2/catalog/images/cem43',
+      'allowedUnitCodes': ['BAG', 'TONNE'],
+      'myListing': on
+          ? {
+              'id': listingId,
+              'on': true,
+              'unitCode': 'BAG',
+              'unitPrice': '315.2500',
+              'minOrderQty': '10',
+              'version': 3,
+            }
+          : null,
+    };
+
+const toggle = MasterToggleInput(
+  on: true,
   unitCode: 'BAG',
   packSize: '1',
   minOrderQty: '10',
-  stepQty: '5',
-  maxOrderQty: '100',
+  stepQty: '1',
   unitPrice: '315.2500',
-  mrpPaise: '39900',
   taxRateBps: 1800,
   taxInclusive: true,
+  expectedVersion: null,
 );
+
 http.Response ok(Object object, {int code = 200}) =>
     http.Response(jsonEncode({'data': object}), code);
 
-/// Batch 8 cursor-page envelope for list endpoints.
 Map<String, Object?> paged(Object? items,
         {String? nextCursor, bool truncated = false}) =>
     {
@@ -71,51 +89,6 @@ SupplierCatalogRepository repository(http.Client client) =>
         httpClient: client));
 
 void main() {
-  test('category definitions validate supplier proposed values', () {
-    final configured = CatalogCategory.fromJson({
-      'id': category,
-      'name': 'Cement',
-      'attributeDefinitions': [
-        {
-          'key': 'grade',
-          'label': 'Grade',
-          'valueType': 'CHOICE',
-          'required': true,
-          'choices': ['43', '53'],
-        },
-      ],
-    });
-    final grade = configured.attributeDefinitions!.single;
-    expect(grade.parse('53'), '53');
-    expect(() => grade.parse('99'), throwsFormatException);
-    expect(() => grade.parse(''), throwsFormatException);
-    expect(
-      CatalogCategory.fromJson({'id': category, 'name': 'Legacy'})
-          .attributeDefinitions,
-      isNull,
-    );
-    const proposal = CatalogListingInput(
-      productId: '',
-      sku: '',
-      productName: 'New cement',
-      categoryId: category,
-      description: 'Sample\n description',
-      specification: {'grade': '53'},
-      unitCode: 'BAG',
-      packSize: '1',
-      minOrderQty: '1',
-      stepQty: '1',
-      maxOrderQty: null,
-      unitPrice: '300',
-      mrpPaise: null,
-      taxRateBps: 1800,
-      taxInclusive: true,
-    );
-    expect(proposal.toJson()['description'], 'Sample description');
-    expect(proposal.toJson()['specification'], {'grade': '53'});
-    expect(input.toJson().containsKey('specification'), isFalse);
-  });
-
   test('money and quantity remain exact decimal strings', () {
     expect(
         catalogScaled('315.2500', whole: 14, scale: 4), BigInt.from(3152500));
@@ -126,19 +99,8 @@ void main() {
       expect(() => catalogPrice(bad), throwsFormatException);
     }
     expect(() => catalogQty('1.0000'), throwsFormatException);
-    expect(input.toJson()['unitPrice'], '315.2500');
-    expect(input.toJson()['mrpPaise'], '39900');
-    expect(input.toJson()['taxRateBps'], 1800);
-  });
-
-  test('rupee MRP entry preserves exact integer paise in both directions', () {
-    expect(catalogPaiseFromRupees('399'), '39900');
-    expect(catalogPaiseFromRupees('399.12'), '39912');
-    expect(catalogRupeesFromPaise('39912'), '399.12');
-    expect(catalogRupeesFromPaise('39900'), '399.00');
-    for (final bad in ['-1', '1e5', '19.999', '01.2', '₹399']) {
-      expect(() => catalogPaiseFromRupees(bad), throwsFormatException);
-    }
+    expect(toggle.toJson()['unitPrice'], '315.2500');
+    expect(toggle.toJson()['taxRateBps'], 1800);
   });
 
   test('GST percent is exactly converted to basis points for V2.1', () {
@@ -170,106 +132,164 @@ void main() {
     }
   });
 
-  test('only own GET listing, paginated master catalogs and encoded filters',
+  test('master products page sends search, category, cursor and selectedOnly',
       () async {
-    final paths = <String>[];
     final service = repository(MockClient((request) async {
-      paths.add(request.url.path);
-      if (request.url.path.endsWith('/listings')) {
-        expect(request.headers['Authorization'], 'Bearer s05-clerk-token');
-        return ok(paged([row()]));
-      }
-      if (request.url.path.endsWith('/categories')) {
-        return ok(paged([
-          {'id': category, 'name': 'Cement'}
-        ]));
-      }
-      if (request.url.path.endsWith('/units')) {
-        return ok(paged([
-          {'code': 'BAG', 'name': 'Bags'}
-        ]));
-      }
+      expect(request.method, 'GET');
+      expect(request.url.path, '/api/v2/suppliers/$supplier/master-products');
       expect(request.url.queryParameters, {
-        'search': 'Portland cement',
+        'limit': '24',
+        'search': 'cement',
         'categoryId': category,
+        'cursor': product,
+        'selectedOnly': 'true',
       });
       return ok({
-        'items': [
-          {
-            'id': product,
-            'code': 'CEM-43',
-            'name': 'Portland cement',
-            'category': {'id': category, 'name': 'Cement'},
-            'brand': null,
-            'description': null
-          },
-        ],
-        'nextCursor': null,
-        'hasMore': false,
-        'truncated': false
+        'items': [master(on: true)],
+        'nextCursor': listingId,
       });
     }));
-    expect((await service.listings(supplier)).single.sku, 'CEMENT-43');
-    final masters = await service.masters();
-    expect(masters.categories.single.name, 'Cement');
-    expect(masters.units.single.code, 'BAG');
-    expect(
-        (await service.products(
-                search: 'Portland cement', categoryId: category))
-            .items
-            .single
-            .name,
-        'Portland cement');
-    expect(paths.length, 4);
+    final page = await service.masterProducts(
+      supplier,
+      search: ' cement ',
+      categoryId: category,
+      cursor: product,
+      selectedOnly: true,
+    );
+    expect(page.items.single.on, isTrue);
+    expect(page.items.single.allowedUnitCodes, ['BAG', 'TONNE']);
+    expect(page.items.single.myListing!.version, 3);
+    expect(page.nextCursor, listingId);
   });
 
-  test(
-      'idempotent draft, optimistic edit, submit and tier PUT are separate calls',
+  test('foreign image URLs on master products are dropped, never loaded', () {
+    final parsed = MasterProduct.fromJson({
+      ...master(),
+      'imageUrl': 'https://evil.example/x.png',
+    });
+    expect(parsed.imageUrl, isNull);
+    expect(parsed.on, isFalse);
+  });
+
+  test('toggle PUT sends only selling terms, never product/photo/category',
       () async {
+    final service = repository(MockClient((request) async {
+      expect(request.method, 'PUT');
+      expect(
+        request.url.path,
+        '/api/v2/suppliers/$supplier/master-products/$product/toggle',
+      );
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      expect(body, {
+        'on': true,
+        'unitCode': 'BAG',
+        'packSize': '1',
+        'minOrderQty': '10',
+        'stepQty': '1',
+        'unitPrice': '315.2500',
+        'taxRateBps': 1800,
+        'taxInclusive': true,
+        'expectedVersion': null,
+      });
+      return ok({
+        'myListing': {
+          'id': listingId,
+          'on': true,
+          'unitCode': 'BAG',
+          'unitPrice': '315.2500',
+          'minOrderQty': '10',
+          'version': 1,
+        },
+      });
+    }));
+    final saved = await service.toggleMasterProduct(
+      supplierId: supplier,
+      productId: product,
+      input: toggle,
+    );
+    expect(saved!.on, isTrue);
+    expect(saved.version, 1);
+  });
+
+  test('toggle input rejects bad price, unit and GST before any call', () {
+    for (final bad in [
+      const MasterToggleInput(
+        on: true,
+        unitCode: 'bag',
+        packSize: '1',
+        minOrderQty: '1',
+        stepQty: '1',
+        unitPrice: '10',
+        taxRateBps: 0,
+        taxInclusive: true,
+        expectedVersion: null,
+      ),
+      const MasterToggleInput(
+        on: true,
+        unitCode: 'BAG',
+        packSize: '1',
+        minOrderQty: '0',
+        stepQty: '1',
+        unitPrice: '10',
+        taxRateBps: 0,
+        taxInclusive: true,
+        expectedVersion: null,
+      ),
+      const MasterToggleInput(
+        on: true,
+        unitCode: 'BAG',
+        packSize: '1',
+        minOrderQty: '1',
+        stepQty: '1',
+        unitPrice: '0',
+        taxRateBps: 10001,
+        taxInclusive: true,
+        expectedVersion: null,
+      ),
+    ]) {
+      expect(bad.toJson, throwsFormatException);
+    }
+  });
+
+  test('missing product reuses sourcing suggestion without a category',
+      () async {
+    final service = repository(MockClient((request) async {
+      expect(request.method, 'POST');
+      expect(request.url.path, '/api/v2/me/product-suggestions');
+      expect(request.headers['Idempotency-Key'], 'supplier-picker-1');
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      expect(body['materialName'], 'White cement');
+      expect(body['brandText'], 'Any brand, 25 kg');
+      expect(body.containsKey('categoryId'), isFalse);
+      return ok({'id': listingId}, code: 201);
+    }));
+    await service.requestMissingProduct(
+      name: ' White cement ',
+      note: 'Any brand, 25 kg',
+      idempotencyKey: 'supplier-picker-1',
+    );
+    await expectLater(
+      service.requestMissingProduct(name: 'x', idempotencyKey: 'k-12345678'),
+      throwsFormatException,
+    );
+  });
+
+  test('categories page through cursors for category-first browsing', () async {
     var calls = 0;
     final service = repository(MockClient((request) async {
       calls++;
-      final body = jsonDecode(request.body) as Map<String, dynamic>;
       if (calls == 1) {
-        expect(request.method, 'POST');
-        expect(request.headers['Idempotency-Key'], intent);
-        expect(body['unitPrice'], '315.2500');
-        expect(body.containsKey('expectedVersion'), isFalse);
-        return ok(row(), code: 201);
+        return ok(paged([
+          {'id': category, 'name': 'Cement'}
+        ], nextCursor: category, truncated: true));
       }
-      if (calls == 2) {
-        expect(request.method, 'PATCH');
-        expect(body['expectedVersion'], 0);
-        expect(body.containsKey('sku'), isFalse);
-        expect(body.containsKey('productId'), isFalse);
-        return ok(row(version: 1));
-      }
-      if (calls == 3) {
-        expect(request.method, 'PUT');
-        expect(body['expectedVersion'], 1);
-        expect(body['tiers'], [
-          {'minQty': '10', 'pricePerUnit': '300'}
-        ]);
-        return ok(row(version: 2));
-      }
-      expect(request.method, 'POST');
-      expect(request.url.path.endsWith('/submit'), isTrue);
-      expect(body, {'expectedVersion': 2});
-      return ok(row(status: 'PENDING', version: 3));
+      expect(request.url.queryParameters, {'cursor': category});
+      return ok(paged([
+        {'id': product, 'name': 'Steel'}
+      ]));
     }));
-    final draft = await service.create(
-        supplierId: supplier, input: input, idempotencyKey: intent);
-    final edited = await service.update(
-        supplierId: supplier, original: draft, input: input);
-    final priced = await service.replaceTiers(
-        supplierId: supplier,
-        listing: edited,
-        tiers: [const CatalogTier('10', '300')]);
-    final submitted =
-        await service.submit(supplierId: supplier, listing: priced);
-    expect(submitted.status, CatalogListingStatus.pending);
-    expect(submitted.active, isFalse);
-    expect(calls, 4);
+    final rows = await service.categories();
+    expect(rows.map((x) => x.name), ['Cement', 'Steel']);
   });
 
   test('foreign supplier data and unknown review states are never trusted',
@@ -283,23 +303,13 @@ void main() {
     await expectLater(service.listings(supplier), throwsFormatException);
   });
 
-  test('authorization, versions, and admin approval remain server enforced',
-      () async {
-    final approved = CatalogListing.fromJson(row(status: 'APPROVED'), supplier);
-    expect(approved.status.canEdit, isTrue);
-    expect(approved.status.canSubmit, isFalse);
-    expect(
-        CatalogListing.fromJson(row(status: 'REJECTED'), supplier)
-            .status
-            .canSubmit,
-        isTrue);
-    final service = repository(MockClient((_) async =>
-        http.Response('{"error":{"code":"LISTING_VERSION_CONFLICT"}}', 409)));
-    await expectLater(
-        service.update(supplierId: supplier, original: approved, input: input),
-        throwsA(isA<SupplierV21Exception>().having(
-            (error) => error.problem, 'problem', SupplierV21Problem.conflict)));
-    await expectLater(service.submit(supplierId: supplier, listing: approved),
-        throwsStateError);
+  test('approved listings still load for stock and RFQ screens', () async {
+    final service = repository(MockClient((request) async {
+      expect(request.url.path.endsWith('/listings/approved'), isTrue);
+      return ok(paged([row(status: 'APPROVED')], truncated: false));
+    }));
+    final approved = await service.approvedListings(supplier);
+    expect(approved.single.sku, 'CEMENT-43');
+    expect(approved.single.active, isTrue);
   });
 }
