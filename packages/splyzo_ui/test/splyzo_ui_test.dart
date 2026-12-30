@@ -591,7 +591,10 @@ void main() {
     expect(en.supportTopicLabel('Order issue'), 'Order issue');
     expect(hi.supportTopicLabel('Order issue'),
         contains(RegExp(r'[\u0900-\u097F]')));
-    expect(en.supportTopicLabel('Custom topic'), 'Custom topic');
+    // Unknown topic: generic localized label, never raw server text.
+    expect(en.supportTopicLabel('Custom topic'), 'Help request');
+    expect(hi.supportTopicLabel('Custom topic'),
+        contains(RegExp(r'[\u0900-\u097F]')));
     // Enum label methods preserve prior English, localize Hindi.
     expect(en.shipmentStatusLabel('outForDelivery'), isNotEmpty);
     expect(hi.shipmentStatusLabel('outForDelivery'),

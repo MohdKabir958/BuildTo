@@ -182,7 +182,8 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
                                       e.problem == SupplierV21Problem.network
                                   ? context.splyzo
                                       .outcomeUncertainRefreshWarehousesBeforeTryingAgain
-                                  : 'Warehouse not saved. Check the code and permissions.';
+                                  : SplyzoLanguageScope.of(context)
+                                      .warehouseNotSaved;
                               busy = false;
                             });
                           }
@@ -429,7 +430,8 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '${warehouses.length} warehouses',
+                        SplyzoLanguageScope.of(context)
+                            .warehousesCountLine(warehouses.length),
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
                       const SizedBox(height: 4),

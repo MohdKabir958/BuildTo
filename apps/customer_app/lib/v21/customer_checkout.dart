@@ -258,8 +258,8 @@ class _CartContentsState extends State<_CartContents> {
                 ),
               if (items.isNotEmpty) ...[
                 Text(
-                  '${items.length} ${items.length == 1 ? 'item' : 'items'} · '
-                  '${groups.length} ${groups.length == 1 ? 'supplier' : 'suppliers'}',
+                  SplyzoLanguageScope.of(context)
+                      .cartItemsSuppliersLine(items.length, groups.length),
                   style: const TextStyle(color: muted),
                 ),
                 const SizedBox(height: 16),

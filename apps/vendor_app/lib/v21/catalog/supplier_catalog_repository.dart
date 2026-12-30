@@ -162,7 +162,7 @@ class SupplierCatalogRepository {
     final seen = <String>{};
     String? cursor;
     try {
-      do {
+      for (var pageNo = 0; pageNo < 20; pageNo++) {
         final response = await client.get(
           '${_scope(supplierId)}/approved',
           query: {if (cursor != null) 'cursor': cursor},
@@ -187,8 +187,11 @@ class SupplierCatalogRepository {
         if (cursor != null && !seen.add(cursor)) {
           throw const FormatException('Repeated offer page.');
         }
-      } while (cursor != null);
-      return items;
+        if (cursor == null) return items;
+      }
+      throw const FormatException(
+        'Update the server to load all approved offers.',
+      );
     } on SupplierV21Exception catch (e) {
       if (e.problem != SupplierV21Problem.notFound || items.isNotEmpty) rethrow;
       final legacy = await listings(supplierId);

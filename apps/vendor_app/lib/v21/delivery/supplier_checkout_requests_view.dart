@@ -209,6 +209,12 @@ class _SupplierCheckoutRequestsViewState
               final nextCursor = rawCursor is String && rawCursor.isNotEmpty
                   ? rawCursor
                   : null;
+              final repeatedCursor = nextCursor != null &&
+                  (nextCursor == cursor || previous.contains(nextCursor));
+              final capped = repeatedCursor ||
+                  (rawCursor != null && nextCursor == null) ||
+                  ((page['truncated'] == true || page['hasMore'] == true) &&
+                      nextCursor == null);
               return ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
@@ -234,7 +240,8 @@ class _SupplierCheckoutRequestsViewState
                         SplyzoLanguageScope.of(context).previousPage,
                       ),
                     ),
-                  if (nextCursor != null)
+                  if (capped) Text(context.splyzo.moreListItemsExist),
+                  if (nextCursor != null && !repeatedCursor)
                     OutlinedButton(
                       onPressed: busy
                           ? null

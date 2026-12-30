@@ -87,15 +87,31 @@ class SupplierNotificationsRepository {
     final page = catalogObject(data);
     final parsed = supplierPageItems(data);
     final unread = page['unreadCount'];
+    if (unread is! int || unread < 0) {
+      throw const FormatException('Invalid unread count');
+    }
     return SupplierNotificationPage(
       items: parsed.items.map(SupplierNotification.parse).toList(),
-      unreadCount: unread is int && unread >= 0 ? unread : 0,
+      unreadCount: unread,
       nextCursor: parsed.nextCursor,
       truncated: parsed.truncated,
     );
   }
 
-  Future<int> unreadCount() async => (await inbox()).unreadCount;
+  /// Poll path: one row only, never parse the inbox page for the badge.
+  Future<int> unreadCount() async {
+    final data = (await client.get(
+      '/api/v2/me/notifications',
+      query: {'limit': '1'},
+    ))
+        .data;
+    supplierPageItems(data);
+    final unread = catalogObject(data)['unreadCount'];
+    if (unread is! int || unread < 0) {
+      throw const FormatException('Invalid unread count');
+    }
+    return unread;
+  }
 
   Future<void> markRead(String id) async {
     await client.request(
@@ -241,6 +257,7 @@ class SupplierNotificationsView extends StatefulWidget {
 class _SupplierNotificationsViewState extends State<SupplierNotificationsView> {
   List<SupplierNotification> items = const [];
   String? cursor;
+  final _seenCursors = <String>{};
   bool truncated = false;
   bool loading = true;
   String? error;
@@ -267,6 +284,7 @@ class _SupplierNotificationsViewState extends State<SupplierNotificationsView> {
       if (!more) {
         items = const [];
         cursor = null;
+        _seenCursors.clear();
         truncated = false;
       }
     });
@@ -280,8 +298,11 @@ class _SupplierNotificationsViewState extends State<SupplierNotificationsView> {
         items = more
             ? [...items, ...page.items.where((n) => seen.add(n.id))]
             : page.items;
-        cursor = page.nextCursor == requestedCursor ? null : page.nextCursor;
-        truncated = page.truncated;
+        final next = page.nextCursor;
+        final repeated = next != null &&
+            (next == requestedCursor || !_seenCursors.add(next));
+        cursor = repeated ? null : next;
+        truncated = page.truncated || repeated;
         serverUnread = page.unreadCount;
         loading = false;
       });
@@ -461,6 +482,10 @@ class SupplierNotificationBellState extends State<SupplierNotificationBell>
 
   Future<void> poll() async {
     if (_busy) return;
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (lifecycle != null && lifecycle != AppLifecycleState.resumed) {
+      return;
+    }
     _busy = true;
     try {
       final count = await widget.repository.unreadCount();
@@ -473,7 +498,7 @@ class SupplierNotificationBellState extends State<SupplierNotificationBell>
   }
 
   void setUnread(int count) {
-    if (mounted) setState(() => unread = count);
+    if (mounted) setState(() => unread = count < 0 ? 0 : count);
   }
 
   @override

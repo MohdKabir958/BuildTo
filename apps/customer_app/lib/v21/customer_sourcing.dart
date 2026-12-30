@@ -184,6 +184,7 @@ class SuggestionsPage extends StatefulWidget {
 
 class _SuggestionsPageState extends State<SuggestionsPage> {
   String? cursor;
+  final _seenCursors = <String>{};
   @override
   Widget build(BuildContext context) {
     final s = CustomerScope.of(context);
@@ -195,12 +196,20 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
         child: RemotePage<CustomerPage>(
           key: ValueKey('${s.epoch}|$cursor'),
           retainDuringRefresh: true,
-          load: () async => page(
-            await s.api.call(
-              '/api/v2/me/product-suggestions',
-              query: {if (cursor != null) 'cursor': cursor!},
-            ),
-          ),
+          load: () async {
+            final requested = cursor;
+            if (requested == null) {
+              _seenCursors.clear();
+            } else {
+              _seenCursors.add(requested);
+            }
+            return page(
+              await s.api.call(
+                '/api/v2/me/product-suggestions',
+                query: {if (requested != null) 'cursor': requested},
+              ),
+            );
+          },
           builder: (data, reload) => ListView(
             padding: const EdgeInsets.all(20),
             physics: const AlwaysScrollableScrollPhysics(),
@@ -261,9 +270,13 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
                 ),
               MoreItemsDisclosure(
                 show: data.capped ||
-                    (data.nextCursor != null && data.nextCursor == cursor),
+                    (data.nextCursor != null &&
+                        (data.nextCursor == cursor ||
+                            _seenCursors.contains(data.nextCursor))),
               ),
-              if (data.nextCursor != null && data.nextCursor != cursor)
+              if (data.nextCursor != null &&
+                  data.nextCursor != cursor &&
+                  !_seenCursors.contains(data.nextCursor))
                 OutlinedButton(
                   onPressed: () => setState(() => cursor = data.nextCursor),
                   child: Text(
@@ -272,7 +285,10 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
                 ),
               if (cursor != null)
                 OutlinedButton(
-                  onPressed: () => setState(() => cursor = null),
+                  onPressed: () => setState(() {
+                    cursor = null;
+                    _seenCursors.clear();
+                  }),
                   child: Text(
                     SplyzoLanguageScope.of(context).latestSuggestions,
                   ),

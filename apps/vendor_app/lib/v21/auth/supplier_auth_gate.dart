@@ -838,7 +838,7 @@ class _SupplierLanguagePicker extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       const Text(
-                        'Choose language\nभाषा चुनें\nBhasha chunein',
+                        SplyzoStrings.chooseLanguageAllLanguages,
                         textAlign: TextAlign.center,
                         style: TextStyle(
                             fontSize: 24, fontWeight: FontWeight.w800),

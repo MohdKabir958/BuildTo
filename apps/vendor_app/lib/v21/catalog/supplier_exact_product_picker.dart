@@ -25,6 +25,7 @@ class _SupplierExactProductPickerState
   int generation = 0;
   List<CatalogProduct> rows = [];
   String? cursor, error;
+  final _seenCursors = <String>{};
   bool loading = true;
   bool truncated = false;
   @override
@@ -51,6 +52,7 @@ class _SupplierExactProductPickerState
       if (!more) {
         rows = [];
         cursor = null;
+        _seenCursors.clear();
         truncated = false;
       }
     });
@@ -61,16 +63,16 @@ class _SupplierExactProductPickerState
         cursor: prior,
       );
       if (!mounted || ticket != generation) return;
-      if (prior != null && result.nextCursor == prior) {
-        throw const FormatException('Repeated cursor');
-      }
       setState(() {
         rows = [
           ...rows,
           ...result.items.where((x) => !rows.any((r) => r.id == x.id)),
         ];
-        cursor = result.nextCursor;
-        truncated = result.truncated;
+        final next = result.nextCursor;
+        final repeated =
+            next != null && (next == prior || !_seenCursors.add(next));
+        cursor = repeated ? null : next;
+        truncated = result.truncated || repeated;
       });
     } catch (_) {
       if (mounted && ticket == generation) {

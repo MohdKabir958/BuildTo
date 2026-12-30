@@ -182,7 +182,7 @@ class OrdersPage extends StatelessWidget {
   }
 }
 
-Future<void> launchCustomerPayment(Data payment) async {
+Future<void> launchCustomerPayment(Data payment, SplyzoStrings strings) async {
   if (kIsWeb) {
     throw const CustomerProblem.of(
       CustomerProblemKind.openAndroidAppToUseSecureCheckout,
@@ -212,7 +212,7 @@ Future<void> launchCustomerPayment(Data payment) async {
       'amount': int.parse(field(payment, 'amountPaise')),
       'currency': 'INR',
       'name': 'Splyzo',
-      'description': 'Construction materials',
+      'description': strings.constructionMaterials,
       'theme': {'color': '#152A3A'},
     }),
     (_, st) {
@@ -384,6 +384,7 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
               ActionButton(
                 SplyzoLanguageScope.of(context).resumeExistingPayment,
                 () async {
+                  final strings = SplyzoLanguageScope.of(context);
                   final attempts = rows(
                     await api.call('/api/v2/orders/${widget.id}/payments'),
                   );
@@ -411,7 +412,7 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                     ),
                   );
                   if (!context.mounted) return;
-                  await launchCustomerPayment(payment);
+                  await launchCustomerPayment(payment, strings);
                   if (context.mounted) refresh();
                 },
                 icon: Icons.lock_outline,
@@ -467,6 +468,7 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                     ? SplyzoLanguageScope.of(context).cashOnDelivery
                     : SplyzoLanguageScope.of(context).payOnline,
                 () async {
+                  final strings = SplyzoLanguageScope.of(context);
                   if (effectiveMethod == 'COD' && !codEnabled) {
                     throw CustomerProblem(
                       codReason ??
@@ -493,7 +495,7 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                       key: paymentKey,
                     ),
                   );
-                  await launchCustomerPayment(p);
+                  await launchCustomerPayment(p, strings);
                   if (!context.mounted) return;
                   refresh();
                   notice(
@@ -1453,8 +1455,9 @@ class InvoicesPage extends StatelessWidget {
                 Text(addressText(object(object(p['seller'])['address']))),
                 AmountRow(
                     SplyzoLanguageScope.of(c).taxableAmount, p['taxablePaise']),
-                AmountRow('Tax', p['taxPaise']),
-                AmountRow('Total', p['totalPaise'], total: true),
+                AmountRow(SplyzoLanguageScope.of(c).tax, p['taxPaise']),
+                AmountRow(SplyzoLanguageScope.of(c).total, p['totalPaise'],
+                    total: true),
                 for (final l in rows(
                   p['lines'] is List ? p['lines'] : object(p['lines'])['items'],
                 )) ...[
@@ -1469,8 +1472,10 @@ class InvoicesPage extends StatelessWidget {
                       ).unitPriceLine(l['unitPrice']),
                     ),
                   if (l['discountPaise'] != null)
-                    AmountRow('Discount', l['discountPaise']),
-                  if (l['taxPaise'] != null) AmountRow('Tax', l['taxPaise']),
+                    AmountRow(
+                        SplyzoLanguageScope.of(c).discount, l['discountPaise']),
+                  if (l['taxPaise'] != null)
+                    AmountRow(SplyzoLanguageScope.of(c).tax, l['taxPaise']),
                   if (l['lineTotalPaise'] != null)
                     AmountRow(SplyzoLanguageScope.of(c).lineTotal,
                         l['lineTotalPaise']),
@@ -1876,7 +1881,8 @@ class _ReviewPageState extends State<ReviewPage> {
                 children: List.generate(
                   5,
                   (i) => IconButton(
-                    tooltip: '${i + 1} stars',
+                    tooltip:
+                        SplyzoLanguageScope.of(context).ratingStarsLine(i + 1),
                     onPressed: () => setState(() => rating = i + 1),
                     icon: Icon(
                       i < rating

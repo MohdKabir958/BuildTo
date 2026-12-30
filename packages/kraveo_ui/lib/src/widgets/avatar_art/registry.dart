@@ -7,31 +7,32 @@ import 'art_fabled.dart';
 import 'art_kit.dart';
 import 'art_scaled.dart';
 
-/// One built-in avatar: a name, a soft badge colour and the drawing routine.
+/// One built-in avatar: a stable id slug (display name lives in the
+/// language catalog), a soft badge colour and the drawing routine.
 class AvatarSpec {
-  const AvatarSpec(this.name, this.bg, this.paint);
-  final String name;
+  const AvatarSpec(this.id, this.bg, this.paint);
+  final String id;
   final Color bg;
   final void Function(Canvas canvas) paint;
 }
 
 /// Avatar id (1-based) -> spec. Index 0 is id 1.
 const List<AvatarSpec> kAvatarSpecs = [
-  AvatarSpec('Garuda', Color(0xFFBDE6C2), paintGaruda),
-  AvatarSpec('Naga', Color(0xFFFFEFB3), paintNaga),
-  AvatarSpec('Makara', Color(0xFFD3D1F4), paintMakara),
-  AvatarSpec('Airavata', Color(0xFFA9DCD6), paintAiravata),
-  AvatarSpec('Nandi', Color(0xFFF6CDB8), paintNandi),
-  AvatarSpec('Hamsa', Color(0xFFB5B2EA), paintHamsa),
-  AvatarSpec('Sharabha', Color(0xFFF8EDD0), paintSharabha),
-  AvatarSpec('Yali', Color(0xFFD5EFD8), paintYali),
-  AvatarSpec('Kamadhenu', Color(0xFFF9D0DB), paintKamadhenu),
-  AvatarSpec('Phoenix', Color(0xFF8E8BDD), paintPhoenix),
-  AvatarSpec('Dragon', Color(0xFFFFE9A0), paintDragon),
-  AvatarSpec('Unicorn', Color(0xFFBFE6E0), paintUnicorn),
-  AvatarSpec('Griffin', Color(0xFFF1C7A8), paintGriffin),
-  AvatarSpec('Kitsune', Color(0xFF9FD8D0), paintKitsune),
-  AvatarSpec('Pegasus', Color(0xFF6FA8DC), paintPegasus),
+  AvatarSpec('garuda', Color(0xFFBDE6C2), paintGaruda),
+  AvatarSpec('naga', Color(0xFFFFEFB3), paintNaga),
+  AvatarSpec('makara', Color(0xFFD3D1F4), paintMakara),
+  AvatarSpec('airavata', Color(0xFFA9DCD6), paintAiravata),
+  AvatarSpec('nandi', Color(0xFFF6CDB8), paintNandi),
+  AvatarSpec('hamsa', Color(0xFFB5B2EA), paintHamsa),
+  AvatarSpec('sharabha', Color(0xFFF8EDD0), paintSharabha),
+  AvatarSpec('yali', Color(0xFFD5EFD8), paintYali),
+  AvatarSpec('kamadhenu', Color(0xFFF9D0DB), paintKamadhenu),
+  AvatarSpec('phoenix', Color(0xFF8E8BDD), paintPhoenix),
+  AvatarSpec('dragon', Color(0xFFFFE9A0), paintDragon),
+  AvatarSpec('unicorn', Color(0xFFBFE6E0), paintUnicorn),
+  AvatarSpec('griffin', Color(0xFFF1C7A8), paintGriffin),
+  AvatarSpec('kitsune', Color(0xFF9FD8D0), paintKitsune),
+  AvatarSpec('pegasus', Color(0xFF6FA8DC), paintPegasus),
 ];
 
 /// Neutral silhouette used for unknown / unset ids.

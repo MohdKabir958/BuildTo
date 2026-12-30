@@ -207,8 +207,10 @@ class _PublishedHomeAnnouncementState extends State<PublishedHomeAnnouncement> {
                   overflow: TextOverflow.ellipsis,
                 ),
                 TextButton(
-                  onPressed: () =>
-                      push(context, const ContentPage(slug, 'Announcement')),
+                  onPressed: () => push(
+                      context,
+                      ContentPage(
+                          slug, SplyzoLanguageScope.of(context).announcement)),
                   child: Text(
                     SplyzoLanguageScope.of(context).readFullAnnouncement,
                   ),

@@ -298,7 +298,8 @@ class _SupplierListingDetailsState extends State<SupplierListingDetails> {
                 children: [
                   for (final tier in listing.tiers)
                     item(
-                      'From ${tier.minQty} ${listing.unitCode}',
+                      SplyzoLanguageScope.of(context)
+                          .fromTierLine(tier.minQty, listing.unitCode),
                       catalogInr(tier.pricePerUnit),
                     ),
                 ],

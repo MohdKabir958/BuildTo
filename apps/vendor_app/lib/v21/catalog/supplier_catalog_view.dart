@@ -272,7 +272,8 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
           Text(
             bounded
                 ? SplyzoLanguageScope.of(context).productsLine(listings.length)
-                : '${listings.length} products',
+                : SplyzoLanguageScope.of(context)
+                    .productsCountLine(listings.length),
             style: Theme.of(context).textTheme.titleMedium,
           ),
           const SizedBox(height: 8),
@@ -281,7 +282,10 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
             runSpacing: 4,
             children: [
               Text(
-                '${count(CatalogListingStatus.approved)}${bounded ? '+' : ''} approved',
+                SplyzoLanguageScope.of(context).approvedCountLine(
+                  count(CatalogListingStatus.approved),
+                  bounded ? '+' : '',
+                ),
               ),
               Text(
                 SplyzoLanguageScope.of(context).reviewLine(
@@ -290,7 +294,10 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
                 ),
               ),
               Text(
-                '${count(CatalogListingStatus.draft)}${bounded ? '+' : ''} drafts',
+                SplyzoLanguageScope.of(context).draftsCountLine(
+                  count(CatalogListingStatus.draft),
+                  bounded ? '+' : '',
+                ),
               ),
             ],
           ),
