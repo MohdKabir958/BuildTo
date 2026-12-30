@@ -16,7 +16,7 @@ async function action(name){await page.getByRole('button',{name,exact:true}).cli
 async function notice(message){await visible(page.getByRole('status').filter({hasText:message}));}
 async function select(name){await page.getByRole('button',{name:new RegExp('^'+name+' ')}).click();await visible(page.getByRole('button',{name:'Save category',exact:true}));}
 async function create(name,slug,parent=''){
- await action('New category');await page.getByLabel('Name',{exact:true}).fill(name);await page.getByLabel('Category code (URL slug)',{exact:true}).fill(slug);
+ await action('New category');await page.getByLabel('Name',{exact:true}).fill(name);await page.getByLabel('Category code (URL slug, auto-filled)',{exact:true}).fill(slug);
  if(parent)await page.getByLabel('Parent category').selectOption({label:parent});
  await action('Create category');await visible(page.getByRole('button',{name:'Activate',exact:true}));
  await action('Activate');await action('Confirm');await notice('Category status updated.');
@@ -29,7 +29,7 @@ async function legacyCase(){
  const name='CI Legacy Category',slug='ci-legacy-category';
  assert.equal(await page.getByRole('button',{name:'New category',exact:true}).count(),0);
  assert.equal(await page.getByLabel('Category setup').count(),0);
- await page.getByLabel('Name',{exact:true}).fill(name);await page.getByLabel('Slug',{exact:true}).fill(slug);
+ await page.getByLabel('Name',{exact:true}).fill(name);await page.getByLabel('Code (URL slug, auto-filled)',{exact:true}).fill(slug);
  const [created]=await Promise.all([page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/admin/catalog/categories')),action('Create category')]);assert.equal(created.status(),201,await created.text());assert.deepEqual(created.request().postDataJSON(),{name,slug,displayOrder:0});
  await notice('Inactive category created; publish it explicitly.');
  const row=()=>page.getByRole('row').filter({hasText:slug});
@@ -103,7 +103,7 @@ try{
  assert.equal(await page.getByLabel('Value format').inputValue(),'DECIMAL');assert.equal(await page.getByLabel('Measurement unit (e.g. kg)').inputValue(),'MPa');
  await page.screenshot({path:out+'/06-archived-specification-reloaded.png',fullPage:true});
  console.log('PASS specification create, reload, label edit, reload, archive, reload; exact allowed PUT fields and immutable type/unit preserved.');
- await action('New category');await page.getByLabel('Name',{exact:true}).fill('CI Concrete Materials');await page.getByLabel('Category code (URL slug)',{exact:true}).fill('ci-duplicate-root');await action('Create category');await visible(page.getByRole('alert').filter({hasText:'already exists'}));await page.screenshot({path:out+'/03-duplicate-validation.png',fullPage:true});console.log('PASS duplicate root validation shown.');
+ await action('New category');await page.getByLabel('Name',{exact:true}).fill('CI Concrete Materials');await page.getByLabel('Category code (URL slug, auto-filled)',{exact:true}).fill('ci-duplicate-root');await action('Create category');await visible(page.getByRole('alert').filter({hasText:'already exists'}));await page.screenshot({path:out+'/03-duplicate-validation.png',fullPage:true});console.log('PASS duplicate root validation shown.');
  // Create typed category definitions using the existing authorized category API.
  const headers={Authorization:'Bearer category-fixture-catalog'};
  const catList=await page.request.get('http://127.0.0.1:4174/api/v2/admin/catalog/categories?limit=50',{headers});const cat=(await catList.json()).data.items.find(x=>x.slug==='ci-cement-bags');

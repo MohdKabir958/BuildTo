@@ -64,6 +64,11 @@ test('fixture: admin, approved supplier, nearby customer, COD settings',async()=
  await db.adminMembership.create({data:{userId:st.admin.id,role:'CATALOG',active:true}});
  st.supplier=await db.supplier.create({data:{slug:'b9-'+id(),
   legalName:'B9 Supplier Legal',displayName:'B9 Supplier',approval:'APPROVED',
+  // Taxable toggled offer (18% GST) requires a verified REGULAR GST
+  // registration at checkout; UP GSTIN for the Prayagraj supplier.
+  gstRegistration:'REGULAR',
+  gstin:'09ABCDE'+String(Math.floor(1000+Math.random()*9000))+'F1Z'+
+   String(Math.floor(Math.random()*10)),
   verifiedAt:new Date()}});
  await db.supplierMember.create({data:{userId:st.seller.id,
   supplierId:st.supplier.id,role:'OWNER',active:true}});
