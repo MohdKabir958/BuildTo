@@ -7,6 +7,35 @@ typedef SupportCall = Future<Map<String, dynamic>> Function(
   Map<String, dynamic>? data,
 ]);
 
+/// Valid next-page cursor from a server page, or null when paging is
+/// done. A present-but-invalid cursor throws so the UI discloses the
+/// failure instead of silently pretending the list is complete.
+String? _nextCursor(Object? raw) {
+  if (raw == null) return null;
+  if (raw is String && raw.isNotEmpty) return raw;
+  throw const FormatException('invalid cursor');
+}
+
+/// Rows of a server page; throws on a malformed page.
+List<dynamic> _rows(Object? raw) {
+  if (raw is List) return raw;
+  throw const FormatException('invalid page');
+}
+
+/// Append [incoming] to [existing], dropping rows whose id is already
+/// present (repeated pages must not duplicate rows).
+List<dynamic> _appendUnique(List<dynamic> existing, List<dynamic> incoming) {
+  final seen = <Object?>{
+    for (final row in existing)
+      if (row is Map && row['id'] != null) row['id'],
+  };
+  return [
+    ...existing,
+    for (final row in incoming)
+      if (row is! Map || row['id'] == null || seen.add(row['id'])) row,
+  ];
+}
+
 class SupportCenter extends StatefulWidget {
   const SupportCenter({super.key, required this.call, this.orderId});
   final SupportCall call;
@@ -21,6 +50,8 @@ class _SupportCenterState extends State<SupportCenter> {
   String topic = 'Order issue';
   String? cursor, error;
   bool busy = false;
+  final _seenCursors = <String>{};
+  int _generation = 0;
   @override
   void initState() {
     super.initState();
@@ -34,6 +65,8 @@ class _SupportCenterState extends State<SupportCenter> {
   }
 
   Future<void> load({bool more = false}) async {
+    final generation = ++_generation;
+    if (!more) _seenCursors.clear();
     setState(() {
       busy = true;
       error = null;
@@ -43,19 +76,27 @@ class _SupportCenterState extends State<SupportCenter> {
         'GET',
         '/v1/support-cases?limit=30${more && cursor != null ? '&after=${Uri.encodeQueryComponent(cursor!)}' : ''}',
       );
-      if (mounted)
-        setState(() {
-          cases = more ? [...cases, ...response['data']] : response['data'];
-          cursor = response['nextCursor'];
-        });
+      if (!mounted || generation != _generation) return;
+      final rows = _rows(response['data']);
+      final next = _nextCursor(response['nextCursor']);
+      if (next != null && !_seenCursors.add(next)) {
+        throw const FormatException('repeated cursor');
+      }
+      setState(() {
+        cases = more ? _appendUnique(cases, rows) : _appendUnique([], rows);
+        cursor = next;
+      });
     } catch (e) {
-      if (mounted) {
-        setState(
-          () => error = SplyzoLanguageScope.stringsOf(context).couldNotOpen,
-        );
+      if (mounted && generation == _generation) {
+        setState(() {
+          error = SplyzoLanguageScope.stringsOf(context).couldNotOpen;
+          if (more) cursor = null;
+        });
       }
     }
-    if (mounted) setState(() => busy = false);
+    if (mounted && generation == _generation) {
+      setState(() => busy = false);
+    }
   }
 
   Future<void> send() async {
@@ -212,6 +253,8 @@ class _SupportThreadState extends State<_SupportThread> {
   List<dynamic> notes = [];
   String? cursor, error;
   bool busy = false;
+  final _seenCursors = <String>{};
+  int _generation = 0;
   @override
   void initState() {
     super.initState();
@@ -225,27 +268,37 @@ class _SupportThreadState extends State<_SupportThread> {
   }
 
   Future<void> load({bool more = false}) async {
+    final generation = ++_generation;
+    if (!more) _seenCursors.clear();
     setState(() => busy = true);
     try {
       final r = (await widget.call(
         'GET',
         '/v1/support-cases/${widget.id}?limit=30${more && cursor != null ? '&after=${Uri.encodeQueryComponent(cursor!)}' : ''}',
       ))['data'] as Map<String, dynamic>;
-      if (mounted)
-        setState(() {
-          request = r;
-          notes = more ? [...notes, ...r['notes']] : r['notes'];
-          cursor = r['nextNotesCursor'];
-          error = null;
-        });
+      if (!mounted || generation != _generation) return;
+      final rows = _rows(r['notes']);
+      final next = _nextCursor(r['nextNotesCursor']);
+      if (next != null && !_seenCursors.add(next)) {
+        throw const FormatException('repeated cursor');
+      }
+      setState(() {
+        request = r;
+        notes = more ? _appendUnique(notes, rows) : _appendUnique([], rows);
+        cursor = next;
+        error = null;
+      });
     } catch (e) {
-      if (mounted) {
-        setState(
-          () => error = SplyzoLanguageScope.stringsOf(context).couldNotOpen,
-        );
+      if (mounted && generation == _generation) {
+        setState(() {
+          error = SplyzoLanguageScope.stringsOf(context).couldNotOpen;
+          if (more) cursor = null;
+        });
       }
     }
-    if (mounted) setState(() => busy = false);
+    if (mounted && generation == _generation) {
+      setState(() => busy = false);
+    }
   }
 
   Future<void> send() async {
@@ -271,8 +324,12 @@ class _SupportThreadState extends State<_SupportThread> {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
           title: Text(
-            request?['subject'] ??
-                SplyzoLanguageScope.of(context).requestUpdates,
+            request?['subject'] is String &&
+                    (request!['subject'] as String).trim().isNotEmpty
+                ? SplyzoLanguageScope.of(
+                    context,
+                  ).supportTopicLabel(request!['subject'] as String)
+                : SplyzoLanguageScope.of(context).requestUpdates,
           ),
         ),
         body: ListView(
@@ -285,7 +342,7 @@ class _SupportThreadState extends State<_SupportThread> {
                 ).statusLabel('${request!['status']}'),
                 style: Theme.of(context).textTheme.titleLarge,
               ),
-              Text(request!['description']),
+              Text('${request!['description'] ?? ''}'),
               const SizedBox(height: 16),
             ],
             if (error != null)
@@ -303,7 +360,7 @@ class _SupportThreadState extends State<_SupportThread> {
                             : SplyzoLanguageScope.of(context).you,
                         style: Theme.of(context).textTheme.labelLarge,
                       ),
-                      Text(n['message']),
+                      Text('${n['message'] ?? ''}'),
                     ],
                   ),
                 ),

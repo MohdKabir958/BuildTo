@@ -72,7 +72,7 @@ class _SplyzoReferenceAuthScreenState extends State<SplyzoReferenceAuthScreen> {
         label: SplyzoLanguageScope.of(context).opensSecureLine(
             label,
             widget.signUp
-                ? 'registration'
+                ? SplyzoLanguageScope.of(context).registration
                 : SplyzoLanguageScope.of(context).sign),
         child: Material(
           color: SplyzoColors.mintSoft,
@@ -285,9 +285,10 @@ class _SplyzoReferenceAuthScreenState extends State<SplyzoReferenceAuthScreen> {
                                 InkWell(
                                   onTap: () => push(
                                     context,
-                                    const ContentPage(
+                                    ContentPage(
                                       'terms-and-conditions',
-                                      'Terms & Conditions',
+                                      SplyzoLanguageScope.of(context)
+                                          .termsConditions,
                                     ),
                                   ),
                                   child: Text(
@@ -301,9 +302,9 @@ class _SplyzoReferenceAuthScreenState extends State<SplyzoReferenceAuthScreen> {
                                     ),
                                   ),
                                 ),
-                                const Text(
-                                  ' and ',
-                                  style: TextStyle(
+                                Text(
+                                  SplyzoLanguageScope.of(context).andWord,
+                                  style: const TextStyle(
                                     fontSize: 11.5,
                                     color: SplyzoReferenceColors.navy,
                                   ),

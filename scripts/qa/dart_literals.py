@@ -4,27 +4,35 @@ Counts English text a user can read that is written directly in Dart
 instead of coming from the SplyzoStrings catalog (Hindi / Roman Hinglish /
 simple English). The scanner is lexical, not regex-on-lines:
 
-- comments are skipped properly (a `//` inside a string, e.g. a URL or
-  'Retry // फिर कोशिश करें', cannot hide the rest of the line);
+- comments are skipped properly (a `//` inside a string, e.g. a URL,
+  cannot hide the rest of the line);
 - string interpolation is understood: only the literal text outside
   ${...} / $name counts, so Text('${strings.orders}: $count') is clean
   while Text('Orders: $count') counts once;
 - every string inside a UI argument expression counts, so ternary
-  branches, ?? fallbacks, adjacent literals ('a' 'b'), '+' concatenation
-  and nested strings inside interpolation are all seen;
-- variables and constants are followed: `final msg = '...'; Text(msg)`,
-  `static const label = '...'` used in a UI call, and string-list
-  constants iterated into dropdown/chip labels count at the definition;
-- fallback arguments (field(map, 'name', 'Your account')), default
-  parameter values for UI-named parameters, assignments to UI-named
-  variables (error = '...'), and label/title/message getters or switch
-  arms returning literals count;
-- ALL-CAPS headings count ('BUILDING MATERIAL', 'ALL'); only a small
-  explicit acronym/brand allowlist (COD, GST, OTP, Splyzo, ...) and
-  strings already containing Devanagari (the trilingual language picker)
-  are exempt. Status/API codes with underscores (OUT_FOR_DELIVERY) are
-  data, not display text, and stay exempt here; displaying them raw is
-  covered by the statusLabel/roleLabel humanisers and their tests.
+  branches, ?? fallbacks, adjacent literals ('a' 'b'), '+' concatenation,
+  list literals indexed/joined into UI, and nested strings inside
+  interpolation are all seen. Index keys (row['subject']) and data lists
+  (['a', 'b'].contains(key)) are not display text;
+- a single lowercase/camelCase/ALL-CAPS word in a UI position counts
+  (Text('orders'), label: 'name', Text('PENDING'),
+  Text('OUT_FOR_DELIVERY')): if it is shown raw it is display text.
+  The same word as a value/key outside UI stays data;
+- Devanagari never hides English: 'Retry / फिर कोशिश करें' and the
+  trilingual picker heading count outside the catalog (they belong in
+  it as all-language constants); pure Hindi is localized;
+- variables and constants are followed across files: label-field
+  constructors (AmountRow(this.title) shown as AmountRow('Tax', ...)),
+  display-parameter functions (ask(context, 'Required quantity', ...)
+  whose body shows title/hint), and top-level/static constants used in
+  UI count at their definition, in the defining file's root;
+- computed String getters/methods under any name returning display
+  literals count (String displayDate(...) => 'Choose date'), while
+  slug/storage-key getters ('home.daily-deals') stay data;
+- map values under lowercase keys ({'vehicle': 'Vehicle class'}),
+  record group headings (('Shop by category', items, null)), fallback
+  arguments, default parameter values, UI assignments (note = '...'),
+  validators and picker helpText count.
 
 Roots scanned: customer app, vendor app, kraveo_ui and splyzo_ui
 packages. The one excluded file is the catalog itself,
@@ -34,6 +42,7 @@ the same change), and widening a ceiling versus the base guard file
 fails. A root with no ceiling in the base file is a newly scanned root
 (scanner widening); its ceiling must still equal the exact actual.
 """
+from collections import Counter
 from pathlib import Path
 import re
 import sys
@@ -41,16 +50,16 @@ import sys
 # ---------------------------------------------------------------- lexer
 # Token: (kind, value, start, end) kind in ident|string|number|punct.
 # For strings, value is the literal text outside interpolation, with
-# \x00 marking each interpolation hole, plus the raw source slice is
-# recoverable from start/end.
+# \x00 marking each interpolation hole.
+
 
 def _scan_string(s, i):
-    """Scan a Dart string starting at quote index i (raw prefix handled
-    by caller via start offset). Returns (text_with_holes, end, nested)
-    where nested is a list of (text, start, end) string tokens found
-    inside interpolation expressions."""
+    """Scan a Dart string starting at quote index i. Returns
+    (text_with_holes, end, nested) where nested is a list of
+    (text, start, end) string tokens inside interpolation."""
     n = len(s)
-    raw = i > 0 and s[i - 1] == 'r' and (i < 2 or not (s[i - 2].isalnum() or s[i - 2] == '_'))
+    raw = i > 0 and s[i - 1] == 'r' and \
+        (i < 2 or not (s[i - 2].isalnum() or s[i - 2] == '_'))
     q = s[i] * 3 if s.startswith(s[i] * 3, i) else s[i]
     j = i + len(q)
     parts = []
@@ -64,7 +73,8 @@ def _scan_string(s, i):
             parts.append({'n': '\n', 't': '\t', 'r': '\r'}.get(esc, esc))
             j += 2
             continue
-        if not raw and c == '$' and j + 1 < n and (s[j + 1] == '{' or s[j + 1].isalpha() or s[j + 1] == '_'):
+        if not raw and c == '$' and j + 1 < n and \
+                (s[j + 1] == '{' or s[j + 1].isalpha() or s[j + 1] == '_'):
             parts.append('\x00')
             if s[j + 1] == '{':
                 depth = 1
@@ -181,8 +191,6 @@ UI_CALLS = {
     'BuildToStatusChip', 'notice', 'showToast', 'toast', 'confirm',
     'RequiredLabel', '_field', '_Field', '_ReviewValue',
 }
-# notice(context, 'message'): message is the second positional argument.
-# confirm(context, 'title', 'body'): title and body both display.
 SECOND_ARG_CALLS = {'notice'}
 FROM_SECOND_ARG_CALLS = {'confirm'}
 UI_NAMED = {
@@ -190,46 +198,67 @@ UI_NAMED = {
     'title', 'subtitle', 'message', 'actionLabel', 'helperText', 'helper',
     'errorText', 'text', 'caption', 'heading', 'buttonText', 'emptyText',
     'placeholder', 'content', 'confirmLabel', 'cancelLabel', 'action',
-    'empty', 'semanticLabel', 'whatsappMessage',
+    'empty', 'semanticLabel', 'whatsappMessage', 'helpText',
+    'confirmText', 'cancelText', 'searchHint', 'barrierLabel',
+    'semanticsHint', 'errorMessage', 'displayName', 'description',
+    'validator',
 }
-UI_VARS = UI_NAMED | {'error', 'statusText', 'emptyMessage'}
+UI_VARS = UI_NAMED | {'error', 'statusText', 'emptyMessage', 'note',
+                      'notice', '_note', '_notice', '_error', '_message'}
 UI_GETTERS = {'label', 'title', 'subtitle', 'message', 'hint', 'helper',
               'heading', 'caption', 'placeholder', 'emptyText'}
+# Constructor fields that carry display text positionally. 'action' is
+# a callback positionally (ActionButton(this.text, this.action)) and
+# 'validator' a function; both still count as named arguments.
+LABEL_FIELDS = (UI_NAMED - {'action', 'validator'}) | \
+    {'name', 'displayName', 'section'}
+UI_PARAM_NAMES = {'label', 'title', 'message', 'hint', 'helper',
+                  'heading', 'caption', 'placeholder', 'subtitle',
+                  'section', 'text'}
 # Acronyms / brand names that read the same in Hindi, Hinglish and
-# English. Keep this list tiny and explicit; anything else in ALL CAPS
-# is display text and counts.
+# English. Keep this list tiny and explicit.
 ALLOW_WORDS = {
-    'Splyzo', 'COD', 'GST', 'OTP', 'PDF', 'JPG', 'JPEG', 'PNG', 'GPS',
-    'PIN', 'UPI', 'MRP', 'EMI', 'INR', 'WhatsApp', 'ID', 'GSTIN', 'PAN',
+    'Splyzo', 'splyzo', 'COD', 'GST', 'OTP', 'PDF', 'JPG', 'JPEG', 'PNG',
+    'GPS', 'PIN', 'UPI', 'MRP', 'EMI', 'INR', 'WhatsApp', 'ID', 'GSTIN',
+    'PAN', 'IST', 'kg', 'Google', 'Apple',
 }
-DEVANAGARI = re.compile(r'[\u0900-\u097F]')
 WORD = re.compile(r"[A-Za-z][A-Za-z'’]*")
 
 
+def _words(text):
+    return [w for w in WORD.findall(text.replace('\x00', ' '))
+            if len(w) >= 2]
+
+
 def wordy(text):
-    """True when literal text (holes removed) carries display words."""
-    if DEVANAGARI.search(text):
-        return False  # already localized / trilingual picker label
-    words = WORD.findall(text.replace('\x00', ' '))
-    words = [w for w in words if len(w) >= 2]
-    if not words:
+    """Display words in a data-ish context: capitalised/spaced phrases
+    and hole-plus-word lines count; slugs, paths, codes and single
+    lowercase/ALL-CAPS tokens stay data. Devanagari never hides
+    English; pure Hindi carries no English words and is clean."""
+    words = _words(text)
+    if not words or all(w in ALLOW_WORDS for w in words):
         return False
-    if all(w in ALLOW_WORDS for w in words):
+    stripped = text.replace('\x00', ' ').strip()
+    if '/' in stripped or '_' in stripped:
         return False
-    # Pure API/status code: OUT_FOR_DELIVERY, PLACED_X, A1_B2.
-    stripped = text.replace('\x00', '').strip()
-    if re.fullmatch(r'[A-Z][A-Z0-9]*(_[A-Z0-9]+)+', stripped):
+    if ' ' not in stripped and re.search(
+            r'\.[a-z]{2,4}$|[a-z]\.[a-z]|\.$|^\.|[a-z]-', stripped):
         return False
-    # Single lowercase/camelCase token is a key/code ('name',
-    # 'phoneE164', 'line1'), not display text; display labels are
-    # capitalised or multi-word.
-    if re.fullmatch(r'[a-z][a-zA-Z0-9_]*', stripped):
-        return False
-    return True
+    if ' ' in stripped or '\n' in stripped:
+        return True
+    if '\x00' in text:
+        return True
+    return bool(re.fullmatch(r'[A-Z][a-z]+', stripped))
+
+
+def wordy_ui(text):
+    """Literal already in a UI position: any non-allowlisted word
+    counts, including a single lowercase or ALL-CAPS word."""
+    words = _words(text)
+    return bool(words) and not all(w in ALLOW_WORDS for w in words)
 
 
 def _matching(toks, i):
-    """Index of the bracket matching toks[i] ('(', '[' or '{')."""
     pairs = {'(': ')', '[': ']', '{': '}'}
     open_v = toks[i][1]
     close_v = pairs[open_v]
@@ -246,8 +275,6 @@ def _matching(toks, i):
 
 
 def _split_args(toks, lo, hi):
-    """Split token range (lo, hi) exclusive into top-level comma args.
-    Returns list of (start, end) token index ranges."""
     args = []
     depth = 0
     start = lo
@@ -268,72 +295,382 @@ def _split_args(toks, lo, hi):
 
 
 def _arg_name(toks, a, b):
-    """Named-argument name for arg range, or None for positional."""
     if b - a >= 2 and toks[a][0] == 'ident' and toks[a + 1][1] == ':':
         return toks[a][1]
     return None
 
 
-def scan_source(s, path='<src>'):
-    """Return list of hits: (path, line, text, kind)."""
+def _expr_end(toks, start, stops=(';', ',')):
+    depth = 0
+    j = start
+    while j < len(toks):
+        if toks[j][0] == 'punct':
+            v = toks[j][1]
+            if v in '([{':
+                depth += 1
+            elif v in ')]}':
+                if depth == 0:
+                    break
+                depth -= 1
+            elif v in stops and depth == 0:
+                break
+        j += 1
+    return j
+
+
+# ------------------------------------------------------------- registry
+# Cross-file facts: label-field constructors, display-parameter
+# functions and display constants, extracted from every scanned file
+# and merged. Ambiguous names (same function/constant declared with a
+# different shape in another file) are dropped from the shared
+# registry; the declaring file still applies its own local facts.
+
+def _ctor_label_idxs(toks, lo, hi):
+    """Positional indexes of label fields in a constructor param list."""
+    idxs = []
+    pos = 0
+    for a, b in _split_args(toks, lo, hi):
+        seg = [t[1] for t in toks[a:b]]
+        if '{' in seg or '[' in seg:
+            break
+        if len(seg) >= 3 and seg[-3] == 'this' and seg[-2] == '.' \
+                and seg[-1] in LABEL_FIELDS:
+            idxs.append(pos)
+        pos += 1
+    return idxs
+
+
+def extract_registry(s, path='<src>'):
     toks = tokenize(s)
-    hits = {}  # (start,end) -> (text, kind); dedupe by literal span
+    label_ctors = {}
+    enum_bodies = []
+    display_funcs = {}
+    func_names = set()
+    consts = {}
 
     def line_of(pos):
         return s.count('\n', 0, pos) + 1
 
-    def add(tok, kind):
-        if tok[0] in ('string', 'nested_string') and wordy(tok[1]):
-            hits.setdefault((tok[2], tok[3]), (tok[1], kind))
+    # Classes / enums and their constructors (incl. named constructors).
+    i = 0
+    while i < len(toks):
+        if toks[i][1] in ('class', 'enum') and i + 1 < len(toks) \
+                and toks[i + 1][0] == 'ident':
+            name = toks[i + 1][1]
+            if toks[i][1] == 'enum':
+                for j in range(i + 2, len(toks)):
+                    if toks[j][1] == '{':
+                        enum_bodies.append((name, j, _matching(toks, j)))
+                        break
+                    if toks[j][1] == ';':
+                        break
+            for j in range(i + 2, min(len(toks), i + 600)):
+                if toks[j][0] == 'ident' and toks[j][1] == name:
+                    k = j + 1
+                    ctor_name = name
+                    if k + 1 < len(toks) and toks[k][1] == '.' \
+                            and toks[k + 1][0] == 'ident':
+                        ctor_name = name + '.' + toks[k + 1][1]
+                        k += 2
+                    if k < len(toks) and toks[k][1] == '(':
+                        close = _matching(toks, k)
+                        idxs = _ctor_label_idxs(toks, k + 1, close)
+                        if idxs:
+                            label_ctors.setdefault(ctor_name, idxs)
+                if toks[j][1] == 'class' and j > i + 2:
+                    break
+        i += 1
 
-    def add_expr(a, b, kind):
-        """Count wordy strings in token range [a, b) that are display
-        values: at the top level of the expression, in ternary/??/switch
-        branches at any depth, or nested in interpolation as a branch.
-        Strings passed as arguments to an inner call (field(o, 'name'))
-        are keys, not display text; the fallback-argument rule covers
-        field()'s display fallback separately. Adjacent / '+'-joined
-        literal chains count once (one message)."""
-        depth = 0
+    # Display-parameter functions: declaration preceded by a return
+    # type/modifier (not call punctuation or a keyword), with String
+    # parameters the body actually shows.
+    keywords = {'await', 'return', 'if', 'else', 'for', 'while', 'switch',
+                'case', 'throw', 'yield', 'assert', 'new', 'const'}
+    i = 0
+    while i < len(toks):
+        open_i = None
+        if toks[i][0] == 'ident' and i + 1 < len(toks) and i > 0:
+            if toks[i + 1][1] == '(':
+                open_i = i + 1
+            elif toks[i + 1][1] == '<':
+                # Generic declaration: read<T>(String section, ...)
+                d = 0
+                for j in range(i + 1, min(len(toks), i + 12)):
+                    if toks[j][1] == '<':
+                        d += 1
+                    elif toks[j][1] == '>':
+                        d -= 1
+                        if d == 0 and j + 1 < len(toks) \
+                                and toks[j + 1][1] == '(':
+                            open_i = j + 1
+                        break
+        if open_i is not None:
+            prev = toks[i - 1]
+            name_i = i
+            is_decl = (prev[0] == 'ident' and prev[1] not in keywords) or prev[1] == '>'
+            if is_decl:
+                close = _matching(toks, open_i)
+                k = close + 1
+                if k < len(toks) and toks[k][1] in ('async', 'sync'):
+                    k += 1
+                    if k < len(toks) and toks[k][1] == '*':
+                        k += 1
+                if k < len(toks) and toks[k][1] in ('=>', '{'):
+                    func_names.add(toks[name_i][1])
+                    params = []
+                    pos = 0
+                    for a, b in _split_args(toks, open_i + 1, close):
+                        seg = [t for t in toks[a:b] if t[0] == 'ident']
+                        if not seg:
+                            continue
+                        pname = seg[-1][1]
+                        ptype = [t[1] for t in seg[:-1]]
+                        if 'String' in ptype or pname in UI_PARAM_NAMES:
+                            params.append((pos, pname))
+                        pos += 1
+                    if params:
+                        if toks[k][1] == '=>':
+                            body = (k + 1, _expr_end(toks, k + 1, (';',)))
+                        else:
+                            body = (k + 1, _matching(toks, k))
+                        shown = []
+                        for pos, pname in params:
+                            if pname == 'section':
+                                shown.append(pos)
+                                continue
+                            for j in range(body[0], body[1]):
+                                if toks[j][0] == 'ident' \
+                                        and toks[j][1] in (
+                                            'Text', 'SelectableText',
+                                            'RequiredLabel') \
+                                        and j + 2 < body[1] \
+                                        and toks[j + 1][1] == '(' \
+                                        and toks[j + 2][1] == pname:
+                                    shown.append(pos)
+                                    break
+                                if toks[j][0] == 'ident' \
+                                        and toks[j][1] in UI_NAMED \
+                                        and j + 2 < body[1] \
+                                        and toks[j + 1][1] == ':' \
+                                        and toks[j + 2][1] == pname:
+                                    shown.append(pos)
+                                    break
+                        if shown:
+                            display_funcs.setdefault(
+                                toks[name_i][1], sorted(set(shown)))
+        i += 1
+
+    # Top-level and static display constants.
+    depth = 0
+    i = 0
+    while i < len(toks):
+        t = toks[i]
+        if t[0] == 'punct' and t[1] == '{':
+            depth += 1
+        elif t[0] == 'punct' and t[1] == '}':
+            depth -= 1
+        if t[0] == 'ident' and t[1] in ('const', 'final') \
+                and i + 2 < len(toks) and toks[i + 1][0] == 'ident' \
+                and toks[i + 2][1] == '=':
+            # Qualified name when static inside a class: find class name
+            # by scanning backwards for the nearest 'class X'.
+            qname = toks[i + 1][1]
+            if depth > 0:
+                if i == 0 or toks[i - 1][1] != 'static':
+                    i += 1
+                    continue
+                cls = None
+                d = depth
+                for j in range(i - 1, -1, -1):
+                    if toks[j][1] == '}':
+                        d += 1
+                    elif toks[j][1] == '{':
+                        d -= 1
+                        if d == 0:
+                            for k in range(j - 1, max(-1, j - 8), -1):
+                                if toks[k][1] == 'class' \
+                                        and toks[k + 1][0] == 'ident':
+                                    cls = toks[k + 1][1]
+                                    break
+                            break
+                if cls:
+                    qname = cls + '.' + qname
+            end = _expr_end(toks, i + 3)
+            # Skip call/index/map RHS: data plumbing, not a label const.
+            rhs = toks[i + 3:end]
+            if not any(x[1] == '(' for x in rhs):
+                hits = []
+                for x in rhs:
+                    if x[0] in ('string', 'nested_string') \
+                            and wordy(x[1]):
+                        hits.append((path, line_of(x[2]), x[1],
+                                     'ui-constant', x[2], x[3]))
+                if hits:
+                    consts.setdefault(qname, hits)
+            i = end
+            continue
+        i += 1
+
+    return {'label_ctors': label_ctors, 'enum_bodies': enum_bodies,
+            'display_funcs': display_funcs, 'func_names': func_names,
+            'consts': consts}
+
+
+def merge_registries(registries):
+    label_ctors = {}
+    display_funcs = {}
+    func_names = set()
+    consts = {}
+    ambiguous_funcs = set()
+    ambiguous_consts = set()
+    for reg in registries:
+        for name, idxs in reg['label_ctors'].items():
+            if name in label_ctors and label_ctors[name] != idxs:
+                label_ctors[name] = sorted(set(label_ctors[name]) | set(idxs))
+            else:
+                label_ctors.setdefault(name, idxs)
+        func_names |= reg['func_names']
+        for name, idxs in reg['display_funcs'].items():
+            if name in display_funcs and display_funcs[name] != idxs:
+                ambiguous_funcs.add(name)
+            else:
+                display_funcs.setdefault(name, idxs)
+        for name, hits in reg['consts'].items():
+            texts = [h[2] for h in hits]
+            if name in consts and [h[2] for h in consts[name]] != texts:
+                ambiguous_consts.add(name)
+            else:
+                consts.setdefault(name, hits)
+    # A name declared as a plain function somewhere else is ambiguous:
+    # read(section) in finance must not taint read(kind) elsewhere.
+    declared_display = set()
+    for reg in registries:
+        declared_display |= set(reg['display_funcs'])
+    for name in list(display_funcs):
+        declaring = sum(1 for reg in registries
+                        if name in reg['func_names'])
+        display_declaring = sum(1 for reg in registries
+                                if name in reg['display_funcs'])
+        if declaring > display_declaring:
+            ambiguous_funcs.add(name)
+    for name in ambiguous_funcs:
+        display_funcs.pop(name, None)
+    for name in ambiguous_consts:
+        consts.pop(name, None)
+    return {'label_ctors': label_ctors, 'display_funcs': display_funcs,
+            'func_names': func_names, 'consts': consts}
+
+
+def scan_source(s, path='<src>', registry=None):
+    """Return hits: (path, line, text, kind, start, end). Cross-file
+    constant hits carry the defining file's path/line."""
+    toks = tokenize(s)
+    local = extract_registry(s, path)
+    label_ctors = dict(local['label_ctors'])
+    display_funcs = dict(local['display_funcs'])
+    consts = dict(local['consts'])
+    if registry:
+        for k, v in registry['label_ctors'].items():
+            label_ctors.setdefault(k, v)
+        for k, v in registry['display_funcs'].items():
+            display_funcs.setdefault(k, v)
+        for k, v in registry['consts'].items():
+            consts.setdefault(k, v)
+    hits = {}
+
+    def line_of(pos):
+        return s.count('\n', 0, pos) + 1
+
+    def add(tok, kind, ui=False):
+        if tok[0] in ('string', 'nested_string') and \
+                (wordy_ui(tok[1]) if ui else wordy(tok[1])):
+            hits.setdefault((path, tok[2], tok[3]),
+                            (path, line_of(tok[2]), tok[1], kind,
+                             tok[2], tok[3]))
+
+    def add_hit(hit):
+        hits.setdefault((hit[0], hit[4], hit[5]), hit)
+
+    # Bracket classification: for each '[' whether it is a list literal
+    # or an index, and whether a list feeds a data method.
+    bracket_kind = {}
+    for j, t in enumerate(toks):
+        if t[1] == '[':
+            prev = toks[j - 1] if j > 0 else None
+            if prev and prev[1] == 'const':
+                bracket_kind[j] = 'list'
+            elif prev and ((prev[0] in ('ident', 'string', 'number')
+                            and prev[1] not in ('const', 'return'))
+                           or prev[1] in (')', ']', '?.[')
+                           or (prev[1] in ('!', '?')
+                               and prev[3] == t[2])):
+                bracket_kind[j] = 'index'
+            else:
+                bracket_kind[j] = 'list'
+                close = _matching(toks, j)
+                if close + 2 < len(toks) and toks[close + 1][1] == '.' \
+                        and toks[close + 2][1] in (
+                            'contains', 'map', 'where', 'any', 'every',
+                            'indexOf', 'expand', 'fold'):
+                    bracket_kind[j] = 'data-list'
+
+    def add_expr(a, b, kind, ui=True):
+        """Count display strings in token range [a, b): top level,
+        ternary/??/switch branches, list-literal elements, map values
+        under lowercase keys. Index keys, comparison operands, switch
+        patterns and inner-call arguments are data."""
+        stack = []  # (bracket, kind)
         ternary = set()
         j = a
         while j < b:
             t = toks[j]
             if t[0] == 'punct' and t[1] in '([{':
-                depth += 1
+                stack.append((t[1], bracket_kind.get(j, t[1])))
                 j += 1
                 continue
             if t[0] == 'punct' and t[1] in ')]}':
-                ternary.discard(depth)
-                depth -= 1
+                if stack:
+                    stack.pop()
+                ternary.discard(len(stack))
+                j += 1
+                continue
+            if t[0] == 'punct' and t[1] in (',', ';'):
+                ternary.discard(len(stack))
                 j += 1
                 continue
             if t[0] == 'punct' and t[1] == '?':
-                ternary.add(depth)
+                # Null-aware index ?[ is not a ternary.
+                if not (j + 1 < b and toks[j + 1][1] == '['
+                        and toks[j + 1][2] == t[3]):
+                    ternary.add(len(stack))
                 j += 1
                 continue
             if t[0] in ('string', 'nested_string'):
                 prev = toks[j - 1][1] if j > a else ''
                 nxt = toks[j + 1][1] if j + 1 < b else ''
-                if prev in ('==', '!=') or nxt in ('==', '!='):
+                if prev in ('==', '!=') or nxt in ('==', '!=', '=>'):
                     j += 1
                     continue
-                branch = prev in ('?', '??', '=>') or \
-                    (prev == ':' and depth in ternary)
                 if t[0] == 'nested_string':
-                    # Inside ${...}: only branch values are display
-                    # text; call arguments there are keys/codes.
                     src_prev = s[:t[2]].rstrip()
                     if src_prev.endswith(('?', ':', '??', '=>')) or (
                             src_prev.endswith(',')
                             and (' ' in t[1].strip()
                                  or t[1].strip()[:1].isupper())):
-                        # Branch value, or fallback argument inside
-                        # interpolation: field(a, 'locality', 'your site')
-                        add(t, kind)
+                        add(t, kind, ui=ui)
                     j += 1
                     continue
-                if depth > 0 and not branch:
+                depth = len(stack)
+                branch = prev in ('?', '??', '=>') or \
+                    (prev == ':' and depth in ternary)
+                in_list = stack and stack[-1][1] == 'list'
+                in_index = stack and stack[-1][1] in ('index', 'data-list')
+                map_value = prev == ':' and depth not in ternary \
+                    and stack and stack[-1][0] == '{'
+                if in_index and not branch:
+                    j += 1
+                    continue
+                if depth > 0 and not (branch or in_list or map_value):
                     j += 1
                     continue
                 chain = [t]
@@ -349,47 +686,43 @@ def scan_source(s, path='<src>'):
                         chain.append(toks[k])
                         k += 1
                 merged = ''.join(x[1] for x in chain)
-                if wordy(merged):
-                    hits.setdefault((chain[0][2], chain[-1][3]),
-                                    (merged, kind))
+                check = wordy_ui if ui and not map_value else wordy
+                if check(merged):
+                    hits.setdefault(
+                        (path, chain[0][2], chain[-1][3]),
+                        (path, line_of(chain[0][2]), merged, kind,
+                         chain[0][2], chain[-1][3]))
                 j = k
                 continue
             j += 1
 
-    # -- variable / constant definitions: name -> literal token ranges
+    # Variable definitions followed into UI use.
     defs = {}
     list_defs = {}
     i = 0
     while i < len(toks):
-        # (final|const|var|late|String|static const ...) name = expr;
         if toks[i][0] == 'ident' and i + 2 < len(toks) \
-                and toks[i + 1][1] == '=' and toks[i][1] not in ('if',):
+                and toks[i + 1][1] == '=' and toks[i][1] != 'if':
             name = toks[i][1]
-            # expression runs to ';' or ',' at depth 0, or closing bracket
-            depth = 0
-            j = i + 2
-            while j < len(toks):
-                if toks[j][0] == 'punct':
-                    v = toks[j][1]
-                    if v in '([{':
-                        depth += 1
-                    elif v in ')]}':
-                        if depth == 0:
-                            break
-                        depth -= 1
-                    elif v in (';', ',') and depth == 0:
-                        break
-                j += 1
-            lits = [t for t in toks[i + 2:j]
+            j = _expr_end(toks, i + 2)
+            rhs = toks[i + 2:j]
+            lits = [t for t in rhs
                     if t[0] in ('string', 'nested_string') and wordy(t[1])]
-            # Only plain literal / literal-list / ternary-of-literals
-            # definitions are followed; computed values are not.
-            others = [t for t in toks[i + 2:j]
-                      if t[0] == 'ident' and t[1] not in
-                      ('const', 'final', 'String', 'List', 'true', 'false')]
-            if lits and not others:
+            # Literal / ternary-of-literals / list definitions only;
+            # call, index and map RHS are data plumbing.
+            has_call = any(rhs[k][1] == '(' and k > 0
+                           and rhs[k - 1][0] == 'ident'
+                           for k in range(len(rhs)))
+            has_index = any(bracket_kind.get(i + 2 + k) == 'index'
+                            for k in range(len(rhs)))
+            has_map = any(t[1] == '{' for t in rhs)
+            if lits and not (has_call or has_index or has_map):
                 defs.setdefault(name, []).extend(lits)
-                if any(t[1] == '[' for t in toks[i + 2:j]):
+                plain_list = rhs and (rhs[0][1] == '[' or
+                                      (rhs[0][1] == 'const'
+                                       and len(rhs) > 1
+                                       and rhs[1][1] == '['))
+                if plain_list:
                     list_defs.setdefault(name, []).extend(lits)
             i = j
             continue
@@ -398,76 +731,58 @@ def scan_source(s, path='<src>'):
     used_in_ui = set()
 
     def note_ui_idents(a, b):
-        for t in toks[a:b]:
-            if t[0] == 'ident':
+        for j in range(a, b):
+            t = toks[j]
+            if t[0] != 'ident':
+                continue
+            prev = toks[j - 1][1] if j > a else ''
+            nxt = toks[j + 1][1] if j + 1 < b else ''
+            if nxt in ('==', '!=', '<', '>', '<=', '>=', '&&', '||',
+                       '('):
+                continue
+            if j == a or prev in ('?', ':', '=>', '??', '[', ','):
                 used_in_ui.add(t[1])
+                if nxt == '.' and j + 2 < b and toks[j + 2][0] == 'ident':
+                    used_in_ui.add(t[1] + '.' + toks[j + 2][1])
 
-    # -- label-field constructors: class _Metric { const _Metric(
-    # this.label, ...); } then _Metric('Orders', ...) and enum values
-    # add('Add stock', ...) carry display text positionally.
-    label_ctors = {}
-    enum_bodies = []
-    i = 0
-    while i < len(toks):
-        if toks[i][1] in ('class', 'enum') and i + 1 < len(toks) \
-                and toks[i + 1][0] == 'ident':
-            name = toks[i + 1][1]
-            # constructor declaration: name '(' params ')' within class
-            for j in range(i + 2, min(len(toks), i + 400)):
-                if toks[j][0] == 'ident' and toks[j][1] == name \
-                        and j + 1 < len(toks) and toks[j + 1][1] == '(':
-                    close = _matching(toks, j + 1)
-                    params = _split_args(toks, j + 2, close)
-                    idxs = []
-                    pos = 0
-                    for a, b in params:
-                        seg = [t[1] for t in toks[a:b]]
-                        if '{' in seg or '[' in seg:
-                            break
-                        for ui in UI_NAMED:
-                            if seg[-2:] == ['this', '.'] or \
-                                    (len(seg) >= 3 and seg[-3] == 'this'
-                                     and seg[-1] == ui):
-                                idxs.append(pos)
-                        pos += 1
-                    if idxs:
-                        label_ctors[name] = idxs
-                    break
-                if toks[j][1] == '{' and toks[i][1] == 'enum' \
-                        and not any(n == name for n, _, _ in enum_bodies):
-                    enum_bodies.append((name, j, _matching(toks, j)))
-        i += 1
+    def call_args(open_i):
+        close = _matching(toks, open_i)
+        args = _split_args(toks, open_i + 1, close)
+        positional = [r for r in args if _arg_name(toks, *r) is None]
+        return close, args, positional
 
-    # -- main pass: calls, named args, assignments, getters, defaults
     i = 0
     while i < len(toks):
         kind, val = toks[i][0], toks[i][1]
-        # label-field constructor call: _Metric('Orders', ...)
+        # Label-field constructor call (incl. named constructors).
+        ctor_name = None
+        open_i = None
         if kind == 'ident' and val in label_ctors and i + 1 < len(toks) \
-                and toks[i + 1][1] == '(' and (i == 0 or toks[i - 1][1]
-                                               not in ('class', 'enum')):
-            # skip the constructor declaration itself (params contain
-            # this.label); declarations are preceded by const/class name
-            close = _matching(toks, i + 1)
-            args = _split_args(toks, i + 2, close)
-            positional = [r for r in args if _arg_name(toks, *r) is None]
-            seg = [t[1] for t in toks[i + 2:close]]
+                and toks[i + 1][1] == '(':
+            ctor_name, open_i = val, i + 1
+        elif kind == 'ident' and i + 3 < len(toks) \
+                and toks[i + 1][1] == '.' and toks[i + 2][0] == 'ident' \
+                and toks[i + 3][1] == '(' \
+                and val + '.' + toks[i + 2][1] in label_ctors:
+            ctor_name = val + '.' + toks[i + 2][1]
+            open_i = i + 3
+        if ctor_name and (i == 0 or toks[i - 1][1] not in ('class', 'enum')):
+            close, args, positional = call_args(open_i)
+            seg = [t[1] for t in toks[open_i + 1:close]]
             if 'this' not in seg:
-                for idx in label_ctors[val]:
+                for idx in label_ctors[ctor_name]:
                     if idx < len(positional):
                         a, b = positional[idx]
                         add_expr(a, b, 'label-ctor')
                         note_ui_idents(a, b)
             i += 1
             continue
-        # UI constructor/function call
+        # UI constructor/function call.
         if kind == 'ident' and val in UI_CALLS and i + 1 < len(toks) \
                 and toks[i + 1][1] == '(':
-            close = _matching(toks, i + 1)
-            args = _split_args(toks, i + 2, close)
-            positional = [r for r in args if _arg_name(toks, *r) is None]
+            close, args, positional = call_args(i + 1)
             want = 1 if val in SECOND_ARG_CALLS or \
-                    val in FROM_SECOND_ARG_CALLS else 0
+                val in FROM_SECOND_ARG_CALLS else 0
             chosen = positional[want:] if val in FROM_SECOND_ARG_CALLS \
                 else positional[want:want + 1]
             for a, b in chosen:
@@ -475,152 +790,147 @@ def scan_source(s, path='<src>'):
                 note_ui_idents(a, b)
             i += 1
             continue
-        # switch-arm display literal: 'OPEN' => 'Open now' /
-        # Status.draft => ('Draft', tone). A result string with a
-        # space or a Capitalised word is display text; ALL-CAPS codes
-        # ('BUSINESS_REGISTRATION') and slugs stay data.
+        # Display-parameter function call.
+        if kind == 'ident' and val in display_funcs and i + 1 < len(toks) \
+                and toks[i + 1][1] == '(':
+            close, args, positional = call_args(i + 1)
+            seg = [t[1] for t in toks[i + 2:close]]
+            if 'String' not in seg:
+                for idx in display_funcs[val]:
+                    if idx < len(positional):
+                        a, b = positional[idx]
+                        add_expr(a, b, 'ui-function')
+                        note_ui_idents(a, b)
+            i += 1
+            continue
+        # Switch-arm display literal.
         if val == '=>' and i + 1 < len(toks):
             j = i + 1
             if toks[j][1] == '(':
                 j += 1
-            if j < len(toks) and toks[j][0] == 'string':
-                text = toks[j][1].replace('\x00', ' ').strip()
-                if '(' not in text and re.search(r'[A-Z][a-z]', text) and \
-                        not re.fullmatch(r'[A-Z0-9_ ]+', text):
-                    add(toks[j], 'switch-arm')
+            if j < len(toks) and toks[j][0] == 'string' \
+                    and '(' not in toks[j][1] and wordy(toks[j][1]):
+                add(toks[j], 'switch-arm')
             i += 1
             continue
-        # return display literal: validators/helpers returning a
-        # sentence ('Enter a valid mobile number'). Interpolation-only
-        # and code/slug returns stay data.
+        # Return display literal (validators/helpers).
         if val == 'return':
+            j = _expr_end(toks, i + 1, (';',))
             depth = 0
-            j = i + 1
-            while j < len(toks):
-                if toks[j][0] == 'punct':
-                    if toks[j][1] in '([{':
-                        depth += 1
-                    elif toks[j][1] in ')]}':
-                        if depth == 0:
-                            break
-                        depth -= 1
-                    elif toks[j][1] == ';' and depth == 0:
-                        break
-                elif toks[j][0] == 'string':
-                    text = toks[j][1].replace('\x00', ' ').strip()
-                    if ' ' in text and re.search(
-                            r'[A-Za-z]{2,}\s+[A-Za-z]{2,}', text):
-                        add(toks[j], 'return-literal')
-                j += 1
+            for k in range(i + 1, j):
+                t = toks[k]
+                if t[0] == 'punct' and t[1] in '([{':
+                    depth += 1
+                elif t[0] == 'punct' and t[1] in ')]}':
+                    depth -= 1
+                elif t[0] == 'string' and depth == 0 and wordy(t[1]) \
+                        and ' ' in t[1].replace('\x00', ' ').strip():
+                    add(t, 'return-literal')
             i += 1
             continue
-        # field(map, 'key', 'Fallback words') fallback argument
+        # field(map, 'key', 'Fallback words').
         if kind == 'ident' and val == 'field' and i + 1 < len(toks) \
                 and toks[i + 1][1] == '(':
-            close = _matching(toks, i + 1)
-            args = _split_args(toks, i + 2, close)
-            positional = [r for r in args if _arg_name(toks, *r) is None]
+            close, args, positional = call_args(i + 1)
             if len(positional) >= 3:
                 a, b = positional[2]
-                # A fallback that is a bare ALL-CAPS code ('ACTIVE') is
-                # a data value, not display text.
                 if not (b - a == 1 and toks[a][0] == 'string' and
-                        re.fullmatch(r'[A-Z][A-Z0-9_]*', toks[a][1].strip())):
+                        re.fullmatch(r'[A-Z][A-Z0-9_]*',
+                                     toks[a][1].strip())):
                     add_expr(a, b, 'fallback-arg')
                 note_ui_idents(a, b)
             i += 1
             continue
-        # named UI argument: label: <expr> (not a map key / case label:
-        # require the value not to be a single ident followed by , or })
+        # Named UI argument.
         if kind == 'ident' and val in UI_NAMED and i + 1 < len(toks) \
-                and toks[i + 1][1] == ':':
-            # value expression until top-level ',' or closing bracket
-            depth = 0
-            j = i + 2
-            while j < len(toks):
-                if toks[j][0] == 'punct':
-                    v = toks[j][1]
-                    if v in '([{':
-                        depth += 1
-                    elif v in ')]}':
-                        if depth == 0:
-                            break
-                        depth -= 1
-                    elif v == ',' and depth == 0:
-                        break
-                j += 1
+                and toks[i + 1][1] == ':' \
+                and (i == 0 or toks[i - 1][1] != '.'):
+            j = _expr_end(toks, i + 2)
             add_expr(i + 2, j, 'named-arg')
             note_ui_idents(i + 2, j)
             i += 1
             continue
-        # assignment to UI-named variable: error = '...' / message = ...
+        # Assignment to UI-named variable.
         if kind == 'ident' and (val in UI_VARS or val.endswith(
                 ('Error', 'Message', 'Title', 'Label', 'Hint',
-                 'Subtitle'))) and i + 1 < len(toks) \
+                 'Subtitle', 'Note', 'Notice'))) and i + 1 < len(toks) \
                 and toks[i + 1][1] == '=':
-            depth = 0
-            j = i + 2
-            while j < len(toks):
-                if toks[j][0] == 'punct':
-                    v = toks[j][1]
-                    if v in '([{':
-                        depth += 1
-                    elif v in ')]}':
-                        if depth == 0:
-                            break
-                        depth -= 1
-                    elif v in (';', ',') and depth == 0:
-                        break
-                j += 1
-            add_expr(i + 2, j, 'ui-assignment')
+            j = _expr_end(toks, i + 2)
+            add_expr(i + 2, j, 'ui-assignment', ui=False)
             note_ui_idents(i + 2, j)
             i += 1
             continue
-        # default parameter value: this.title = '...' / {String label = '...'}
+        # Default parameter value.
         if kind == 'ident' and val in UI_NAMED and i + 1 < len(toks) \
                 and toks[i + 1][1] == '=' and i > 0 \
                 and toks[i - 1][1] in ('(', ',', '{', 'String', '.'):
             if i + 2 < len(toks) and toks[i + 2][0] == 'string':
-                add(toks[i + 2], 'default-param')
+                add(toks[i + 2], 'default-param', ui=True)
             i += 1
             continue
-        # label/title/... getter or method returning literals:
-        # String get label => '...' / switch arms / { return '...'; }
-        if kind == 'ident' and val in UI_GETTERS and i + 1 < len(toks) \
-                and toks[i + 1][1] in ('=>', '{', '('):
-            # Only when declared as a getter/method (preceded by type,
-            # get, or start) -- a call site label(...) is not a decl.
-            prev = toks[i - 1][1] if i > 0 else ''
-            if prev in ('get', 'String', 'static', '}') or \
-                    (i > 1 and toks[i - 2][1] == 'get'):
-                if toks[i + 1][1] == '=>':
-                    depth = 0
-                    j = i + 2
-                    while j < len(toks):
-                        if toks[j][0] == 'punct':
-                            v = toks[j][1]
-                            if v in '([{':
-                                depth += 1
-                            elif v in ')]}':
-                                if depth == 0:
-                                    break
-                                depth -= 1
-                            elif v == ';' and depth == 0:
-                                break
-                        j += 1
-                    # switch arms: literals after => inside the body;
-                    # plain body: the literal itself. Counting every
-                    # wordy literal except switch scrutinee patterns
-                    # (codes) is right: patterns are ALL_CAPS codes or
-                    # enum idents, values are display text.
-                    for t in toks[i + 2:j]:
-                        add(t, 'ui-getter')
-                    i = j
-                    continue
+        # Computed String getter/method under any name.
+        if kind == 'ident' and val == 'String' and i + 2 < len(toks):
+            name_i = None
+            body_i = None
+            if toks[i + 1][1] == 'get' and toks[i + 2][0] == 'ident' \
+                    and i + 3 < len(toks) and toks[i + 3][1] in ('=>', '{'):
+                name_i, body_i = i + 2, i + 3
+            elif toks[i + 1][0] == 'ident' and toks[i + 2][1] == '(':
+                close = _matching(toks, i + 2)
+                k = close + 1
+                if k < len(toks) and toks[k][1] == 'async':
+                    k += 1
+                if k < len(toks) and toks[k][1] in ('=>', '{'):
+                    name_i, body_i = i + 1, k
+            if name_i is not None and toks[name_i][1] != 'toString':
+                if toks[body_i][1] == '=>':
+                    end = _expr_end(toks, body_i + 1, (';',))
+                    rng = (body_i + 1, end)
+                else:
+                    rng = (body_i + 1, _matching(toks, body_i))
+                ternary = set()
+                depth = 0
+                exc_depth = None
+                for j in range(rng[0], rng[1]):
+                    t = toks[j]
+                    if t[0] == 'ident' and t[1] in (
+                            'FormatException', 'StateError',
+                            'ArgumentError', 'UnsupportedError') \
+                            and j + 1 < rng[1] and toks[j + 1][1] == '(':
+                        exc_depth = depth
+                        continue
+                    if exc_depth is not None:
+                        if t[0] == 'punct' and t[1] in '([{':
+                            depth += 1
+                        elif t[0] == 'punct' and t[1] in ')]}':
+                            depth -= 1
+                            if depth <= exc_depth:
+                                exc_depth = None
+                        continue
+                    if t[0] == 'punct' and t[1] in '([{':
+                        depth += 1
+                    elif t[0] == 'punct' and t[1] in ')]}':
+                        ternary.discard(depth)
+                        depth -= 1
+                    elif t[0] == 'punct' and t[1] in (',', ';'):
+                        ternary.discard(depth)
+                    elif t[0] == 'punct' and t[1] == '?':
+                        ternary.add(depth)
+                    elif t[0] in ('string', 'nested_string'):
+                        prev = toks[j - 1][1] if j > rng[0] else ''
+                        nxt = toks[j + 1][1] if j + 1 < rng[1] else ''
+                        if prev in ('==', '!=') or nxt in ('==', '!=',
+                                                           '=>'):
+                            continue
+                        if nxt == ':' and depth not in ternary:
+                            continue  # map key
+                        add(t, 'computed-getter')
+                i = rng[1]
+                continue
         i += 1
 
-    # Enum values carrying a label field: add('Add stock', 'RECEIPT').
-    for name, lo, hi in enum_bodies:
+    # Enum values carrying a label field.
+    for name, lo, hi in local['enum_bodies']:
         idxs = label_ctors.get(name)
         if not idxs:
             continue
@@ -630,47 +940,76 @@ def scan_source(s, path='<src>'):
                 break
             if toks[j][0] == 'ident' and j + 1 < hi \
                     and toks[j + 1][1] == '(':
-                close = _matching(toks, j + 1)
-                args = _split_args(toks, j + 2, close)
-                positional = [r for r in args
-                              if _arg_name(toks, *r) is None]
+                close, args, positional = call_args(j + 1)
                 for idx in idxs:
                     if idx < len(positional):
                         a, b = positional[idx]
                         add_expr(a, b, 'label-ctor')
                 j = close
             j += 1
-    # Record label pairs: ('Reference', 'publicNumber') displayed via $1.
-    for j in range(len(toks) - 4):
-        if toks[j][1] == '(' and toks[j + 1][0] == 'string' \
-                and toks[j + 2][1] == ',' and toks[j + 3][0] == 'string' \
-                and re.fullmatch(r'[a-z][a-zA-Z0-9]*', toks[j + 3][1]):
-            add(toks[j + 1], 'record-label')
-    # Map entries with UI string keys: {'label': 'Address label'}.
+    # Record group headings: ('Shop by category', items, null).
     for j in range(len(toks) - 2):
-        if toks[j][0] == 'string' and toks[j][1] in UI_NAMED \
-                and toks[j + 1][1] == ':':
-            add_expr(j + 2, j + 3, 'named-arg')
+        if toks[j][1] == '(' and toks[j + 1][0] == 'string' \
+                and wordy(toks[j + 1][1]):
+            prev = toks[j - 1][1] if j > 0 else ''
+            if prev not in ('=', 'return', '[', ',', '=>', '(', ':',
+                            'add'):
+                continue
+            close = _matching(toks, j)
+            args = _split_args(toks, j + 1, close)
+            if len(args) >= 2:
+                add(toks[j + 1], 'record-label')
+    # Map entries: {'label': '...'} and lowercase-key display values
+    # {'vehicle': 'Vehicle class'}.
+    for j in range(len(toks) - 2):
+        if toks[j][0] == 'string' and toks[j + 1][1] == ':':
+            key = toks[j][1]
+            if key in UI_NAMED or re.fullmatch(r'[a-z][a-zA-Z0-9]*', key):
+                # Value expression to top-level comma / closing brace.
+                end = _expr_end(toks, j + 2)
+                # Adjacent literal chain only.
+                k = j + 2
+                chain = []
+                while k < end and toks[k][0] == 'string':
+                    chain.append(toks[k])
+                    k += 1
+                if chain:
+                    merged = ''.join(x[1] for x in chain)
+                    if wordy(merged):
+                        hits.setdefault(
+                            (path, chain[0][2], chain[-1][3]),
+                            (path, line_of(chain[0][2]), merged,
+                             'map-value', chain[0][2], chain[-1][3]))
+                elif k < end and toks[k][0] == 'ident' \
+                        and key in UI_NAMED:
+                    note_ui_idents(k, k + 1)
 
-    # -- variables/constants used in UI contexts count at definition.
-    # String-list constants (dropdown topics, filter labels) count when
-    # referenced anywhere else in the file: they are iterated or mapped
-    # into widgets, which a name-only UI scan cannot follow.
-    from collections import Counter
+    for j in range(len(toks) - 1):
+        if toks[j][1] == 'in' and toks[j + 1][1] == '[' and j > 0:
+            var = toks[j - 1][1]
+            shown_raw = any(
+                toks[k][1] in ('Text', 'SelectableText')
+                and toks[k + 1][1] == '(' and toks[k + 2][1] == var
+                for k in range(len(toks) - 2))
+            if not shown_raw:
+                continue
+            close = _matching(toks, j + 1)
+            for t in toks[j + 2:close]:
+                if t[0] == 'string':
+                    add(t, 'ui-list')
     ident_counts = Counter(t[1] for t in toks if t[0] == 'ident')
     referenced = {name for name, n in ident_counts.items() if n > 1}
     for name in used_in_ui:
         for tok in defs.get(name, []):
             add(tok, 'ui-variable')
+        for hit in consts.get(name, []):
+            add_hit(hit)
     for name, lits in list_defs.items():
         if name in referenced:
             for tok in lits:
                 add(tok, 'ui-variable')
 
-    out = []
-    for (a, b), (text, kind) in sorted(hits.items()):
-        out.append((path, line_of(a), text, kind, a, b))
-    return out
+    return sorted(hits.values(), key=lambda h: (h[0], h[4]))
 
 
 ROOTS = [
@@ -682,22 +1021,52 @@ ROOTS = [
 EXCLUDE = {'packages/splyzo_ui/lib/src/splyzo_language.dart'}
 
 
+def ui_literal_counts():
+    """Scan every root with one shared cross-file registry. Hits are
+    attributed to the root of the file that defines the literal."""
+    files = []
+    for app, root in ROOTS:
+        for f in sorted(Path(root).rglob('*.dart')):
+            if str(f) in EXCLUDE:
+                continue
+            files.append((app, str(f), f.read_text(errors='ignore')))
+    registry = merge_registries(
+        [extract_registry(s, path) for _, path, s in files])
+    root_of = {}
+    for app, root in ROOTS:
+        root_of[root] = app
+    counts = {app: 0 for app, _ in ROOTS}
+    hits = {app: [] for app, _ in ROOTS}
+    seen = set()
+    for app, path, s in files:
+        for hit in scan_source(s, path, registry=registry):
+            key = (hit[0], hit[4], hit[5])
+            if key in seen:
+                continue
+            seen.add(key)
+            owner = app
+            for root, name in root_of.items():
+                if hit[0].startswith(root + '/'):
+                    owner = name
+                    break
+            counts[owner] += 1
+            hits[owner].append(
+                f"{hit[0]}:{hit[1]}:{hit[3]}:{hit[2][:70]!r}")
+    return counts, hits
+
+
 def ui_literal_count(root):
-    total = 0
-    hits = []
-    for f in sorted(Path(root).rglob('*.dart')):
-        if str(f) in EXCLUDE:
-            continue
-        s = f.read_text(errors='ignore')
-        for path, line, text, kind, a, b in scan_source(s, str(f)):
-            total += 1
-            hits.append(f"{path}:{line}:{kind}:{text[:70]!r}")
-    return total, hits
+    counts, hits = ui_literal_counts()
+    for app, r in ROOTS:
+        if r == root:
+            return counts[app], hits[app]
+    return 0, []
 
 
 def parse_ceilings(text):
     out = {}
-    for m in re.finditer(r'dart_literals\.py\s+(?:\$[\w{}]+\s+)?((?:\w+=\d+\s*)+)', text):
+    for m in re.finditer(
+            r'dart_literals\.py\s+(?:\$[\w{}]+\s+)?((?:\w+=\d+\s*)+)', text):
         out = {k: int(v) for k, v in
                re.findall(r'(\w+)=(\d+)', m.group(1))}
     return out
@@ -727,7 +1096,6 @@ def ratchet_errors(actuals, ceilings, base=None):
 
 
 def _self_test():
-    # Ratchet: exact passes; slack, growth, widening, missing all fail.
     assert ratchet_errors({'customer': 5, 'vendor': 7},
                           {'customer': 5, 'vendor': 7},
                           {'customer': 9, 'vendor': 7}) == []
@@ -736,7 +1104,6 @@ def _self_test():
     assert ratchet_errors({'customer': 5}, {'customer': 5},
                           {'customer': 4})
     assert ratchet_errors({'customer': 5}, {})
-    # Newly scanned root absent from base is not widening.
     assert ratchet_errors({'kraveo': 3}, {'kraveo': 3},
                           {'customer': 9}) == []
     assert parse_ceilings(
@@ -747,7 +1114,6 @@ def _self_test():
     def count(src):
         return len(scan_source(src))
 
-    # Basic UI call + named arg; localized strings are clean.
     assert count("Text('Hello user')") == 1
     assert count('Text("World")') == 1
     assert count("Text(strings.ok)") == 0
@@ -755,49 +1121,51 @@ def _self_test():
     assert count("tooltip: 'Help'") == 1
     assert count("TextSpan(text: 'Span words')") == 1
     assert count("hint: 'Type here'") == 1
-    # Comments never count, and // inside a string hides nothing.
     assert count("// Text('commented out')") == 0
     assert count("/* Text('blocked') */ Text('Real words')") == 1
     assert count("Text('See https://x.example now')") == 1
     assert count("final u = 'https://x.example'; Text('After url')") == 1
-    # Interpolation: words count once, holes alone are clean, nested
-    # literal inside interpolation counts.
     assert count("Text('Orders: $count')") == 1
     assert count("Text('${strings.orders}: $count')") == 0
     assert count("Text('$count')") == 0
     assert count("Text('${ok ? 'Yes please' : 'No thanks'}')") == 2
-    # Ternary and ?? fallback branches both count.
     assert count("Text(ok ? 'Accepted now' : 'Not accepted')") == 2
     assert count("Text(name ?? 'Your account')") == 1
     assert count("label: name ?? 'Shop name'") == 1
-    # Adjacent and concatenated literals are one message.
     assert count("Text('Hello ' 'there user')") == 1
     assert count("Text('Hello ' + 'there user')") == 1
-    # Variables and constants followed into UI use.
     assert count("final msg = 'Something failed'; Text(msg)") == 1
     assert count("static const label = 'Shop open'; Text(label)") == 1
     assert count("const topics = ['Order issue', 'Refund'];"
                  "for (final t in topics) Text(t)") == 2
     assert count("final route = '/orders'; Text(strings.orders)") == 0
-    # Fallback argument, default param, UI assignment.
     assert count("Text(field(user, 'name', 'Your account'))") == 1
     assert count("class W { const W({this.title = 'Hello there'}); }") == 1
     assert count("error = 'Describe the problem.';") == 1
     assert count("setState(() => error = 'Try again please');") == 1
     assert count("offersError = 'Could not verify offers.';") == 1
     assert count("Text('Delivering to ${field(a, 'locality', 'your site')}')") == 2
-    # Label getter / switch arms.
     assert count("String get label => 'Waiting now';") == 1
     assert count("String get label => switch (this) {"
                  " S.a => 'Waiting now', S.b => 'Done now' };") == 2
-    # ALL CAPS headings count; acronyms, brand, API codes do not.
+    # ALL-CAPS / lowercase words in UI positions are display text.
     assert count("Text('BUILDING MATERIAL')") == 1
     assert count("Text('ALL')") == 1
     assert count("Text('COD')") == 0
     assert count("Text('Splyzo')") == 0
-    assert count("Text('OUT_FOR_DELIVERY')") == 0
-    # Trilingual picker label and Devanagari are already localized.
-    assert count(r"Text('Choose language\nभाषा चुनें')") == 0
+    assert count("Text('OUT_FOR_DELIVERY')") == 1
+    assert count("Text('PENDING')") == 1
+    assert count("Text('orders')") == 1
+    assert count("label: 'name'") == 1
+    assert count("DropdownMenuItem(value: 'pending',"
+                 " child: Text(strings.pending))") == 0
+    assert count("Text(row['subject'] ?? strings.requestUpdates)") == 0
+    assert count("Text(request?['subject'] ?? strings.x)") == 0
+    # Devanagari never hides English; pure Hindi is localized.
+    assert count(r"Text('Choose language\nभाषा चुनें\nBhasha chunein')") == 1
+    assert count("Text('Retry / फिर कोशिश करें')") == 1
+    assert count("Text('फिर कोशिश करें')") == 0
+    assert count("Text('GST नंबर')") == 0
     # Label-field constructors and enum values.
     assert count("class _M { const _M(this.label, this.n);"
                  " final String label; } _M('Orders today', 3);") == 1
@@ -806,17 +1174,13 @@ def _self_test():
                  " final String label, kind; }") == 1
     assert count("final f = {'label': 'Address label'};") == 1
     assert count("final f = [('Reference', 'publicNumber')];") == 1
-    # Comparison operands and dropdown values are data, not display.
     assert count("Text(status == 'FAILED' ? 'Not done' : 'Done now')") == 2
     assert count("DropdownMenuItem(value: 'DAMAGED', child: Text('Damaged'))") == 1
-    # Non-UI literals are not counted.
     assert count("final x = 'some internal value'; print(x);") == 0
     assert count("call('GET', '/v1/orders');") == 0
-    # confirm(context, title, body): both display strings count.
     assert count("confirm(c, 'Sign out?', 'Orders stay saved.');") == 2
     assert count("confirm(c, strings.signOut, strings.saved);") == 0
     assert count("notice(c, 'Saved now');") == 1
-    # Switch-arm display literals count; codes/slugs do not.
     assert count("switch (s) { 'OPEN' => 'Open now', _ => 'Closed' }") == 2
     assert count("switch (s) { a => ('Draft', tone) }") == 1
     assert count("switch (s) { a => 'BUSINESS_REGISTRATION' }") == 0
@@ -831,6 +1195,72 @@ def _self_test():
     assert count("action: 'Clear filter'") == 1
     assert count("empty: 'No materials available right now.'") == 1
     assert count("return ok ? null : 'Choose your city';") == 1
+    # helpText / validator / note-notice assignments.
+    assert count("showTimePicker(helpText: 'Choose opening time')") == 1
+    assert count("validator: (v) => v.isEmpty ? 'Enter a reason.' : null") == 1
+    assert count("note = 'Cannot confirm. Refresh before retrying.';") == 1
+    assert count("error = 'load';") == 0
+    # Map entries with lowercase keys, record group headings.
+    assert count("final f = {'vehicle': 'Vehicle class'};") == 1
+    assert count("final f = {'description': 'Construction materials'};") == 1
+    assert count("final f = {'status': 'PENDING', 'img': 'cement.png'};") == 0
+    assert count("groups.add(('Shop by category', items, null));") == 1
+    # List literals indexed/joined into UI; contains-lists are data.
+    assert count("Text(const ['Your business', 'Billing address'][step])") == 2
+    assert count("Text(['Version $v', 'Updated $d'].join(' · '))") == 2
+    assert count("Text(['Monday', 'Tuesday'][i])") == 2
+    assert count("text: ['vehicle', 'base'].contains(key) ? '' : '0'") == 0
+    # Computed definitions and computed getters/methods, any name.
+    assert count("final msg = ok ? 'Open now' : 'Closed'; Text(msg)") == 2
+    assert count("String displayDate(DateTime? d) =>"
+                 " d == null ? 'Choose date' : fmt(d);") == 1
+    assert count("String get capability => 'home.daily-deals';") == 0
+    assert count("String get nextStep => switch (this) {"
+                 " a => 'pack', _ => null };") == 0
+    assert count("final label = ok ? '${name} avatar' : strings.x;") == 1
+    assert count("String get key => 'splyzo.shopping.v1.$id';") == 0
+    assert count("String stamp() => '$d, $t IST';") == 0
+    # Display-parameter functions declared in the same file.
+    assert count("Widget field(String label, TextEditingController c) =>"
+                 " TextField(decoration: InputDecoration(labelText: label));"
+                 " field('Holiday closures', holidays);") == 1
+    assert count("void _notice(String message) =>"
+                 " ScaffoldMessenger.of(c).showSnackBar("
+                 "SnackBar(content: Text(message)));"
+                 " _notice('Document issued.');") == 1
+    assert count("String _uuid(Object? v, String label) {"
+                 " throw FormatException('Invalid $label'); }"
+                 " _uuid(x, 'Order ID');") == 0
+
+    def cross(decl, use):
+        reg = merge_registries([extract_registry(decl, 'a.dart')])
+        return len(scan_source(use, 'b.dart', registry=reg))
+
+    assert cross("class AmountRow { const AmountRow(this.title, this.amount);"
+                 " final String title; }",
+                 "AmountRow('Tax', p['taxPaise'])") == 1
+    assert cross("class CatalogUnit { const CatalogUnit(this.code, this.name);"
+                 " final String code, name; }",
+                 "const units = [CatalogUnit('BAG', 'Bag')];") == 1
+    assert cross("Future<String?> ask(BuildContext c, String title,"
+                 " String hint) async => showDialog(builder: (x) =>"
+                 " AlertDialog(title: Text(title),"
+                 " content: TextField(decoration:"
+                 " InputDecoration(label: RequiredLabel(hint)))));",
+                 "ask(c, 'Required quantity', 'Quantity in $unit')") == 2
+    assert cross("const shopLabel = 'Shop open';", "Text(shopLabel)") == 1
+    assert cross("class Foo { static const label = 'Shop open'; }",
+                 "Text(Foo.label)") == 1
+    reg = merge_registries([
+        extract_registry(
+            "Future<void> read<T>(String section, Future<T> Function() r)"
+            " async { errors[section] = 'x'; }", 'a.dart'),
+        extract_registry(
+            "Future<void> read(String kind) async => load(kind);",
+            'b.dart'),
+    ])
+    assert len(scan_source("read('refunds')", 'b.dart',
+                           registry=reg)) == 0
     print('ratchet self-test ok')
 
 
@@ -853,18 +1283,14 @@ if __name__ == '__main__':
         if '=' in a:
             k, v = a.split('=', 1)
             ceilings[k] = int(v)
-    actuals = {}
-    hits = {}
-    for app, root in ROOTS:
-        n, h = ui_literal_count(root)
-        actuals[app] = n
-        hits[app] = h
-        print(f'{app} hard-coded UI literals: {n} '
+    actuals, hits = ui_literal_counts()
+    for app, _ in ROOTS:
+        print(f'{app} hard-coded UI literals: {actuals[app]} '
               f'(ceiling {ceilings.get(app)})')
     errors = ratchet_errors(actuals, ceilings, base)
     for e in errors:
         print(e)
     for app in actuals:
         if ceilings.get(app) is not None and actuals[app] > ceilings[app]:
-            print('\n'.join(hits[app][:40]))
+            print('\n'.join(hits[app][:60]))
     sys.exit(1 if errors else 0)

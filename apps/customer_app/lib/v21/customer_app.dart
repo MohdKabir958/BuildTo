@@ -440,7 +440,9 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
               body: SafeArea(
                 child: EmptyState(
                   SplyzoLanguageScope.of(context).letSGetConnected,
-                  setupError ?? 'Please check the app configuration.',
+                  setupError ??
+                      SplyzoLanguageScope.of(context)
+                          .pleaseCheckAppConfiguration,
                 ),
               ),
             )
@@ -542,7 +544,7 @@ class _LanguagePicker extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       const Text(
-                        'Choose language\nभाषा चुनें\nBhasha chunein',
+                        SplyzoStrings.chooseLanguageAllLanguages,
                         textAlign: TextAlign.center,
                         style: TextStyle(
                             fontSize: 24, fontWeight: FontWeight.w800),
@@ -561,7 +563,7 @@ class _LanguagePicker extends StatelessWidget {
                           TextButton(
                             key: const Key('language-picker-retry'),
                             onPressed: onRetry,
-                            child: const Text('Retry / फिर कोशिश करें'),
+                            child: const Text(SplyzoStrings.retryAllLanguages),
                           ),
                       ],
                       const SizedBox(height: 24),

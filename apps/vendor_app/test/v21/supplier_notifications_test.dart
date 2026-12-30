@@ -237,4 +237,14 @@ void main() {
     expect(find.text('1'), findsOneWidget);
     expect(find.byTooltip('Notifications: 1'), findsOneWidget);
   });
+
+  test('unreadCount poll asks for one row only', () async {
+    final seen = <http.Request>[];
+    final api = _api(seen);
+    addTearDown(api.close);
+    final count = await SupplierNotificationsRepository(api).unreadCount();
+    expect(count, 1);
+    expect(seen, hasLength(1));
+    expect(seen.single.url.queryParameters['limit'], '1');
+  });
 }

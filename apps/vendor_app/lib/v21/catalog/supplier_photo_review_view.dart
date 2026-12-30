@@ -28,6 +28,7 @@ class _SupplierPhotoReviewViewState extends State<SupplierPhotoReviewView> {
   String? error;
   Uint8List? preview;
   String? nextCursor;
+  final _seenCursors = <String>{};
   bool truncated = false;
   int? remainingSlots;
   String get supplier => widget.listing.supplierId;
@@ -46,6 +47,7 @@ class _SupplierPhotoReviewViewState extends State<SupplierPhotoReviewView> {
       if (!more) {
         rows = [];
         nextCursor = null;
+        _seenCursors.clear();
         truncated = false;
         remainingSlots = null;
         preview = null;
@@ -62,8 +64,10 @@ class _SupplierPhotoReviewViewState extends State<SupplierPhotoReviewView> {
             ...rows,
             ...page.items.where((x) => !rows.any((r) => r.id == x.id)),
           ];
-          nextCursor = page.nextCursor;
-          truncated = page.truncated;
+          final next = page.nextCursor;
+          final repeated = next != null && !_seenCursors.add(next);
+          nextCursor = repeated ? null : next;
+          truncated = page.truncated || repeated;
           remainingSlots = page.remainingSlots;
         });
       }

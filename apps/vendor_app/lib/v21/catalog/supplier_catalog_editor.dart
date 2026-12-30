@@ -17,19 +17,6 @@ import 'supplier_photo_picker_activity.dart';
 import 'supplier_photo_type.dart';
 import 'supplier_exact_product_picker.dart';
 
-const fallbackSellingUnits = [
-  CatalogUnit('BAG', 'Bag'),
-  CatalogUnit('KG', 'Kg'),
-  CatalogUnit('PIECE', 'Piece'),
-  CatalogUnit('TONNE', 'Tonne'),
-  CatalogUnit('BOX', 'Box'),
-  CatalogUnit('BUNDLE', 'Bundle'),
-  CatalogUnit('METER', 'Meter'),
-  CatalogUnit('SQM', 'Square meter'),
-  CatalogUnit('CUM', 'Cubic meter'),
-  CatalogUnit('LITRE', 'Litre'),
-];
-
 /// Supplier product form. The server controls publication and approval.
 /// Product and selling unit are chosen only when adding a product.
 class SupplierListingEditor extends StatefulWidget {
@@ -998,7 +985,8 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                                 FormField<String>(
                                   key: const Key('catalog-unit'),
                                   validator: (_) => unit == null
-                                      ? 'Choose how you sell this material.'
+                                      ? SplyzoLanguageScope.of(context)
+                                          .chooseHowSellMaterial
                                       : null,
                                   builder: (state) => Column(
                                     crossAxisAlignment:

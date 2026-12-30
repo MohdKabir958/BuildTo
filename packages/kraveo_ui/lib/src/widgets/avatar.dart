@@ -24,15 +24,16 @@ class KAvatar extends StatelessWidget {
 
   static bool isValid(int? id) => id != null && id >= 1 && id <= kAvatarCount;
 
-  /// Human name of avatar [id] ("Garuda", ...), or null for an invalid id.
-  static String? nameOf(int? id) =>
-      isValid(id) ? kAvatarSpecs[id! - 1].name : null;
+  /// Localized human name of avatar [id], or null for an invalid id.
+  static String? nameOf(int? id, SplyzoStrings strings) =>
+      isValid(id) ? strings.avatarName(kAvatarSpecs[id! - 1].id) : null;
 
   @override
   Widget build(BuildContext context) {
+    final strings = SplyzoLanguageScope.of(context);
     final label = isValid(id)
-        ? '${kAvatarSpecs[id! - 1].name} avatar'
-        : SplyzoLanguageScope.of(context).avatarPlaceholder;
+        ? strings.avatarLine(strings.avatarName(kAvatarSpecs[id! - 1].id))
+        : strings.avatarPlaceholder;
     const ringWidth = 3.0, ringGap = 2.0;
     final inset = ring ? ringWidth + ringGap : 0.0;
     Widget art = SizedBox(
@@ -108,7 +109,9 @@ class KAvatarPicker extends StatelessWidget {
               Semantics(
                 button: true,
                 selected: selectedId == i,
-                label: '${kAvatarSpecs[i - 1].name} avatar',
+                label: SplyzoLanguageScope.of(context).avatarLine(
+                    SplyzoLanguageScope.of(context)
+                        .avatarName(kAvatarSpecs[i - 1].id)),
                 excludeSemantics: true,
                 onTap: () => onChanged(i),
                 child: GestureDetector(

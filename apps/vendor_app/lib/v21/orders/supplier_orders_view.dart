@@ -80,7 +80,10 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
     super.dispose();
   }
 
+  final _seenCursors = <String>{};
+
   Future<void> refresh() async {
+    _seenCursors.clear();
     final ticket = ++generation;
     setState(() {
       loading = true;
@@ -94,6 +97,10 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
       var items = page.items;
       var next = page.nextCursor;
       var more = page.truncated;
+      if (next != null && !_seenCursors.add(next)) {
+        next = null;
+        more = true;
+      }
       // Deep link: page (bounded, repeat-guarded) until the order is found.
       var hops = 0;
       while (widget.highlightOrderId != null &&
@@ -107,8 +114,11 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
         );
         final seen = items.map((o) => o.id).toSet();
         items = [...items, ...page.items.where((o) => seen.add(o.id))];
-        next = page.nextCursor == requested ? null : page.nextCursor;
-        more = page.truncated;
+        final candidate = page.nextCursor;
+        final repeated = candidate != null &&
+            (candidate == requested || !_seenCursors.add(candidate));
+        next = repeated ? null : candidate;
+        more = page.truncated || repeated;
         hops++;
       }
       if (!mounted || ticket != generation) return;
@@ -150,8 +160,11 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
       setState(() {
         final seen = orders.map((o) => o.id).toSet();
         orders = [...orders, ...page.items.where((o) => seen.add(o.id))];
-        cursor = page.nextCursor == requested ? null : page.nextCursor;
-        truncated = page.truncated;
+        final next = page.nextCursor;
+        final repeated =
+            next != null && (next == requested || !_seenCursors.add(next));
+        cursor = repeated ? null : next;
+        truncated = page.truncated || repeated;
       });
     } catch (e) {
       if (mounted && ticket == generation) {

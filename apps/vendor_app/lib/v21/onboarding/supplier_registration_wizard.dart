@@ -268,21 +268,21 @@ class _SupplierRegistrationWizardState
             ),
             const SizedBox(height: 18),
             Text(
-              const [
-                'Your business',
-                'GST & contact',
-                'Billing address',
-                'Review & submit',
-              ][0 + step],
+              [
+                SplyzoLanguageScope.of(context).yourBusiness,
+                SplyzoLanguageScope.of(context).gstAndContact,
+                SplyzoLanguageScope.of(context).billingAddress,
+                SplyzoLanguageScope.of(context).reviewAndSubmit,
+              ][step],
               style: Theme.of(context).textTheme.headlineSmall,
             ),
             const SizedBox(height: 8),
             Text(
-              const [
-                'Enter your shop or business name.',
-                'Tell us how your business is registered for GST.',
-                'Enter the address used for your business bills.',
-                'Check your details before sending your application.',
+              [
+                SplyzoLanguageScope.of(context).enterShopBusinessName,
+                SplyzoLanguageScope.of(context).tellBusinessRegisteredGst,
+                SplyzoLanguageScope.of(context).enterBillingAddress,
+                SplyzoLanguageScope.of(context).checkDetailsBeforeSending,
               ][step],
             ),
             const SizedBox(height: 16),

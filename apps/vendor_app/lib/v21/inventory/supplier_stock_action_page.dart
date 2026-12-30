@@ -342,8 +342,8 @@ class _SupplierStockActionPageState extends State<SupplierStockActionPage> {
         _busy = false;
         _retryAllowed = retry;
         _notice = retry
-            ? 'We could not confirm whether this entry was saved. Retry the same entry, or check stock history before making another change.'
-            : 'This entry could not be confirmed. Close and refresh your stock before trying again.';
+            ? SplyzoLanguageScope.of(context).stockEntryUnconfirmedRetry
+            : SplyzoLanguageScope.of(context).stockEntryUnconfirmedClose;
       });
     }
   }
@@ -567,7 +567,7 @@ class _SupplierStockActionPageState extends State<SupplierStockActionPage> {
                             alignLabelWithHint: true,
                           ),
                           validator: (value) => (value ?? '').trim().isEmpty
-                              ? 'Enter a reason.'
+                              ? SplyzoLanguageScope.of(context).enterReason
                               : null,
                           onChanged: (_) => setState(() => _notice = null),
                         ),

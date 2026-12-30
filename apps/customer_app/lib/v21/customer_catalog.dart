@@ -728,7 +728,9 @@ class CategoryDirectory extends StatelessWidget {
         groups.add((field(root, 'name'), children, field(root, 'id')));
       }
     }
-    if (flat.isNotEmpty) groups.add(('Shop by category', flat, null));
+    if (flat.isNotEmpty) {
+      groups.add((SplyzoLanguageScope.of(context).shopByCategory, flat, null));
+    }
     final photos = {
       for (final photo in CategoryThumbnail.uniquePhotos(
         CustomerScope.of(context).api,
@@ -1525,8 +1527,9 @@ class _NearbySupplierBrowserState extends State<NearbySupplierBrowser> {
                 ),
                 builder: (page, refresh) {
                   final suppliers = page.items;
-                  final repeatedCursor =
-                      page.nextCursor != null && page.nextCursor == cursor;
+                  final repeatedCursor = page.nextCursor != null &&
+                      (page.nextCursor == cursor ||
+                          previous.contains(page.nextCursor));
                   final capped = page.capped || repeatedCursor;
                   return ListView(
                     padding: const EdgeInsets.all(12),
@@ -2078,6 +2081,7 @@ class _CatalogPageState extends State<CatalogPage> {
   );
   String search = '';
   String? cursor;
+  final _seenCursors = <String>{};
   bool capped = false;
   String? error;
   bool loading = false;
@@ -2101,6 +2105,7 @@ class _CatalogPageState extends State<CatalogPage> {
       scopeKey = key;
       products.clear();
       cursor = null;
+      _seenCursors.clear();
       capped = false;
       error = null;
       load();
@@ -2146,14 +2151,18 @@ class _CatalogPageState extends State<CatalogPage> {
         return;
       }
       setState(() {
-        if (!more) products.clear();
+        if (!more) {
+          products.clear();
+          _seenCursors.clear();
+        }
         for (final product in page.items) {
           if (!products.any((p) => p['id'] == product['id'])) {
             products.add(product);
           }
         }
-        if (page.nextCursor != null && page.nextCursor == requestedCursor) {
-          // Repeated cursor: stop paging and disclose instead of looping.
+        if (page.nextCursor != null &&
+            (page.nextCursor == requestedCursor ||
+                !_seenCursors.add(page.nextCursor!))) {
           cursor = null;
           capped = true;
         } else {
@@ -3407,8 +3416,8 @@ Future<void> _addOfferToCart(
       builder: (_) => QuantitySheet({
         ...o,
         'quantity': previousQuantity,
-        'displayName': 'Currently in cart: $previousQuantity $unit. '
-            'Enter the new total, not an additional amount.',
+        'displayName': SplyzoLanguageScope.of(context)
+            .currentlyInCartLine(previousQuantity, unit),
       }),
     );
     if (total == null || !context.mounted || selectedEpoch != s.epoch) {
@@ -3954,8 +3963,9 @@ class _SimilarMaterialsState extends State<SimilarMaterials> {
             );
           }
           final pageData = snapshot.data!;
-          final repeatedCursor =
-              pageData.nextCursor != null && pageData.nextCursor == cursor;
+          final repeatedCursor = pageData.nextCursor != null &&
+              (pageData.nextCursor == cursor ||
+                  previous.contains(pageData.nextCursor));
           final capped = pageData.capped || repeatedCursor;
           final products =
               pageData.items.where((p) => p['id'] != widget.productId).toList();
