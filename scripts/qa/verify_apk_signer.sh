@@ -103,24 +103,23 @@ if [ -s "$ERR_FILE" ]; then
 fi
 
 # --- Parse the FIRST signer exactly ----------------------------------------
-# grep -c prints 0 and exits 1 when there is no match; capture that count
-# explicitly instead of masking a pipeline with `|| true`.
-if ! FIRST_SIGNER_LINES="$(grep -cE '^Signer #1 certificate SHA-256 digest: ' "$OUT_FILE")"; then
-  FIRST_SIGNER_LINES=0
-fi
+# apksigner formats vary by build-tools version: older prints
+# "Signer #1 certificate SHA-256 digest: <hex>", newer prints one line per
+# scheme, e.g. "V2 Signer: certificate SHA-256 digest: <hex>". Collect the
+# unique first-signer digests; exactly one unique digest is required, so a
+# multi-scheme APK signed by one key passes and two different first-signer
+# digests fail closed.
+FIRST_DIGESTS="$(awk '/^(Signer #1|V[0-9]+ Signer( #1)?):? certificate SHA-256 digest: / {print $NF}' "$OUT_FILE" | tr -d ': ' | tr '[:lower:]' '[:upper:]' | sort -u)"
+if [ -z "$FIRST_DIGESTS" ]; then FIRST_SIGNER_LINES=0; else FIRST_SIGNER_LINES="$(printf '%s\n' "$FIRST_DIGESTS" | wc -l | tr -d ' ')"; fi
 if [ "$FIRST_SIGNER_LINES" -ne 1 ]; then
-  fail "Expected exactly one 'Signer #1 certificate SHA-256 digest:' line in apksigner output for ${APK_PATH}, found ${FIRST_SIGNER_LINES}. Failing closed."
+  fail "Expected exactly one unique first-signer certificate SHA-256 digest in apksigner output for ${APK_PATH}, found ${FIRST_SIGNER_LINES}. Failing closed."
 fi
-if ! SIGNER_COUNT="$(grep -cE '^Signer #[0-9]+ certificate SHA-256 digest: ' "$OUT_FILE")"; then
-  SIGNER_COUNT=0
-fi
-
-SIGNER_RAW="$(awk '/^Signer #1 certificate SHA-256 digest: / { print $NF; exit }' "$OUT_FILE")"
-SIGNER="$(printf '%s' "$SIGNER_RAW" | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]')"
+SIGNER_COUNT="$FIRST_SIGNER_LINES"
+SIGNER="$FIRST_DIGESTS"
 if ! printf '%s' "$SIGNER" | grep -Eq '^[0-9A-F]{64}$'; then
-  fail "First signer SHA-256 digest is malformed for ${APK_PATH}: '${SIGNER_RAW}' (expected 64 hex characters). Failing closed."
+  fail "First signer SHA-256 digest is malformed for ${APK_PATH}: '${SIGNER}' (expected 64 hex characters). Failing closed."
 fi
-echo "First signer SHA-256: ${SIGNER} (signers reported by apksigner: ${SIGNER_COUNT}; pin applies to Signer #1)"
+echo "First signer SHA-256: ${SIGNER} (unique first-signer digests reported by apksigner: ${SIGNER_COUNT}; pin applies to first signer)"
 
 # --- Pin check --------------------------------------------------------------
 EXPECTED="$(printf '%s' "$EXPECTED_RAW" | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]')"

@@ -110,7 +110,7 @@ Signer #2 certificate SHA-256 digest: $(printf '%s' "$SIGNER2" | tr '[:upper:]' 
 EOF
 )"
 run_gate "$NO_FIRST" ""
-[ "$RC" -ne 0 ] && contains "$OUT" "Signer #1"
+[ "$RC" -ne 0 ] && contains "$OUT" "first-signer"
 check "missing Signer #1 digest fails closed" $?
 
 # 6. Malformed (short) first-signer digest fails.
@@ -142,7 +142,7 @@ Signer #2 certificate SHA-256 digest: $(printf '%s' "$SIGNER2" | tr '[:upper:]' 
 EOF
 )"
 run_gate "$TWO" "$SIGNER1"
-[ "$RC" -eq 0 ] && contains "$OUT" "signers reported by apksigner: 2"
+[ "$RC" -eq 0 ] && contains "$OUT" "unique first-signer digests"
 check "two signers: pinning Signer #1 passes" $?
 run_gate "$TWO" "$SIGNER2"
 [ "$RC" -ne 0 ] && contains "$OUT" "Signer mismatch"
@@ -153,6 +153,18 @@ OUT="$(APKSIGNER_BIN="$GOOD" bash "$GATE" "${WORK}/missing.apk" "" "SPLYZO_TEST_
 RC=$?
 [ "$RC" -ne 0 ] && contains "$OUT" "APK not found"
 check "missing APK fails closed" $?
+
+
+# 11. Newer apksigner per-scheme format: V2/V3 lines, same digest, passes.
+SCHEMES="$(make_apksigner apksigner-schemes 0 <<EOF
+Verifies
+V2 Signer: certificate SHA-256 digest: $(printf '%s' "$SIGNER1" | tr '[:upper:]' '[:lower:]')
+V3 Signer: certificate SHA-256 digest: $(printf '%s' "$SIGNER1" | tr '[:upper:]' '[:lower:]')
+EOF
+)"
+run_gate "$SCHEMES" "$SIGNER1"
+[ "$RC" -eq 0 ] && contains "$OUT" "PINNED"
+check "per-scheme V2/V3 signer format passes" $?
 
 echo "verify_apk_signer tests: ${PASS} passed, ${FAIL} failed"
 [ "$FAIL" -eq 0 ]

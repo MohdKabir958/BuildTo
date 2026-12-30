@@ -3,7 +3,6 @@ import '../api/supplier_v21_api.dart';
 import '../catalog/supplier_catalog_models.dart';
 import '../delivery/supplier_delivery_models.dart';
 import 'supplier_rfq_models.dart';
-import 'package:splyzo_ui/splyzo_ui.dart';
 
 /// Supplier quote requests only. Customer award, checkout and payment are
 /// independent backend transitions and cannot be inferred from SUBMITTED.

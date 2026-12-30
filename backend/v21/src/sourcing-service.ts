@@ -229,7 +229,7 @@ export async function sourcingChoices(db:PrismaClient,actorId:string,kind:string
   await catalogAdmin(tx,actorId);
   const contains=containsLiteral(search);
   if(kind==='admins'){
-   const scope={active:true,revokedAt:null,role:{in:['OWNER','CATALOG'] as const},user:{status:'ACTIVE' as const,deletedAt:null,displayName:contains}};
+   const scope:Prisma.AdminMembershipWhereInput={active:true,revokedAt:null,role:{in:['OWNER','CATALOG']},user:{status:'ACTIVE',deletedAt:null,displayName:contains}};
    if(cursor&&!await tx.adminMembership.findFirst({where:{...scope,userId:cursor},select:{userId:true}}))throw badCursor();
    const rows=await tx.adminMembership.findMany({where:{...scope,...(cursor?{userId:{gt:cursor}}:{})},select:{userId:true,user:{select:{displayName:true}}},orderBy:{userId:'asc'},take:51});
    return cappedResult(rows,50,x=>({id:x.userId,label:x.user.displayName??x.userId}),x=>x.userId);
@@ -250,7 +250,7 @@ export async function sourcingChoices(db:PrismaClient,actorId:string,kind:string
    return cappedResult(rows,50,x=>({id:x.id,label:x.name+' · '+x.code}));
   }
   if(kind==='duplicates'){
-   const scope={status:{in:['SOURCED','DECLINED'] as const},OR:[{publicNumber:contains},{materialName:contains}]};
+   const scope:Prisma.ProductSourcingRequestWhereInput={status:{in:['SOURCED','DECLINED']},OR:[{publicNumber:contains},{materialName:contains}]};
    const anchor=cursor?await tx.productSourcingRequest.findFirst({where:{...scope,id:cursor},select:{id:true,createdAt:true}}):null;
    if(cursor&&!anchor)throw badCursor();
    const rows=await tx.productSourcingRequest.findMany({where:{AND:[scope,...(anchor?[{OR:[{createdAt:{lt:anchor.createdAt}},{createdAt:anchor.createdAt,id:{gt:anchor.id}}]}]:[])]},select:{id:true,publicNumber:true,materialName:true},orderBy:[{createdAt:'desc'},{id:'asc'}],take:51});
