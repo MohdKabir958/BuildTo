@@ -46,7 +46,11 @@ def log_tail(path):
         return "(log file not found)"
     text = text.replace("```", "` ` `")  # keep the code fence intact
     if len(text) > MAX_LOG_CHARS:
-        text = "...(truncated)...\n" + text[-MAX_LOG_CHARS:]
+        # Failure lines first: a plain tail hides which test failed when the
+        # failing subtest is early in a long log.
+        failures = [ln for ln in text.splitlines() if "not ok" in ln or "[E]" in ln or "Some tests failed" in ln]
+        head = "\n".join(failures[:40])
+        text = (head + "\n...(truncated)...\n" + text[-MAX_LOG_CHARS:]) if head else "...(truncated)...\n" + text[-MAX_LOG_CHARS:]
     return text.strip() or "(log was empty)"
 
 
