@@ -95,7 +95,11 @@ class CustomerFixture {
       'fromUnit': 'BAG',
       'description': 'OPC 43 grade cement for your next project.',
       'specification': {'grade': 'OPC 43', 'pack': '50 kg'},
-      'images': [],
+      'images': [
+        {'id': id(30), 'position': 0}
+      ],
+      'imageUrl': '/api/v2/catalog/images/${id(30)}',
+      'hasApprovedPhoto': true,
     },
     {
       'id': id(4),
@@ -103,7 +107,11 @@ class CustomerFixture {
       'category': {'id': id(5), 'name': 'Steel & TMT'},
       'fromPrice': '82.00',
       'fromUnit': 'KG',
-      'images': [],
+      'images': [
+        {'id': id(31), 'position': 0}
+      ],
+      'imageUrl': '/api/v2/catalog/images/${id(31)}',
+      'hasApprovedPhoto': true,
     },
   ];
   late final address = <String, dynamic>{

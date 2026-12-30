@@ -73,6 +73,22 @@ List<String>? validConfirmationIds(Data attempt, {int? expectedCount}) {
   return ids;
 }
 
+/// A cart line is buyable only when the backend says available AND no
+/// explicit deactivated/archived/no-photo flag contradicts it (legacy
+/// lines can carry a stale available=true). Missing flags are not
+/// invented: the backend available flag remains the base truth.
+bool cartLineAvailable(Data item) {
+  if (item['available'] != true) return false;
+  final status = field(item, 'listingStatus', field(item, 'status'));
+  if (status.isNotEmpty && status != 'APPROVED') return false;
+  return item['active'] != false &&
+      item['archivedAt'] == null &&
+      item['deletedAt'] == null &&
+      item['productActive'] != false &&
+      item['hasApprovedPhoto'] != false &&
+      item['supplierSuspended'] != true;
+}
+
 class CartPage extends StatelessWidget {
   const CartPage({super.key, this.embedded = false, this.onBrowse});
   final bool embedded;
@@ -224,10 +240,12 @@ class _CartContentsState extends State<_CartContents> {
     BigInt? subtotal;
     String? priceError;
     try {
-      subtotal = items.fold<BigInt>(
-        BigInt.zero,
-        (sum, item) => sum + estimatedLinePaise(item),
-      );
+      // Unavailable lines cannot be checked out, so they must not
+      // inflate the materials subtotal the customer reads as payable.
+      subtotal = items.where(cartLineAvailable).fold<BigInt>(
+            BigInt.zero,
+            (sum, item) => sum + estimatedLinePaise(item),
+          );
     } on CustomerProblem catch (problem) {
       priceError = problem.localizedMessage(context.splyzo);
     }
@@ -239,7 +257,7 @@ class _CartContentsState extends State<_CartContents> {
         items.isNotEmpty &&
         addressReady &&
         items.every((item) =>
-            item['available'] == true &&
+            cartLineAvailable(item) &&
             item['listingId'] is String &&
             (item['listingId'] as String).trim().isNotEmpty &&
             item['supplierId'] is String &&
@@ -520,7 +538,7 @@ class _CartItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final quantity = field(item, 'quantity');
     final unit = field(item, 'unitCode').toLowerCase();
-    final available = item['available'] == true;
+    final available = cartLineAvailable(item);
     String? next(int direction) {
       final minimum = item['minOrderQty'];
       final step = item['stepQty'];

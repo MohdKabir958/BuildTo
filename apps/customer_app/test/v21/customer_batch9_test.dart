@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:customer_app/v21/customer_api.dart';
 import 'package:customer_app/v21/customer_catalog.dart';
+import 'package:customer_app/v21/customer_checkout.dart';
 import 'package:customer_app/v21/customer_design.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -159,5 +160,97 @@ void main() {
     expect(find.text('Change address'), findsOneWidget);
     expect(find.text('Suggest a product'), findsOneWidget);
     expect(find.text('Shree Shyam Enterprises'), findsNothing);
+  });
+  testWidgets('legacy no-photo product is not buyable on card or ADD',
+      (tester) async {
+    final fixture = _Batch9Fixture();
+    addTearDown(fixture.dispose);
+    fixture.session.chooseAddress(fixture.address);
+    final product = <String, dynamic>{
+      ...fixture.products.first,
+      'images': <Data>[],
+      'imageUrl': null,
+      'hasApprovedPhoto': false,
+      // Legacy approved listing still attached: must not become buyable.
+      'eligibleOffers': [_offer(21, 'Legacy Supplier', '390.00')],
+    };
+    await tester.pumpWidget(_wrap(fixture,
+        SizedBox(width: 180, height: 340, child: ProductCard(product))));
+    await tester.pumpAndSettle();
+    expect(find.text('Photo pending'), findsOneWidget);
+    expect(find.text('Currently unavailable'), findsOneWidget);
+    await tester.tap(find.byKey(ValueKey('add-${id(2)}')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('add-supplier-sheet')), findsNothing);
+    expect(find.text('Legacy Supplier'), findsNothing);
+  });
+
+  testWidgets('ADD sheet collapses duplicates and drops archived offers',
+      (tester) async {
+    final fixture = _Batch9Fixture();
+    addTearDown(fixture.dispose);
+    fixture.session.chooseAddress(fixture.address);
+    final duplicate = _offer(22, 'Nearby Supplier', '395.00')
+      ..['supplierId'] = id(121);
+    final archived = _offer(23, 'Archived Supplier', '300.00')
+      ..['status'] = 'ARCHIVED';
+    final deactivated = _offer(24, 'Deactivated Supplier', '310.00')
+      ..['active'] = false;
+    final product = <String, dynamic>{
+      ...fixture.products.first,
+      'eligibleOffers': [
+        _offer(21, 'Nearby Supplier', '390.00'),
+        duplicate,
+        archived,
+        deactivated,
+      ],
+    };
+    await tester.pumpWidget(_wrap(fixture,
+        SizedBox(width: 180, height: 340, child: ProductCard(product))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(ValueKey('add-${id(2)}')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('add-supplier-sheet')), findsOneWidget);
+    expect(find.text('Nearby Supplier'), findsOneWidget);
+    expect(find.textContaining('₹390 / bag'), findsWidgets);
+    expect(find.textContaining('₹395'), findsNothing);
+    expect(find.text('Archived Supplier'), findsNothing);
+    expect(find.text('Deactivated Supplier'), findsNothing);
+  });
+
+  testWidgets('detail drops deactivated selected offer and duplicates',
+      (tester) async {
+    final fixture = _Batch9Fixture();
+    addTearDown(fixture.dispose);
+    fixture.session.chooseAddress(fixture.address);
+    final duplicate = _offer(26, 'Nearby Supplier', '395.00')
+      ..['supplierId'] = id(112);
+    fixture.overrides['/api/v2/me/catalog/products/${id(2)}/offers'] = (_) => {
+          'items': [
+            _offer(12, 'Nearby Supplier', '390.00'),
+            duplicate,
+            _offer(27, 'Archived Supplier', '300.00')..['status'] = 'ARCHIVED',
+          ],
+          'nextCursor': null,
+        };
+    await tester.pumpWidget(_wrap(
+        fixture, ProductPage(fixture.products.first, initialOfferId: id(27))));
+    await tester.pumpAndSettle();
+    await _reveal(tester, find.byKey(ValueKey('select-offer-${id(12)}')));
+    expect(find.text('Nearby Supplier'), findsWidgets);
+    expect(find.text('Archived Supplier'), findsNothing);
+    expect(find.byKey(ValueKey('select-offer-${id(26)}')), findsNothing);
+    expect(find.textContaining('saved supplier offer is unavailable'),
+        findsOneWidget);
+  });
+
+  test('cart line truth: explicit archived/no-photo flags win', () {
+    expect(cartLineAvailable({'available': true}), isTrue);
+    expect(
+        cartLineAvailable({'available': true, 'status': 'ARCHIVED'}), isFalse);
+    expect(cartLineAvailable({'available': true, 'active': false}), isFalse);
+    expect(cartLineAvailable({'available': true, 'hasApprovedPhoto': false}),
+        isFalse);
+    expect(cartLineAvailable({'available': false}), isFalse);
   });
 }

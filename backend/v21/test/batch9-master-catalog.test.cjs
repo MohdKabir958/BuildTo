@@ -1,9 +1,15 @@
 'use strict';
 // Batch 9 master catalog E2E (DB): admin creates category/product/gallery
-// photo -> supplier toggles ON with own price -> nearby customer sees the
-// offer and places a COD order -> toggle OFF removes it. Also: supplier
-// product/photo/category creation rejected, stock-0 and closed-store
-// exclusion, missing-product suggestion reaches admin sourcing queue.
+// photo -> supplier toggles ON with own price and delivery location ->
+// nearby customer opens the product detail, sees the offer and places a
+// COD order -> toggle OFF removes it. Also: supplier product/photo/
+// category creation rejected, stock-0, closed-store and out-of-area
+// exclusion, legacy DRAFT photo queue, missing-product suggestion
+// reaches the admin sourcing queue.
+// FAKE IDENTITY: identityVerifier below maps bearer tokens to seeded
+// test users; this proves API/workflow behaviour on the integration DB
+// only. It is NOT staging or production proof and uses no real Clerk
+// session, phone, payment or delivery.
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const request=require('supertest');
@@ -82,6 +88,7 @@ test('fixture: admin, approved supplier, nearby customer, COD settings',async()=
   line1:'Site 9',locality:'Bamrauli',postalCode:'211012'}});
  const area=await db.serviceArea.create({data:{cityId:city.id,name:'B9 Area',
   postalCodes:['211012'],active:true}});
+ st.areaId=area.id;
  await db.supplierServiceArea.create({data:{supplierId:st.supplier.id,
   areaId:area.id,active:true,minimumPaise:1000n}});
  await db.supplierDeliveryRate.create({data:{supplierId:st.supplier.id,
@@ -239,6 +246,31 @@ test('nearby customer sees offer; stock-0 and closed store hide it',async()=>{
  const cards=await send('get','/api/v2/me/catalog/products?addressId='+
   st.address.id+'&search=B9%20Cement','customer');
  assert(cards.body.data.items.some(x=>x.id===st.productId));
+ // Customer product detail carries the admin cover photo, and the
+ // nearby-supplier list names the toggled supplier for this address.
+ const detail=await send('get','/api/v2/catalog/products/'+st.productId);
+ assert.equal(detail.status,200,JSON.stringify(detail.body));
+ assert.equal(detail.body.data.id,st.productId);
+ assert.equal(detail.body.data.imageUrl,'/api/v2/catalog/images/'+st.coverId);
+ const nearby=await send('get','/api/v2/me/catalog/nearby-suppliers?addressId='+
+  st.address.id,'customer');
+ assert.equal(nearby.status,200,JSON.stringify(nearby.body));
+ assert(nearby.body.data.items.some(x=>x.id===st.supplier.id),
+  'toggled supplier must be nearby for the customer address');
+ // Supplier location toggle through the real delivery API: leaving the
+ // area hides the offer; rejoining restores it at the toggled price.
+ const areaRoute='/api/v2/suppliers/'+st.supplier.id+'/delivery/areas/'+st.areaId;
+ const left=await send('put',areaRoute,'seller',
+  {active:false,minimumPaise:'1000'});
+ assert.equal(left.status,200,JSON.stringify(left.body));
+ offers=await send('get',offersUrl(st.productId),'customer');
+ assert.equal(offers.body.data.items.length,0,'out-of-area must hide the offer');
+ const rejoined=await send('put',areaRoute,'seller',
+  {active:true,minimumPaise:'1000'});
+ assert.equal(rejoined.status,200,JSON.stringify(rejoined.body));
+ offers=await send('get',offersUrl(st.productId),'customer');
+ assert.equal(offers.body.data.items.length,1);
+ assert.equal(offers.body.data.items[0].unitPrice,'310');
  await db.inventoryBalance.updateMany({where:{listingId:st.listingId},
   data:{onHandQty:new Prisma.Decimal('0')}});
  offers=await send('get',offersUrl(st.productId),'customer');
@@ -278,6 +310,12 @@ test('customer carts, checks out and pays COD for the toggled offer',async()=>{
   'customer',{},key());
  assert.equal(cod.status,201,JSON.stringify(cod.body));
  assert.equal(cod.body.data.status,'COLLECTION_DUE');
+ const order=await send('get','/api/v2/orders/'+placed.body.data.id,'customer');
+ assert.equal(order.status,200,JSON.stringify(order.body));
+ const items=order.body.data.suppliers.flatMap(x=>x.items);
+ assert(items.some(x=>x.listingId===st.listingId),
+  'order keeps the toggled listing snapshot');
+ st.orderId=placed.body.data.id;
 });
 
 test('toggle off removes the offer everywhere and is idempotent',async()=>{
@@ -323,20 +361,48 @@ test('suspended supplier and inactive master cannot toggle on',async()=>{
   'inactive master must not be listed');
 });
 
+test('legacy DRAFT photo queue: admin sees and approves it',async()=>{
+ // Seeded legacy state: supplier-uploaded photo from before the master
+ // lock. The admin queue (GET /admin/catalog/photos) must surface it;
+ // approving attaches it to the proposed product gallery.
+ const legacy=await db.catalogImage.create({data:{mimeType:'image/jpeg',
+  bytes:jpeg,reviewStatus:'DRAFT',proposedProductId:st.productId,
+  uploadedBySupplierId:st.supplier.id,uploadedByUserId:st.seller.id}});
+ const queue=await send('get','/api/v2/admin/catalog/photos','admin');
+ assert.equal(queue.status,200,JSON.stringify(queue.body));
+ const row=queue.body.data.items.find(x=>x.id===legacy.id);
+ assert(row,'legacy DRAFT photo must be in the admin queue');
+ assert.equal(row.proposedProduct.name,'B9 Cement A');
+ assert.equal(row.uploadedBySupplier.displayName,'B9 Supplier');
+ const approved=await send('post',
+  '/api/v2/admin/catalog/photos/'+legacy.id+'/review','admin',
+  {decision:'APPROVED',expectedReviewStatus:'DRAFT'});
+ assert.equal(approved.status,200,JSON.stringify(approved.body));
+ const gallery=await send('get',
+  '/api/v2/admin/catalog/products/'+st.productId+'/gallery','admin');
+ assert(gallery.body.data.items.some(x=>x.imageId===legacy.id));
+ const after=await send('get','/api/v2/admin/catalog/photos','admin');
+ assert(!after.body.data.items.some(x=>x.id===legacy.id),
+  'approved legacy photo leaves the queue');
+});
+
 test('missing product: supplier submits name/note, admin sees it',async()=>{
  const url='/api/v2/suppliers/'+st.supplier.id+'/sourcing';
  const k=key();
  const submitted=await send('post',url,'seller',
-  {materialName:'B9 Missing White Cement',notes:'Customers ask daily'},k);
+  {materialName:'B9 Missing White Cement',brandText:'Birla A1',
+   notes:'Customers ask daily'},k);
  assert.equal(submitted.status,201,JSON.stringify(submitted.body));
  assert.equal(submitted.body.data.materialName,'B9 Missing White Cement');
  const replay=await send('post',url,'seller',
-  {materialName:'B9 Missing White Cement',notes:'Customers ask daily'},k);
+  {materialName:'B9 Missing White Cement',brandText:'Birla A1',
+   notes:'Customers ask daily'},k);
  assert.equal(replay.status,200);assert.equal(replay.body.replayed,true);
  const adminList=await send('get','/api/v2/admin/catalog/sourcing','admin');
  assert.equal(adminList.status,200);
  assert(adminList.body.data.items.some(x=>x.id===submitted.body.data.id&&
-  x.notes==='Customers ask daily'));
+  x.notes==='Customers ask daily'&&x.brandText==='Birla A1'),
+  'admin queue carries the note and brand the supplier sent');
  const outsider=await send('post',url,'customer',
   {materialName:'Nope Material'},key());
  assert.equal(outsider.status,404);

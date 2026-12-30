@@ -584,6 +584,13 @@ class CustomerApi {
               CustomerProblemKind.yourAccountIsBeingPreparedPleaseRetry,
           'INVALID_SEARCH':
               CustomerProblemKind.useLettersNumbersSpacesOrHyphenTo,
+          // Deactivated/archived/no-photo legacy offers: truthful
+          // unavailable message in the chosen language, never raw text
+          // implying the item can still be bought or reordered.
+          'LISTING_UNAVAILABLE':
+              CustomerProblemKind.thisItemOrServiceIsUnavailable,
+          'REORDER_UNAVAILABLE':
+              CustomerProblemKind.thisItemOrServiceIsUnavailable,
         };
         if (paymentRequest || accountRequest) {
           // Keep the response code for diagnostics, never raw provider text.
