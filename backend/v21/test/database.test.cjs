@@ -90,7 +90,7 @@ test('dispatcher processes registered handlers and persists success',async()=>{
  const handlers=new Map([['ci.handler',async msg=>{
    if(msg.eventKey===eventKey)count++;
  }]]);
- await processOutboxBatch(db,handlers,20);
+ await processOutboxBatch(db,handlers,20,[aggregateId]);
  assert.equal(count,1);
  const updated=await db.outboxEvent.findUniqueOrThrow({where:{eventKey}});
  assert.equal(updated.status,'DELIVERED');
