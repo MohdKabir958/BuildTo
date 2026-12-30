@@ -267,7 +267,7 @@ test('OpenAPI schemas for cursor pages, choices, settings, daily parity',()=>{
  assert.ok(spec.components.parameters.Cursor);
  assert.equal(spec.components.parameters.Limit.schema.maximum,100);
  for(const route of ['/api/v2/rfqs','/api/v2/admin/promotions',
-  '/api/v2/catalog/categories','/api/v2/suppliers/{supplierId}/finance/payouts',
+  '/api/v2/catalog/categories',
   '/api/v2/admin/returns','/api/v2/delivery/cities']){
   const op=spec.paths[route].get;
   const refs=(op.parameters||[]).map(p=>p.$ref||p.name);
@@ -276,6 +276,12 @@ test('OpenAPI schemas for cursor pages, choices, settings, daily parity',()=>{
   assert.equal(op.responses['200'].content['application/json'].schema
    .properties.data.$ref,'#/components/schemas/CursorPage',route+' schema');
  }
+ const payouts=spec.paths['/api/v2/suppliers/{supplierId}/finance/payouts'].get;
+ assert.ok((payouts.parameters||[]).map(p=>p.$ref||p.name)
+  .includes('#/components/parameters/Cursor'),'payouts cursor');
+ assert.equal(payouts.responses['200'].content['application/json'].schema
+  .properties.data.properties.items.items.$ref,
+  '#/components/schemas/PayoutTransferStatus','payouts typed items');
  for(const route of ['/api/v2/admin/home/choices/{kind}',
   '/api/v2/admin/catalog/sourcing/choices/{kind}',
   '/api/v2/admin/return-policies/choices/{kind}'])

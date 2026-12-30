@@ -266,10 +266,24 @@
         },
         "responses": {
           "200": {
-            "description": "Signed event processed or idempotent duplicate"
+            "description": "Signed event processed or idempotent duplicate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookAck"
+                }
+              }
+            }
           },
           "202": {
-            "description": "Signed but unsupported event acknowledged"
+            "description": "Signed but unsupported event acknowledged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookAck"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid payload",
@@ -719,7 +733,26 @@
         ],
         "responses": {
           "200": {
-            "description": "Bounded cursor page with items and nextCursor"
+            "description": "Bounded cursor page with items and nextCursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CursorPage"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid pagination"
@@ -868,7 +901,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Category setup saved or read"
+            "description": "Category setup saved or read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -1029,7 +1069,26 @@
         ],
         "responses": {
           "200": {
-            "description": "Bounded cursor page with items and nextCursor"
+            "description": "Bounded cursor page with items and nextCursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CursorPage"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid pagination"
@@ -1182,7 +1241,26 @@
         ],
         "responses": {
           "200": {
-            "description": "Bounded cursor page with items and nextCursor"
+            "description": "Bounded cursor page with items and nextCursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CursorPage"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid pagination"
@@ -1331,7 +1409,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Catalog master record"
+            "description": "Catalog master record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -3433,7 +3518,7 @@
                               "rates": {
                                 "type": "array",
                                 "items": {
-                                  "type": "object"
+                                  "$ref": "#/components/schemas/SupplierCoverageRate"
                                 }
                               }
                             }
@@ -3663,21 +3748,23 @@
         },
         "responses": {
           "200": {
-            "description": "Success",
+            "description": "Configured flat delivery rate",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DeliveryEnvelope"
-                }
-              }
-            }
-          },
-          "201": {
-            "description": "Created",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DeliveryEnvelope"
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/FlatDeliveryRate"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
                 }
               }
             }
@@ -4362,7 +4449,14 @@
             }
           },
           "201": {
-            "description": "Created"
+            "description": "List only the signed-in customer's RFQs (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -4440,7 +4534,14 @@
             }
           },
           "201": {
-            "description": "Created"
+            "description": "Create private draft with complete material list (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -4498,7 +4599,14 @@
             }
           },
           "201": {
-            "description": "Created"
+            "description": "Read own RFQ and invitations (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -4567,7 +4675,14 @@
             }
           },
           "201": {
-            "description": "Created"
+            "description": "Open own draft for invited suppliers (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -4636,7 +4751,14 @@
             }
           },
           "201": {
-            "description": "Created"
+            "description": "Cancel own draft or open RFQ (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -4714,7 +4836,14 @@
             }
           },
           "201": {
-            "description": "Created"
+            "description": "Invite an approved supplier to own open RFQ (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -4793,7 +4922,14 @@
             }
           },
           "201": {
-            "description": "Created"
+            "description": "Compare invited suppliers' submitted quotations (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -4871,7 +5007,14 @@
             }
           },
           "201": {
-            "description": "Created"
+            "description": "Award exactly one current quote; does not charge or create order (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -4950,7 +5093,14 @@
             }
           },
           "201": {
-            "description": "Created"
+            "description": "Read current invited RFQs for exact active supplier membership (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -5038,7 +5188,14 @@
             }
           },
           "201": {
-            "description": "Created"
+            "description": "Read own versioned quotes (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -5124,7 +5281,14 @@
             }
           },
           "201": {
-            "description": "Created"
+            "description": "Submit a complete quote or revise previous version (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -5184,7 +5348,14 @@
             }
           },
           "201": {
-            "description": "Created"
+            "description": "List promotion configurations (OPERATIONS/OWNER only) (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -5250,7 +5421,14 @@
             }
           },
           "201": {
-            "description": "Created"
+            "description": "Create inactive promotion with constraints (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -5327,7 +5505,14 @@
             }
           },
           "201": {
-            "description": "Created"
+            "description": "Activate/deactivate promotion (no published price edits) (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -6118,7 +6303,14 @@
         },
         "responses": {
           "200": {
-            "description": "Reconciled result, including replay status"
+            "description": "Reconciled result, including replay status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -6197,7 +6389,14 @@
         },
         "responses": {
           "200": {
-            "description": "Identical attempt replayed"
+            "description": "Identical attempt replayed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "201": {
             "description": "Gateway order initialized",
@@ -6218,13 +6417,24 @@
                     "initializing": {
                       "type": "boolean"
                     }
-                  }
+                  },
+                  "required": [
+                    "data",
+                    "requestId"
+                  ]
                 }
               }
             }
           },
           "202": {
-            "description": "Attempt created but provider confirmation still pending"
+            "description": "Attempt created but provider confirmation still pending",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid payment request"
@@ -6285,7 +6495,11 @@
                     "requestId": {
                       "type": "string"
                     }
-                  }
+                  },
+                  "required": [
+                    "data",
+                    "requestId"
+                  ]
                 }
               }
             }
@@ -6335,7 +6549,14 @@
         },
         "responses": {
           "200": {
-            "description": "Verified notification recorded or replayed"
+            "description": "Verified notification recorded or replayed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookAck"
+                }
+              }
+            }
           },
           "400": {
             "description": "Malformed signed payload"
@@ -6408,13 +6629,24 @@
                     "requestId": {
                       "type": "string"
                     }
-                  }
+                  },
+                  "required": [
+                    "data",
+                    "requestId"
+                  ]
                 }
               }
             }
           },
           "201": {
-            "description": "New immutable record created"
+            "description": "Choose COD for a complete unpaid order and commit its held warehouse stock; not evidence of collection (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid payload or server-owned amount override"
@@ -6487,7 +6719,14 @@
             }
           },
           "201": {
-            "description": "New immutable record created"
+            "description": "Customer-owned issued supplier invoice snapshots (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid payload or server-owned amount override"
@@ -6591,13 +6830,24 @@
                     "requestId": {
                       "type": "string"
                     }
-                  }
+                  },
+                  "required": [
+                    "data",
+                    "requestId"
+                  ]
                 }
               }
             }
           },
           "201": {
-            "description": "New immutable record created"
+            "description": "Supplier fulfillment reports cash for a fully delivered shipment; remains unverified (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid payload or server-owned amount override"
@@ -6661,13 +6911,24 @@
                     "requestId": {
                       "type": "string"
                     }
-                  }
+                  },
+                  "required": [
+                    "data",
+                    "requestId"
+                  ]
                 }
               }
             }
           },
           "201": {
-            "description": "New immutable record created"
+            "description": "Supplier finance reads supplier-scoped COD receipt history (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid payload or server-owned amount override"
@@ -6749,13 +7010,24 @@
                     "requestId": {
                       "type": "string"
                     }
-                  }
+                  },
+                  "required": [
+                    "data",
+                    "requestId"
+                  ]
                 }
               }
             }
           },
           "201": {
-            "description": "New immutable record created"
+            "description": "Independent finance reviewer posts balanced supplier-held cash memorandum before verifying receipt (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid payload or server-owned amount override"
@@ -6830,13 +7102,24 @@
                     "requestId": {
                       "type": "string"
                     }
-                  }
+                  },
+                  "required": [
+                    "data",
+                    "requestId"
+                  ]
                 }
               }
             }
           },
           "201": {
-            "description": "New immutable record created"
+            "description": "Issue once from immutable seller/order GST snapshots, fail closed on unresolved taxable freight (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid payload or server-owned amount override"
@@ -6916,7 +7199,14 @@
             }
           },
           "201": {
-            "description": "New immutable record created"
+            "description": "Supplier finance reads own issued invoice snapshots (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid payload or server-owned amount override"
@@ -6987,7 +7277,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Supplier order list with timing and role/state-gated customer contact"
+            "description": "Supplier order list with timing and role/state-gated customer contact",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "401": {
             "description": "Authentication required"
@@ -7042,7 +7339,14 @@
         },
         "responses": {
           "200": {
-            "description": "Server-authoritative result"
+            "description": "Accept funded supplier order before funding-anchored accept deadline (COD selection / verified capture + admin snapshot minutes) (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "401": {
             "description": "Authentication required"
@@ -7111,7 +7415,14 @@
         },
         "responses": {
           "200": {
-            "description": "Rejected child with parentStatus and refundRequestId/refundAmountPaise when captured money is refunded"
+            "description": "Rejected child with parentStatus and refundRequestId/refundAmountPaise when captured money is refunded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "401": {
             "description": "Authentication required"
@@ -7247,7 +7558,11 @@
                     "requestId": {
                       "type": "string"
                     }
-                  }
+                  },
+                  "required": [
+                    "data",
+                    "requestId"
+                  ]
                 }
               }
             }
@@ -7311,7 +7626,11 @@
                     "requestId": {
                       "type": "string"
                     }
-                  }
+                  },
+                  "required": [
+                    "data",
+                    "requestId"
+                  ]
                 }
               }
             }
@@ -7372,7 +7691,14 @@
         },
         "responses": {
           "200": {
-            "description": "Server-authoritative result"
+            "description": "Advance a supplier shipment through its controlled state machine (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "401": {
             "description": "Authentication required"
@@ -7433,7 +7759,14 @@
         },
         "responses": {
           "200": {
-            "description": "Server-authoritative result"
+            "description": "Advance a supplier shipment through its controlled state machine (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "401": {
             "description": "Authentication required"
@@ -7494,7 +7827,14 @@
         },
         "responses": {
           "200": {
-            "description": "Server-authoritative result"
+            "description": "Advance a supplier shipment through its controlled state machine (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "401": {
             "description": "Authentication required"
@@ -7563,7 +7903,14 @@
         },
         "responses": {
           "200": {
-            "description": "Reconciled result, including replay status"
+            "description": "Reconciled result, including replay status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -7692,7 +8039,14 @@
         },
         "responses": {
           "200": {
-            "description": "Server-authoritative result"
+            "description": "Record actual accepted and rejected material quantities with customer OTP or independently approved exception. All rejected records FAILED, opens a Support case and holds new shipment allocation without issuing money or restoring sellable stock (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "401": {
             "description": "Authentication required"
@@ -7746,7 +8100,11 @@
                     "requestId": {
                       "type": "string"
                     }
-                  }
+                  },
+                  "required": [
+                    "data",
+                    "requestId"
+                  ]
                 }
               }
             }
@@ -7836,7 +8194,11 @@
                     "requestId": {
                       "type": "string"
                     }
-                  }
+                  },
+                  "required": [
+                    "data",
+                    "requestId"
+                  ]
                 }
               }
             }
@@ -7902,7 +8264,14 @@
         },
         "responses": {
           "200": {
-            "description": "Server-authoritative result"
+            "description": "SUPPORT_MANAGE administrator approves explicit audit reason, disallowed when also an active member of the supplier (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "401": {
             "description": "Authentication required"
@@ -8016,7 +8385,8 @@
                   "type": "object",
                   "additionalProperties": false,
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
                   "properties": {
                     "data": {
@@ -8152,7 +8522,8 @@
                   "type": "object",
                   "additionalProperties": false,
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
                   "properties": {
                     "data": {
@@ -8322,7 +8693,8 @@
                   "type": "object",
                   "additionalProperties": false,
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
                   "properties": {
                     "data": {
@@ -8486,7 +8858,8 @@
                   "type": "object",
                   "additionalProperties": false,
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
                   "properties": {
                     "data": {
@@ -8594,7 +8967,8 @@
                   "type": "object",
                   "additionalProperties": false,
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
                   "properties": {
                     "data": {
@@ -8670,7 +9044,8 @@
                   "type": "object",
                   "additionalProperties": false,
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
                   "properties": {
                     "data": {
@@ -8731,7 +9106,8 @@
                   "type": "object",
                   "additionalProperties": false,
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
                   "properties": {
                     "data": {
@@ -8810,7 +9186,8 @@
                   "type": "object",
                   "additionalProperties": false,
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
                   "properties": {
                     "data": {
@@ -8902,7 +9279,8 @@
                   "type": "object",
                   "additionalProperties": false,
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
                   "properties": {
                     "data": {
@@ -8963,7 +9341,8 @@
                   "type": "object",
                   "additionalProperties": false,
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
                   "properties": {
                     "data": {
@@ -9050,7 +9429,8 @@
                   "type": "object",
                   "additionalProperties": false,
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
                   "properties": {
                     "data": {
@@ -9132,7 +9512,8 @@
                   "type": "object",
                   "additionalProperties": false,
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
                   "properties": {
                     "data": {
@@ -9239,7 +9620,8 @@
                   "type": "object",
                   "additionalProperties": false,
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
                   "properties": {
                     "data": {
@@ -9308,7 +9690,32 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/CursorPage"
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "items",
+                        "nextCursor",
+                        "hasMore",
+                        "truncated"
+                      ],
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/ModeratedReview"
+                          }
+                        },
+                        "nextCursor": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "hasMore": {
+                          "type": "boolean"
+                        },
+                        "truncated": {
+                          "type": "boolean"
+                        }
+                      }
                     },
                     "requestId": {
                       "type": "string"
@@ -9370,7 +9777,32 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/CursorPage"
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "items",
+                        "nextCursor",
+                        "hasMore",
+                        "truncated"
+                      ],
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/PublicSupplierReview"
+                          }
+                        },
+                        "nextCursor": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "hasMore": {
+                          "type": "boolean"
+                        },
+                        "truncated": {
+                          "type": "boolean"
+                        }
+                      }
                     },
                     "requestId": {
                       "type": "string"
@@ -9437,7 +9869,32 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/CursorPage"
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "items",
+                        "nextCursor",
+                        "hasMore",
+                        "truncated"
+                      ],
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/ModeratedReview"
+                          }
+                        },
+                        "nextCursor": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "hasMore": {
+                          "type": "boolean"
+                        },
+                        "truncated": {
+                          "type": "boolean"
+                        }
+                      }
                     },
                     "requestId": {
                       "type": "string"
@@ -9521,7 +9978,32 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/CursorPage"
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "items",
+                        "nextCursor",
+                        "hasMore",
+                        "truncated"
+                      ],
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/ModeratedReview"
+                          }
+                        },
+                        "nextCursor": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "hasMore": {
+                          "type": "boolean"
+                        },
+                        "truncated": {
+                          "type": "boolean"
+                        }
+                      }
                     },
                     "requestId": {
                       "type": "string"
@@ -9599,7 +10081,8 @@
                   "type": "object",
                   "additionalProperties": false,
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
                   "properties": {
                     "data": {
@@ -9852,7 +10335,8 @@
                   "type": "object",
                   "additionalProperties": false,
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
                   "properties": {
                     "data": {
@@ -9931,7 +10415,8 @@
                   "type": "object",
                   "additionalProperties": false,
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
                   "properties": {
                     "data": {
@@ -10041,7 +10526,8 @@
                   "type": "object",
                   "additionalProperties": false,
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
                   "properties": {
                     "data": {
@@ -10126,7 +10612,8 @@
                   "type": "object",
                   "additionalProperties": false,
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
                   "properties": {
                     "data": {
@@ -10208,7 +10695,8 @@
                   "type": "object",
                   "additionalProperties": false,
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
                   "properties": {
                     "data": {
@@ -10346,7 +10834,8 @@
                   "type": "object",
                   "additionalProperties": false,
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
                   "properties": {
                     "data": {
@@ -10436,7 +10925,8 @@
                   "type": "object",
                   "additionalProperties": false,
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
                   "properties": {
                     "data": {
@@ -10520,7 +11010,8 @@
                   "type": "object",
                   "additionalProperties": false,
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
                   "properties": {
                     "data": {
@@ -10607,7 +11098,8 @@
                   "type": "object",
                   "additionalProperties": false,
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
                   "properties": {
                     "data": {
@@ -10681,7 +11173,8 @@
                   "type": "object",
                   "additionalProperties": false,
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
                   "properties": {
                     "data": {
@@ -10773,7 +11266,8 @@
                   "type": "object",
                   "additionalProperties": false,
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
                   "properties": {
                     "data": {
@@ -10868,7 +11362,32 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/CursorPage"
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "items",
+                        "nextCursor",
+                        "hasMore",
+                        "truncated"
+                      ],
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/PayoutBeneficiary"
+                          }
+                        },
+                        "nextCursor": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "hasMore": {
+                          "type": "boolean"
+                        },
+                        "truncated": {
+                          "type": "boolean"
+                        }
+                      }
                     },
                     "requestId": {
                       "type": "string"
@@ -10938,7 +11457,32 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/CursorPage"
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "items",
+                        "nextCursor",
+                        "hasMore",
+                        "truncated"
+                      ],
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/PayoutTransferStatus"
+                          }
+                        },
+                        "nextCursor": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "hasMore": {
+                          "type": "boolean"
+                        },
+                        "truncated": {
+                          "type": "boolean"
+                        }
+                      }
                     },
                     "requestId": {
                       "type": "string"
@@ -11019,7 +11563,8 @@
                 "schema": {
                   "type": "object",
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
                   "additionalProperties": false,
                   "properties": {
@@ -11105,7 +11650,32 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/CursorPage"
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "items",
+                        "nextCursor",
+                        "hasMore",
+                        "truncated"
+                      ],
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/PayoutBeneficiary"
+                          }
+                        },
+                        "nextCursor": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "hasMore": {
+                          "type": "boolean"
+                        },
+                        "truncated": {
+                          "type": "boolean"
+                        }
+                      }
                     },
                     "requestId": {
                       "type": "string"
@@ -11165,7 +11735,8 @@
                 "schema": {
                   "type": "object",
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
                   "additionalProperties": false,
                   "properties": {
@@ -11269,12 +11840,25 @@
                 "schema": {
                   "type": "object",
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
-                  "additionalProperties": false,
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/PayoutTransferStatus"
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "payout",
+                        "replayed"
+                      ],
+                      "properties": {
+                        "payout": {
+                          "$ref": "#/components/schemas/PayoutTransferStatus"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        }
+                      }
                     },
                     "requestId": {
                       "type": "string"
@@ -11335,7 +11919,32 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/CursorPage"
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "items",
+                        "nextCursor",
+                        "hasMore",
+                        "truncated"
+                      ],
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/PayoutTransferStatus"
+                          }
+                        },
+                        "nextCursor": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "hasMore": {
+                          "type": "boolean"
+                        },
+                        "truncated": {
+                          "type": "boolean"
+                        }
+                      }
                     },
                     "requestId": {
                       "type": "string"
@@ -11411,20 +12020,24 @@
                 "schema": {
                   "type": "object",
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
-                  "additionalProperties": false,
                   "properties": {
                     "data": {
                       "type": "object",
+                      "additionalProperties": false,
                       "required": [
                         "payout",
+                        "replayed",
                         "providerStatus"
                       ],
-                      "additionalProperties": false,
                       "properties": {
                         "payout": {
                           "$ref": "#/components/schemas/PayoutTransferStatus"
+                        },
+                        "replayed": {
+                          "type": "boolean"
                         },
                         "providerStatus": {
                           "type": "string"
@@ -11510,7 +12123,8 @@
                 "schema": {
                   "type": "object",
                   "required": [
-                    "data"
+                    "data",
+                    "requestId"
                   ],
                   "additionalProperties": false,
                   "properties": {
@@ -11942,7 +12556,14 @@
         ],
         "responses": {
           "200": {
-            "description": "V2.1 success with requestId and data"
+            "description": "Verified customer submits pending construction supplier application (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Input invalid"
@@ -12055,7 +12676,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Owned application and evidence review status, wrapped in data and requestId"
+            "description": "Owned application and evidence review status, wrapped in data and requestId",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "401": {
             "description": "Clerk identity required"
@@ -12107,7 +12735,14 @@
         },
         "responses": {
           "200": {
-            "description": "Application returned to pending review"
+            "description": "Application returned to pending review",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid correction note"
@@ -12138,7 +12773,14 @@
         ],
         "responses": {
           "200": {
-            "description": "V2.1 success with requestId and data"
+            "description": "Owner attaches pre-provisioned private owned media with verified digest; NOT an upload endpoint (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Input invalid"
@@ -12190,7 +12832,14 @@
         ],
         "responses": {
           "200": {
-            "description": "V2.1 success with requestId and data"
+            "description": "SUPPLIER_APPROVE list with bounded keyset pagination (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Input invalid"
@@ -12259,7 +12908,14 @@
         ],
         "responses": {
           "200": {
-            "description": "V2.1 success with requestId and data"
+            "description": "Private supplier profile and review states, no object keys or KYC downloads (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Input invalid"
@@ -12301,7 +12957,14 @@
         ],
         "responses": {
           "200": {
-            "description": "V2.1 success with requestId and data"
+            "description": "Independent evidence verification with mandatory audit reason (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Input invalid"
@@ -12362,7 +13025,14 @@
         ],
         "responses": {
           "200": {
-            "description": "V2.1 success with requestId and data"
+            "description": "Independent approval with GST and business evidence, reason and audit (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Input invalid"
@@ -12414,7 +13084,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Live timestamped database aggregates"
+            "description": "Live timestamped database aggregates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "401": {
             "description": "Sign-in required"
@@ -12470,7 +13147,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Bounded order list with supplier split summaries and cursor"
+            "description": "Bounded order list with supplier split summaries and cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid filters"
@@ -12506,7 +13190,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Order split and payment attempt statuses, no PII/address/payment refs/OTPs"
+            "description": "Order split and payment attempt statuses, no PII/address/payment refs/OTPs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "401": {
             "description": "Clerk required"
@@ -12572,7 +13263,14 @@
         },
         "responses": {
           "200": {
-            "description": "Cancelled child, parentStatus, refundRequestId/refundAmountPaise when captured, reassign guidance"
+            "description": "Cancelled child, parentStatus, refundRequestId/refundAmountPaise when captured, reassign guidance",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid reason"
@@ -12635,7 +13333,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Exact decimal paise strings and bounded COD receipts; no collector contact info"
+            "description": "Exact decimal paise strings and bounded COD receipts; no collector contact info",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "403": {
             "description": "FINANCE_MANAGE required"
@@ -12673,7 +13378,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Minimal supplier identifiers and approval status"
+            "description": "Minimal supplier identifiers and approval status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "403": {
             "description": "FINANCE_MANAGE required"
@@ -12711,7 +13423,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Received returns without refund requests, masked exact paise; only candidates"
+            "description": "Received returns without refund requests, masked exact paise; only candidates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "403": {
             "description": "Finance role required"
@@ -12770,7 +13489,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Bounded audit metadata page; no beforeState, afterState, IP hashes or request payloads"
+            "description": "Bounded audit metadata page; no beforeState, afterState, IP hashes or request payloads",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid pagination or filter"
@@ -12954,7 +13680,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful authenticated customer response"
+            "description": "Add approved supplier listing to customer wishlist (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "401": {
             "description": "Authentication required"
@@ -12974,7 +13707,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful authenticated customer response"
+            "description": "Remove customer wishlist entry (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "401": {
             "description": "Authentication required"
@@ -12996,7 +13736,47 @@
         ],
         "responses": {
           "200": {
-            "description": "{unreadCount, items, nextCursor}"
+            "description": "Customer notifications page with unread count",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "unreadCount",
+                        "items",
+                        "nextCursor"
+                      ],
+                      "properties": {
+                        "unreadCount": {
+                          "type": "integer"
+                        },
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object"
+                          }
+                        },
+                        "nextCursor": {
+                          "type": "string",
+                          "nullable": true
+                        }
+                      }
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Authentication required"
@@ -13018,7 +13798,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful authenticated customer response"
+            "description": "Mark owned notification read (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "401": {
             "description": "Authentication required"
@@ -13040,7 +13827,14 @@
         ],
         "responses": {
           "201": {
-            "description": "Successful response"
+            "description": "Upload private evidence or an administrator catalog image; validated/reencoded JPEG/PNG or attachment-only PDF up to 10 MiB (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -13229,7 +14023,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response"
+            "description": "Link an administrator-owned catalog image to a product (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -13302,7 +14103,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response"
+            "description": "Remove a public product-image relation (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -13356,7 +14164,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response"
+            "description": "List owned projects (25 per page, cursor by ID) (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -13398,7 +14213,14 @@
         ],
         "responses": {
           "201": {
-            "description": "Successful response"
+            "description": "Create owned project (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -13455,7 +14277,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response"
+            "description": "Read owned project with up to 100 sites (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -13498,7 +14327,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response"
+            "description": "Update owned project (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -13571,7 +14407,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response"
+            "description": "Archive project or deactivate site while preserving order history (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -13616,7 +14459,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response"
+            "description": "List owned sites (25 per page, cursor by ID) (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -13658,7 +14508,14 @@
         ],
         "responses": {
           "201": {
-            "description": "Successful response"
+            "description": "Create owned site (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -13736,7 +14593,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response"
+            "description": "Update owned site (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -13820,7 +14684,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response"
+            "description": "Archive project or deactivate site while preserving order history (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -13865,7 +14736,26 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response"
+            "description": "Configured freight rate (quote required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/FreightRate"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -13911,46 +14801,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "properties": {
-                  "baseFeePaise": {
-                    "type": "string",
-                    "pattern": "^[0-9]+$"
-                  },
-                  "handlingFeePaise": {
-                    "type": "string",
-                    "pattern": "^[0-9]+$"
-                  },
-                  "perKmPaise": {
-                    "type": "string",
-                    "pattern": "^[0-9]+$"
-                  },
-                  "perTonneKmPaise": {
-                    "type": "string",
-                    "pattern": "^[0-9]+$"
-                  },
-                  "perCubicMetreKmPaise": {
-                    "type": "string",
-                    "pattern": "^[0-9]+$"
-                  },
-                  "weightCapacityKg": {
-                    "type": "string",
-                    "nullable": true
-                  },
-                  "volumeCapacityM3": {
-                    "type": "string",
-                    "nullable": true
-                  },
-                  "vehicleClass": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "baseFeePaise",
-                  "handlingFeePaise",
-                  "vehicleClass"
-                ]
+                "$ref": "#/components/schemas/FreightRateInput"
               }
             }
           }
@@ -13964,7 +14815,14 @@
         "security": [],
         "responses": {
           "200": {
-            "description": "Successful response"
+            "description": "Read published versioned plain-text content (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -14008,7 +14866,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Current content or null when not created"
+            "description": "Current content or null when not created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid slug"
@@ -14044,7 +14909,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response"
+            "description": "Publish or update content with version check and audit reason (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -14186,7 +15058,14 @@
         ],
         "responses": {
           "201": {
-            "description": "Successful response"
+            "description": "Register encrypted device token; requires configured encryption key; push dispatch remains disabled (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -14256,7 +15135,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful response"
+            "description": "Disable an owned device (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -14351,7 +15237,14 @@
         },
         "responses": {
           "200": {
-            "description": "Category setup saved or read"
+            "description": "Category setup saved or read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -14414,7 +15307,14 @@
         },
         "responses": {
           "200": {
-            "description": "Category setup saved or read"
+            "description": "Category setup saved or read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -14459,7 +15359,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Category setup saved or read"
+            "description": "Category setup saved or read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -14519,10 +15426,24 @@
         },
         "responses": {
           "200": {
-            "description": "Category setup saved or read"
+            "description": "Category setup saved or read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "201": {
-            "description": "Approved category image stored"
+            "description": "Approved category image stored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -14559,7 +15480,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Catalog master record"
+            "description": "Catalog master record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -14595,10 +15523,24 @@
         },
         "responses": {
           "200": {
-            "description": "Catalog master record"
+            "description": "Catalog master record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "201": {
-            "description": "Draft created"
+            "description": "Draft created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -14647,7 +15589,14 @@
         },
         "responses": {
           "200": {
-            "description": "Catalog master record"
+            "description": "Catalog master record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -14686,7 +15635,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Catalog gallery result"
+            "description": "Catalog gallery result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request"
@@ -14736,7 +15692,14 @@
         },
         "responses": {
           "200": {
-            "description": "Catalog gallery result"
+            "description": "Catalog gallery result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request"
@@ -14793,7 +15756,14 @@
         },
         "responses": {
           "201": {
-            "description": "Catalog gallery result"
+            "description": "Catalog gallery result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request"
@@ -14835,7 +15805,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Catalog gallery result"
+            "description": "Catalog gallery result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request"
@@ -14877,7 +15854,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Catalog gallery result"
+            "description": "Catalog gallery result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request"
@@ -14929,7 +15913,14 @@
         },
         "responses": {
           "200": {
-            "description": "Catalog gallery result"
+            "description": "Catalog gallery result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request"
@@ -14985,7 +15976,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Page of supplier offers"
+            "description": "Page of supplier offers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid filter"
@@ -15042,7 +16040,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Availability review page"
+            "description": "Availability review page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid filter"
@@ -15114,7 +16119,14 @@
         },
         "responses": {
           "200": {
-            "description": "Reviewed revision"
+            "description": "Reviewed revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid review"
@@ -15155,7 +16167,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Sourcing result"
+            "description": "Sourcing result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "403": {
             "description": "Catalog permission required"
@@ -15187,7 +16206,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Sourcing result"
+            "description": "Sourcing result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "403": {
             "description": "Catalog permission required"
@@ -15236,10 +16262,8 @@
                     "type": "string"
                   },
                   "assignedSupplierId": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
+                    "type": "string",
+                    "nullable": true
                   },
                   "sourcedProductId": {
                     "type": "string"
@@ -15257,7 +16281,14 @@
         },
         "responses": {
           "200": {
-            "description": "Sourcing result"
+            "description": "Sourcing result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "403": {
             "description": "Catalog permission required"
@@ -15356,7 +16387,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Merchandising result"
+            "description": "Merchandising result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -15392,25 +16430,19 @@
                     "type": "string"
                   },
                   "areaId": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
+                    "type": "string",
+                    "nullable": true
                   },
                   "displayOrder": {
                     "type": "integer"
                   },
                   "startsAt": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
+                    "type": "string",
+                    "nullable": true
                   },
                   "endsAt": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
+                    "type": "string",
+                    "nullable": true
                   }
                 },
                 "additionalProperties": false
@@ -15420,7 +16452,14 @@
         },
         "responses": {
           "201": {
-            "description": "Merchandising result"
+            "description": "Merchandising result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -15467,25 +16506,19 @@
                     "type": "string"
                   },
                   "areaId": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
+                    "type": "string",
+                    "nullable": true
                   },
                   "displayOrder": {
                     "type": "integer"
                   },
                   "startsAt": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
+                    "type": "string",
+                    "nullable": true
                   },
                   "endsAt": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
+                    "type": "string",
+                    "nullable": true
                   },
                   "expectedUpdatedAt": {
                     "type": "string",
@@ -15502,7 +16535,14 @@
         },
         "responses": {
           "200": {
-            "description": "Merchandising result"
+            "description": "Merchandising result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -15555,7 +16595,43 @@
         ],
         "responses": {
           "200": {
-            "description": "Merchandising result"
+            "description": "Admin daily deals page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "items",
+                        "nextCursor"
+                      ],
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/DailyDealAdminListItem"
+                          }
+                        },
+                        "nextCursor": {
+                          "type": "string",
+                          "nullable": true
+                        }
+                      }
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -15591,10 +16667,8 @@
                     "type": "string"
                   },
                   "areaId": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
+                    "type": "string",
+                    "nullable": true
                   },
                   "dealPrice": {
                     "type": "string"
@@ -15603,16 +16677,12 @@
                     "type": "string"
                   },
                   "globalQtyLimit": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
+                    "type": "string",
+                    "nullable": true
                   },
                   "perCustomerQtyLimit": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
+                    "type": "string",
+                    "nullable": true
                   },
                   "startsAt": {
                     "type": "string",
@@ -15623,14 +16693,40 @@
                     "format": "date-time"
                   }
                 },
-                "additionalProperties": false
+                "additionalProperties": false,
+                "required": [
+                  "listingId",
+                  "dealPrice",
+                  "maxOrderQty",
+                  "startsAt",
+                  "endsAt"
+                ]
               }
             }
           }
         },
         "responses": {
           "201": {
-            "description": "Merchandising result"
+            "description": "Created daily deal draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DailyDealAdmin"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -15693,7 +16789,26 @@
         },
         "responses": {
           "200": {
-            "description": "Merchandising result"
+            "description": "Reviewed daily deal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DailyDealAdmin"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -15811,7 +16926,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Result"
+            "description": "Admin best-selling preview using own saved address (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -15907,7 +17029,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Result"
+            "description": "Admin reviewed return policy versions (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -15963,10 +17092,8 @@
                     "type": "boolean"
                   },
                   "windowDays": {
-                    "type": [
-                      "integer",
-                      "null"
-                    ]
+                    "type": "integer",
+                    "nullable": true
                   },
                   "conditions": {
                     "type": "string"
@@ -15985,7 +17112,14 @@
         },
         "responses": {
           "201": {
-            "description": "Result"
+            "description": "Admin reviewed return policy versions (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -16045,7 +17179,14 @@
         },
         "responses": {
           "200": {
-            "description": "Result"
+            "description": "Admin reviewed return policy versions (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input"
@@ -16122,6 +17263,7 @@
     },
     "/api/v2/admin/support/cases/{caseId}/replacements/{shipmentId}/cancel": {
       "post": {
+        "operationId": "adminCancelSupportReplacement",
         "summary": "Independent Support cancellation of an exact authorized undispatched replacement. Verify each line and original warehouse; zero sellable quantity retains all stock in segregated custody. No financial action or further replacement authorization.",
         "security": [
           {
@@ -16206,7 +17348,14 @@
         },
         "responses": {
           "200": {
-            "description": "Immutable cancellation and reconciled quantities, or exact replay"
+            "description": "Immutable cancellation and reconciled quantities, or exact replay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid custody decision"
@@ -16228,6 +17377,7 @@
     },
     "/api/v2/admin/support/cases/{caseId}/shipment-disposition": {
       "post": {
+        "operationId": "adminSupportShipmentDisposition",
         "summary": "Independent SUPPORT_MANAGE disposition of verified rejected quantities. REPLACE atomically allocates fresh eligible stock and creates a planned replacement; LEAVE_UNDELIVERED records a reviewed outcome. No financial action. Exact retries replay.",
         "parameters": [
           {
@@ -16277,7 +17427,14 @@
         },
         "responses": {
           "200": {
-            "description": "Immutable disposition and replacement reference if authorized"
+            "description": "Immutable disposition and replacement reference if authorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid decision or evidence"
@@ -16296,6 +17453,7 @@
     },
     "/api/v2/admin/marketplace-settings": {
       "get": {
+        "operationId": "getAdminMarketplaceSettings",
         "summary": "Read dynamic marketplace settings (COD, support, accept deadline)",
         "security": [
           {
@@ -16334,6 +17492,7 @@
         }
       },
       "put": {
+        "operationId": "updateAdminMarketplaceSettings",
         "summary": "Update dynamic marketplace settings (owner only, audited)",
         "security": [
           {
@@ -16429,10 +17588,18 @@
     },
     "/api/v2/support/contact": {
       "get": {
+        "operationId": "getPublicSupportContact",
         "summary": "Public support contact from admin settings (null when unconfigured)",
         "responses": {
           "200": {
-            "description": "Configured support phone/WhatsApp or nulls"
+            "description": "Configured support phone/WhatsApp or nulls",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "503": {
             "description": "Stored settings invalid; fail closed"
@@ -16442,6 +17609,7 @@
     },
     "/api/v2/me/catalog/products": {
       "get": {
+        "operationId": "listAddressCatalogProducts",
         "summary": "Address-scoped catalog products; only suppliers eligible at this PIN/address now. Optional supplierId filter; cursor bound to address+supplier+category+search. eligibleOffers carry supplierName/deliveryFeePaise/minimumPaise for ADD sheet",
         "parameters": [
           {
@@ -16488,7 +17656,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Eligible products"
+            "description": "Eligible products",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -16500,6 +17675,7 @@
     },
     "/api/v2/me/catalog/products/{productId}/offers": {
       "get": {
+        "operationId": "listAddressProductOffers",
         "summary": "Address-scoped offers for one product; only suppliers eligible at this PIN/address now (service area, cheapest flat rate, open hours, stock >= minimum, approved listing), identical eligibility to address catalog eligibleOffers. Priced DTO with tier-at-minimum unitPrice, deliveryFeePaise/minimumPaise, FLAT delivery, canAdd; no supplier contact/legal/stock quantity. Cursor bound to address+product. Visible product with no eligible offers returns an empty page",
         "security": [
           {
@@ -16536,7 +17712,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Eligible offers page (possibly empty)"
+            "description": "Eligible offers page (possibly empty)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid addressId/productId or cursor for this address+product"
@@ -16552,6 +17735,7 @@
     },
     "/api/v2/me/catalog/suppliers": {
       "get": {
+        "operationId": "listAddressCatalogSuppliers",
         "summary": "Supplier filter list: only suppliers eligible at this address now",
         "security": [
           {
@@ -16595,13 +17779,21 @@
         ],
         "responses": {
           "200": {
-            "description": "Eligible suppliers"
+            "description": "Eligible suppliers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           }
         }
       }
     },
     "/api/v2/orders/{orderId}/reorder": {
       "post": {
+        "operationId": "reorderPastOrder",
         "summary": "Atomic reorder: replace cart with past order lines after address eligibility recheck; cart unchanged on any failure",
         "security": [
           {
@@ -16645,7 +17837,14 @@
         },
         "responses": {
           "200": {
-            "description": "Replaced cart"
+            "description": "Replaced cart",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "409": {
             "description": "Cart version conflict"
@@ -16658,6 +17857,7 @@
     },
     "/api/v2/me/product-suggestions": {
       "get": {
+        "operationId": "listOwnProductSuggestions",
         "summary": "List own product suggestions",
         "parameters": [
           {
@@ -16671,7 +17871,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "List own product suggestions (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request"
@@ -16690,11 +17897,19 @@
         ]
       },
       "post": {
+        "operationId": "submitProductSuggestion",
         "summary": "Submit a product suggestion",
         "parameters": [],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "Submit a product suggestion (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request"
@@ -16715,11 +17930,19 @@
     },
     "/api/v2/me/product-suggestions/{id}": {
       "get": {
+        "operationId": "getOwnProductSuggestion",
         "summary": "Own product suggestion detail",
         "parameters": [],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "Own product suggestion detail (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request"
@@ -16740,11 +17963,19 @@
     },
     "/api/v2/catalog/listings/{listingId}/return-policy": {
       "get": {
+        "operationId": "getListingReturnPolicy",
         "summary": "Public return policy for a listing",
         "parameters": [],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "Public return policy for a listing (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request"
@@ -16760,11 +17991,19 @@
     },
     "/api/v2/orders/{orderId}/payments/{paymentId}/resume": {
       "post": {
+        "operationId": "resumePaymentAttempt",
         "summary": "Resume a payment attempt",
         "parameters": [],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "Resume a payment attempt (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request"
@@ -16785,6 +18024,7 @@
     },
     "/api/v2/me/offers/{listingId}/availability": {
       "get": {
+        "operationId": "getOfferAvailability",
         "summary": "Offer availability at own address",
         "parameters": [
           {
@@ -16798,7 +18038,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "Offer availability at own address (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request"
@@ -16819,6 +18066,7 @@
     },
     "/api/v2/me/home/featured": {
       "get": {
+        "operationId": "getAddressFeaturedProducts",
         "summary": "Featured products for own address",
         "parameters": [
           {
@@ -16858,7 +18106,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "Featured products for own address (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request"
@@ -16879,11 +18134,19 @@
     },
     "/api/v2/me/addresses/{addressId}/areas": {
       "get": {
+        "operationId": "listAddressDeliveryAreas",
         "summary": "Delivery areas for own address",
         "parameters": [],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "Delivery areas for own address (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request"
@@ -16904,6 +18167,7 @@
     },
     "/api/v2/me/catalog/nearby-suppliers": {
       "get": {
+        "operationId": "listNearbySuppliers",
         "summary": "Suppliers eligible at own address",
         "parameters": [
           {
@@ -16941,7 +18205,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "Suppliers eligible at own address (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request"
@@ -16962,6 +18233,7 @@
     },
     "/api/v2/me/home/deals": {
       "get": {
+        "operationId": "getAddressDailyDeals",
         "summary": "Daily deals for own address",
         "parameters": [
           {
@@ -17001,7 +18273,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Cursor page of DailyDealItem (optionCount/offerMeta parity with catalog)",
+            "description": "Daily-deal feed page of DailyDealItem for the address",
             "content": {
               "application/json": {
                 "schema": {
@@ -17013,7 +18285,25 @@
                   "properties": {
                     "data": {
                       "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "addressId",
+                        "areaId",
+                        "items",
+                        "nextCursor",
+                        "hasMore",
+                        "truncated"
+                      ],
                       "properties": {
+                        "addressId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "areaId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "nullable": true
+                        },
                         "items": {
                           "type": "array",
                           "items": {
@@ -17023,6 +18313,12 @@
                         "nextCursor": {
                           "type": "string",
                           "nullable": true
+                        },
+                        "hasMore": {
+                          "type": "boolean"
+                        },
+                        "truncated": {
+                          "type": "boolean"
                         }
                       }
                     },
@@ -17053,6 +18349,7 @@
     },
     "/api/v2/suppliers/{supplierId}/checkout-delivery": {
       "get": {
+        "operationId": "listSupplierCheckoutDelivery",
         "summary": "Supplier checkout delivery requests",
         "parameters": [
           {
@@ -17066,7 +18363,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "Supplier checkout delivery requests (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request"
@@ -17087,11 +18391,19 @@
     },
     "/api/v2/suppliers/{supplierId}/checkout-delivery/{quoteId}/confirm": {
       "post": {
+        "operationId": "confirmSupplierCheckoutDelivery",
         "summary": "Confirm supplier delivery window",
         "parameters": [],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "Confirm supplier delivery window (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request"
@@ -17112,11 +18424,19 @@
     },
     "/api/v2/suppliers/{supplierId}/checkout-delivery/{quoteId}/revoke": {
       "post": {
+        "operationId": "revokeSupplierCheckoutDelivery",
         "summary": "Revoke supplier delivery window",
         "parameters": [],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "Revoke supplier delivery window (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request"
@@ -17137,11 +18457,19 @@
     },
     "/api/v2/rfqs/{rfqId}/quotes/{quoteId}/order": {
       "post": {
+        "operationId": "placeOrderFromRfqQuote",
         "summary": "Place order from accepted RFQ quote",
         "parameters": [],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "Place order from accepted RFQ quote (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request"
@@ -17162,6 +18490,7 @@
     },
     "/api/v2/catalog/category-tree": {
       "get": {
+        "operationId": "getPublicCategoryTree",
         "summary": "Public category tree page",
         "parameters": [
           {
@@ -17175,7 +18504,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "Public category tree page (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request"
@@ -17191,11 +18527,19 @@
     },
     "/api/v2/catalog/products/{productId}": {
       "get": {
+        "operationId": "getPublicProductDetail",
         "summary": "Public product detail (no price; address required)",
         "parameters": [],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "Public product detail (no price; address required) (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request"
@@ -17211,6 +18555,7 @@
     },
     "/api/v2/catalog/products/{productId}/options": {
       "get": {
+        "operationId": "listPublicProductOptions",
         "summary": "Public family options (no price)",
         "parameters": [
           {
@@ -17224,7 +18569,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "Public family options (no price) (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request"
@@ -17240,6 +18592,7 @@
     },
     "/api/v2/catalog/products/{productId}/offers": {
       "get": {
+        "operationId": "listPublicProductOffers",
         "summary": "Public offers page (no price; address required)",
         "parameters": [
           {
@@ -17253,7 +18606,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "Public offers page (no price; address required) (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request"
@@ -17269,6 +18629,7 @@
     },
     "/api/v2/catalog/products/{productId}/similar": {
       "get": {
+        "operationId": "listPublicSimilarProducts",
         "summary": "Public similar products (no price)",
         "parameters": [
           {
@@ -17282,7 +18643,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "Public similar products (no price) (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request"
@@ -17298,11 +18666,20 @@
     },
     "/api/v2/catalog/images/{imageId}": {
       "get": {
+        "operationId": "getCatalogImage",
         "summary": "Approved catalog image",
         "parameters": [],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "Image bytes with the stored image Content-Type",
+            "content": {
+              "image/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request"
@@ -17318,6 +18695,7 @@
     },
     "/api/v2/suppliers/{supplierId}/product-photos": {
       "get": {
+        "operationId": "listSupplierProductPhotos",
         "summary": "Supplier product photos",
         "parameters": [
           {
@@ -17332,7 +18710,7 @@
         ],
         "responses": {
           "200": {
-            "description": "OK",
+            "description": "Supplier product photos cursor page",
             "content": {
               "application/json": {
                 "schema": {
@@ -17370,12 +18748,10 @@
         ]
       },
       "post": {
+        "operationId": "uploadSupplierProductPhoto",
         "summary": "Upload supplier product photo",
         "parameters": [],
         "responses": {
-          "200": {
-            "description": "OK"
-          },
           "400": {
             "description": "Invalid request"
           },
@@ -17384,6 +18760,50 @@
           },
           "404": {
             "description": "Not found"
+          },
+          "201": {
+            "description": "Uploaded product photo draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "id",
+                        "reviewStatus",
+                        "imageUrl",
+                        "previewUrl"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "reviewStatus": {
+                          "type": "string"
+                        },
+                        "imageUrl": {
+                          "type": "string"
+                        },
+                        "previewUrl": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           }
         },
         "security": [
@@ -17395,6 +18815,7 @@
     },
     "/api/v2/suppliers/{supplierId}/product-photos/page": {
       "get": {
+        "operationId": "pageSupplierProductPhotos",
         "summary": "Supplier product photos page",
         "parameters": [
           {
@@ -17424,7 +18845,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "Supplier product photos page (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request"
@@ -17445,11 +18873,19 @@
     },
     "/api/v2/suppliers/{supplierId}/product-photos/{imageId}/preview": {
       "get": {
+        "operationId": "previewSupplierProductPhoto",
         "summary": "Supplier photo preview",
         "parameters": [],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "Supplier photo preview (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request"
@@ -17470,11 +18906,19 @@
     },
     "/api/v2/suppliers/{supplierId}/product-photos/{imageId}/submit": {
       "post": {
+        "operationId": "submitSupplierProductPhoto",
         "summary": "Submit supplier photo for gallery review",
         "parameters": [],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "Submit supplier photo for gallery review (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request"
@@ -17495,11 +18939,20 @@
     },
     "/api/v2/suppliers/{supplierId}/product-photos/{imageId}": {
       "get": {
+        "operationId": "getSupplierProductPhoto",
         "summary": "Supplier photo",
         "parameters": [],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "Image bytes with the stored image Content-Type",
+            "content": {
+              "image/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request"
@@ -17518,11 +18971,19 @@
         ]
       },
       "delete": {
+        "operationId": "withdrawSupplierProductPhoto",
         "summary": "Withdraw supplier photo",
         "parameters": [],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "Withdraw supplier photo (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request"
@@ -17543,11 +19004,20 @@
     },
     "/api/v2/admin/catalog/photos/{imageId}": {
       "get": {
+        "operationId": "getAdminCatalogPhoto",
         "summary": "Admin catalog photo",
         "parameters": [],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "Image bytes with the stored image Content-Type",
+            "content": {
+              "image/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request"
@@ -17568,6 +19038,7 @@
     },
     "/api/v2/suppliers/{supplierId}/listings/approved": {
       "get": {
+        "operationId": "listSupplierApprovedListings",
         "summary": "Supplier approved listings",
         "parameters": [
           {
@@ -17581,7 +19052,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "Supplier approved listings (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request"
@@ -17602,6 +19080,7 @@
     },
     "/api/v2/me/home/best-selling": {
       "get": {
+        "operationId": "getAddressBestSellingProducts",
         "summary": "Best-selling products for own address",
         "parameters": [
           {
@@ -17641,7 +19120,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "Best-selling products for own address (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request"
@@ -17662,11 +19148,19 @@
     },
     "/api/v2/suppliers/{supplierId}/availability/{kind}": {
       "get": {
+        "operationId": "listSupplierAvailability",
         "summary": "Supplier availability records",
         "parameters": [],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "Supplier availability records (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request"
@@ -17685,11 +19179,19 @@
         ]
       },
       "post": {
+        "operationId": "submitSupplierAvailability",
         "summary": "Submit supplier availability",
         "parameters": [],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "Submit supplier availability (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request"
@@ -17710,6 +19212,7 @@
     },
     "/api/v2/me/catalog/products/{productId}/similar": {
       "get": {
+        "operationId": "listAddressSimilarProducts",
         "summary": "Address-scoped similar products, eligible and priced; cursor bound to address+product",
         "parameters": [
           {
@@ -17731,7 +19234,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "Address-scoped similar products, eligible and priced; cursor bound to address+product (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request"
@@ -17752,6 +19262,7 @@
     },
     "/api/v2/me/catalog/products/{productId}/options": {
       "get": {
+        "operationId": "listAddressProductOptions",
         "summary": "Address-scoped family options, eligible and priced; cursor bound to address+product",
         "parameters": [
           {
@@ -17773,7 +19284,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "Address-scoped family options, eligible and priced; cursor bound to address+product (payload in data envelope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDataEnvelope"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid request"
@@ -18712,11 +20230,12 @@
           "id",
           "orderId",
           "provider",
+          "paymentMethod",
           "status",
+          "providerOrderId",
           "amountPaise",
           "capturedPaise",
           "currency",
-          "paymentMethod",
           "keyId",
           "createdAt"
         ],
@@ -18780,7 +20299,8 @@
             "type": "string",
             "format": "date-time"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "CodSelection": {
         "type": "object",
@@ -18823,11 +20343,13 @@
           "id",
           "supplierOrderId",
           "supplierId",
-          "collectedPaise",
-          "status",
+          "shipmentId",
           "receiptNumber",
+          "collectedPaise",
           "currency",
-          "receivedAt"
+          "status",
+          "receivedAt",
+          "verifiedAt"
         ],
         "properties": {
           "id": {
@@ -18878,7 +20400,8 @@
             "format": "date-time",
             "nullable": true
           }
-        }
+        },
+        "additionalProperties": false
       },
       "TaxInvoice": {
         "type": "object",
@@ -19075,8 +20598,10 @@
               "type": "object",
               "additionalProperties": false,
               "required": [
+                "fromStatus",
                 "toStatus",
-                "at"
+                "at",
+                "rejectedLines"
               ],
               "properties": {
                 "fromStatus": {
@@ -19117,7 +20642,9 @@
             "additionalProperties": false,
             "required": [
               "caseId",
-              "caseNumber"
+              "caseNumber",
+              "disposition",
+              "nextStep"
             ],
             "properties": {
               "caseId": {
@@ -19151,8 +20678,51 @@
             "type": "string",
             "format": "uuid",
             "nullable": true
+          },
+          "scheduledFrom": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "scheduledTo": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "dispatchedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
           }
-        }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "shipmentNumber",
+          "supplierId",
+          "supplierOrderId",
+          "warehouseId",
+          "status",
+          "carrierName",
+          "carrierPhoneE164",
+          "vehicleLabel",
+          "trackingReference",
+          "deliveredAt",
+          "handoverMethod",
+          "handoverVerified",
+          "items",
+          "events",
+          "failureReview",
+          "replacementForShipmentId",
+          "scheduledFrom",
+          "scheduledTo",
+          "dispatchedAt",
+          "createdAt"
+        ]
       },
       "CustomerReturn": {
         "type": "object",
@@ -19163,9 +20733,13 @@
           "customerId",
           "reason",
           "status",
-          "items",
           "financialStatus",
-          "createdAt"
+          "createdAt",
+          "updatedAt",
+          "resolutionNote",
+          "items",
+          "evidenceMediaIds",
+          "claimKind"
         ],
         "properties": {
           "id": {
@@ -19221,7 +20795,9 @@
               "additionalProperties": false,
               "required": [
                 "orderItemId",
-                "quantity"
+                "quantity",
+                "receivedQuantity",
+                "receiptCondition"
               ],
               "properties": {
                 "orderItemId": {
@@ -19229,8 +20805,15 @@
                   "format": "uuid"
                 },
                 "quantity": {
+                  "type": "string"
+                },
+                "receivedQuantity": {
                   "type": "string",
-                  "pattern": "^[0-9]{1,14}(?:\\\\.[0-9]{1,3})?$"
+                  "nullable": true
+                },
+                "receiptCondition": {
+                  "type": "string",
+                  "nullable": true
                 }
               }
             }
@@ -19241,6 +20824,9 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          "claimKind": {
+            "type": "string"
           }
         }
       },
@@ -19250,10 +20836,12 @@
         "required": [
           "id",
           "publicNumber",
+          "orderId",
           "subject",
           "priority",
           "status",
-          "createdAt"
+          "createdAt",
+          "resolvedAt"
         ],
         "properties": {
           "id": {
@@ -19407,6 +20995,10 @@
                 }
               }
             }
+          },
+          "previousCursor": {
+            "type": "string",
+            "nullable": true
           }
         }
       },
@@ -19417,7 +21009,9 @@
           "id",
           "supplierOrderId",
           "supplierId",
+          "customerId",
           "rating",
+          "comment",
           "status",
           "createdAt"
         ],
@@ -19468,6 +21062,7 @@
           "id",
           "supplierId",
           "rating",
+          "comment",
           "status",
           "createdAt"
         ],
@@ -19512,12 +21107,20 @@
           "id",
           "supplierId",
           "settlementKey",
+          "periodStart",
+          "periodEnd",
           "status",
           "grossPaise",
           "commissionPaise",
+          "refundPaise",
+          "adjustmentPaise",
           "payablePaise",
+          "approvedById",
+          "paidAt",
           "payoutState",
-          "lines"
+          "lines",
+          "transfers",
+          "createdAt"
         ],
         "properties": {
           "id": {
@@ -19601,6 +21204,8 @@
                 "supplierOrderId",
                 "grossPaise",
                 "commissionPaise",
+                "refundPaise",
+                "adjustmentPaise",
                 "netPaise"
               ],
               "properties": {
@@ -19639,7 +21244,8 @@
               "required": [
                 "id",
                 "status",
-                "amountPaise"
+                "amountPaise",
+                "createdAt"
               ],
               "properties": {
                 "id": {
@@ -19652,9 +21258,17 @@
                 "amountPaise": {
                   "type": "string",
                   "pattern": "^[0-9]+$"
+                },
+                "createdAt": {
+                  "type": "string",
+                  "format": "date-time"
                 }
               }
             }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -19703,9 +21317,20 @@
           "id",
           "returnRequestId",
           "sourceInvoiceId",
+          "kind",
+          "status",
           "totalPaise",
+          "taxablePaise",
           "taxPaise",
-          "kind"
+          "cgstPaise",
+          "sgstPaise",
+          "utgstPaise",
+          "igstPaise",
+          "cessPaise",
+          "financialYear",
+          "invoiceNumber",
+          "currency",
+          "issuedAt"
         ],
         "properties": {
           "id": {
@@ -19714,11 +21339,13 @@
           },
           "returnRequestId": {
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "nullable": true
           },
           "sourceInvoiceId": {
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "nullable": true
           },
           "kind": {
             "type": "string",
@@ -19772,6 +21399,10 @@
           },
           "currency": {
             "type": "string"
+          },
+          "issuedAt": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -19782,10 +21413,17 @@
           "id",
           "orderId",
           "returnRequestId",
+          "supplierOrderId",
           "amountPaise",
           "status",
+          "provider",
+          "providerRefundId",
           "customerBankCredit",
-          "supplierOrderId"
+          "currency",
+          "approvalAt",
+          "providerCompletedAt",
+          "createdAt",
+          "reason"
         ],
         "properties": {
           "id": {
@@ -19855,6 +21493,13 @@
             "type": "string",
             "nullable": true,
             "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason": {
+            "type": "string"
           }
         }
       },
@@ -19863,9 +21508,15 @@
         "required": [
           "id",
           "supplierId",
+          "providerFundAccountId",
+          "validationId",
           "maskedBankAccount",
+          "accountHolder",
+          "ifsc",
           "active",
-          "bankValidationApproved"
+          "bankValidationApproved",
+          "verifiedAt",
+          "externalPayoutExecutionOnly"
         ],
         "additionalProperties": false,
         "properties": {
@@ -19878,19 +21529,24 @@
             "format": "uuid"
           },
           "providerFundAccountId": {
-            "type": "string"
+            "type": "string",
+            "nullable": true
           },
           "validationId": {
-            "type": "string"
+            "type": "string",
+            "nullable": true
           },
           "maskedBankAccount": {
-            "type": "string"
+            "type": "string",
+            "nullable": true
           },
           "accountHolder": {
-            "type": "string"
+            "type": "string",
+            "nullable": true
           },
           "ifsc": {
-            "type": "string"
+            "type": "string",
+            "nullable": true
           },
           "active": {
             "type": "boolean"
@@ -19913,10 +21569,19 @@
         "required": [
           "id",
           "settlementId",
+          "supplierId",
           "amountPaise",
+          "currency",
           "status",
+          "providerPayoutId",
           "externalReferenceId",
-          "payoutExecutionByBuildtoApi"
+          "maskedBankAccount",
+          "createdAt",
+          "completedAt",
+          "settlementStatus",
+          "bankEvidenceType",
+          "payoutExecutionByBuildtoApi",
+          "payoutStatusMeaning"
         ],
         "additionalProperties": false,
         "properties": {
@@ -19960,20 +21625,37 @@
             "pattern": "^BT[A-F0-9]{32}$"
           },
           "maskedBankAccount": {
-            "type": "string"
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "completedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
           },
           "settlementStatus": {
             "type": "string"
           },
           "bankEvidenceType": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "PROVIDER_ONLY"
+            ]
           },
           "payoutExecutionByBuildtoApi": {
             "type": "boolean"
           },
-          "createdAt": {
+          "payoutStatusMeaning": {
             "type": "string",
-            "format": "date-time"
+            "enum": [
+              "RAZORPAYX_PROCESSED",
+              "AWAITING_EXTERNAL_ACTION",
+              "PROVIDER_REVIEW_REQUIRED"
+            ]
           }
         }
       },
@@ -20325,8 +22007,191 @@
       },
       "DailyDealItem": {
         "type": "object",
-        "description": "Daily deal with catalog parity fields: optionCount counts every address-eligible family sibling; offerCount/supplierCount count every address-eligible offer/supplier for this product (deal listing always counted once); eligibleOffers/offerMeta carry only the deal offer, so offersTruncated is true whenever offerCount>1 and canAdd requires optionCount===1 and offerCount===1. Feed page also returns hasMore/truncated consistent with nextCursor.",
+        "additionalProperties": false,
+        "description": "Daily deal feed item exactly as returned by dailyDealFeed. optionCount counts address-eligible family siblings; offerCount/supplierCount count every address-eligible offer/supplier for this product (deal listing counted once); eligibleOffers/offerMeta carry only the deal offer, so offersTruncated is true whenever offerCount>1 and canAdd requires optionCount===1 and offerCount===1. Every field always present; nullable fields explicit nulls.",
+        "required": [
+          "id",
+          "dailyDealId",
+          "listingId",
+          "listingVersion",
+          "productId",
+          "supplierId",
+          "supplierName",
+          "name",
+          "brand",
+          "familyId",
+          "optionKey",
+          "optionLabel",
+          "netWeightKg",
+          "imageUrl",
+          "areaId",
+          "rateId",
+          "unitCode",
+          "packSize",
+          "referencePrice",
+          "dealPrice",
+          "discountPercent",
+          "taxInclusive",
+          "taxRateBps",
+          "minOrderQty",
+          "stepQty",
+          "maxOrderQty",
+          "dealMaxOrderQty",
+          "globalRemaining",
+          "customerRemaining",
+          "supplierMinimumPaise",
+          "minimumPaise",
+          "deliveryFeePaise",
+          "freeAbovePaise",
+          "optionCount",
+          "offerCount",
+          "supplierCount",
+          "offersTruncated",
+          "requiresOfferSelection",
+          "offerMeta",
+          "eligibleOffers",
+          "startsAt",
+          "endsAt",
+          "timezone",
+          "canAdd",
+          "storeStatus",
+          "stockStatus",
+          "serviceability",
+          "deliveryMode",
+          "eta",
+          "requiresDeliveryConfirmation"
+        ],
         "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "dailyDealId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "listingId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "listingVersion": {
+            "type": "integer"
+          },
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "supplierId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "supplierName": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "brand": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "name"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          },
+          "familyId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "optionKey": {
+            "type": "string",
+            "nullable": true
+          },
+          "optionLabel": {
+            "type": "string",
+            "nullable": true
+          },
+          "netWeightKg": {
+            "type": "string",
+            "nullable": true
+          },
+          "imageUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "areaId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rateId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "unitCode": {
+            "type": "string"
+          },
+          "packSize": {
+            "type": "string"
+          },
+          "referencePrice": {
+            "type": "string"
+          },
+          "dealPrice": {
+            "type": "string"
+          },
+          "discountPercent": {
+            "type": "number"
+          },
+          "taxInclusive": {
+            "type": "boolean"
+          },
+          "taxRateBps": {
+            "type": "integer"
+          },
+          "minOrderQty": {
+            "type": "string"
+          },
+          "stepQty": {
+            "type": "string"
+          },
+          "maxOrderQty": {
+            "type": "string"
+          },
+          "dealMaxOrderQty": {
+            "type": "string"
+          },
+          "globalRemaining": {
+            "type": "string",
+            "nullable": true
+          },
+          "customerRemaining": {
+            "type": "string",
+            "nullable": true
+          },
+          "supplierMinimumPaise": {
+            "type": "string"
+          },
+          "minimumPaise": {
+            "type": "string"
+          },
+          "deliveryFeePaise": {
+            "type": "string"
+          },
+          "freeAbovePaise": {
+            "type": "string",
+            "nullable": true
+          },
           "optionCount": {
             "type": "integer",
             "minimum": 1
@@ -20343,16 +22208,6 @@
           "requiresOfferSelection": {
             "type": "boolean"
           },
-          "deliveryFeePaise": {
-            "type": "string"
-          },
-          "minimumPaise": {
-            "type": "string"
-          },
-          "freeAbovePaise": {
-            "type": "string",
-            "nullable": true
-          },
           "offerMeta": {
             "type": "array",
             "items": {
@@ -20362,8 +22217,57 @@
           "eligibleOffers": {
             "type": "array",
             "items": {
-              "type": "object"
+              "$ref": "#/components/schemas/DailyDealEligibleOffer"
             }
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "timezone": {
+            "type": "string",
+            "enum": [
+              "Asia/Kolkata"
+            ]
+          },
+          "canAdd": {
+            "type": "boolean"
+          },
+          "storeStatus": {
+            "type": "string",
+            "enum": [
+              "OPEN"
+            ]
+          },
+          "stockStatus": {
+            "type": "string",
+            "enum": [
+              "SUFFICIENT"
+            ]
+          },
+          "serviceability": {
+            "type": "string",
+            "enum": [
+              "SERVICEABLE"
+            ]
+          },
+          "deliveryMode": {
+            "type": "string",
+            "enum": [
+              "FLAT"
+            ]
+          },
+          "eta": {
+            "type": "string",
+            "nullable": true,
+            "description": "Always null for flat delivery deals"
+          },
+          "requiresDeliveryConfirmation": {
+            "type": "boolean"
           }
         }
       },
@@ -20397,6 +22301,547 @@
             "items": {
               "$ref": "#/components/schemas/OfferMeta"
             }
+          }
+        }
+      },
+      "DailyDealEligibleOffer": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "listingId",
+          "supplierId",
+          "supplierName",
+          "deliveryFeePaise",
+          "minimumPaise",
+          "freeAbovePaise",
+          "listingVersion",
+          "unitCode",
+          "packSize",
+          "minOrderQty",
+          "maxOrderQty",
+          "stepQty",
+          "unitPrice",
+          "taxInclusive",
+          "taxRateBps",
+          "priceTiers",
+          "priceTiersTruncated",
+          "deliveryMode",
+          "stockStatus"
+        ],
+        "properties": {
+          "listingId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "supplierId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "supplierName": {
+            "type": "string"
+          },
+          "deliveryFeePaise": {
+            "type": "string"
+          },
+          "minimumPaise": {
+            "type": "string"
+          },
+          "freeAbovePaise": {
+            "type": "string",
+            "nullable": true
+          },
+          "listingVersion": {
+            "type": "integer"
+          },
+          "unitCode": {
+            "type": "string"
+          },
+          "packSize": {
+            "type": "string"
+          },
+          "minOrderQty": {
+            "type": "string"
+          },
+          "maxOrderQty": {
+            "type": "string"
+          },
+          "stepQty": {
+            "type": "string"
+          },
+          "unitPrice": {
+            "type": "string"
+          },
+          "taxInclusive": {
+            "type": "boolean"
+          },
+          "taxRateBps": {
+            "type": "integer"
+          },
+          "priceTiers": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "priceTiersTruncated": {
+            "type": "boolean"
+          },
+          "deliveryMode": {
+            "type": "string",
+            "enum": [
+              "FLAT"
+            ]
+          },
+          "stockStatus": {
+            "type": "string",
+            "enum": [
+              "SUFFICIENT"
+            ]
+          }
+        }
+      },
+      "DailyDealAdmin": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "listingId",
+          "areaId",
+          "saleUnitCode",
+          "packSize",
+          "taxRateBps",
+          "taxInclusive",
+          "referencePrice",
+          "dealPrice",
+          "maxOrderQty",
+          "globalQtyLimit",
+          "perCustomerQtyLimit",
+          "startsAt",
+          "endsAt",
+          "reviewStatus",
+          "reviewedByUserId",
+          "reviewedAt",
+          "revokedByUserId",
+          "revokedAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "listingId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "areaId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "saleUnitCode": {
+            "type": "string"
+          },
+          "packSize": {
+            "type": "string"
+          },
+          "taxRateBps": {
+            "type": "integer"
+          },
+          "taxInclusive": {
+            "type": "boolean"
+          },
+          "referencePrice": {
+            "type": "string"
+          },
+          "dealPrice": {
+            "type": "string"
+          },
+          "maxOrderQty": {
+            "type": "string"
+          },
+          "globalQtyLimit": {
+            "type": "string",
+            "nullable": true
+          },
+          "perCustomerQtyLimit": {
+            "type": "string",
+            "nullable": true
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reviewStatus": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "APPROVED",
+              "REJECTED",
+              "REVOKED"
+            ]
+          },
+          "reviewedByUserId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "reviewedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "revokedByUserId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "revokedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "DailyDealAdminListItem": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "listingId",
+          "areaId",
+          "saleUnitCode",
+          "packSize",
+          "taxRateBps",
+          "taxInclusive",
+          "referencePrice",
+          "dealPrice",
+          "maxOrderQty",
+          "globalQtyLimit",
+          "perCustomerQtyLimit",
+          "startsAt",
+          "endsAt",
+          "reviewStatus",
+          "reviewedByUserId",
+          "reviewedAt",
+          "revokedByUserId",
+          "revokedAt",
+          "updatedAt",
+          "listingLabel",
+          "areaLabel"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "listingId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "areaId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "saleUnitCode": {
+            "type": "string"
+          },
+          "packSize": {
+            "type": "string"
+          },
+          "taxRateBps": {
+            "type": "integer"
+          },
+          "taxInclusive": {
+            "type": "boolean"
+          },
+          "referencePrice": {
+            "type": "string"
+          },
+          "dealPrice": {
+            "type": "string"
+          },
+          "maxOrderQty": {
+            "type": "string"
+          },
+          "globalQtyLimit": {
+            "type": "string",
+            "nullable": true
+          },
+          "perCustomerQtyLimit": {
+            "type": "string",
+            "nullable": true
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reviewStatus": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "APPROVED",
+              "REJECTED",
+              "REVOKED"
+            ]
+          },
+          "reviewedByUserId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "reviewedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "revokedByUserId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "revokedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "listingLabel": {
+            "type": "string"
+          },
+          "areaLabel": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "FlatDeliveryRate": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Configured flat delivery rate exactly as returned by configureFlatDeliveryFee.",
+        "required": [
+          "id",
+          "supplierId",
+          "areaId",
+          "active",
+          "baseFeePaise",
+          "handlingFeePaise",
+          "freeAbovePaise",
+          "effectiveFrom"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "supplierId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "areaId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "baseFeePaise": {
+            "type": "string"
+          },
+          "handlingFeePaise": {
+            "type": "string"
+          },
+          "freeAbovePaise": {
+            "type": "string",
+            "nullable": true
+          },
+          "effectiveFrom": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "FreightRateInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Freight tariff input: base/handling/vehicleClass required; per-km and capacity fields optional (capacities nullable).",
+        "required": [
+          "baseFeePaise",
+          "handlingFeePaise",
+          "vehicleClass"
+        ],
+        "properties": {
+          "baseFeePaise": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          },
+          "handlingFeePaise": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          },
+          "perKmPaise": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          },
+          "perTonneKmPaise": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          },
+          "perCubicMetreKmPaise": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          },
+          "weightCapacityKg": {
+            "type": "string",
+            "nullable": true
+          },
+          "volumeCapacityM3": {
+            "type": "string",
+            "nullable": true
+          },
+          "vehicleClass": {
+            "type": "string"
+          }
+        }
+      },
+      "FreightRate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "vehicleClass",
+          "quoteRequired"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "vehicleClass": {
+            "type": "string"
+          },
+          "quoteRequired": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        }
+      },
+      "SupplierCoverageRate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "baseFeePaise",
+          "quoteRequired",
+          "vehicleClass",
+          "perKmPaise",
+          "perTonneKmPaise",
+          "perCubicMetreKmPaise",
+          "weightCapacityKg",
+          "volumeCapacityM3",
+          "handlingFeePaise",
+          "freeAbovePaise"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "baseFeePaise": {
+            "type": "string"
+          },
+          "quoteRequired": {
+            "type": "boolean"
+          },
+          "vehicleClass": {
+            "type": "string",
+            "nullable": true
+          },
+          "perKmPaise": {
+            "type": "string"
+          },
+          "perTonneKmPaise": {
+            "type": "string"
+          },
+          "perCubicMetreKmPaise": {
+            "type": "string"
+          },
+          "weightCapacityKg": {
+            "type": "string",
+            "nullable": true
+          },
+          "volumeCapacityM3": {
+            "type": "string",
+            "nullable": true
+          },
+          "handlingFeePaise": {
+            "type": "string"
+          },
+          "freeAbovePaise": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "ApiDataEnvelope": {
+        "type": "object",
+        "required": [
+          "data",
+          "requestId"
+        ],
+        "description": "Standard success envelope: handler payload in data, correlation id in requestId; replayed is present only on idempotent-replay responses that return it at top level.",
+        "properties": {
+          "data": {
+            "description": "Handler payload; shape is described by the operation summary/response description."
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "replayed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "WebhookAck": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "accepted",
+          "requestId"
+        ],
+        "properties": {
+          "accepted": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "duplicate": {
+            "type": "boolean"
+          },
+          "ignored": {
+            "type": "boolean"
+          },
+          "requestId": {
+            "type": "string"
           }
         }
       }

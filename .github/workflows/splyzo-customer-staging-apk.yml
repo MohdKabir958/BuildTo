@@ -23,6 +23,10 @@ jobs:
       ORG_GRADLE_PROJECT_disableFirebase: 'true'
       GROZO_AUTH_MODE: clerk-test
       CI: 'true'
+      # Expected staging signer SHA-256 fingerprint. Set this repo variable
+      # once a shared staging keystore exists; when set, a mismatch fails
+      # the job. Until then builds are ephemeral debug-signed (staging only).
+      EXPECTED_SIGNER_SHA256: ${{ vars.SPLYZO_CUSTOMER_STAGING_SIGNER_SHA256 }}
       STAGING_CLERK_PUBLISHABLE_KEY: ${{ vars.SPLYZO_CUSTOMER_CLERK_PUBLISHABLE_KEY || 'pk_test_aW5mb3JtZWQtZ3JpZmZvbi03Njc1LmNsZXJrLmFjY291bnRzLmRldiQ=' }}
     steps:
       - uses: actions/checkout@v4
@@ -45,7 +49,7 @@ jobs:
         run: |
           set -euo pipefail
           flutter analyze --no-pub --no-fatal-infos lib/v21 test/v21
-          flutter test --no-pub test/v21 > /tmp/apk-test.log 2>&1 || { tail -80 /tmp/apk-test.log; { echo 'Batch7 staging apk test failure:'; tail -80 /tmp/apk-test.log; } > /tmp/fail.txt; python3 -c "import json,os,urllib.request; req=urllib.request.Request('https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/issues/${{ github.event.pull_request.number }}/comments',data=json.dumps({'body':open('/tmp/fail.txt').read()}).encode(),headers={'Authorization':'Bearer '+os.environ['GH_TOKEN']}); urllib.request.urlopen(req)" || true; exit 1; }
+          flutter test --no-pub test/v21 > /tmp/apk-test.log 2>&1 || { tail -80 /tmp/apk-test.log; { echo "Splyzo customer staging APK test failure (commit ${GITHUB_SHA}):"; tail -80 /tmp/apk-test.log; } > /tmp/fail.txt; [ -n '${{ github.event.pull_request.number }}' ] && python3 -c "import json,os,urllib.request; req=urllib.request.Request('https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/issues/${{ github.event.pull_request.number }}/comments',data=json.dumps({'body':open('/tmp/fail.txt').read()}).encode(),headers={'Authorization':'Bearer '+os.environ['GH_TOKEN']}); urllib.request.urlopen(req)" || true; exit 1; }
           tail -20 /tmp/apk-test.log
       - name: Build customer V2.1 staging APK for ARM64
         working-directory: apps/customer_app
@@ -64,8 +68,11 @@ jobs:
           cp build/app/outputs/flutter-apk/app-arm64-v8a-profile.apk \
             ../../build/splyzo-customer-staging/Splyzo-Customer-Staging-ARM64.apk
           mkdir -p ../../build/splyzo-customer-staging/symbols-${GITHUB_SHA}
-          test -n "$(find build/symbols -type f -print -quit)" || { echo 'symbols must not be empty'; exit 1; }
+          # Per-arch symbols: this is an ARM64-only build, so the ARM64 symbol
+          # file itself must exist and be non-empty (any-arch is not enough).
+          test -n "$(find build/symbols -maxdepth 1 -name '*arm64*.symbols' -size +0c -print -quit)" || { echo 'ARM64 symbols missing/empty in build/symbols (expected app.android-arm64.symbols)'; ls -la build/symbols || true; exit 1; }
           cp -r build/symbols/. ../../build/splyzo-customer-staging/symbols-${GITHUB_SHA}/
+          test -n "$(find ../../build/splyzo-customer-staging/symbols-${GITHUB_SHA} -maxdepth 1 -name '*arm64*.symbols' -size +0c -print -quit)" || { echo 'copied ARM64 symbols missing in artifact'; exit 1; }
       - name: Checksums and install notes
         run: |
           set -euo pipefail
@@ -74,18 +81,38 @@ jobs:
           find symbols-${GITHUB_SHA} -type f -exec sha256sum {} + >> SHA256SUMS.txt
           test -s SHA256SUMS.txt
           SIZE_BYTES=$(stat -c%s Splyzo-Customer-Staging-ARM64.apk)
-          SIZE_MB=$((SIZE_BYTES / 1048576))
-          echo "APK size: ${SIZE_MB} MB (${SIZE_BYTES} bytes)"
-          if [ "$SIZE_MB" -gt 80 ]; then echo "APK over 80 MB ceiling"; exit 1; fi
-          SIGNER=$(keytool -printcert -jarfile Splyzo-Customer-Staging-ARM64.apk 2>/dev/null | grep -m1 'SHA256:' || echo 'SHA256: unavailable')
+          # Byte-accurate ceiling: 80 MiB exactly. Integer-MB truncation used
+          # to let an 80.9 MiB APK pass under an "80 MB" limit.
+          SIZE_LIMIT_BYTES=83886080
+          SIZE_MIB=$(awk -v b="$SIZE_BYTES" 'BEGIN { printf "%.2f", b/1048576 }')
+          echo "APK size: ${SIZE_BYTES} bytes (${SIZE_MIB} MiB), limit ${SIZE_LIMIT_BYTES} bytes (80 MiB)"
+          if [ "$SIZE_BYTES" -gt "$SIZE_LIMIT_BYTES" ]; then echo "APK over 80 MiB ceiling: ${SIZE_BYTES} > ${SIZE_LIMIT_BYTES} bytes"; exit 1; fi
+          # Signer gate: fingerprint must be readable; unavailable fails.
+          SIGNER_RAW=$(keytool -printcert -jarfile Splyzo-Customer-Staging-ARM64.apk 2>/dev/null | grep -m1 'SHA256:' || true)
+          SIGNER=$(printf '%s' "$SIGNER_RAW" | sed 's/.*SHA256:[[:space:]]*//' | tr -d ': ' | tr '[:lower:]' '[:upper:]')
+          if ! printf '%s' "$SIGNER" | grep -Eq '^[0-9A-F]{64}$'; then
+            echo "Signer SHA-256 fingerprint unavailable or unreadable for Splyzo-Customer-Staging-ARM64.apk"; exit 1
+          fi
+          echo "Signer SHA-256: ${SIGNER}"
+          EXPECTED_SIGNER=$(printf '%s' "${EXPECTED_SIGNER_SHA256:-}" | tr -d ': ' | tr '[:lower:]' '[:upper:]')
+          if [ -n "$EXPECTED_SIGNER" ]; then
+            if [ "$SIGNER" != "$EXPECTED_SIGNER" ]; then
+              echo "Signer mismatch: got ${SIGNER}, expected ${EXPECTED_SIGNER} (repo variable SPLYZO_CUSTOMER_STAGING_SIGNER_SHA256)"; exit 1
+            fi
+            SIGNER_NOTE="matches pinned repo variable SPLYZO_CUSTOMER_STAGING_SIGNER_SHA256"
+          else
+            echo "::warning::Repo variable SPLYZO_CUSTOMER_STAGING_SIGNER_SHA256 is not set: signer is an ephemeral CI debug key, not pinned. Staging only; uninstall before reinstall. Set SPLYZO_CUSTOMER_STAGING_SIGNER_SHA256 once a shared staging keystore exists."
+            SIGNER_NOTE="NOT pinned (repo variable SPLYZO_CUSTOMER_STAGING_SIGNER_SHA256 unset); ephemeral CI debug key, staging only"
+          fi
           CLERK_HOST=$(printf '%s' "${STAGING_CLERK_PUBLISHABLE_KEY#pk_test_}" | base64 -d 2>/dev/null | tr -d '$' || echo unknown)
           cat > README-INSTALL.txt <<EOF
           Splyzo Customer V2.1 staging Android APK
           Source commit: ${GITHUB_SHA}
           Package: in.buildto.customer
           Profile build, DEBUG-signed (ephemeral CI key): uninstall previous build before reinstall. Test only, not production.
-          APK size MB: ${SIZE_MB}
-          Signer ${SIGNER}
+          APK size: ${SIZE_BYTES} bytes (${SIZE_MIB} MiB), limit 83886080 bytes (80 MiB)
+          Signer SHA-256: ${SIGNER} (${SIGNER_NOTE})
+          Artifact retention: 14 days from this run, then GitHub deletes the APK and symbols. Download and keep the symbols with the build record if you need them longer.
           Clerk test instance host: ${CLERK_HOST}
           Symbols for crash de-obfuscation are in symbols-${GITHUB_SHA}/ in this artifact.
           Native Clerk sign-in and V2.1 customer marketplace.
