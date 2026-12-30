@@ -7,6 +7,7 @@ const {PrismaClient}=require('../../generated/buildto-v21');
 const {createV21App}=require('../dist/app.js');
 const {InMemoryTestLimiter}=require('../dist/rateLimit.js');
 const {ApiError}=require('../dist/errors.js');
+const {approveProductPhoto}=require('./integration-db.cjs');
 require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();
 test.after(async()=>db.$disconnect());
@@ -221,6 +222,7 @@ test('Admin supplier offer moderation supports status pages and version-checked 
  const product=await db.product.create({data:{code:'OFFERS-'+tag.toUpperCase(),name:'Offer cement',categoryId:category.id,active:true}});
  const supplier=await db.supplier.create({data:{slug:'offer-'+tag,legalName:'Offer supplier',displayName:'Offer supplier',approval:'APPROVED'}});
  const row=await db.supplierListing.create({data:{supplierId:supplier.id,productId:product.id,sku:'MOD-'+tag,unitCode:'BAG',unitPrice:'350.1250',status:'PENDING',active:false}});
+ await approveProductPhoto(db,product.id);
  const root='/api/v2/admin/catalog/listings',review=(decision,expectedVersion,who='catalog')=>api.post(root+'/'+row.id+'/review').set('Authorization','Bearer '+who).send({decision,expectedVersion});
  const list=async status=>{const r=await get(api,root+'?status='+status,'catalog');assert.equal(r.status,200);return r.body.data.items;};
  assert.equal((await get(api,root,'finance')).status,403);assert.equal((await get(api,root+'?status=INVALID','catalog')).status,400);

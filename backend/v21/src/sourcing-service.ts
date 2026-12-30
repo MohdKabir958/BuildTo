@@ -1,4 +1,4 @@
-import {randomUUID} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {Prisma,PrismaClient} from '../../generated/buildto-v21';
 import {ApiError} from './errors';
 import {record,requiredString,integer,uuid} from './catalog-validation';
@@ -22,18 +22,25 @@ const nullableId=(x:unknown,k:string)=>x===undefined||x===null?null:uuid(x,k);
 const optionalText=(x:unknown,k:string,max:number)=>x===undefined||x===null?null:requiredString(x,k,max);
 function requestId(x:string){if(!isUuid(x))throw notFound();return x;}
 function parse(input:unknown){
- const o=record(input,['categoryId','searchContext','materialName','brandText','sizeText','quantityText','notes']);
+ const o=record(input,['categoryId','searchContext','materialName','brandText','sizeText','quantityText','notes','note']);
  const materialName=requiredString(o.materialName,'materialName',240);
  if(materialName.length<2)throw new ApiError(400,'INVALID_MATERIAL','Enter a material name.');
+ // Vendor missing-product sheet sends its free-text detail as brandText;
+ // `note` is accepted as an alias for notes. Both stay visible to admin
+ // (brandText and notes are separate admin fields, never merged away).
+ const notes=optionalText(o.notes??o.note,'notes',2000);
  return {categoryId:nullableId(o.categoryId,'categoryId'),searchContext:optionalText(o.searchContext,'searchContext',240),
   materialName,brandText:optionalText(o.brandText,'brandText',160),sizeText:optionalText(o.sizeText,'sizeText',160),
-  quantityText:optionalText(o.quantityText,'quantityText',100),notes:optionalText(o.notes,'notes',2000)};
+  quantityText:optionalText(o.quantityText,'quantityText',100),notes};
 }
 const customerSelect={id:true,publicNumber:true,categoryId:true,searchContext:true,materialName:true,brandText:true,
- sizeText:true,quantityText:true,notes:true,status:true,createdAt:true,updatedAt:true,sourcedProduct:{select:{id:true,active:true,categoryId:true,familyId:true,family:{select:{active:true}}}}} as const;
+ sizeText:true,quantityText:true,notes:true,status:true,createdAt:true,updatedAt:true,originSupplierId:true,
+ originSupplier:{select:{displayName:true}},
+ sourcedProduct:{select:{id:true,active:true,categoryId:true,familyId:true,family:{select:{active:true}}}}} as const;
 const supplierSelect={id:true,publicNumber:true,categoryId:true,materialName:true,brandText:true,sizeText:true,quantityText:true,status:true,createdAt:true,updatedAt:true} as const;
 const adminSelect={...supplierSelect,customerId:true,searchContext:true,notes:true,assignedAdminId:true,assignedSupplierId:true,
- sourcedProductId:true,duplicateOfId:true,resolutionNote:true,version:true,lastActorId:true} as const;
+ sourcedProductId:true,duplicateOfId:true,resolutionNote:true,version:true,lastActorId:true,
+ originSupplierId:true,originSupplier:{select:{displayName:true}}} as const;
 const customerHistory={status:true,createdAt:true} as const;
 const adminHistory={version:true,actorId:true,status:true,assignedAdminId:true,assignedSupplierId:true,sourcedProductId:true,duplicateOfId:true,createdAt:true} as const;
 async function categoryActive(tx:Tx,id:string){
@@ -44,9 +51,16 @@ async function categoryActive(tx:Tx,id:string){
  return rows[0]?.valid===true;
 }
 async function customerDTO(tx:Tx,row:Prisma.ProductSourcingRequestGetPayload<{select:typeof customerSelect}>){
- const {sourcedProduct,...safe}=row;
+ const {sourcedProduct,originSupplier,...safe}=row;
  const sourcedProductId=sourcedProduct?.active&&(!sourcedProduct.familyId||sourcedProduct.family?.active===true)&&await categoryActive(tx,sourcedProduct.categoryId)?sourcedProduct.id:null;
- return {...safe,sourcedProductId};
+ return {...safe,sourcedProductId,
+  originType:safe.originSupplierId?'SUPPLIER':'CUSTOMER',
+  originSupplierName:originSupplier?.displayName??null};
+}
+function adminDTO<T extends {originSupplierId:string|null;originSupplier:{displayName:string}|null}>(row:T){
+ const {originSupplier,...safe}=row;
+ return {...safe,originType:safe.originSupplierId?'SUPPLIER':'CUSTOMER',
+  originSupplierName:originSupplier?.displayName??null};
 }
 async function liveCustomer(tx:Tx,actorId:string){
  const found=await tx.$queryRaw<{id:string}[]>`SELECT id FROM "User" WHERE id=${actorId}::uuid AND status='ACTIVE' AND "deletedAt" IS NULL FOR SHARE`;
@@ -73,8 +87,8 @@ async function notice(tx:Tx,row:{id:string;customerId:string;status:string;versi
  await tx.notification.create({data:{userId:row.customerId,kind:'SUPPORT',...copy,
   deepLink:assertDeepLink('/product-suggestions/'+row.id),payload:{sourcingRequestId:row.id,status,version:row.version,eventType:'SOURCING_REQUEST_'+status}}});
 }
-async function audit(tx:Tx,row:{id:string;status:string;version:number},actorId:string,action:string,role:string){
- await tx.auditEvent.create({data:{actorUserId:actorId,actorRole:role,action,entityType:'ProductSourcingRequest',entityId:row.id,afterState:{status:row.status,version:row.version}}});
+async function audit(tx:Tx,row:{id:string;status:string;version:number},actorId:string,action:string,role:string,actorSupplierId?:string|null){
+ await tx.auditEvent.create({data:{actorUserId:actorId,actorSupplierId:actorSupplierId??null,actorRole:role,action,entityType:'ProductSourcingRequest',entityId:row.id,afterState:{status:row.status,version:row.version,originSupplierId:actorSupplierId??null}}});
 }
 async function ownDetail(db:PrismaClient,actorId:string,id:string){
  requestId(id);
@@ -86,12 +100,27 @@ async function ownDetail(db:PrismaClient,actorId:string,id:string){
  });
 }
 export async function submitSuggestion(db:PrismaClient,actorId:string,key:string,input:unknown){
- const cmd=parse(input),hash=stableRequestHash(cmd);
+ return submitSourcing(db,actorId,key,input,null);
+}
+async function submitSourcing(db:PrismaClient,actorId:string,key:string,
+ input:unknown,originSupplierId:string|null){
+ const cmd=parse(input);
+ // Identity is part of the request: the same key/body from a customer, or
+ // from the same user acting for two suppliers, is a different request.
+ const hash=stableRequestHash({...cmd,originSupplierId});
  if(!/^[A-Za-z0-9:_-]{8,180}$/.test(key))throw new ApiError(400,'BAD_IDEMPOTENCY_KEY','Invalid request key.');
- const where={customerId_requestKey:{customerId:actorId,requestKey:key}};
+ const scope=originSupplierId?'supplier-sourcing:'+originSupplierId:'product-sourcing';
+ const storedKey=originSupplierId
+  ?createHash('sha256').update(scope+':'+key).digest('hex'):key;
+ const where={customerId_requestKey:{customerId:actorId,requestKey:storedKey}};
  let id:string,replayed:boolean;
  try{
-  const result=await executeIdempotently(db,{actorId,scope:'product-sourcing',requestKey:key,requestPayload:cmd,expiresAt:new Date(Date.now()+86400000),execute:async tx=>{
+  const result=await executeIdempotently(db,{actorId,scope,requestKey:key,requestPayload:{...cmd,originSupplierId},expiresAt:new Date(Date.now()+86400000),execute:async tx=>{
+   // Membership, identity and creation are one transaction: a supplier
+   // suspended/revoked between check and insert cannot slip a request in,
+   // and a replay re-verifies current membership before returning the row.
+   const access=originSupplierId
+    ?await supplierScope(tx,actorId,originSupplierId):null;
    await liveCustomer(tx,actorId);
    // Durable request key survives expiry of the general idempotency record.
    const existing=await tx.productSourcingRequest.findUnique({where,select:{id:true,requestHash:true}});
@@ -100,9 +129,11 @@ export async function submitSuggestion(db:PrismaClient,actorId:string,key:string
     return {result:existing.id,resultRef:existing.id,responseCode:200};
    }
    if(cmd.categoryId&&!await categoryActive(tx,cmd.categoryId))throw new ApiError(422,'CATEGORY_UNAVAILABLE','Choose an available category.');
-   const created=await tx.productSourcingRequest.create({data:{...cmd,publicNumber:'SRC-'+randomUUID().replaceAll('-','').toUpperCase(),customerId:actorId,lastActorId:actorId,requestKey:key,requestHash:hash},
+   const created=await tx.productSourcingRequest.create({data:{...cmd,publicNumber:'SRC-'+randomUUID().replaceAll('-','').toUpperCase(),customerId:actorId,originSupplierId,lastActorId:actorId,requestKey:storedKey,requestHash:hash},
     select:{id:true,customerId:true,status:true,version:true}});
-   await notice(tx,created);await audit(tx,created,actorId,'SOURCING_REQUEST_CREATED','CUSTOMER');
+   await notice(tx,created);
+   await audit(tx,created,actorId,'SOURCING_REQUEST_CREATED',
+    access?'SUPPLIER_'+access.role:'CUSTOMER',originSupplierId);
    return {result:created.id,resultRef:created.id,responseCode:201};
   }});
   id=result.resultRef;replayed=result.kind==='replayed'||result.responseCode===200;
@@ -115,6 +146,10 @@ export async function submitSuggestion(db:PrismaClient,actorId:string,key:string
   if(existing.requestHash!==hash)throw new ApiError(409,'IDEMPOTENCY_KEY_REUSED','Request key was used with different input.');
   id=existing.id;replayed=true;
  }
+ // Idempotent replay skips execute(): re-verify current supplier membership
+ // before returning a supplier-origin request.
+ if(originSupplierId)
+  await serializable(db,tx=>supplierScope(tx,actorId,originSupplierId));
  return {value:await ownDetail(db,actorId,id),replayed};
 }
 type Query={cursor?:string;status?:string};
@@ -141,7 +176,8 @@ export const getCustomerSuggestion=ownDetail;
 export async function adminSuggestions(db:PrismaClient,actorId:string,q:Query){
  return serializable(db,async tx=>{
   await catalogAdmin(tx,actorId);
-  return page(await tx.productSourcingRequest.findMany({...await pageWhere(tx,{},q),select:adminSelect}));
+  const result=page(await tx.productSourcingRequest.findMany({...await pageWhere(tx,{},q),select:adminSelect}));
+  return {...result,items:result.items.map(adminDTO)};
  });
 }
 export async function getAdminSuggestion(db:PrismaClient,actorId:string,id:string){
@@ -149,13 +185,14 @@ export async function getAdminSuggestion(db:PrismaClient,actorId:string,id:strin
  return serializable(db,async tx=>{
   await catalogAdmin(tx,actorId);
   const row=await tx.productSourcingRequest.findUnique({where:{id},select:{...adminSelect,history:{select:adminHistory,orderBy:{version:'asc' as const}}}});
-  if(!row)throw notFound();return {...row,history:row.history,historyTruncated:false};
+  if(!row)throw notFound();
+  return {...adminDTO(row),history:row.history,historyTruncated:false};
  });
 }
 async function supplierScope(tx:Tx,actorId:string,supplierId:string){
  await tx.$queryRaw`SELECT "supplierId" FROM "SupplierMember" WHERE "supplierId"=${supplierId}::uuid AND "userId"=${actorId}::uuid FOR SHARE`;
  await tx.$queryRaw`SELECT id FROM "Supplier" WHERE id=${supplierId}::uuid FOR SHARE`;
- await requireSupplierPermission(tx,actorId,supplierId,'CATALOG_WRITE');
+ return requireSupplierPermission(tx,actorId,supplierId,'CATALOG_WRITE');
 }
 export async function supplierSuggestions(db:PrismaClient,actorId:string,supplierId:string,cursor?:string){
  requestId(supplierId);
@@ -214,9 +251,9 @@ export async function reviewSuggestion(db:PrismaClient,actorId:string,id:string,
   const saved=await tx.productSourcingRequest.updateMany({where:{id,version},data:{status,assignedAdminId,assignedSupplierId,sourcedProductId,duplicateOfId,resolutionNote,lastActorId:actorId,version:{increment:1}}});
   if(saved.count!==1)throw new ApiError(409,'SOURCING_VERSION_CONFLICT','Request changed. Reload and retry.');
   const full=await tx.productSourcingRequest.findUniqueOrThrow({where:{id},select:{...adminSelect,history:{select:adminHistory,orderBy:{version:'asc' as const}}}});
-  const row={...full,history:full.history,historyTruncated:false};
-  if(old.status!==row.status)await notice(tx,row);
-  await audit(tx,row,actorId,'SOURCING_REQUEST_UPDATED','ADMIN_'+access.role);
+  const row={...adminDTO(full),history:full.history,historyTruncated:false};
+  if(old.status!==row.status)await notice(tx,full);
+  await audit(tx,full,actorId,'SOURCING_REQUEST_UPDATED','ADMIN_'+access.role);
   return row;
  });
 }
@@ -266,6 +303,5 @@ export async function sourcingChoices(db:PrismaClient,actorId:string,kind:string
 // record, so admin list/detail/review need no second inbox.
 export async function submitSupplierSuggestion(db:PrismaClient,actorId:string,supplierId:string,key:string,input:unknown){
  requestId(supplierId);
- await serializable(db,tx=>supplierScope(tx,actorId,supplierId));
- return submitSuggestion(db,actorId,key,input);
+ return submitSourcing(db,actorId,key,input,supplierId);
 }

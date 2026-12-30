@@ -4,6 +4,7 @@ import {requireAdminPermission,isUuid} from './permissions';
 import {serializable} from './transaction';
 import {parsePageQuery,pageResult,keysetWhere,type PageQuery} from './pagination';
 import {assertDeepLink} from './notification-links';
+import {forceOffListings} from './catalog-forced-off';
 
 const STATES=['DRAFT','PENDING','UNDER_REVIEW','CHANGES_REQUESTED','APPROVED','REJECTED','SUSPENDED'] as const;
 type State=typeof STATES[number];
@@ -417,6 +418,11 @@ export async function reviewSupplierApplication(db:PrismaClient,actor:string,id:
   if(decision==='APPROVED')await tx.supplierMember.updateMany({where:{
    supplierId:id,role:'OWNER',revokedAt:null
   },data:{active:true}});
+  if(old.approval==='APPROVED'&&decision!=='APPROVED')
+   // Leaving APPROVED (suspend/reject/review) forces every offer off;
+   // re-approval must not silently resurrect them.
+   await forceOffListings(tx,{actorId:actor,actorRole:'ADMIN_'+access.role,
+    reason:'SUPPLIER_SUSPENDED',where:{supplierId:id}});
   await audit(tx,actor,id,'SUPPLIER_APPROVAL_CHANGED',
    {approval:old.approval},{approval:decision,reason:why,
     ...(supplierFeedback?{supplierFeedback}:{}),

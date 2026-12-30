@@ -10,6 +10,7 @@ const {ApiError}=require('../dist/errors.js');
 const {financialYear}=require('../dist/invoice-service.js');
 const {customerPayments}=require('../dist/payment-service.js');
 
+const {approveProductPhoto}=require('./integration-db.cjs');
 require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();
 test.after(async()=>db.$disconnect());
@@ -63,6 +64,7 @@ test('fixture: customer, COD seller, separately staffed finance and warehouse-he
  const prod=await db.product.create({data:{categoryId:cat.id,
   code:'COD'+id().replaceAll('-').slice(0,15).toUpperCase(),
   name:'Cement Bag',hsnCode:'2523',active:true}});
+ await approveProductPhoto(db,prod.id);
  const listing=await db.supplierListing.create({data:{
   supplierId:supplier.id,productId:prod.id,sku:'COD-'+id().replaceAll('-').slice(0,14),
   unitCode:'BAG',unitPrice:new Prisma.Decimal(50),

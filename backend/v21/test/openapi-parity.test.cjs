@@ -76,14 +76,20 @@ const DTO_KEYS={
 };
 // catalog-listings.ts supplierMasterProducts() items[] and
 // toggleMasterProduct() return (listingDTO keys + on).
-DTO_KEYS.MasterProductItem=['id','code','name','description','brand','category',
- 'coverImageId','coverImageUrl','hasApprovedPhoto','allowedUnitCodes','myListing'];
+DTO_KEYS.MasterProductItem=['id','code','name','description','active','familyId',
+ 'brand','category','categoryId','categoryName','categorySlug','brandId','brandName',
+ 'brandSlug','imageUrl','coverImageId','coverImageUrl','hasPhoto','hasApprovedPhoto',
+ 'productActive','defaultTaxRateBps','gstVerified','allowedUnitCodes','myListing'];
 DTO_KEYS.MasterListingState=['id','on','unitCode','packSize','minOrderQty','stepQty',
- 'maxOrderQty','unitPrice','mrpPaise','taxRateBps','taxInclusive','status','active','version'];
+ 'maxOrderQty','unitPrice','mrpPaise','taxRateBps','taxInclusive','status','active','version',
+ 'availableQty','stockStatus'];
 DTO_KEYS.MasterToggleData=['id','productId','supplierId','supplierName','sku','unitCode',
  'packSize','minOrderQty','stepQty','maxOrderQty','unitPrice','mrpPaise','taxRateBps',
  'taxInclusive','status','active','version','productName','imageUrl','publishedAt',
- 'priceTiers','priceTiersTruncated','on'];
+ 'priceTiers','priceTiersTruncated','on','myListing','readiness'];
+DTO_KEYS.MasterReadiness=['customerVisibleNow','blockers','stockStatus','availableQty',
+ 'serviceAreaCount','deliveryRateCount','storeStatus','nextOpening','gstVerified',
+ 'defaultTaxRateBps'];
 DTO_KEYS.DailyDealAdminListItem=[...DTO_KEYS.DailyDealAdmin,'listingLabel','areaLabel'];
 
 test('every operation has a unique operationId',()=>{
@@ -464,7 +470,9 @@ function functionIndex(){
  }
  return {files,funcs,imports};
 }
-const PERM_RE=/require(?:Admin|Supplier)Permission\([^)]*?'([A-Z_]+)'/g;
+// memberAccess(tx,actor,supplier,'ACTION') is the Batch 9 supplier gate
+// (catalog-listings.ts) with the same literal-action contract.
+const PERM_RE=/(?:require(?:Admin|Supplier)Permission|memberAccess)\([^)]*?'([A-Z_]+)'/g;
 function bodyPerms(idx,file,name,depth=0,seen=new Set()){
  const key=file+':'+name;
  if(seen.has(key)||depth>4)return {perms:new Set(),variable:false};
@@ -508,6 +516,10 @@ const PERM_OVERRIDE={
  // extractor also reaches supplier helpers (seller/own) it shares DTO
  // code with, which are not permission gates on this admin route.
  'post /api/v2/admin/catalog/listings/{listingId}/review':['CATALOG_APPROVE'],
+ // Customer suggestion submit shares submitSuggestion() with the
+ // supplier route; CATALOG_WRITE gate is supplierScope() on the
+ // supplier route only, customer route has no supplier permission.
+ 'post /api/v2/me/product-suggestions':[],
 };
 test('route/envelope/security/permission parity with handler source',()=>{
  const idx=functionIndex();

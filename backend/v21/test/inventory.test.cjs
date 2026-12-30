@@ -9,6 +9,7 @@ const {InMemoryTestLimiter}=require('../dist/rateLimit.js');
 const {ApiError}=require('../dist/errors.js');
 const {serializable}=require('../dist/transaction.js');
 const {holdOrderItemStock,releaseOrderItemStock,commitOrderItemStock}=require('../dist/inventory-reservations.js');
+const {approveProductPhoto}=require('./integration-db.cjs');
 require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();
 test.after(async()=>db.$disconnect());
@@ -74,6 +75,7 @@ test('setup supplier, draft-free approved listing, warehouse owner and viewer fi
   code:'ST-'+uid().replaceAll('-').slice(0,20).toUpperCase(),name:'Stock Test Cement',
   categoryId:category.id,active:true,
  }});
+ await approveProductPhoto(db,product.id);
  const listing=await db.supplierListing.create({data:{
   supplierId:supplier.id,productId:product.id,sku:'ST-'+uid().replaceAll('-').slice(0,20).toUpperCase(),
   unitCode:'BAG',status:'APPROVED',active:true,publishedAt:new Date(),

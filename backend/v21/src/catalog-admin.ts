@@ -8,6 +8,7 @@ import {requireAdminPermission} from './permissions';
 import {publishOutbox} from './outbox';
 import {categorySetupSelect,categorySetupDTO,validateCategoryGraph} from './category-setup';
 import {productSetupSelect,productSetupDTO,validateCategory,validateFamily,validateOption,validateTypedSpecs,locked} from './product-setup';
+import {forceOffListings} from './catalog-forced-off';
 
 type Tx=Prisma.TransactionClient;
 async function admin(tx:Tx,userId:string) {
@@ -67,6 +68,17 @@ export async function updateCategory(db:PrismaClient,actor:string,id:string,inpu
      if(products||children)throw new ApiError(409,'CATEGORY_IN_USE','Deactivate products and child categories first.');
    }
    const updated=await tx.category.update({where:{id},data,select:categorySetupSelect});
+   if(data.active===false&&cat.active){
+    // Deactivation forces offers off in the whole subtree so reactivating
+    // the category cannot silently resurrect them.
+    const subtree=await tx.$queryRaw<{id:string}[]>`WITH RECURSIVE t AS (
+     SELECT id FROM "Category" WHERE id=${id}::uuid
+     UNION ALL SELECT c.id FROM "Category" c JOIN t ON c."parentId"=t.id)
+     SELECT id FROM t`;
+    await forceOffListings(tx,{actorId:actor,actorRole:'ADMIN_'+access.role,
+     reason:'CATEGORY_DEACTIVATED',
+     where:{product:{categoryId:{in:subtree.map(r=>r.id)}}}});
+   }
    await tx.auditEvent.create({data:{actorUserId:actor,actorRole:'ADMIN_'+access.role,action:'CATALOG_CATEGORY_UPDATED',entityType:'Category',entityId:id,beforeState:categorySetupDTO(cat),afterState:categorySetupDTO(updated)}});
    await publishOutbox(tx,{eventKey:'catalog:'+randomUUID(),aggregateType:'Category',aggregateId:id,eventType:'CATALOG_CATEGORY_UPDATED',payload:{entityId:id,entityType:'Category'}});
    return categorySetupDTO(updated);
@@ -150,6 +162,9 @@ export async function updateProduct(db:PrismaClient,actor:string,id:string,input
    }
    if(data.specification!==undefined||data.active===true) data.specification=await validateTypedSpecs(tx,previous.categoryId,data.specification??specification(previous.specification),previous.specification,previous.physicalIdentityLocked);
    const row=await tx.product.update({where:{id},data,select:productSetupSelect});
+   if(data.active===false&&previous.active)
+    await forceOffListings(tx,{actorId:actor,actorRole:'ADMIN_'+access.role,
+     reason:'PRODUCT_DEACTIVATED',where:{productId:id}});
    await tx.auditEvent.create({data:{actorUserId:actor,actorRole:'ADMIN_'+access.role,action:'CATALOG_PRODUCT_UPDATED',entityType:'Product',entityId:id,beforeState:productSetupDTO(previous),afterState:productSetupDTO(row)}});
    await publishOutbox(tx,{eventKey:'catalog:'+randomUUID(),aggregateType:'Product',aggregateId:id,eventType:'CATALOG_PRODUCT_UPDATED',payload:{entityId:id,entityType:'Product'}});
    return productSetupDTO(row);

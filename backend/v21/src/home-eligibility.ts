@@ -1,4 +1,5 @@
 import {Prisma} from '../../generated/buildto-v21';
+import {approvedPhotoListingSql,canonicalVisibleListingSql} from './catalog-visibility';
 // Checkout-equivalent chosen flat rate and current reviewed operating hours.
 // Reused by daily deals and best selling; no extra delivery claim.
 export function orderableAddressCtes(userId:string,addressId:string,areaId:string|null,now:Date){
@@ -27,11 +28,10 @@ export function orderableAddressCtes(userId:string,addressId:string,areaId:strin
      WHERE (w->>0)::int<=EXTRACT(HOUR FROM clock.t)*60+EXTRACT(MINUTE FROM clock.t) AND (w->>1)::int>EXTRACT(HOUR FROM clock.t)*60+EXTRACT(MINUTE FROM clock.t))
   )`;
 }
-// One tier policy everywhere (Batch 7): a listing whose active price tiers
-// are unpriceable (>30 tiers, or any non-positive tier price/minQty) is not
-// eligible on any address surface, instead of showing a card whose price
-// comparablePrice() must null out. Checkout rejects non-positive selected
-// prices too, so eligibility and checkout agree. Alias `l` = SupplierListing.
+// One eligibility policy everywhere: unpriceable tiers (Batch 7), a master
+// product without an admin-approved gallery photo, and non-canonical legacy
+// duplicates (another visible row for the same supplier+product) are not
+// eligible on any address surface. Alias `l` = SupplierListing.
 export function priceableListingSql(now:Date){
  return Prisma.sql`AND (SELECT COUNT(*) FROM "SupplierPriceTier" t
    WHERE t."listingId"=l.id AND t.active AND t."effectiveFrom"<=${now}
@@ -39,5 +39,7 @@ export function priceableListingSql(now:Date){
   AND NOT EXISTS(SELECT 1 FROM "SupplierPriceTier" t WHERE t."listingId"=l.id
    AND t.active AND t."effectiveFrom"<=${now}
    AND (t."effectiveUntil" IS NULL OR t."effectiveUntil">${now})
-   AND (t."pricePerUnit"<=0 OR t."pricePerUnit"='Infinity'::numeric OR t."minQty"<=0))`;
+   AND (t."pricePerUnit"<=0 OR t."pricePerUnit"='Infinity'::numeric OR t."minQty"<=0))
+  ${approvedPhotoListingSql()}
+  ${canonicalVisibleListingSql(now)}`;
 }

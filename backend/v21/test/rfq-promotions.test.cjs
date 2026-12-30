@@ -10,6 +10,7 @@ const {ApiError}=require('../dist/errors.js');
 const {serializable}=require('../dist/transaction.js');
 const {recordOrderPromotion}=require('../dist/promotion-service.js');
 
+const {approveProductPhoto}=require('./integration-db.cjs');
 require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();
 test.after(async()=>db.$disconnect());
@@ -63,6 +64,7 @@ test('fixture: normal customer, separate customer, two approved suppliers and op
   categoryId:category.id,code:'RFQ-'+id().replaceAll('-').slice(0,15).toUpperCase(),
   name:'RFQ Test Cement',active:true
  }});
+ await approveProductPhoto(db,product.id);
  const listing=await db.supplierListing.create({data:{
   supplierId:first.id,productId:product.id,sku:'QT-'+id().replaceAll('-').slice(0,14).toUpperCase(),
   unitCode:'BAG',status:'APPROVED',active:true,publishedAt:new Date(),

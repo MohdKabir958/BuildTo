@@ -4,7 +4,7 @@ import {uuid,quantity} from './catalog-validation';
 import {checkedQuantity} from './checkout-validation';
 import {serializable} from './transaction';
 import {evaluateOperatingHours} from './operating-hours';
-import {activeCategoryIds,visibleProductWhere} from './catalog-visibility';
+import {activeCategoryIds,visibleProductWhere,sellableProductWhere} from './catalog-visibility';
 
 type Tx=Prisma.TransactionClient;
 const HORIZON=31*86400000;
@@ -57,7 +57,7 @@ export async function evaluateOfferAvailability(tx:Tx,userId:string,listingId:st
  if(!address)throw new ApiError(404,'NOT_FOUND','Delivery address not found.');
  const ids=await activeCategoryIds(tx);
  const listing=await tx.supplierListing.findFirst({where:{id:listingId,status:'APPROVED',active:true,publishedAt:{not:null,lte:now},deletedAt:null,
-  supplier:{approval:'APPROVED',suspendedAt:null},product:visibleProductWhere(ids),unit:{active:true}},
+  supplier:{approval:'APPROVED',suspendedAt:null},product:sellableProductWhere(ids),unit:{active:true}},
   select:{id:true,supplierId:true,productId:true,unitCode:true,packSize:true,minOrderQty:true,maxOrderQty:true,stepQty:true,version:true,
    product:{select:{categoryId:true}},balances:{where:{warehouse:{active:true}},select:{onHandQty:true,reservedQty:true,warehouse:{select:{supplierId:true}}}}}});
  if(!listing)throw new ApiError(404,'NOT_FOUND','Offer not found.');

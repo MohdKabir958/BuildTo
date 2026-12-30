@@ -13,6 +13,7 @@ const {supplierNotificationHandlers}=require('../dist/supplier-notification-hand
 const {recoverExpiredAcceptance}=require('../dist/order-cancellation.js');
 const {reserveStock}=require('../dist/order-service.js');
 const {checkSupplierDelivery}=require('../dist/delivery-customers.js');
+const {approveProductPhoto}=require('./integration-db.cjs');
 require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();
 test.after(async()=>db.$disconnect());
@@ -119,6 +120,7 @@ test('fixture: supplier team roles, customer, admins, stock, settings',async()=>
  const product=await db.product.create({data:{
   code:'B5'+id().replaceAll('-','').slice(0,12).toUpperCase(),
   categoryId:category.id,name:'Cement',active:true}});
+ await approveProductPhoto(db,product.id);
  st.listing=await db.supplierListing.create({data:{supplierId:st.supplier.id,
   productId:product.id,sku:'B5-'+id().replaceAll('-','').slice(0,14),
   unitCode:'BAG',unitPrice:qty('100'),status:'APPROVED',active:true,
