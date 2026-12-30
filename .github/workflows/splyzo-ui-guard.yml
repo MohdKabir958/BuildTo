@@ -41,11 +41,16 @@ jobs:
   # where an earlier test failure silently skipped it.
   # Failure comments: pull_request events only, one comment per job updated
   # in place via its marker (scripts/qa/guard_failure_comment.py), so
-  # re-runs do not spam the PR.
+  # re-runs do not spam the PR; on success the same comment is marked
+  # resolved so it never stays stale after the job goes green.
   brand-colours:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: CI script tests (signer gate fixtures, failure-comment upsert)
+        run: |
+          bash scripts/qa/verify_apk_signer_test.sh
+          python3 scripts/qa/guard_failure_comment_test.py
       - name: No hard-coded brand colours or vendor tooltip labels
         id: brand
         continue-on-error: true
@@ -80,6 +85,18 @@ jobs:
           --marker brand-colours
           --title "brand-colours job failed"
           --log "Hard-coded colours / tooltip labels=/tmp/guard-brand.log"
+      - name: Resolve stale failure comment on PR
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.brand.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          python3 scripts/qa/guard_failure_comment.py
+          --marker brand-colours
+          --title "brand-colours job failed"
+          --resolve
       - name: Fail job if brand checks failed
         if: ${{ !cancelled() && steps.brand.outcome == 'failure' }}
         run: exit 1
@@ -133,6 +150,18 @@ jobs:
           --marker ratchet
           --title "hard-coded UI text ratchet failed"
           --log "Ratchet (self-test + ceilings)=/tmp/guard-ratchet.log"
+      - name: Resolve stale failure comment on PR
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.ratchet.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          python3 scripts/qa/guard_failure_comment.py
+          --marker ratchet
+          --title "hard-coded UI text ratchet failed"
+          --resolve
       - name: Fail job if ratchet failed
         if: ${{ !cancelled() && steps.ratchet.outcome == 'failure' }}
         run: exit 1
@@ -182,6 +211,18 @@ jobs:
           --title "landing palette/build job failed"
           --log "Palette and contrast=/tmp/guard-landing-palette.log"
           --log "Landing build=/tmp/guard-landing-build.log"
+      - name: Resolve stale failure comment on PR
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.palette.outcome == 'success' && steps.landing-build.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          python3 scripts/qa/guard_failure_comment.py
+          --marker landing
+          --title "landing palette/build job failed"
+          --resolve
       - name: Fail job if landing checks failed
         if: ${{ !cancelled() && (steps.palette.outcome == 'failure' || steps.landing-build.outcome == 'failure') }}
         run: exit 1
@@ -273,6 +314,18 @@ jobs:
           --log "splyzo_ui analyze+tests=/tmp/guard-splyzo.log"
           --log "vendor analyze+tests=/tmp/guard-vendor.log"
           --log "customer analyze+tests=/tmp/guard-customer.log"
+      - name: Resolve stale failure comment on PR
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.splyzo.outcome == 'success' && steps.vendor.outcome == 'success' && steps.customer.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          python3 scripts/qa/guard_failure_comment.py
+          --marker package-tests
+          --title "package-tests job failed (analyze and/or tests)"
+          --resolve
       - name: Fail job if any suite failed
         if: ${{ !cancelled() && (steps.splyzo.outcome == 'failure' || steps.vendor.outcome == 'failure' || steps.customer.outcome == 'failure') }}
         run: exit 1

@@ -1,19 +1,29 @@
 #!/usr/bin/env python3
-"""Upsert a single Splyzo UI guard failure comment on a pull request.
+"""Upsert (or resolve) a single CI failure comment on a pull request.
 
-Each guard job owns one marker (e.g. <!-- splyzo-ui-guard:ratchet -->).
-On failure the job calls this script: if a comment with its marker already
+Each job owns one marker (e.g. <!-- splyzo-ui-guard:ratchet -->). On
+failure the job calls this script: if a comment with its marker already
 exists on the PR it is edited in place, otherwise one comment is created.
 Re-runs therefore update the same comment instead of spamming the PR, and
 concurrent jobs never overwrite each other because their markers differ.
+All comment pages are searched (a busy PR has more than one page of 100),
+and duplicate marker comments left by older runs are deleted, so exactly
+one comment per marker survives.
 
-Only pull_request events comment. On push (or locally) this is a no-op.
-Commenting is best-effort: the workflow step is continue-on-error so a
-comment failure never masks the real guard failure.
+On success the job calls this script with --resolve: the marker comment
+is edited to say the failure is resolved in the latest run, so a stale
+failure comment never keeps reading as a current failure after the job
+goes green. With no marker comment, --resolve is a no-op.
+
+Only pull_request events comment. On other events this is a no-op.
+Commenting is best-effort: workflow steps are continue-on-error so a
+comment failure never masks the real job result, but this script still
+exits non-zero on API/config errors so the step shows the failure.
 
 Usage:
   guard_failure_comment.py --marker ratchet --title "Ratchet failed" \
       --log "Hard-coded UI text ratchet=/tmp/guard-ratchet.log" [--dry-run]
+  guard_failure_comment.py --marker ratchet --title "Ratchet failed" --resolve
 
 Environment: GITHUB_EVENT_NAME, GITHUB_REPOSITORY, PR_NUMBER, GH_TOKEN,
 optional RUN_URL.
@@ -41,7 +51,7 @@ def log_tail(path):
 
 
 def build_body(marker, title, logs, run_url):
-    parts = [f"<!-- splyzo-ui-guard:{marker} -->", f"## Splyzo UI guard: {title}"]
+    parts = [f"<!-- splyzo-ui-guard:{marker} -->", f"## CI failure: {title}"]
     if run_url:
         parts.append(f"[Workflow run]({run_url})")
     for label, path in logs:
@@ -51,6 +61,18 @@ def build_body(marker, title, logs, run_url):
         )
     body = "\n\n".join(parts)
     return body[:MAX_BODY_CHARS]
+
+
+def build_resolved_body(marker, title, run_url):
+    parts = [
+        f"<!-- splyzo-ui-guard:{marker} -->",
+        f"## Resolved: {title}",
+        "The job that posted this failure comment passed in its latest run. "
+        "The earlier failure this comment reported is stale, not current.",
+    ]
+    if run_url:
+        parts.append(f"[Latest workflow run]({run_url})")
+    return "\n\n".join(parts)
 
 
 def api(method, url, token, payload=None):
@@ -70,8 +92,10 @@ def api(method, url, token, payload=None):
         return json.loads(response.read() or b"null")
 
 
-def find_comment(repo, pr_number, marker, token):
+def find_comments(repo, pr_number, marker, token):
+    """All comment ids carrying this marker, across every page."""
     needle = f"<!-- splyzo-ui-guard:{marker} -->"
+    found = []
     page = 1
     while True:
         comments = api(
@@ -82,9 +106,9 @@ def find_comment(repo, pr_number, marker, token):
         )
         for comment in comments:
             if needle in (comment.get("body") or ""):
-                return comment["id"]
+                found.append(comment["id"])
         if len(comments) < 100:
-            return None
+            return found
         page += 1
 
 
@@ -96,36 +120,56 @@ def main():
                         help="LABEL=PATH, repeatable")
     parser.add_argument("--dry-run", action="store_true",
                         help="print the comment body instead of posting")
+    parser.add_argument("--resolve", action="store_true",
+                        help="mark the marker comment resolved (job passed)")
     args = parser.parse_args()
 
     logs = []
     for item in args.log:
         label, _, path = item.partition("=")
         logs.append((label, path))
-    body = build_body(args.marker, args.title, logs, os.environ.get("RUN_URL", ""))
+    run_url = os.environ.get("RUN_URL", "")
+    if args.resolve:
+        body = build_resolved_body(args.marker, args.title, run_url)
+    else:
+        body = build_body(args.marker, args.title, logs, run_url)
 
     if args.dry_run:
         print(body)
         return 0
     if os.environ.get("GITHUB_EVENT_NAME") != "pull_request":
-        print("Not a pull_request event; skipping guard failure comment.")
+        print("Not a pull_request event; skipping failure comment.")
         return 0
     repo = os.environ.get("GITHUB_REPOSITORY", "")
     pr_number = os.environ.get("PR_NUMBER", "")
     token = os.environ.get("GH_TOKEN", "")
     if not (repo and pr_number and token):
-        print("Missing GITHUB_REPOSITORY/PR_NUMBER/GH_TOKEN; skipping comment.")
-        return 0
+        # A pull_request run that cannot comment is a wiring bug; fail the
+        # (continue-on-error) step visibly instead of silently skipping.
+        print("ERROR: missing GITHUB_REPOSITORY/PR_NUMBER/GH_TOKEN on a "
+              "pull_request event; cannot upsert failure comment.",
+              file=sys.stderr)
+        return 2
 
-    existing = find_comment(repo, pr_number, args.marker, token)
+    existing = find_comments(repo, pr_number, args.marker, token)
     if existing:
-        api("PATCH", f"https://api.github.com/repos/{repo}/issues/comments/{existing}",
+        first, duplicates = existing[0], existing[1:]
+        api("PATCH", f"https://api.github.com/repos/{repo}/issues/comments/{first}",
             token, {"body": body})
-        print(f"Updated existing guard comment {existing} (marker {args.marker}).")
+        verb = "Resolved" if args.resolve else "Updated"
+        print(f"{verb} existing failure comment {first} (marker {args.marker}).")
+        for duplicate in duplicates:
+            api("DELETE",
+                f"https://api.github.com/repos/{repo}/issues/comments/{duplicate}",
+                token)
+            print(f"Deleted duplicate failure comment {duplicate} "
+                  f"(marker {args.marker}).")
+    elif args.resolve:
+        print(f"No failure comment to resolve (marker {args.marker}).")
     else:
         api("POST", f"https://api.github.com/repos/{repo}/issues/{pr_number}/comments",
             token, {"body": body})
-        print(f"Created guard comment (marker {args.marker}).")
+        print(f"Created failure comment (marker {args.marker}).")
     return 0
 
 

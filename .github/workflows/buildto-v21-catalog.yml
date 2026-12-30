@@ -8,6 +8,7 @@ on:
       - 'backend/prisma/v21/**'
       - 'backend/package.json'
       - '.github/workflows/buildto-v21-catalog.yml'
+      - 'scripts/qa/guard_failure_comment.py'
 permissions:
   contents: read
   pull-requests: write
@@ -55,17 +56,40 @@ jobs:
       - name: Compile standalone V2.1 API
         run: npm run build:v21
       - name: Run all foundation, identity, catalog and transactional tests
-        env:
-          GH_TOKEN: ${{ github.token }}
+        id: api-tests
+        continue-on-error: true
         run: |
           set +e
           npm run test:v21:api > /tmp/api-test.log 2>&1
           code=$?
           tail -100 /tmp/api-test.log
-          if [ $code -ne 0 ]; then
-            { echo 'Batch7 backend failure tail:'; grep -E "^not ok|^# fail" /tmp/api-test.log | head -60; grep -A 25 "^not ok" /tmp/api-test.log | head -80; echo ---TAIL---; tail -60 /tmp/api-test.log; } > /tmp/fail.txt
-            gh pr comment ${{ github.event.pull_request.number }} --body-file /tmp/fail.txt || true
-          fi
           exit $code
+      - name: Comment failure on PR (updated in place)
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.api-tests.outcome == 'failure' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          python3 "$GITHUB_WORKSPACE/scripts/qa/guard_failure_comment.py"
+          --marker catalog-api-tests
+          --title "catalog API tests failed"
+          --log "Catalog API tests=/tmp/api-test.log"
+      - name: Resolve stale failure comment on PR
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.api-tests.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          python3 "$GITHUB_WORKSPACE/scripts/qa/guard_failure_comment.py"
+          --marker catalog-api-tests
+          --title "catalog API tests failed"
+          --resolve
+      - name: Fail job if tests failed
+        if: ${{ !cancelled() && steps.api-tests.outcome == 'failure' }}
+        run: exit 1
       - name: Verify current backend TypeScript without emitting files
         run: npx tsc --noEmit -p v21/tsconfig.json
