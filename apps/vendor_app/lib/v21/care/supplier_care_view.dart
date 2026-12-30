@@ -433,7 +433,7 @@ class _SupplierCareViewState extends State<SupplierCareView> {
                     const SizedBox(height: 8),
                     Text(
                       SplyzoLanguageScope.of(context).financeREFUNDED,
-                      style: TextStyle(
+                      style: const TextStyle(
                         fontWeight: FontWeight.w700,
                         color: BuildToPalette.warning,
                       ),

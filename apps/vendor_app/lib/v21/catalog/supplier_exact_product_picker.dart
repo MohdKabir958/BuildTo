@@ -100,7 +100,7 @@ class _SupplierExactProductPickerState
                 decoration: InputDecoration(
                   labelText:
                       SplyzoLanguageScope.of(context).searchApprovedProducts,
-                  prefixIcon: Icon(Icons.search),
+                  prefixIcon: const Icon(Icons.search),
                 ),
                 onChanged: (_) {
                   debounce?.cancel();

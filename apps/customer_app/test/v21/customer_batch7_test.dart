@@ -9,7 +9,6 @@ import 'package:customer_app/v21/customer_reference_home.dart';
 import 'package:customer_app/v21/customer_session.dart';
 import 'package:customer_app/v21/customer_workspace.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:splyzo_ui/splyzo_ui.dart';
 
@@ -156,7 +155,7 @@ void main() {
     const huge = '900719925474099300'; // beyond double precision
     await tester.pumpWidget(_wrap(
         fixture,
-        ListView(children: [
+        ListView(children: const [
           CodChildRow({
             'codStatus': 'DUE',
             'codCollectionDuePaise': huge,

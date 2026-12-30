@@ -333,7 +333,7 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
       if (choice.savedAddresses) {
         await nav.currentState?.push<void>(
           MaterialPageRoute(
-            builder: (_) => AddressesPage(returnOnSelection: true),
+            builder: (_) => const AddressesPage(returnOnSelection: true),
           ),
         );
         return;
@@ -622,7 +622,7 @@ class _CustomerShellState extends State<CustomerShell> {
                 CustomerCategoryBrowser(onExit: () => setState(() => tab = 0)),
                 CartPage(
                     embedded: true, onBrowse: () => setState(() => tab = 0)),
-                OrdersPage(),
+                const OrdersPage(),
                 const ProfilePage(),
               ][tab],
             ),

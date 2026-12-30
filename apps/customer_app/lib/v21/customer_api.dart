@@ -937,7 +937,7 @@ class CustomerApi {
     List<String> dailyDealIds = const [],
   }) async {
     if (dailyDealIds.any((id) => id.trim().isEmpty)) {
-      throw CustomerProblem.of(
+      throw const CustomerProblem.of(
         CustomerProblemKind.selectedDealCouldNotBeVerifiedOpen,
       );
     }
@@ -967,7 +967,7 @@ class CustomerApi {
     List<String> deliveryConfirmationIds = const [],
   }) async {
     if (deliveryConfirmationIds.any((id) => id.trim().isEmpty)) {
-      throw CustomerProblem.of(
+      throw const CustomerProblem.of(
         CustomerProblemKind.deliveryConfirmationCouldNotBeVerifiedCheck,
       );
     }
@@ -984,7 +984,7 @@ class CustomerApi {
       ),
     );
     if (order['id'] is! String || (order['id'] as String).trim().isEmpty) {
-      throw CustomerProblem.of(
+      throw const CustomerProblem.of(
         CustomerProblemKind.orderNotConfirmedCheckYourOrdersBefore,
       );
     }

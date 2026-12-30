@@ -126,7 +126,7 @@ class ProfilePage extends StatelessWidget {
                 c,
                 Icons.location_on_outlined,
                 SplyzoLanguageScope.of(c).myAddresses,
-                AddressesPage(),
+                const AddressesPage(),
               ),
               _tile(
                 c,
@@ -138,7 +138,7 @@ class ProfilePage extends StatelessWidget {
                 c,
                 Icons.request_quote_outlined,
                 SplyzoLanguageScope.of(c).bulkQuotes,
-                RfqsPage(),
+                const RfqsPage(),
               ),
               _tile(
                 c,
@@ -170,7 +170,7 @@ class ProfilePage extends StatelessWidget {
                 c,
                 Icons.support_agent,
                 SplyzoLanguageScope.of(c).helpSupport,
-                SupportPage(),
+                const SupportPage(),
               ),
               _tile(
                 c,
@@ -194,7 +194,7 @@ class ProfilePage extends StatelessWidget {
           ),
         ),
         if (s.signedIn) ...[
-          SizedBox(height: 22),
+          const SizedBox(height: 22),
           ActionButton(SplyzoLanguageScope.of(c).signOut, () async {
             if (await confirm(
               c,
@@ -205,11 +205,11 @@ class ProfilePage extends StatelessWidget {
             }
           }, tonal: true),
         ],
-        SizedBox(height: 25),
+        const SizedBox(height: 25),
         Text(
           SplyzoLanguageScope.of(c).splyzoMATERIALSWHATSNEXT,
           textAlign: TextAlign.center,
-          style: TextStyle(color: muted, fontSize: 9, letterSpacing: 1),
+          style: const TextStyle(color: muted, fontSize: 9, letterSpacing: 1),
         ),
       ],
     );
@@ -220,15 +220,15 @@ class ProfilePage extends StatelessWidget {
         leading: Icon(icon, color: ink),
         title: Text(
           text,
-          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
         ),
-        trailing: Icon(Icons.chevron_right, size: 19),
+        trailing: const Icon(Icons.chevron_right, size: 19),
         onTap: () => push(c, page),
       );
 }
 
 class AddressesPage extends StatelessWidget {
-  AddressesPage({super.key, this.returnOnSelection = false});
+  const AddressesPage({super.key, this.returnOnSelection = false});
   final bool returnOnSelection;
   @override
   Widget build(BuildContext c) {
@@ -241,11 +241,12 @@ class AddressesPage extends StatelessWidget {
         child: RemotePage<List<Data>>(
           load: s.api.addresses,
           builder: (list, reload) => ListView(
-            padding: EdgeInsets.all(22),
+            padding: const EdgeInsets.all(22),
             children: [
               Text(
                 SplyzoLanguageScope.of(c).deliverRightPlace,
-                style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
+                style:
+                    const TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 20),
               if (list.isEmpty)
@@ -514,20 +515,21 @@ class _AddressEditorState extends State<AddressEditor> {
         autovalidateMode: AutovalidateMode.onUserInteraction,
         child: SingleChildScrollView(
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          padding: EdgeInsets.all(22),
+          padding: const EdgeInsets.all(22),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
                 SplyzoLanguageScope.of(context).whereShouldDeliver,
-                style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800),
+                style:
+                    const TextStyle(fontSize: 25, fontWeight: FontWeight.w800),
               ),
-              SizedBox(height: 8),
+              const SizedBox(height: 8),
               Text(
                 SplyzoLanguageScope.of(context).addSiteAddressContactDelivery,
-                style: TextStyle(color: muted),
+                style: const TextStyle(color: muted),
               ),
-              SizedBox(height: 20),
+              const SizedBox(height: 20),
               DropdownButtonFormField<String>(
                 initialValue: cities.any((e) => e['id'] == city) ? city : null,
                 isExpanded: true,
@@ -549,7 +551,7 @@ class _AddressEditorState extends State<AddressEditor> {
               ),
               if (cities.isEmpty)
                 Padding(
-                  padding: EdgeInsets.all(12),
+                  padding: const EdgeInsets.all(12),
                   child: Text(
                     SplyzoLanguageScope.of(
                       context,
@@ -607,8 +609,9 @@ class _AddressEditorState extends State<AddressEditor> {
                     validator: (value) {
                       final v = value?.trim() ?? '';
                       if (e.key == 'line2') return null;
-                      if (v.isEmpty)
+                      if (v.isEmpty) {
                         return SplyzoLanguageScope.of(c).fieldRequired;
+                      }
                       if (e.key == 'postalCode' &&
                           !RegExp(r'^[1-9]\d{5}$').hasMatch(v)) {
                         return SplyzoLanguageScope.of(c).enter6DigitPinCode;
@@ -1347,7 +1350,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
 /// Call/WhatsApp support from admin settings. Hidden when admin has not
 /// added a number — never a hard-coded/demo number.
 class SupportContactActions extends StatefulWidget {
-  SupportContactActions({super.key, this.orderReference});
+  const SupportContactActions({super.key, this.orderReference});
   final String? orderReference;
   @override
   State<SupportContactActions> createState() => _SupportContactActionsState();
@@ -1384,18 +1387,18 @@ class _SupportContactActionsState extends State<SupportContactActions> {
           return snapshot.connectionState == ConnectionState.done
               ? Text(
                   strings.supportUnavailable,
-                  style: TextStyle(color: muted, fontSize: 12),
+                  style: const TextStyle(color: muted, fontSize: 12),
                 )
-              : SizedBox.shrink();
+              : const SizedBox.shrink();
         }
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
               strings.helpSupport,
-              style: TextStyle(fontWeight: FontWeight.w800),
+              style: const TextStyle(fontWeight: FontWeight.w800),
             ),
-            SizedBox(height: 8),
+            const SizedBox(height: 8),
             SplyzoContactActions(
               phone: phone.isEmpty ? null : phone,
               whatsapp: whatsapp.isEmpty ? null : whatsapp,
@@ -1412,7 +1415,7 @@ class _SupportContactActionsState extends State<SupportContactActions> {
 }
 
 class SupportPage extends StatefulWidget {
-  SupportPage({super.key, this.orderId});
+  const SupportPage({super.key, this.orderId});
   final String? orderId;
   @override
   State<SupportPage> createState() => _SupportPageState();
@@ -1438,13 +1441,13 @@ class _SupportPageState extends State<SupportPage> {
                 SplyzoLanguageScope.of(context).letSSortOut,
                 style: Theme.of(c).textTheme.headlineLarge,
               ),
-              SizedBox(height: 12),
+              const SizedBox(height: 12),
               Text(
                 SplyzoLanguageScope.of(context).sendMessageSupportTeamKeepEvery,
-                style: TextStyle(color: muted),
+                style: const TextStyle(color: muted),
               ),
               const SizedBox(height: 18),
-              SupportContactActions(),
+              const SupportContactActions(),
               const SizedBox(height: 22),
               ActionButton(
                 SplyzoLanguageScope.of(context).createSupportRequest,
@@ -1896,10 +1899,10 @@ class ProjectsPage extends StatelessWidget {
                   ? site['projectId'] == null
                   : project['status'] == 'ACTIVE';
               return Padding(
-                padding: EdgeInsets.only(top: 10),
+                padding: const EdgeInsets.only(top: 10),
                 child: Container(
                   key: ValueKey('workspace-site-${site['id']}'),
-                  padding: EdgeInsets.all(12),
+                  padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
                     color: SplyzoColors.mintSoft,
                     borderRadius: BorderRadius.circular(12),
@@ -1909,23 +1912,23 @@ class ProjectsPage extends StatelessWidget {
                     children: [
                       Row(
                         children: [
-                          Icon(
+                          const Icon(
                             Icons.location_on_outlined,
                             color: accent,
                             size: 20,
                           ),
-                          SizedBox(width: 8),
+                          const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               field(site, 'name'),
-                              style: TextStyle(
+                              style: const TextStyle(
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
                           ),
                         ],
                       ),
-                      SizedBox(height: 8),
+                      const SizedBox(height: 8),
                       if (available)
                         Text(
                           [
@@ -1935,16 +1938,16 @@ class ProjectsPage extends StatelessWidget {
                             field(address, 'cityName'),
                             field(address, 'postalCode'),
                           ].where((v) => v.isNotEmpty).join(', '),
-                          style: TextStyle(color: muted, fontSize: 12),
+                          style: const TextStyle(color: muted, fontSize: 12),
                         )
                       else
                         Text(
                           SplyzoLanguageScope.of(
                             c,
                           ).deliveryAddressUnavailableRelinkAddressCheckout,
-                          style: TextStyle(color: muted, fontSize: 12),
+                          style: const TextStyle(color: muted, fontSize: 12),
                         ),
-                      SizedBox(height: 8),
+                      const SizedBox(height: 8),
                       Wrap(
                         spacing: 8,
                         runSpacing: 4,
@@ -1965,15 +1968,15 @@ class ProjectsPage extends StatelessWidget {
                                         : SplyzoLanguageScope.of(
                                             c,
                                           ).availableCheckout2,
-                            style: TextStyle(color: muted, fontSize: 12),
+                            style: const TextStyle(color: muted, fontSize: 12),
                           ),
                         ],
                       ),
                       if (field(site, 'accessNotes').isNotEmpty) ...[
-                        SizedBox(height: 8),
+                        const SizedBox(height: 8),
                         Text(
                           field(site, 'accessNotes'),
-                          style: TextStyle(color: muted, fontSize: 12),
+                          style: const TextStyle(color: muted, fontSize: 12),
                         ),
                       ],
                       Wrap(
@@ -2004,20 +2007,20 @@ class ProjectsPage extends StatelessWidget {
             }
 
             return ListView(
-              padding: EdgeInsets.fromLTRB(16, 12, 16, 32),
-              physics: AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+              physics: const AlwaysScrollableScrollPhysics(),
               children: [
                 Panel(
                   color: ink,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(
+                      const Icon(
                         Icons.apartment_rounded,
                         color: SplyzoColors.accentSoft,
                         size: 30,
                       ),
-                      SizedBox(height: 12),
+                      const SizedBox(height: 12),
                       Text(
                         SplyzoLanguageScope.of(c).everySiteOrganised,
                         style: Theme.of(c).textTheme.headlineSmall?.copyWith(
@@ -2025,14 +2028,14 @@ class ProjectsPage extends StatelessWidget {
                               fontWeight: FontWeight.w800,
                             ),
                       ),
-                      SizedBox(height: 8),
+                      const SizedBox(height: 8),
                       Text(
                         SplyzoLanguageScope.of(
                           c,
                         ).groupConstructionSitesUnderProjectLink,
-                        style: TextStyle(color: Colors.white70),
+                        style: const TextStyle(color: Colors.white70),
                       ),
-                      SizedBox(height: 16),
+                      const SizedBox(height: 16),
                       Wrap(
                         spacing: 20,
                         runSpacing: 10,
@@ -2062,7 +2065,7 @@ class ProjectsPage extends StatelessWidget {
                     ],
                   ),
                 ),
-                SizedBox(height: 16),
+                const SizedBox(height: 16),
                 ActionButton(
                   SplyzoLanguageScope.of(c).createProject,
                   () => openProject(),
@@ -2070,12 +2073,12 @@ class ProjectsPage extends StatelessWidget {
                 ),
                 if (projects.isEmpty)
                   Padding(
-                    padding: EdgeInsets.symmetric(vertical: 12),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
                     child: Text(
                       SplyzoLanguageScope.of(
                         c,
                       ).nameProjectAddDeliverySiteSelect,
-                      style: TextStyle(color: muted),
+                      style: const TextStyle(color: muted),
                     ),
                   ),
                 Section(SplyzoLanguageScope.of(c).projects),
@@ -2168,10 +2171,10 @@ class ProjectsPage extends StatelessWidget {
                     SplyzoLanguageScope.of(
                       c,
                     ).sitesWithoutProjectAppearHereShop,
-                    style: TextStyle(color: muted),
+                    style: const TextStyle(color: muted),
                   ),
                 for (final site in independent) siteTile(site, null),
-                SizedBox(height: 16),
+                const SizedBox(height: 16),
                 ActionButton(
                   SplyzoLanguageScope.of(c).addConstructionSite,
                   () => openSite(),
@@ -2188,7 +2191,7 @@ class ProjectsPage extends StatelessWidget {
 }
 
 class _ProjectEditor extends StatefulWidget {
-  _ProjectEditor({this.project});
+  const _ProjectEditor({this.project});
   final Data? project;
   @override
   State<_ProjectEditor> createState() => _ProjectEditorState();
@@ -2225,7 +2228,7 @@ class _ProjectEditorState extends State<_ProjectEditor> {
       ),
       body: SafeArea(
         child: ListView(
-          padding: EdgeInsets.all(20),
+          padding: const EdgeInsets.all(20),
           children: [
             Text(
               existing == null
@@ -2233,14 +2236,14 @@ class _ProjectEditorState extends State<_ProjectEditor> {
                   : SplyzoLanguageScope.of(context).manageProject,
               style: Theme.of(c).textTheme.headlineSmall,
             ),
-            SizedBox(height: 8),
+            const SizedBox(height: 8),
             Text(
               SplyzoLanguageScope.of(
                 context,
               ).keepRelatedDeliveryLocationsTogetherPrevious,
-              style: TextStyle(color: muted),
+              style: const TextStyle(color: muted),
             ),
-            SizedBox(height: 20),
+            const SizedBox(height: 20),
             TextField(
               controller: name,
               maxLength: 200,
@@ -2322,7 +2325,7 @@ class _ProjectEditorState extends State<_ProjectEditor> {
 }
 
 class NewSitePage extends StatefulWidget {
-  NewSitePage({
+  const NewSitePage({
     super.key,
     required this.projects,
     this.site,
@@ -2373,21 +2376,21 @@ class _NewSitePageState extends State<NewSitePage> {
             projects.any((p) => p['id'] == project) ? project : null;
         final unavailableProject = project != null && selectedProject == null;
         return ListView(
-          padding: EdgeInsets.all(20),
-          physics: AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(20),
+          physics: const AlwaysScrollableScrollPhysics(),
           children: [
             Text(
               SplyzoLanguageScope.of(context).setUpDeliveryLocation,
               style: Theme.of(c).textTheme.headlineSmall,
             ),
-            SizedBox(height: 8),
+            const SizedBox(height: 8),
             Text(
               SplyzoLanguageScope.of(
                 context,
               ).chooseSavedAddressOptionallyGroupSite,
-              style: TextStyle(color: muted),
+              style: const TextStyle(color: muted),
             ),
-            SizedBox(height: 20),
+            const SizedBox(height: 20),
             TextField(
               controller: name,
               maxLength: 200,
@@ -2396,7 +2399,7 @@ class _NewSitePageState extends State<NewSitePage> {
                 hintText: SplyzoLanguageScope.of(context).eGMainHouseBlock,
               ),
             ),
-            SizedBox(height: 15),
+            const SizedBox(height: 15),
             DropdownButtonFormField<String>(
               key: ValueKey('site-address-$selectedAddress'),
               initialValue: selectedAddress,
@@ -2420,18 +2423,18 @@ class _NewSitePageState extends State<NewSitePage> {
             ),
             if (address != null && selectedAddress == null)
               Padding(
-                padding: EdgeInsets.only(top: 8),
+                padding: const EdgeInsets.only(top: 8),
                 child: Text(
                   SplyzoLanguageScope.of(
                     context,
                   ).chooseAvailableDeliveryAddress,
-                  style: TextStyle(color: muted),
+                  style: const TextStyle(color: muted),
                 ),
               ),
             TextButton(
               onPressed: () async {
                 await Navigator.of(c).push(
-                  MaterialPageRoute(builder: (_) => AddressesPage()),
+                  MaterialPageRoute(builder: (_) => const AddressesPage()),
                 );
                 if (c.mounted && epoch == s.epoch) await reload();
               },
@@ -2439,7 +2442,7 @@ class _NewSitePageState extends State<NewSitePage> {
                 SplyzoLanguageScope.of(context).manageDeliveryAddresses,
               ),
             ),
-            SizedBox(height: 10),
+            const SizedBox(height: 10),
             DropdownButtonFormField<String>(
               key: ValueKey(
                 'site-project-$selectedProject-$unavailableProject',
@@ -2468,12 +2471,12 @@ class _NewSitePageState extends State<NewSitePage> {
             ),
             if (unavailableProject)
               Padding(
-                padding: EdgeInsets.only(top: 8),
+                padding: const EdgeInsets.only(top: 8),
                 child: Text(
                   SplyzoLanguageScope.of(
                     context,
                   ).linkedProjectActiveChooseActiveProject,
-                  style: TextStyle(color: muted),
+                  style: const TextStyle(color: muted),
                 ),
               ),
             const SizedBox(height: 15),

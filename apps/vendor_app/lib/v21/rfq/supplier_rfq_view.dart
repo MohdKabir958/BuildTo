@@ -498,7 +498,8 @@ class _RfqDetailsState extends State<_RfqDetails> {
                                 SplyzoLanguageScope.of(
                                   context,
                                 ).customerRequestedUpdateLinkEveryMaterial,
-                                style: TextStyle(fontWeight: FontWeight.w700),
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w700),
                               ),
                             const SizedBox(height: 7),
                             Text(

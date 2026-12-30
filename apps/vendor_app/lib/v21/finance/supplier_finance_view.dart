@@ -634,7 +634,7 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
                     ),
                     Text(
                       SplyzoLanguageScope.of(context).bankDepositConfirmedYet,
-                      style: TextStyle(color: BuildToPalette.warning),
+                      style: const TextStyle(color: BuildToPalette.warning),
                     ),
                   ],
                 ),
@@ -738,7 +738,7 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
                       SplyzoLanguageScope.of(
                         context,
                       ).providerStatusBankStatement,
-                      style: TextStyle(color: BuildToPalette.warning),
+                      style: const TextStyle(color: BuildToPalette.warning),
                     ),
                   ],
                 ),
@@ -960,7 +960,8 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
                             SplyzoLanguageScope.of(
                               context,
                             ).claimRecordedCashYetVerified,
-                            style: TextStyle(color: BuildToPalette.warning),
+                            style:
+                                const TextStyle(color: BuildToPalette.warning),
                           ),
                       ],
                     ),

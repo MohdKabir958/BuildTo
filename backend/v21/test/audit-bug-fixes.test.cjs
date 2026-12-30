@@ -135,11 +135,11 @@ test('listSupplierCoverage: only currently-effective rates, truthful rates cap',
  assert.deepEqual(where.OR,[{effectiveTo:null},
   {effectiveTo:{gt:where.effectiveFrom.lte}}]);
  assert.deepEqual(where.areaId,{in:[f.areaId]});
- // 1001st rate proves more exist: return 1000, flag truncation.
+ // Rates are returned complete (no disclosure cap): 1001 rates all return.
  seen=[];f=coverageDb(1001,seen);
  page=await listSupplierCoverage(f.db,randomUUID(),f.supplierId,{});
- assert.equal(page.ratesTruncated,true);
- assert.equal(page.items[0].rates.length,1000);
+ assert.equal(page.ratesTruncated,false);
+ assert.equal(page.items[0].rates.length,1001);
 });
 
 test('listSupplierCoverage: bogus/foreign cursor fails closed with 404',async()=>{

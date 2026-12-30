@@ -7,7 +7,7 @@ import 'customer_orders.dart';
 import 'package:splyzo_ui/splyzo_ui.dart';
 
 class RfqsPage extends StatefulWidget {
-  RfqsPage({super.key});
+  const RfqsPage({super.key});
   @override
   State<RfqsPage> createState() => _RfqsPageState();
 }
@@ -32,12 +32,12 @@ class _RfqsPageState extends State<RfqsPage> {
                 SplyzoLanguageScope.of(context).bigPlansBetterSourcing,
                 style: Theme.of(c).textTheme.headlineLarge,
               ),
-              SizedBox(height: 12),
+              const SizedBox(height: 12),
               Text(
                 SplyzoLanguageScope.of(
                   context,
                 ).compareMaterialPricesFreightDeliveryTerms,
-                style: TextStyle(color: muted),
+                style: const TextStyle(color: muted),
               ),
               const SizedBox(height: 22),
               ActionButton(
@@ -45,7 +45,7 @@ class _RfqsPageState extends State<RfqsPage> {
                 () async {
                   await Navigator.push(
                     c,
-                    MaterialPageRoute(builder: (_) => NewRfqPage()),
+                    MaterialPageRoute(builder: (_) => const NewRfqPage()),
                   );
                   if (mounted) setState(() => _generation++);
                 },
@@ -82,7 +82,7 @@ class _RfqsPageState extends State<RfqsPage> {
 }
 
 class NewRfqPage extends StatefulWidget {
-  NewRfqPage({super.key, this.product});
+  const NewRfqPage({super.key, this.product});
   final Data? product;
   @override
   State<NewRfqPage> createState() => _NewRfqPageState();
@@ -107,7 +107,7 @@ class _NewRfqPageState extends State<NewRfqPage> {
     final offers = await api.offers(field(product, 'id'));
     if (!mounted) return;
     if (offers.isEmpty) {
-      throw CustomerProblem.of(
+      throw const CustomerProblem.of(
         CustomerProblemKind.noSupplierOffersAreAvailableToInvite,
       );
     }
@@ -141,7 +141,7 @@ class _NewRfqPageState extends State<NewRfqPage> {
     );
     if (quantity == null) return;
     if (scaled(quantity, 3) <= BigInt.zero) {
-      throw CustomerProblem.of(
+      throw const CustomerProblem.of(
         CustomerProblemKind.quantityMustBePositive,
       );
     }
@@ -173,18 +173,18 @@ class _NewRfqPageState extends State<NewRfqPage> {
         child: RemotePage<List<Data>>(
           load: s.api.addresses,
           builder: (addresses, reload) => ListView(
-            padding: EdgeInsets.all(22),
+            padding: const EdgeInsets.all(22),
             children: [
               Text(
                 SplyzoLanguageScope.of(context).tellWhatReBuilding,
                 style: Theme.of(c).textTheme.headlineSmall,
               ),
-              SizedBox(height: 12),
+              const SizedBox(height: 12),
               Text(
                 SplyzoLanguageScope.of(
                   context,
                 ).chooseMaterialsDeliverySiteInviteSuppliers,
-                style: TextStyle(color: muted),
+                style: const TextStyle(color: muted),
               ),
               AbsorbPointer(
                 absorbing: submitted != null,
@@ -194,7 +194,7 @@ class _NewRfqPageState extends State<NewRfqPage> {
                     Section(SplyzoLanguageScope.of(context).materials),
                     ...lines.asMap().entries.map(
                           (e) => Padding(
-                            padding: EdgeInsets.only(bottom: 10),
+                            padding: const EdgeInsets.only(bottom: 10),
                             child: Panel(
                               child: Row(
                                 children: [
@@ -225,7 +225,7 @@ class _NewRfqPageState extends State<NewRfqPage> {
                               : await Navigator.push<Data>(
                                   c,
                                   MaterialPageRoute(
-                                    builder: (_) => MaterialPicker(),
+                                    builder: (_) => const MaterialPicker(),
                                   ),
                                 );
                           if (p != null) await addMaterial(p);
@@ -256,7 +256,7 @@ class _NewRfqPageState extends State<NewRfqPage> {
                     ),
                     if (addresses.isEmpty)
                       Padding(
-                        padding: EdgeInsets.all(12),
+                        padding: const EdgeInsets.all(12),
                         child: Text(
                           SplyzoLanguageScope.of(
                             context,
@@ -271,7 +271,7 @@ class _NewRfqPageState extends State<NewRfqPage> {
                         SplyzoLanguageScope.of(
                           context,
                         ).supplierChoicesAppearAddingMaterial,
-                        style: TextStyle(color: muted),
+                        style: const TextStyle(color: muted),
                       ),
                     ...suppliers.entries.map(
                       (e) => CheckboxListTile(
@@ -382,15 +382,15 @@ class _NewRfqPageState extends State<NewRfqPage> {
               ),
               if (submitted != null)
                 Padding(
-                  padding: EdgeInsets.only(top: 12),
+                  padding: const EdgeInsets.only(top: 12),
                   child: Text(
                     SplyzoLanguageScope.of(
                       context,
                     ).requestRetainedSafeRetryConnectionInterruption,
-                    style: TextStyle(color: muted, fontSize: 11),
+                    style: const TextStyle(color: muted, fontSize: 11),
                   ),
                 ),
-              SizedBox(height: 25),
+              const SizedBox(height: 25),
             ],
           ),
         ),
@@ -400,7 +400,7 @@ class _NewRfqPageState extends State<NewRfqPage> {
 }
 
 class MaterialPicker extends StatefulWidget {
-  MaterialPicker({super.key});
+  const MaterialPicker({super.key});
   @override
   State<MaterialPicker> createState() => _MaterialPickerState();
 }
@@ -426,7 +426,7 @@ class _MaterialPickerState extends State<MaterialPicker> {
       body: Column(
         children: [
           Padding(
-            padding: EdgeInsets.all(20),
+            padding: const EdgeInsets.all(20),
             child: TextField(
               controller: text,
               onSubmitted: (v) => setState(() {
@@ -436,7 +436,7 @@ class _MaterialPickerState extends State<MaterialPicker> {
               }),
               decoration: InputDecoration(
                 labelText: SplyzoLanguageScope.of(context).searchMaterials2,
-                prefixIcon: Icon(Icons.search),
+                prefixIcon: const Icon(Icons.search),
               ),
             ),
           ),

@@ -344,7 +344,7 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                       onTap: () {
                         final choose = widget.onChooseLocation;
                         if (choose == null) {
-                          push(context, AddressesPage());
+                          push(context, const AddressesPage());
                         } else {
                           choose();
                         }
@@ -566,7 +566,7 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                                 onPressed: () {
                                   final choose = widget.onChooseLocation;
                                   if (choose == null) {
-                                    push(context, AddressesPage());
+                                    push(context, const AddressesPage());
                                   } else {
                                     choose();
                                   }
@@ -691,10 +691,10 @@ class _QuickActions extends StatelessWidget {
   Widget build(BuildContext context) {
     final strings = SplyzoLanguageScope.of(context);
     final actions = <(IconData, String, Widget)>[
-      (Icons.request_quote_outlined, strings.bulkQuote, RfqsPage()),
-      (Icons.receipt_long_outlined, strings.yourOrders, OrdersPage()),
+      (Icons.request_quote_outlined, strings.bulkQuote, const RfqsPage()),
+      (Icons.receipt_long_outlined, strings.yourOrders, const OrdersPage()),
       (Icons.local_offer_outlined, strings.savedOffers, const WishlistPage()),
-      (Icons.support_agent_outlined, strings.helpSupport, SupportPage()),
+      (Icons.support_agent_outlined, strings.helpSupport, const SupportPage()),
     ];
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -920,15 +920,15 @@ class _Categories extends StatelessWidget {
                     child: Column(
                       children: [
                         Padding(
-                          padding: EdgeInsets.all(4),
+                          padding: const EdgeInsets.all(4),
                           child: CategoryThumbnail(category, size: width - 8),
                         ),
                         Padding(
-                          padding: EdgeInsets.all(6),
+                          padding: const EdgeInsets.all(6),
                           child: Text(
                             field(category, 'name'),
                             textAlign: TextAlign.center,
-                            style: TextStyle(
+                            style: const TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
                             ),
@@ -947,7 +947,7 @@ class _Categories extends StatelessWidget {
 }
 
 class _MaterialCard extends StatelessWidget {
-  _MaterialCard(this.product);
+  const _MaterialCard(this.product);
   final Data product;
   @override
   Widget build(BuildContext context) {
@@ -963,7 +963,7 @@ class _MaterialCard extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
-          side: BorderSide(color: SplyzoReferenceColors.border),
+          side: const BorderSide(color: SplyzoReferenceColors.border),
         ),
         child: InkWell(
           onTap: () => push(context, ProductPage(product)),
@@ -972,7 +972,7 @@ class _MaterialCard extends StatelessWidget {
             children: [
               Expanded(
                 child: Padding(
-                  padding: EdgeInsets.fromLTRB(5, 5, 5, 0),
+                  padding: const EdgeInsets.fromLTRB(5, 5, 5, 0),
                   child: SizedBox(
                     width: double.infinity,
                     child: ProductPhoto(product, height: 76),
@@ -980,12 +980,12 @@ class _MaterialCard extends StatelessWidget {
                 ),
               ),
               Padding(
-                padding: EdgeInsets.fromLTRB(6, 2, 6, 0),
+                padding: const EdgeInsets.fromLTRB(6, 2, 6, 0),
                 child: Text(
                   name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
+                  style: const TextStyle(
                     fontSize: 10,
                     color: SplyzoReferenceColors.navy,
                     fontWeight: FontWeight.w700,
@@ -993,7 +993,7 @@ class _MaterialCard extends StatelessWidget {
                 ),
               ),
               Padding(
-                padding: EdgeInsets.fromLTRB(6, 3, 6, 6),
+                padding: const EdgeInsets.fromLTRB(6, 3, 6, 6),
                 child: Row(
                   children: [
                     Expanded(
@@ -1003,7 +1003,7 @@ class _MaterialCard extends StatelessWidget {
                             : '${(product['optionCount'] is int && (product['optionCount'] as int) > 1) || (product['offerCount'] is int && (product['offerCount'] as int) > 1) ? SplyzoLanguageScope.of(context).from : ''}${price(product['fromPrice'], SplyzoLanguageScope.of(context))}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
+                        style: const TextStyle(
                           color: SplyzoReferenceColors.navy,
                           fontSize: 12,
                           fontWeight: FontWeight.w800,
@@ -1015,13 +1015,13 @@ class _MaterialCard extends StatelessWidget {
                         color: SplyzoReferenceColors.orange,
                         borderRadius: BorderRadius.circular(9),
                       ),
-                      padding: EdgeInsets.symmetric(
+                      padding: const EdgeInsets.symmetric(
                         horizontal: 7,
                         vertical: 5,
                       ),
                       child: Text(
                         SplyzoLanguageScope.of(context).view,
-                        style: TextStyle(
+                        style: const TextStyle(
                           fontSize: 9,
                           fontWeight: FontWeight.w800,
                           color: Colors.white,

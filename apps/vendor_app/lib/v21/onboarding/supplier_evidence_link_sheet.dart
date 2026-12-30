@@ -41,9 +41,9 @@ class _PrivateEvidenceLinkSheetState extends State<PrivateEvidenceLinkSheet> {
                 label: SplyzoLanguageScope.of(
                   context,
                 ).verificationDocuments,
-                extensions: ['pdf', 'jpg', 'jpeg', 'png'],
-                mimeTypes: ['application/pdf', 'image/jpeg', 'image/png'],
-                uniformTypeIdentifiers: [
+                extensions: const ['pdf', 'jpg', 'jpeg', 'png'],
+                mimeTypes: const ['application/pdf', 'image/jpeg', 'image/png'],
+                uniformTypeIdentifiers: const [
                   'com.adobe.pdf',
                   'public.jpeg',
                   'public.png',

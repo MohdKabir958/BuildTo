@@ -21,7 +21,7 @@ class HomeFeedSection extends StatelessWidget {
           context,
         ).chooseDeliveryLocationSeeAvailableMaterials,
         actionLabel: SplyzoLanguageScope.of(context).chooseLocation,
-        action: () => push(context, AddressesPage()),
+        action: () => push(context, const AddressesPage()),
       );
     }
     return _HomeFeed(

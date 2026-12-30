@@ -578,13 +578,13 @@ class _NavyBanner extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(Icons.verified_user_outlined,
+                const Icon(Icons.verified_user_outlined,
                     color: BuildToPalette.orange),
-                SizedBox(width: 10),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Text(
                     SplyzoLanguageScope.of(context).splyzoSUPPLIER,
-                    style: TextStyle(
+                    style: const TextStyle(
                       color: Colors.white,
                       fontSize: 12,
                       fontWeight: FontWeight.w800,
@@ -597,7 +597,7 @@ class _NavyBanner extends StatelessWidget {
             const SizedBox(height: 12),
             Text(
               SplyzoLanguageScope.of(context).buildBusinessConfidence,
-              style: TextStyle(
+              style: const TextStyle(
                 color: Colors.white,
                 fontSize: 22,
                 fontWeight: FontWeight.w800,
@@ -759,8 +759,9 @@ class _ReviewDetail extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(Icons.lock_outline_rounded, color: BuildToPalette.navy),
-              SizedBox(width: 12),
+              const Icon(Icons.lock_outline_rounded,
+                  color: BuildToPalette.navy),
+              const SizedBox(width: 12),
               Expanded(
                 child: Text(
                   SplyzoLanguageScope.of(context).uploadPDFJPEGPNGDocumentUp,

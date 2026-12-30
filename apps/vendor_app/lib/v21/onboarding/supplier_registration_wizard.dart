@@ -320,7 +320,7 @@ class _SupplierRegistrationWizardState
                   if (step == 1) ...[
                     Text(
                       SplyzoLanguageScope.of(context).verifiedEmail,
-                      style: TextStyle(fontWeight: FontWeight.w700),
+                      style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: 6),
                     Text(

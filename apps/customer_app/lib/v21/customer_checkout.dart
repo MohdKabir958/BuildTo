@@ -349,7 +349,7 @@ class _CartContentsState extends State<_CartContents> {
                     }
                   }
                   if (orderId.isEmpty) {
-                    throw CustomerProblem.of(
+                    throw const CustomerProblem.of(
                         CustomerProblemKind.orderNotConfirmedCheckAgain);
                   }
                   await session.clearPendingCheckout(placed: true);
@@ -357,7 +357,7 @@ class _CartContentsState extends State<_CartContents> {
                 }),
               if (error != null)
                 Padding(
-                  padding: EdgeInsets.only(top: 12),
+                  padding: const EdgeInsets.only(top: 12),
                   child: Semantics(
                     liveRegion: true,
                     child: Text(
@@ -382,7 +382,7 @@ class _CartContentsState extends State<_CartContents> {
                 ),
               for (final group in groups.values)
                 Padding(
-                  padding: EdgeInsets.only(top: 14),
+                  padding: const EdgeInsets.only(top: 14),
                   child: Panel(
                     padding: 14,
                     child: Column(
@@ -390,12 +390,12 @@ class _CartContentsState extends State<_CartContents> {
                       children: [
                         Row(
                           children: [
-                            Icon(
+                            const Icon(
                               Icons.storefront_outlined,
                               color: green,
                               size: 19,
                             ),
-                            SizedBox(width: 9),
+                            const SizedBox(width: 9),
                             Expanded(
                               child: Text(
                                 field(
@@ -411,7 +411,7 @@ class _CartContentsState extends State<_CartContents> {
                           ],
                         ),
                         for (final item in group) ...[
-                          Divider(height: 22, color: line),
+                          const Divider(height: 22, color: line),
                           _CartItem(
                             item: item,
                             enabled: pending == null,
@@ -438,7 +438,7 @@ class _CartContentsState extends State<_CartContents> {
             color: Colors.white,
             elevation: 3,
             child: Padding(
-              padding: EdgeInsets.fromLTRB(18, 8, 18, 12),
+              padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -452,14 +452,14 @@ class _CartContentsState extends State<_CartContents> {
                         total: true),
                   if (!addressReady)
                     TextButton(
-                      onPressed: () => push(context, AddressesPage()),
+                      onPressed: () => push(context, const AddressesPage()),
                       child: Text(SplyzoLanguageScope.of(context)
                           .chooseDeliveryAddress2),
                     ),
                   Text(
                     SplyzoLanguageScope.of(context)
                         .deliveryTaxesActiveDealDiscountsConfirmed,
-                    style: TextStyle(color: muted, fontSize: 11),
+                    style: const TextStyle(color: muted, fontSize: 11),
                   ),
                   const SizedBox(height: 10),
                   ActionButton(
@@ -503,7 +503,7 @@ class _CartContentsState extends State<_CartContents> {
 }
 
 class _CartItem extends StatelessWidget {
-  _CartItem({
+  const _CartItem({
     required this.item,
     required this.enabled,
     required this.saving,
@@ -543,7 +543,7 @@ class _CartItem extends StatelessWidget {
     final uri = CustomerScope.of(
       context,
     ).api.imageUri(item['imageUrl']?.toString());
-    final fallback = Icon(Icons.inventory_2_outlined, color: muted);
+    const fallback = Icon(Icons.inventory_2_outlined, color: muted);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -566,19 +566,19 @@ class _CartItem extends StatelessWidget {
                       errorBuilder: (_, __, ___) => fallback,
                     ),
             ),
-            SizedBox(width: 12),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     field(item, 'displayName'),
-                    style: TextStyle(fontWeight: FontWeight.w800),
+                    style: const TextStyle(fontWeight: FontWeight.w800),
                   ),
-                  SizedBox(height: 4),
+                  const SizedBox(height: 4),
                   Text(
                     '${price(item['unitPrice'], SplyzoLanguageScope.of(context))} / $unit',
-                    style: TextStyle(color: muted, fontSize: 12),
+                    style: const TextStyle(color: muted, fontSize: 12),
                   ),
                   if (!available)
                     Text(
@@ -593,11 +593,11 @@ class _CartItem extends StatelessWidget {
             IconButton(
               tooltip: SplyzoLanguageScope.of(context).removeItem,
               onPressed: enabled ? onRemove : null,
-              icon: Icon(Icons.delete_outline_rounded, size: 20),
+              icon: const Icon(Icons.delete_outline_rounded, size: 20),
             ),
           ],
         ),
-        SizedBox(height: 10),
+        const SizedBox(height: 10),
         Wrap(
           spacing: 12,
           runSpacing: 6,
@@ -616,7 +616,7 @@ class _CartItem extends StatelessWidget {
                     onPressed: enabled && available && less != null
                         ? () => onQuantity(less)
                         : null,
-                    icon: Icon(Icons.remove_rounded, size: 18),
+                    icon: const Icon(Icons.remove_rounded, size: 18),
                   ),
                   Flexible(
                     child: TextButton(
@@ -633,13 +633,13 @@ class _CartItem extends StatelessWidget {
                     onPressed: enabled && available && more != null
                         ? () => onQuantity(more)
                         : null,
-                    icon: Icon(Icons.add_rounded, size: 18),
+                    icon: const Icon(Icons.add_rounded, size: 18),
                   ),
                 ],
               ),
             ),
             if (saving)
-              SizedBox(
+              const SizedBox(
                 width: 16,
                 height: 16,
                 child: CircularProgressIndicator(strokeWidth: 2),
@@ -649,14 +649,14 @@ class _CartItem extends StatelessWidget {
                 try {
                   return Text(
                     money(estimatedLinePaise(item)),
-                    style: TextStyle(
+                    style: const TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w800,
                     ),
                   );
                 } on CustomerProblem {
                   return Text(SplyzoLanguageScope.of(context).priceUnavailable,
-                      style: TextStyle(fontWeight: FontWeight.w800));
+                      style: const TextStyle(fontWeight: FontWeight.w800));
                 }
               }),
           ],
@@ -945,7 +945,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
   String deliveryDate(BuildContext context, Object? raw) {
     final date = DateTime.tryParse('$raw');
     if (date == null) return SplyzoLanguageScope.of(context).notConfirmed;
-    final ist = date.toUtc().add(Duration(hours: 5, minutes: 30));
+    final ist = date.toUtc().add(const Duration(hours: 5, minutes: 30));
     final labels = MaterialLocalizations.of(context);
     return '${labels.formatMediumDate(ist)}, ${labels.formatTimeOfDay(TimeOfDay.fromDateTime(ist))} IST';
   }
@@ -963,16 +963,16 @@ class _CheckoutPageState extends State<CheckoutPage> {
       title: widget.embedded ? null : SplyzoLanguageScope.of(context).checkout,
       load: s.api.addresses,
       builder: (addresses, reload) => ListView(
-        padding: EdgeInsets.all(22),
+        padding: const EdgeInsets.all(22),
         children: [
           Text(
             SplyzoLanguageScope.of(context).reviewOrder,
             style: Theme.of(context).textTheme.headlineLarge,
           ),
-          SizedBox(height: 10),
+          const SizedBox(height: 10),
           Text(
             SplyzoLanguageScope.of(context).confirmDeliverySiteReviewOrder,
-            style: TextStyle(color: muted),
+            style: const TextStyle(color: muted),
           ),
           Section(SplyzoLanguageScope.of(context).deliveryAddress),
           if (addresses.isEmpty)
@@ -1021,7 +1021,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
             () async {
               await Navigator.push(
                 context,
-                MaterialPageRoute(builder: (_) => AddressEditor()),
+                MaterialPageRoute(builder: (_) => const AddressEditor()),
               );
               reload();
             },
@@ -1029,19 +1029,19 @@ class _CheckoutPageState extends State<CheckoutPage> {
             tonal: true,
           ),
           if (addressId != null && widget.rfqId == null) ...[
-            SizedBox(height: 12),
+            const SizedBox(height: 12),
             if (siteId != null)
               Panel(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(SplyzoLanguageScope.of(context).linkedConstructionSite,
-                        style: TextStyle(color: muted, fontSize: 12)),
-                    SizedBox(height: 4),
+                        style: const TextStyle(color: muted, fontSize: 12)),
+                    const SizedBox(height: 4),
                     Text(
                         siteName ??
                             SplyzoLanguageScope.of(context).selectedSite,
-                        style: TextStyle(fontWeight: FontWeight.w700)),
+                        style: const TextStyle(fontWeight: FontWeight.w700)),
                     TextButton(
                         onPressed: placing
                             ? null
@@ -1087,7 +1087,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
                   if (cursor == null || !seen.add(cursor)) break;
                 }
                 if (!complete) {
-                  throw CustomerProblem.of(
+                  throw const CustomerProblem.of(
                       CustomerProblemKind.couldNotLoadAllSitesTryAgain);
                 }
                 final eligibleSites = sites
@@ -1116,7 +1116,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
                       ),
                       if (eligibleSites.isEmpty)
                         Padding(
-                          padding: EdgeInsets.all(20),
+                          padding: const EdgeInsets.all(20),
                           child: Text(SplyzoLanguageScope.of(context)
                               .createSitesProfile),
                         ),
@@ -1174,10 +1174,10 @@ class _CheckoutPageState extends State<CheckoutPage> {
               decoration: InputDecoration(
                 labelText:
                     SplyzoLanguageScope.of(context).promotionCodeOptional,
-                prefixIcon: Icon(Icons.local_offer_outlined),
+                prefixIcon: const Icon(Icons.local_offer_outlined),
               ),
             ),
-            SizedBox(height: 20),
+            const SizedBox(height: 20),
             if (quote == null)
               ActionButton(
                 SplyzoLanguageScope.of(context).checkPrice,
@@ -1218,7 +1218,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
                           if (problem.code ==
                               'COMMISSION_POLICY_NOT_CONFIGURED') {
                             setState(() => quote = null);
-                            throw CustomerProblem.of(CustomerProblemKind
+                            throw const CustomerProblem.of(CustomerProblemKind
                                 .checkoutIsTemporarilyUnavailableYourCartIs);
                           }
                           rethrow;
@@ -1236,34 +1236,34 @@ class _CheckoutPageState extends State<CheckoutPage> {
                       },
               ),
             if (freightRequired && quote == null) ...[
-              SizedBox(height: 16),
+              const SizedBox(height: 16),
               Panel(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(Icons.local_shipping_outlined,
+                    const Icon(Icons.local_shipping_outlined,
                         color: accent, size: 26),
-                    SizedBox(height: 10),
+                    const SizedBox(height: 10),
                     Text(
                         SplyzoLanguageScope.of(context)
                             .deliveryPriceNeedsConfirmation,
                         style: Theme.of(context).textTheme.titleMedium),
-                    SizedBox(height: 8),
+                    const SizedBox(height: 8),
                     Text(SplyzoLanguageScope.of(context)
                         .supplierCannotProvideAutomaticDeliveryPrice),
-                    SizedBox(height: 16),
+                    const SizedBox(height: 16),
                     ActionButton(
                         SplyzoLanguageScope.of(context).requestFreightQuote,
                         () async {
                       await Navigator.of(context).push(MaterialPageRoute(
-                        builder: (_) => NewRfqPage(),
+                        builder: (_) => const NewRfqPage(),
                       ));
                     }, tonal: true),
-                    SizedBox(height: 8),
+                    const SizedBox(height: 8),
                     Text(
                         SplyzoLanguageScope.of(context)
                             .addRequiredMaterialsSelectDeliverySite,
-                        style: TextStyle(color: muted, fontSize: 12)),
+                        style: const TextStyle(color: muted, fontSize: 12)),
                   ],
                 ),
               ),
@@ -1275,7 +1275,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
                   child: Text(
                     SplyzoLanguageScope.of(context)
                         .priceQuoteCouldVerifiedCheckNew,
-                    key: Key('quote-invalid'),
+                    key: const Key('quote-invalid'),
                   ),
                 ),
               Panel(child: totals(context, quote!)),

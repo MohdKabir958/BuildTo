@@ -4,7 +4,7 @@ import 'customer_design.dart';
 import 'package:splyzo_ui/splyzo_ui.dart';
 
 class ReturnTerms extends StatelessWidget {
-  ReturnTerms({super.key, required this.policy, this.saved = false});
+  const ReturnTerms({super.key, required this.policy, this.saved = false});
   final Data policy;
   final bool saved;
 
@@ -28,7 +28,7 @@ class ReturnTerms extends StatelessWidget {
           saved
               ? SplyzoLanguageScope.of(context).returnTermsPurchase
               : SplyzoLanguageScope.of(context).returnExchangeTerms,
-          style: TextStyle(fontWeight: FontWeight.w700),
+          style: const TextStyle(fontWeight: FontWeight.w700),
         ),
         if (field(policy, 'title').isNotEmpty) Text(field(policy, 'title')),
         Text(
@@ -62,14 +62,14 @@ class ReturnTerms extends StatelessWidget {
         ])
           if (field(policy, pair.$2).isNotEmpty)
             Padding(
-              padding: EdgeInsets.only(top: 6),
+              padding: const EdgeInsets.only(top: 6),
               child: Text('${pair.$1}: ${field(policy, pair.$2)}'),
             ),
         Text(
           SplyzoLanguageScope.of(
             context,
           ).contactSupportDamagedIncorrectMaterials,
-          style: TextStyle(color: muted, fontSize: 12),
+          style: const TextStyle(color: muted, fontSize: 12),
         ),
       ],
     );

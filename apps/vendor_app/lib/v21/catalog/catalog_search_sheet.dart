@@ -64,9 +64,9 @@ class _CatalogSearchSheetState extends State<CatalogSearchSheet> {
                 autofocus: false,
                 textInputAction: TextInputAction.search,
                 decoration: InputDecoration(
-                  prefixIcon: Icon(Icons.search_rounded),
+                  prefixIcon: const Icon(Icons.search_rounded),
                   hintText: SplyzoLanguageScope.of(context).searchOptions,
-                  border: OutlineInputBorder(),
+                  border: const OutlineInputBorder(),
                 ),
                 onChanged: (_) => setState(() {}),
               ),

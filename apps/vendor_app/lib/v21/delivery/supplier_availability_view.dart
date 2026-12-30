@@ -532,7 +532,7 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
                 IconButton(
                   tooltip: context.splyzo.close,
                   onPressed: busy ? null : () => unawaited(closeView()),
-                  icon: Icon(Icons.close),
+                  icon: const Icon(Icons.close),
                 ),
               ],
             ),

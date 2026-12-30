@@ -23,7 +23,7 @@ String shortOrderNumber(Data order) {
 /// no-cash-due, localised, exact BigInt money. Hidden when the child
 /// carries no COD fields at all.
 class CodChildRow extends StatelessWidget {
-  CodChildRow(this.child, {super.key});
+  const CodChildRow(this.child, {super.key});
   final Data child;
   @override
   Widget build(BuildContext context) {
@@ -46,7 +46,7 @@ class CodChildRow extends StatelessWidget {
         child.containsKey('codObligationAmountPaise') ||
         child.containsKey('codRecorded') ||
         child.containsKey('codVerified');
-    if (!hasCod) return SizedBox.shrink();
+    if (!hasCod) return const SizedBox.shrink();
     final String text;
     final IconData icon;
     if (verified) {
@@ -69,16 +69,16 @@ class CodChildRow extends StatelessWidget {
       icon = Icons.money_off_outlined;
     }
     return Padding(
-      padding: EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.only(top: 10),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Icon(icon, size: 18, color: green),
-          SizedBox(width: 8),
+          const SizedBox(width: 8),
           Expanded(
             child: Text(
               text,
-              style: TextStyle(fontWeight: FontWeight.w700),
+              style: const TextStyle(fontWeight: FontWeight.w700),
             ),
           ),
         ],
@@ -88,7 +88,7 @@ class CodChildRow extends StatelessWidget {
 }
 
 class OrdersPage extends StatelessWidget {
-  OrdersPage({super.key});
+  const OrdersPage({super.key});
   @override
   Widget build(BuildContext context) {
     final s = CustomerScope.of(context);
@@ -103,10 +103,10 @@ class OrdersPage extends StatelessWidget {
               SplyzoLanguageScope.of(context).yourOrders,
               style: Theme.of(context).textTheme.headlineLarge,
             ),
-            SizedBox(height: 10),
+            const SizedBox(height: 10),
             Text(
               SplyzoLanguageScope.of(context).everyOrderEveryShipmentOnePlace,
-              style: TextStyle(color: muted),
+              style: const TextStyle(color: muted),
             ),
             const SizedBox(height: 24),
           ],
@@ -709,7 +709,7 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
               ),
               const SizedBox(height: 12),
             ] else ...[
-              SupportContactActions(),
+              const SupportContactActions(),
               const SizedBox(height: 12),
             ],
             Panel(
@@ -919,10 +919,10 @@ class _OrderRecordLinksState extends State<_OrderRecordLinks> {
           ['DELIVERED', 'PARTIALLY_DELIVERED'].contains(supplier['status']),
     );
     Widget link(String title, Widget page, {String? subtitle}) => ListTile(
-          contentPadding: EdgeInsets.symmetric(horizontal: 8),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 8),
           title: Text(title),
           subtitle: subtitle == null ? null : Text(subtitle),
-          trailing: Icon(Icons.chevron_right),
+          trailing: const Icon(Icons.chevron_right),
           onTap: () => push(context, page),
         );
 
@@ -933,10 +933,10 @@ class _OrderRecordLinksState extends State<_OrderRecordLinks> {
           builder: (context, snapshot) {
             if (snapshot.connectionState != ConnectionState.done) {
               return Padding(
-                padding: EdgeInsets.all(8),
+                padding: const EdgeInsets.all(8),
                 child: Text(
                   SplyzoLanguageScope.of(context).checkingOrderRecords,
-                  style: TextStyle(color: muted, fontSize: 12),
+                  style: const TextStyle(color: muted, fontSize: 12),
                 ),
               );
             }
@@ -1051,7 +1051,7 @@ Future<CustomerPage> _orderListPage(CustomerApi api, String path) async {
   final result = await api.call(path);
   if (result is List) {
     if (result.any((row) => row is! Map)) {
-      throw CustomerProblem.of(
+      throw const CustomerProblem.of(
         CustomerProblemKind.orderRecordsCouldNotBeReadTry,
       );
     }
@@ -1066,13 +1066,13 @@ Future<CustomerPage> _orderListPage(CustomerApi api, String path) async {
   if (result is Map) {
     return page(Map<String, dynamic>.from(result));
   }
-  throw CustomerProblem.of(
+  throw const CustomerProblem.of(
     CustomerProblemKind.orderRecordsCouldNotBeReadTry,
   );
 }
 
 class PaymentAttemptsPage extends StatelessWidget {
-  PaymentAttemptsPage(this.id, {super.key});
+  const PaymentAttemptsPage(this.id, {super.key});
   final String id;
   @override
   Widget build(BuildContext c) {
@@ -1082,14 +1082,14 @@ class PaymentAttemptsPage extends StatelessWidget {
       load: () => _orderListPage(api, '/api/v2/orders/$id/payments'),
       retainDuringRefresh: true,
       builder: (result, reload) => ListView(
-        padding: EdgeInsets.all(22),
-        physics: AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(22),
+        physics: const AlwaysScrollableScrollPhysics(),
         children: [
           Text(
             SplyzoLanguageScope.of(
               c,
             ).paymentWindowResponseConfirmationProviderVerified,
-            style: TextStyle(color: muted),
+            style: const TextStyle(color: muted),
           ),
           if (result.items.isEmpty && !result.capped)
             EmptyState(
@@ -1182,7 +1182,7 @@ String _replacementTrackingMessage(
 }
 
 class ShipmentsPage extends StatelessWidget {
-  ShipmentsPage(this.id, {super.key});
+  const ShipmentsPage(this.id, {super.key});
   final String id;
   @override
   Widget build(BuildContext c) {
@@ -1191,13 +1191,13 @@ class ShipmentsPage extends StatelessWidget {
       title: SplyzoLanguageScope.of(c).shipmentTracking,
       load: () => _orderListPage(api, '/api/v2/orders/$id/shipments'),
       builder: (result, reload) => ListView(
-        padding: EdgeInsets.all(22),
+        padding: const EdgeInsets.all(22),
         children: [
           Text(
             SplyzoLanguageScope.of(
               c,
             ).supplierManagesDeliveryShipmentBelowOwn,
-            style: TextStyle(color: muted),
+            style: const TextStyle(color: muted),
           ),
           if (result.items.isEmpty && !result.capped)
             EmptyState(
@@ -1417,7 +1417,7 @@ class ShipmentsPage extends StatelessWidget {
 }
 
 class InvoicesPage extends StatelessWidget {
-  InvoicesPage(this.id, {super.key});
+  const InvoicesPage(this.id, {super.key});
   final String id;
   @override
   Widget build(BuildContext c) {
@@ -1434,21 +1434,21 @@ class InvoicesPage extends StatelessWidget {
           SplyzoLanguageScope.of(c).supplierIssuedInvoicesCreditNotesAppear,
         ),
         itemBuilder: (p) => Padding(
-          padding: EdgeInsets.only(bottom: 16),
+          padding: const EdgeInsets.only(bottom: 16),
           child: Panel(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 SelectableText(
                   field(p, 'invoiceNumber'),
-                  style: TextStyle(
+                  style: const TextStyle(
                     fontWeight: FontWeight.w800,
                     fontSize: 19,
                   ),
                 ),
-                SizedBox(height: 10),
+                const SizedBox(height: 10),
                 StatusPill(field(p, 'kind')),
-                SizedBox(height: 16),
+                const SizedBox(height: 16),
                 Text(field(object(p['seller']), 'legalName')),
                 Text(addressText(object(object(p['seller'])['address']))),
                 AmountRow(
@@ -1458,7 +1458,7 @@ class InvoicesPage extends StatelessWidget {
                 for (final l in rows(
                   p['lines'] is List ? p['lines'] : object(p['lines'])['items'],
                 )) ...[
-                  Divider(),
+                  const Divider(),
                   Text(
                     '${l['name'] ?? l['description'] ?? ''} · ${l['quantity'] ?? ''} ${l['unitCode'] ?? ''}',
                   ),
@@ -1491,7 +1491,7 @@ class InvoicesPage extends StatelessWidget {
 }
 
 class ReturnsPage extends StatelessWidget {
-  ReturnsPage(this.id, {super.key});
+  const ReturnsPage(this.id, {super.key});
   final String id;
   @override
   Widget build(BuildContext c) {
@@ -1508,22 +1508,22 @@ class ReturnsPage extends StatelessWidget {
           SplyzoLanguageScope.of(c).eligibleDeliveredMaterialsSelectedOrderDet,
         ),
         itemBuilder: (r) => Padding(
-          padding: EdgeInsets.only(bottom: 14),
+          padding: const EdgeInsets.only(bottom: 14),
           child: Panel(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 StatusPill(field(r, 'status')),
-                SizedBox(height: 12),
+                const SizedBox(height: 12),
                 Text(field(r, 'reason')),
                 if (r['resolutionNote'] != null)
                   Text(field(r, 'resolutionNote')),
-                SizedBox(height: 8),
+                const SizedBox(height: 8),
                 Text(
                   SplyzoLanguageScope.of(
                     c,
                   ).returnApprovalRefundProcessingSeparateContact,
-                  style: TextStyle(color: muted, fontSize: 12),
+                  style: const TextStyle(color: muted, fontSize: 12),
                 ),
               ],
             ),
@@ -1535,7 +1535,7 @@ class ReturnsPage extends StatelessWidget {
 }
 
 class ReturnEditor extends StatefulWidget {
-  ReturnEditor({super.key, required this.order, required this.supplier});
+  const ReturnEditor({super.key, required this.order, required this.supplier});
   final Data order, supplier;
   @override
   State<ReturnEditor> createState() => _ReturnEditorState();
@@ -1575,7 +1575,7 @@ class _ReturnEditorState extends State<ReturnEditor> {
         title: Text(SplyzoLanguageScope.of(context).requestReturn),
       ),
       body: ListView(
-        padding: EdgeInsets.all(22),
+        padding: const EdgeInsets.all(22),
         children: [
           Text(
             SplyzoLanguageScope.of(
@@ -1602,7 +1602,7 @@ class _ReturnEditorState extends State<ReturnEditor> {
             onChanged: (value) =>
                 setState(() => claimKind = value ?? 'STANDARD'),
           ),
-          SizedBox(height: 20),
+          const SizedBox(height: 20),
           ...rows(widget.supplier['items']).map(
             (i) => Column(
               children: [
@@ -1626,7 +1626,7 @@ class _ReturnEditorState extends State<ReturnEditor> {
                 if (selected.contains(i['id']))
                   TextField(
                     controller: quantities[i['id']],
-                    keyboardType: TextInputType.numberWithOptions(
+                    keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
                     decoration: InputDecoration(
@@ -1638,7 +1638,7 @@ class _ReturnEditorState extends State<ReturnEditor> {
               ],
             ),
           ),
-          SizedBox(height: 20),
+          const SizedBox(height: 20),
           TextField(
             controller: reason,
             maxLines: 4,
@@ -1648,7 +1648,7 @@ class _ReturnEditorState extends State<ReturnEditor> {
                   SplyzoLanguageScope.of(c).whatWentWrong12Characters),
             ),
           ),
-          SizedBox(height: 20),
+          const SizedBox(height: 20),
           ActionButton(
             SplyzoLanguageScope.of(context).attachPhotoPDF,
             evidence.length >= 8
@@ -1658,8 +1658,8 @@ class _ReturnEditorState extends State<ReturnEditor> {
                       acceptedTypeGroups: [
                         XTypeGroup(
                           label: SplyzoLanguageScope.of(context).photosPDFs,
-                          extensions: ['jpg', 'jpeg', 'png', 'pdf'],
-                          mimeTypes: [
+                          extensions: const ['jpg', 'jpeg', 'png', 'pdf'],
+                          mimeTypes: const [
                             'image/jpeg',
                             'image/png',
                             'application/pdf',
@@ -1829,13 +1829,13 @@ class _ReviewPageState extends State<ReviewPage> {
               ).supplierOrderLine(delivered.indexOf(supplier) + 1),
             );
         return ListView(
-          padding: EdgeInsets.all(22),
+          padding: const EdgeInsets.all(22),
           children: [
             Text(
               SplyzoLanguageScope.of(context).helpOthersBuildBetter,
               style: Theme.of(c).textTheme.headlineSmall,
             ),
-            SizedBox(height: 18),
+            const SizedBox(height: 18),
             for (final supplier in delivered)
               ListTile(
                 contentPadding: EdgeInsets.zero,
@@ -1871,7 +1871,7 @@ class _ReviewPageState extends State<ReviewPage> {
                     .toList(),
                 onChanged: (v) => setState(() => supplierOrder = v),
               ),
-              SizedBox(height: 20),
+              const SizedBox(height: 20),
               Wrap(
                 children: List.generate(
                   5,
@@ -1888,7 +1888,7 @@ class _ReviewPageState extends State<ReviewPage> {
                   ),
                 ),
               ),
-              SizedBox(height: 20),
+              const SizedBox(height: 20),
               TextField(
                 controller: comment,
                 maxLength: 1500,
@@ -1899,19 +1899,19 @@ class _ReviewPageState extends State<ReviewPage> {
                   ).experienceOptionalCharacters,
                 ),
               ),
-              SizedBox(height: 20),
+              const SizedBox(height: 20),
               ActionButton(
                 SplyzoLanguageScope.of(context).submitReview,
                 () async {
                   if (!eligible.any((s) => s['id'] == supplierOrder)) {
-                    throw CustomerProblem.of(
+                    throw const CustomerProblem.of(
                       CustomerProblemKind
                           .chooseUnreviewedDeliveredSupplierOrder,
                     );
                   }
                   if (comment.text.trim().isNotEmpty &&
                       comment.text.trim().length < 8) {
-                    throw CustomerProblem.of(
+                    throw const CustomerProblem.of(
                       CustomerProblemKind.useAtLeast8CharactersForYour,
                     );
                   }
@@ -1940,7 +1940,7 @@ class _ReviewPageState extends State<ReviewPage> {
 }
 
 class RefundsPage extends StatelessWidget {
-  RefundsPage(this.id, {super.key});
+  const RefundsPage(this.id, {super.key});
   final String id;
   @override
   Widget build(BuildContext c) {
@@ -1960,7 +1960,7 @@ class RefundsPage extends StatelessWidget {
                 SplyzoLanguageScope.of(
                   c,
                 ).refundsShownRecordedPaymentReconciliationWorkflow,
-                style: TextStyle(color: muted),
+                style: const TextStyle(color: muted),
               ),
             ],
           ),
@@ -1969,25 +1969,25 @@ class RefundsPage extends StatelessWidget {
             SplyzoLanguageScope.of(c).contactSupportIfNeedHelpPayment,
           ),
           itemBuilder: (r) => Padding(
-            padding: EdgeInsets.only(top: 15),
+            padding: const EdgeInsets.only(top: 15),
             child: Panel(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   StatusPill(field(r, 'status')),
-                  SizedBox(height: 15),
+                  const SizedBox(height: 15),
                   Text(
                     money(r['amountPaise']),
                     style: Theme.of(c).textTheme.headlineSmall,
                   ),
-                  SizedBox(height: 10),
+                  const SizedBox(height: 10),
                   Text(field(r, 'reason')),
                   if (r['customerBankCredit'] == 'NOT_VERIFIED')
                     Text(
                       SplyzoLanguageScope.of(
                         c,
                       ).bankCreditAwaitingConfirmation,
-                      style: TextStyle(fontSize: 12, color: muted),
+                      style: const TextStyle(fontSize: 12, color: muted),
                     ),
                   if (r['providerRefundId'] != null)
                     SelectableText(

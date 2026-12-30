@@ -504,7 +504,7 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(context.splyzo.askCustomerToIssueFreshOtpFrom),
-                      SizedBox(height: 14),
+                      const SizedBox(height: 14),
                       TextField(
                         controller: code,
                         enabled: !busy && !uncertain,
@@ -527,7 +527,7 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                           ).receivedOptional,
                         ),
                       ),
-                      SizedBox(height: 12),
+                      const SizedBox(height: 12),
                       Text(
                         context.splyzo
                             .enterQuantityActuallyAcceptedForEachMaterial,
@@ -536,7 +536,7 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                         TextField(
                           controller: accepted[item.orderItemId],
                           enabled: !busy && !uncertain,
-                          keyboardType: TextInputType.numberWithOptions(
+                          keyboardType: const TextInputType.numberWithOptions(
                             decimal: true,
                           ),
                           decoration: InputDecoration(
@@ -934,7 +934,7 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                     const SizedBox(height: 10),
                     Text(
                       SplyzoLanguageScope.of(context).deliveryHistory,
-                      style: TextStyle(fontWeight: FontWeight.w700),
+                      style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                     ...(expandedEventShipments.contains(shipment.id)
                             ? shipment.events
@@ -995,7 +995,7 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                         ),
                         label: Text(
                           SplyzoLanguageScope.of(context).cancelShipment2,
-                          style: TextStyle(color: BuildToPalette.danger),
+                          style: const TextStyle(color: BuildToPalette.danger),
                         ),
                       ),
                     ),
@@ -1050,7 +1050,7 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                       shipment.status != SupplierShipmentStatus.failed)
                     Text(
                       SplyzoLanguageScope.of(context).deliveryConfirmed,
-                      style: TextStyle(color: BuildToPalette.success),
+                      style: const TextStyle(color: BuildToPalette.success),
                     ),
                 ],
               ),

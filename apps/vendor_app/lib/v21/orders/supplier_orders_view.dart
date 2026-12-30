@@ -675,7 +675,7 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
                           SplyzoLanguageScope.of(
                             context,
                           ).viewOrdersButCannotMakeChanges,
-                          style: TextStyle(color: BuildToPalette.muted),
+                          style: const TextStyle(color: BuildToPalette.muted),
                         ),
                       if (widget.onOpenShipments != null &&
                           (order.status.fulfillmentInProgress ||

@@ -583,16 +583,16 @@ class _HomeTab extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    Icon(
+                    const Icon(
                       Icons.verified_outlined,
                       color: BuildToPalette.white,
                       size: 21,
                     ),
-                    SizedBox(width: 9),
+                    const SizedBox(width: 9),
                     Flexible(
                       child: Text(
                         SplyzoLanguageScope.of(context).splyzoSUPPLIER,
-                        style: TextStyle(
+                        style: const TextStyle(
                           color: BuildToPalette.white,
                           letterSpacing: 1.4,
                           fontSize: 11,
@@ -605,7 +605,7 @@ class _HomeTab extends StatelessWidget {
                 const SizedBox(height: 22),
                 Text(
                   SplyzoLanguageScope.of(context).betterWayRunMaterialBusiness,
-                  style: TextStyle(
+                  style: const TextStyle(
                     color: BuildToPalette.white,
                     fontSize: 25,
                     fontWeight: FontWeight.w800,
@@ -617,8 +617,8 @@ class _HomeTab extends StatelessWidget {
                   SplyzoLanguageScope.of(
                     context,
                   ).listingsInventoryOrdersFulfillment,
-                  style:
-                      TextStyle(color: Colors.white, fontSize: 12, height: 1.5),
+                  style: const TextStyle(
+                      color: Colors.white, fontSize: 12, height: 1.5),
                 ),
                 const SizedBox(height: 20),
                 Container(

@@ -82,12 +82,12 @@ class _SplyzoReferenceAuthScreenState extends State<SplyzoReferenceAuthScreen> {
             borderRadius: BorderRadius.circular(18),
             onTap: busy ? null : _openSecureAuth,
             child: Container(
-              constraints: BoxConstraints(minHeight: 55),
-              padding: EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+              constraints: const BoxConstraints(minHeight: 55),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
               decoration: BoxDecoration(
                 border: Border.all(color: SplyzoReferenceColors.border),
                 borderRadius: BorderRadius.circular(18),
-                gradient: LinearGradient(
+                gradient: const LinearGradient(
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                   colors: [SplyzoColors.mintSoft, SplyzoColors.mintSoft],
@@ -96,11 +96,11 @@ class _SplyzoReferenceAuthScreenState extends State<SplyzoReferenceAuthScreen> {
               child: Row(
                 children: [
                   Icon(icon, color: SplyzoReferenceColors.navy, size: 22),
-                  SizedBox(width: 20),
+                  const SizedBox(width: 20),
                   Expanded(
                     child: Text(
                       label,
-                      style: TextStyle(
+                      style: const TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w500,
                         color: SplyzoReferenceColors.secondary,
@@ -108,7 +108,7 @@ class _SplyzoReferenceAuthScreenState extends State<SplyzoReferenceAuthScreen> {
                     ),
                   ),
                   if (obscured)
-                    Icon(
+                    const Icon(
                       Icons.visibility_outlined,
                       size: 21,
                       color: SplyzoReferenceColors.secondary,
@@ -124,22 +124,23 @@ class _SplyzoReferenceAuthScreenState extends State<SplyzoReferenceAuthScreen> {
         child: OutlinedButton(
           onPressed: busy ? null : () => _openSecureAuth(),
           style: OutlinedButton.styleFrom(
-            side: BorderSide(color: SplyzoReferenceColors.border, width: 1),
+            side:
+                const BorderSide(color: SplyzoReferenceColors.border, width: 1),
             backgroundColor: Colors.white,
-            padding: EdgeInsets.symmetric(horizontal: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 6),
             shape:
                 RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-            minimumSize: Size.fromHeight(52),
+            minimumSize: const Size.fromHeight(52),
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               emblem,
-              SizedBox(width: 9),
+              const SizedBox(width: 9),
               Flexible(
                 child: Text(
                   label,
-                  style: TextStyle(
+                  style: const TextStyle(
                     fontSize: 16,
                     color: SplyzoReferenceColors.navy,
                     fontWeight: FontWeight.w800,
@@ -159,16 +160,16 @@ class _SplyzoReferenceAuthScreenState extends State<SplyzoReferenceAuthScreen> {
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: 520),
+            constraints: const BoxConstraints(maxWidth: 520),
             child: SingleChildScrollView(
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              padding: EdgeInsets.fromLTRB(15, 24, 15, 23),
+              padding: const EdgeInsets.fromLTRB(15, 24, 15, 23),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Center(child: SplyzoReferenceLogo(large: true)),
-                  SizedBox(height: 24),
-                  SplyzoReferenceBanner(auth: true),
+                  const Center(child: SplyzoReferenceLogo(large: true)),
+                  const SizedBox(height: 24),
+                  const SplyzoReferenceBanner(auth: true),
                   SizedBox(height: signUp ? 23 : 32),
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -176,13 +177,13 @@ class _SplyzoReferenceAuthScreenState extends State<SplyzoReferenceAuthScreen> {
                       Container(
                         width: 6,
                         height: 33,
-                        margin: EdgeInsets.only(top: 1),
+                        margin: const EdgeInsets.only(top: 1),
                         decoration: BoxDecoration(
                           color: SplyzoReferenceColors.orange,
                           borderRadius: BorderRadius.circular(6),
                         ),
                       ),
-                      SizedBox(width: 12),
+                      const SizedBox(width: 12),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -192,7 +193,7 @@ class _SplyzoReferenceAuthScreenState extends State<SplyzoReferenceAuthScreen> {
                                   ? SplyzoLanguageScope.of(context)
                                       .createAccount2
                                   : SplyzoLanguageScope.of(context).welcomeBack,
-                              style: TextStyle(
+                              style: const TextStyle(
                                 fontFamily: 'packages/kraveo_ui/Bricolage',
                                 fontWeight: FontWeight.w800,
                                 fontSize: 29,
@@ -201,7 +202,7 @@ class _SplyzoReferenceAuthScreenState extends State<SplyzoReferenceAuthScreen> {
                                 color: SplyzoReferenceColors.navy,
                               ),
                             ),
-                            SizedBox(height: 6),
+                            const SizedBox(height: 6),
                             Text(
                               signUp
                                   ? SplyzoLanguageScope.of(context)
@@ -225,41 +226,41 @@ class _SplyzoReferenceAuthScreenState extends State<SplyzoReferenceAuthScreen> {
                       icon: Icons.person_outline_rounded,
                       label: SplyzoLanguageScope.of(context).fullName,
                     ),
-                    SizedBox(height: 12),
+                    const SizedBox(height: 12),
                     _credential(
                       icon: Icons.phone_android_rounded,
                       label: SplyzoLanguageScope.of(context).mobileNumber2,
                     ),
-                    SizedBox(height: 12),
+                    const SizedBox(height: 12),
                     _credential(
                       icon: Icons.mail_outline_rounded,
                       label: SplyzoLanguageScope.of(context).email,
                     ),
-                    SizedBox(height: 12),
+                    const SizedBox(height: 12),
                   ] else
                     _credential(
                       icon: Icons.phone_android_rounded,
                       label: SplyzoLanguageScope.of(context).mobileNumberEmail,
                     ),
-                  SizedBox(height: 14),
+                  const SizedBox(height: 14),
                   _credential(
                     icon: Icons.lock_outline_rounded,
                     label: SplyzoLanguageScope.of(context).password,
                     obscured: true,
                   ),
                   if (signUp) ...[
-                    SizedBox(height: 12),
+                    const SizedBox(height: 12),
                     _credential(
                       icon: Icons.lock_outline_rounded,
                       label: SplyzoLanguageScope.of(context).confirmPassword,
                       obscured: true,
                     ),
-                    SizedBox(height: 14),
+                    const SizedBox(height: 14),
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Checkbox(
-                          key: Key('auth-terms-checkbox'),
+                          key: const Key('auth-terms-checkbox'),
                           value: agreed,
                           activeColor: SplyzoReferenceColors.orange,
                           onChanged: busy
@@ -270,13 +271,13 @@ class _SplyzoReferenceAuthScreenState extends State<SplyzoReferenceAuthScreen> {
                         ),
                         Expanded(
                           child: Padding(
-                            padding: EdgeInsets.only(top: 9),
+                            padding: const EdgeInsets.only(top: 9),
                             child: Wrap(
                               crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
                                 Text(
                                   SplyzoLanguageScope.of(context).agree,
-                                  style: TextStyle(
+                                  style: const TextStyle(
                                     fontSize: 11.5,
                                     color: SplyzoReferenceColors.navy,
                                   ),
@@ -284,7 +285,7 @@ class _SplyzoReferenceAuthScreenState extends State<SplyzoReferenceAuthScreen> {
                                 InkWell(
                                   onTap: () => push(
                                     context,
-                                    ContentPage(
+                                    const ContentPage(
                                       'terms-and-conditions',
                                       'Terms & Conditions',
                                     ),
@@ -292,7 +293,7 @@ class _SplyzoReferenceAuthScreenState extends State<SplyzoReferenceAuthScreen> {
                                   child: Text(
                                     SplyzoLanguageScope.of(context)
                                         .termsConditions,
-                                    style: TextStyle(
+                                    style: const TextStyle(
                                       color: SplyzoReferenceColors.orange,
                                       decoration: TextDecoration.underline,
                                       fontWeight: FontWeight.w600,
@@ -300,7 +301,7 @@ class _SplyzoReferenceAuthScreenState extends State<SplyzoReferenceAuthScreen> {
                                     ),
                                   ),
                                 ),
-                                Text(
+                                const Text(
                                   ' and ',
                                   style: TextStyle(
                                     fontSize: 11.5,
@@ -319,7 +320,7 @@ class _SplyzoReferenceAuthScreenState extends State<SplyzoReferenceAuthScreen> {
                                   child: Text(
                                     SplyzoLanguageScope.of(context)
                                         .privacyPolicy2,
-                                    style: TextStyle(
+                                    style: const TextStyle(
                                       color: SplyzoReferenceColors.orange,
                                       decoration: TextDecoration.underline,
                                       fontWeight: FontWeight.w600,
@@ -344,7 +345,7 @@ class _SplyzoReferenceAuthScreenState extends State<SplyzoReferenceAuthScreen> {
                         ),
                         child: Text(
                           SplyzoLanguageScope.of(context).forgotPassword,
-                          style: TextStyle(fontSize: 13),
+                          style: const TextStyle(fontSize: 13),
                         ),
                       ),
                     ),
@@ -362,7 +363,7 @@ class _SplyzoReferenceAuthScreenState extends State<SplyzoReferenceAuthScreen> {
                         ),
                       ),
                       child: busy
-                          ? SizedBox(
+                          ? const SizedBox(
                               width: 22,
                               height: 22,
                               child: CircularProgressIndicator(
@@ -376,28 +377,30 @@ class _SplyzoReferenceAuthScreenState extends State<SplyzoReferenceAuthScreen> {
                               signUp
                                   ? SplyzoLanguageScope.of(context).signUp
                                   : SplyzoLanguageScope.of(context).login,
-                              style: TextStyle(
+                              style: const TextStyle(
                                 fontSize: 20,
                                 fontWeight: FontWeight.w800,
                               ),
                             ),
                     ),
                   ),
-                  SizedBox(height: 26),
+                  const SizedBox(height: 26),
                   Row(
                     children: [
-                      Expanded(child: Divider(color: SplyzoColors.accentSoft)),
+                      const Expanded(
+                          child: Divider(color: SplyzoColors.accentSoft)),
                       Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 9),
+                        padding: const EdgeInsets.symmetric(horizontal: 9),
                         child: Text(
                           SplyzoLanguageScope.of(context).orContinueWith,
-                          style: TextStyle(
+                          style: const TextStyle(
                             fontSize: 12.5,
                             color: SplyzoReferenceColors.secondary,
                           ),
                         ),
                       ),
-                      Expanded(child: Divider(color: SplyzoColors.accentSoft)),
+                      const Expanded(
+                          child: Divider(color: SplyzoColors.accentSoft)),
                     ],
                   ),
                   const SizedBox(height: 18),

@@ -212,19 +212,20 @@ class _DeliveryLocationDialogState extends State<DeliveryLocationDialog> {
   Widget build(BuildContext context) => PopScope(
         canPop: !locating,
         child: Dialog(
-          insetPadding: EdgeInsets.symmetric(horizontal: 22, vertical: 24),
+          insetPadding:
+              const EdgeInsets.symmetric(horizontal: 22, vertical: 24),
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
           backgroundColor: Colors.white,
           child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: 430),
+            constraints: const BoxConstraints(maxWidth: 430),
             child: SingleChildScrollView(
-              padding: EdgeInsets.all(24),
+              padding: const EdgeInsets.all(24),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Align(
+                  const Align(
                     child: CircleAvatar(
                       radius: 33,
                       backgroundColor: SplyzoColors.mintSoft,
@@ -235,7 +236,7 @@ class _DeliveryLocationDialogState extends State<DeliveryLocationDialog> {
                       ),
                     ),
                   ),
-                  SizedBox(height: 18),
+                  const SizedBox(height: 18),
                   Text(
                     searching
                         ? SplyzoLanguageScope.of(context).chooseDeliveryLocation
@@ -243,45 +244,45 @@ class _DeliveryLocationDialogState extends State<DeliveryLocationDialog> {
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.headlineSmall,
                   ),
-                  SizedBox(height: 10),
+                  const SizedBox(height: 10),
                   Text(
                     searching
                         ? SplyzoLanguageScope.of(context)
                             .chooseCityAreaEnterPINCode
                         : SplyzoLanguageScope.of(context).gpsBody,
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: muted),
+                    style: const TextStyle(color: muted),
                   ),
                   if (error != null) ...[
-                    SizedBox(height: 12),
+                    const SizedBox(height: 12),
                     Text(
                       error!,
                       textAlign: TextAlign.center,
-                      style: TextStyle(color: muted),
+                      style: const TextStyle(color: muted),
                     ),
                   ],
-                  SizedBox(height: 20),
+                  const SizedBox(height: 20),
                   if (!searching) ...[
                     FilledButton.icon(
                       style: FilledButton.styleFrom(backgroundColor: ink),
                       onPressed: locating ? null : current,
                       icon: locating
-                          ? SizedBox(
+                          ? const SizedBox(
                               width: 18,
                               height: 18,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
-                          : Icon(Icons.my_location_rounded),
+                          : const Icon(Icons.my_location_rounded),
                       label: Text(
                         locating
                             ? SplyzoLanguageScope.of(context).findingLocation
                             : SplyzoLanguageScope.of(context).gpsUse,
                       ),
                     ),
-                    SizedBox(height: 10),
+                    const SizedBox(height: 10),
                     OutlinedButton.icon(
                       onPressed: locating ? null : manual,
-                      icon: Icon(Icons.search_rounded),
+                      icon: const Icon(Icons.search_rounded),
                       label: Text(SplyzoLanguageScope.of(context).gpsNo),
                     ),
                     if (widget.signedIn)
@@ -290,7 +291,8 @@ class _DeliveryLocationDialogState extends State<DeliveryLocationDialog> {
                             ? null
                             : () => Navigator.pop(
                                   context,
-                                  DeliveryLocationChoice(savedAddresses: true),
+                                  const DeliveryLocationChoice(
+                                      savedAddresses: true),
                                 ),
                         child: Text(
                           SplyzoLanguageScope.of(context).chooseSavedAddress,
@@ -301,7 +303,8 @@ class _DeliveryLocationDialogState extends State<DeliveryLocationDialog> {
                       future: cities,
                       builder: (context, snapshot) {
                         if (snapshot.connectionState != ConnectionState.done) {
-                          return Center(child: CircularProgressIndicator());
+                          return const Center(
+                              child: CircularProgressIndicator());
                         }
                         if (snapshot.hasError) {
                           return OutlinedButton(
@@ -352,9 +355,9 @@ class _DeliveryLocationDialogState extends State<DeliveryLocationDialog> {
                                     ? SplyzoLanguageScope.of(context).chooseCity
                                     : null,
                               ),
-                              SizedBox(height: 12),
+                              const SizedBox(height: 12),
                               TextFormField(
-                                key: Key('location-locality'),
+                                key: const Key('location-locality'),
                                 controller: locality,
                                 decoration: InputDecoration(
                                   labelText: SplyzoLanguageScope.of(
@@ -368,9 +371,9 @@ class _DeliveryLocationDialogState extends State<DeliveryLocationDialog> {
                                     ? SplyzoLanguageScope.of(context).enterArea
                                     : null,
                               ),
-                              SizedBox(height: 12),
+                              const SizedBox(height: 12),
                               TextFormField(
-                                key: Key('location-pin'),
+                                key: const Key('location-pin'),
                                 controller: pin,
                                 keyboardType: TextInputType.number,
                                 decoration: InputDecoration(
@@ -392,7 +395,7 @@ class _DeliveryLocationDialogState extends State<DeliveryLocationDialog> {
                                   builder: (context, snapshot) {
                                     if (snapshot.connectionState !=
                                         ConnectionState.done) {
-                                      return LinearProgressIndicator();
+                                      return const LinearProgressIndicator();
                                     }
                                     if (snapshot.hasError) {
                                       return TextButton(
@@ -435,7 +438,7 @@ class _DeliveryLocationDialogState extends State<DeliveryLocationDialog> {
                                         for (final area in matchList.take(5))
                                           ListTile(
                                             contentPadding: EdgeInsets.zero,
-                                            leading: Icon(
+                                            leading: const Icon(
                                               Icons.location_on_outlined,
                                             ),
                                             title: Text(field(area, 'name')),
@@ -452,14 +455,15 @@ class _DeliveryLocationDialogState extends State<DeliveryLocationDialog> {
                                           ),
                                         if (matchList.length > 5)
                                           Padding(
-                                            padding: EdgeInsets.only(top: 8),
+                                            padding:
+                                                const EdgeInsets.only(top: 8),
                                             child: Text(
                                               SplyzoLanguageScope.of(
                                                 context,
                                               ).showingFirstMatchingAreasTypeMore,
-                                              key:
-                                                  Key('area-matches-truncated'),
-                                              style: TextStyle(
+                                              key: const Key(
+                                                  'area-matches-truncated'),
+                                              style: const TextStyle(
                                                 color: muted,
                                                 fontSize: 12,
                                               ),
@@ -469,12 +473,13 @@ class _DeliveryLocationDialogState extends State<DeliveryLocationDialog> {
                                     );
                                   },
                                 ),
-                              SizedBox(height: 12),
+                              const SizedBox(height: 12),
                               Text(
                                 SplyzoLanguageScope.of(
                                   context,
                                 ).checkDeliveryAvailabilityConfirmFullAddress,
-                                style: TextStyle(color: muted, fontSize: 12),
+                                style:
+                                    const TextStyle(color: muted, fontSize: 12),
                               ),
                               if (latitude != null) ...[
                                 SwitchListTile(
