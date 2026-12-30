@@ -147,7 +147,7 @@ test('named endpoints wire the typed schemas, not a generic page/envelope',()=>{
   '#/components/schemas/PayoutBeneficiary');
  assert.equal(itemRef('get','/api/v2/me/home/deals'),'#/components/schemas/DailyDealItem');
  assert.deepEqual(sorted(data('get','/api/v2/me/home/deals').required),
-  ['addressId','areaId','items','nextCursor']);
+  ['addressId','areaId','hasMore','items','nextCursor','truncated']);
  assert.equal(data('put','/api/v2/suppliers/{supplierId}/delivery/areas/{areaId}/flat-rate').$ref,
   '#/components/schemas/FlatDeliveryRate');
  // Flat-rate handler always returns 200; a documented 201 would be a lie.
