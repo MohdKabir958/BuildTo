@@ -46,7 +46,7 @@ test('missing-product request carries brandText note, never category choice',()=
  assert.ok(req.materialName.length>=2);
  assert.equal(req.brandText,'Any brand, 25 kg');
  assert.ok(!('categoryId' in req));
- assert.ok('note' in schemas.MissingProductSuggestionInput.properties);
+ assert.ok('note' in schemas.SupplierMissingProductInput.properties);
  assert.ok('originSupplierId' in schemas.CustomerSuggestion.properties);
  assert.equal(schemas.CustomerSuggestion.properties.originType.enum.join(','),
   'CUSTOMER,SUPPLIER');
