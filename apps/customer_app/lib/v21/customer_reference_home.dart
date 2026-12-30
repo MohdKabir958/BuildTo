@@ -217,8 +217,10 @@ class SplyzoReferenceHome extends StatefulWidget {
 }
 
 class _HomeContent {
-  const _HomeContent(this.categories, this.products, this.suppliers);
+  const _HomeContent(this.categories, this.products, this.suppliers,
+      {this.productsCapped = false, this.suppliersCapped = false});
   final List<Data>? categories, products, suppliers;
+  final bool productsCapped, suppliersCapped;
 }
 
 class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
@@ -253,29 +255,35 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
       }
     }
 
-    Future<List<Data>?> safeProducts() async {
+    Future<CustomerPage?> safeProducts() async {
       try {
-        return rows(await api.products(addressId: addressId));
+        return await api.products(addressId: addressId);
       } catch (_) {
         return null;
       }
     }
 
-    Future<List<Data>?> safeSuppliers() async {
-      if (addressId == null || !signedIn) return [];
+    Future<CustomerPage?> safeSuppliers() async {
+      if (addressId == null || !signedIn) {
+        return const CustomerPage([], null);
+      }
       try {
-        return rows(await api.nearbySuppliers(addressId));
+        return await api.nearbySuppliers(addressId);
       } catch (_) {
         return null;
       }
     }
 
-    final values = await Future.wait<List<Data>?>([
-      safeCategories(),
-      safeProducts(),
-      safeSuppliers(),
-    ]);
-    return _HomeContent(values[0], values[1], values[2]);
+    final categories = await safeCategories();
+    final products = await safeProducts();
+    final suppliers = await safeSuppliers();
+    return _HomeContent(
+      categories,
+      products?.items,
+      suppliers?.items,
+      productsCapped: products?.capped ?? false,
+      suppliersCapped: suppliers?.capped ?? false,
+    );
   }
 
   Future<void> _reload() async {
@@ -526,14 +534,17 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                         else if (data?.suppliers == null)
                           _HomeRetry(
                               'Could not load nearby suppliers.', _reload)
-                        else if (data!.suppliers!.isEmpty)
+                        else if (data!.suppliers!.isEmpty &&
+                            !data.suppliersCapped)
                           const _EmptyRow(
                             'No suppliers deliver to this address yet.',
                             icon: Icons.storefront_outlined,
                           )
-                        else
+                        else ...[
                           for (final supplier in data.suppliers!.take(3))
                             NearbySupplierCard(supplier),
+                          MoreItemsDisclosure(show: data.suppliersCapped),
+                        ],
                         HomeFeedSection(
                             key: ValueKey(
                                 'deals-$_feedRevision-${scope.addressScope}'),
@@ -563,12 +574,15 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                           )
                         else if (data?.products == null)
                           _HomeRetry('Could not load materials.', _reload)
-                        else if (data!.products!.isEmpty)
+                        else if (data!.products!.isEmpty &&
+                            !data.productsCapped)
                           const _EmptyRow(
                             'Products and live prices will appear here.',
                             icon: Icons.inventory_2_outlined,
                           )
-                        else
+                        else if (data.products!.isEmpty)
+                          const MoreItemsDisclosure()
+                        else ...[
                           SizedBox(
                             height: 138,
                             child: ListView.separated(
@@ -580,6 +594,8 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                                   _MaterialCard(data.products![index]),
                             ),
                           ),
+                          MoreItemsDisclosure(show: data.productsCapped),
+                        ],
                       ],
                     ),
                   );
@@ -893,7 +909,7 @@ class _MaterialCard extends StatelessWidget {
                       child: Text(
                         product['fromPrice'] == null
                             ? 'View price'
-                            : price(product['fromPrice']),
+                            : '${(product['optionCount'] is int && (product['optionCount'] as int) > 1) || (product['offerCount'] is int && (product['offerCount'] as int) > 1) ? 'From ' : ''}${price(product['fromPrice'])}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(

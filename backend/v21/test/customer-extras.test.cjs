@@ -4,6 +4,7 @@ const assert=require('node:assert/strict');
 const {randomUUID}=require('node:crypto');
 const {PrismaClient}=require('../../generated/buildto-v21');
 const {customerWishlist,saveWishlist,removeWishlist,customerNotifications,markCustomerNotificationRead}=require('../dist/customer-extras-service.js');
+require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();
 test.after(async()=>db.$disconnect());
 test('owned wishlist is repeat-safe, private, and requires published supplier listing',async()=>{

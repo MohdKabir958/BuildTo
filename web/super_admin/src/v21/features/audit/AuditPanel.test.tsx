@@ -16,7 +16,12 @@ describe('A14 audit viewer',()=>{
       nextCursor:'11111111-1111-4111-8111-111111111111'};
     const api={get:vi.fn(async()=>({data:first,requestId:'req-audit'}))};
     render(<V21ApiProvider client={api as unknown as V21ApiClient}><AuditPanel/></V21ApiProvider>);
-    await screen.findByText('ADMIN_ACCESS_GRANTED');
+    // Human labels on screen; raw values only in the filter payload below.
+    await screen.findByText('Admin access granted');
+    expect(screen.getByText('Owner')).toBeTruthy();
+    expect(screen.getByText('Admin membership')).toBeTruthy();
+    expect(screen.queryByText('ADMIN_OWNER')).toBeNull();
+    expect(screen.queryByText('ADMIN_ACCESS_GRANTED')).toBeNull();
     expect(api.get).toHaveBeenCalledWith('/api/v2/admin/audit?limit=25',expect.anything());
     fireEvent.change(screen.getByLabelText('Entity type'),{target:{value:'AdminMembership'}});
     fireEvent.change(screen.getByLabelText('Action'),{target:{value:'ADMIN_ACCESS_GRANTED'}});
@@ -33,6 +38,25 @@ describe('A14 audit viewer',()=>{
     const api={get:vi.fn(async()=>{throw new Error('offline');})};
     render(<V21ApiProvider client={api as unknown as V21ApiClient}><AuditPanel/></V21ApiProvider>);
     expect(await screen.findByRole('alert')).toBeTruthy();
-    expect(screen.queryByText('ADMIN_ACCESS_GRANTED')).toBeNull();
+    expect(screen.queryByText('Admin access granted')).toBeNull();
+  });
+  it('repeated cursor errors and retains rows and Load older, not silent truncation',async()=>{
+    const row={id:'11111111-1111-4111-8111-111111111111',
+      createdAt:'2026-11-04T12:00:00.000Z',actorRole:'ADMIN_AUDITOR',
+      actorUserId:null,action:'ADMIN_ACCESS_REVOKED',entityType:'AdminMembership',
+      entityId:'22222222-2222-4222-8222-222222222222'};
+    const page={items:[row],nextCursor:row.id};
+    const api={get:vi.fn(async()=>({data:page,requestId:'req-audit'}))};
+    render(<V21ApiProvider client={api as unknown as V21ApiClient}><AuditPanel/></V21ApiProvider>);
+    await screen.findByText('Admin access revoked');
+    expect(screen.getByText('Auditor')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button',{name:'Load older events'}));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    // Loaded row and the paging button survive: the trail is not
+    // presented as complete.
+    expect(screen.getByText('Admin access revoked')).toBeTruthy();
+    expect(screen.getByRole('button',{name:'Load older events'})).toBeTruthy();
+    expect(api.get).toHaveBeenLastCalledWith(
+      '/api/v2/admin/audit?limit=25&cursor='+row.id,undefined);
   });
 });

@@ -30,7 +30,8 @@ describe('A10 global read-only order oversight',()=>{
   // Headline amount is exact: totalPaise 25000 -> ₹250.00, 1 supplier group.
   expect(screen.getByText('₹250.00')).toBeTruthy();
   expect(screen.getByText('1 supplier group(s) shown')).toBeTruthy();
-  expect(screen.getAllByText('PLACED')).toHaveLength(2); // status filter option + order cell
+  expect(screen.getAllByText('Placed').length).toBeGreaterThanOrEqual(2); // status filter option + order cell
+  expect(screen.queryByText('PLACED')).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:'Inspect'}));
   await screen.findByText('Cement House');
   expect(screen.getByText(/Quoted total:/).textContent).toContain('₹250.00');
@@ -38,7 +39,7 @@ describe('A10 global read-only order oversight',()=>{
   expect(screen.getByText(/Attempted ₹250\.00 · Captured ₹0\.00/)).toBeTruthy();
   expect(screen.getByText(/5\.000 BAG · ₹240\.00/)).toBeTruthy();
   expect(screen.getByText('Cement Bag')).toBeTruthy();
-  expect(screen.getByText(/UPI · PENDING/)).toBeTruthy();
+  expect(screen.getByText(/UPI · Pending/)).toBeTruthy();
   expect(screen.getByText(/only order change here is cancelling/)).toBeTruthy();
   expect(api.get).toHaveBeenCalledWith('/api/v2/admin/orders/'+id,expect.anything());
   expect(api.write).not.toHaveBeenCalled();

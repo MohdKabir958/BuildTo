@@ -95,6 +95,16 @@ class CustomerSession extends ChangeNotifier {
   }
 
   Future<void> savePendingCheckout(Data attempt) async {
+    final ids = attempt['confirmationIds'];
+    final count = attempt['confirmationCount'];
+    if (field(attempt, 'quoteId').trim().isEmpty ||
+        field(attempt, 'key').trim().isEmpty ||
+        ids is! List ||
+        ids.any((id) => id is! String || id.trim().isEmpty) ||
+        (count != null && (count is! int || count != ids.length))) {
+      throw const CustomerProblem(
+          'Order recovery details could not be verified. Check the latest price.');
+    }
     if (pendingCheckout != null &&
         pendingCheckout?['quoteId'] != attempt['quoteId']) {
       throw const CustomerProblem(

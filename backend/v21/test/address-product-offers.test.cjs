@@ -10,6 +10,7 @@ const {Prisma,PrismaClient}=require('../../generated/buildto-v21');
 const {ApiError}=require('../dist/errors.js');
 const {createV21App}=require('../dist/app.js');
 const {InMemoryTestLimiter}=require('../dist/rateLimit.js');
+require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();
 test.after(async()=>db.$disconnect());
 const id=()=>randomUUID(),sub=()=>'user_'+id().replaceAll('-','');

@@ -67,8 +67,7 @@ void main() {
       );
     },
   );
-  test('Batch8 page shape: truncated flags and allPages cursor walk',
-      () async {
+  test('Batch8 page shape: truncated flags and allPages cursor walk', () async {
     // Capped list: truncated with no cursor must not read as complete.
     final capped = page({
       'items': [
@@ -118,8 +117,7 @@ void main() {
     });
     addTearDown(walked.close);
     expect(
-      (await walked.allPages('/api/v2/me/addresses'))
-          .map((row) => row['id']),
+      (await walked.allPages('/api/v2/me/addresses')).map((row) => row['id']),
       [id(1), id(2)],
     );
     final cappedApi = apiWith((_) => {
@@ -243,7 +241,7 @@ void main() {
         requests.add(request);
         return requests.length == 1
             ? http.Response('{"error":{"code":"INVALID_SESSION"}}', 401)
-            : http.Response('{"data":{"version":4}}', 200);
+            : http.Response('{"data":{"version":4,"items":[]}}', 200);
       }),
     )..onUnauthorized = () => fail('A recovered session must stay signed in');
     addTearDown(api.close);

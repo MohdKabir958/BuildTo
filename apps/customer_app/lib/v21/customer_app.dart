@@ -69,6 +69,7 @@ class SplyzoCustomerApp extends StatefulWidget {
     this.promptForLocation,
     this.showLaunchArtwork,
     this.promptForLanguage,
+    this.languageSaver,
   });
   final CustomerSession? session;
   final bool? promptForLocation;
@@ -77,6 +78,9 @@ class SplyzoCustomerApp extends StatefulWidget {
   /// First-launch language picker. Defaults on for the real app
   /// (no injected session), matching [promptForLocation].
   final bool? promptForLanguage;
+
+  /// Injectable for tests; defaults to SharedPreferences persistence.
+  final SerializedLanguageSaver? languageSaver;
   @override
   State<SplyzoCustomerApp> createState() => _SplyzoCustomerAppState();
 }
@@ -99,14 +103,19 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
   bool needsLanguagePicker = false;
   bool _languageChosen = false;
   int _languageGeneration = 0;
+
+  /// Last language confirmed persisted. Save failures revert here, not
+  /// to an optimistic pick that may itself have failed to save (so a
+  /// double-pick double-fail returns to the saved language).
+  SplyzoLanguage _savedLanguage = SplyzoLanguage.english;
   SplyzoLanguage? _failedLanguage;
-  late final SerializedLanguageSaver _languageSaver =
+  late final SerializedLanguageSaver _languageSaver = widget.languageSaver ??
       SerializedLanguageSaver((next) async {
-    final prefs = await SharedPreferences.getInstance();
-    final saved =
-        await prefs.setString('splyzo_customer_language', next.code);
-    if (!saved) throw StateError('language save returned false');
-  });
+        final prefs = await SharedPreferences.getInstance();
+        final saved =
+            await prefs.setString('splyzo_customer_language', next.code);
+        if (!saved) throw StateError('language save returned false');
+      });
   bool get _pickerEnabled =>
       widget.promptForLanguage ?? (widget.session == null);
 
@@ -128,6 +137,7 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
         languageReady = true;
         if (valid) {
           language = SplyzoLanguage.fromCode(saved);
+          _savedLanguage = language;
           needsLanguagePicker = false;
         } else {
           // First launch (or a corrupt saved value): ask, don't silently
@@ -148,7 +158,6 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
   }
 
   Future<void> setLanguage(SplyzoLanguage next) async {
-    final previous = language;
     final wasPicker = needsLanguagePicker;
     final generation = ++_languageGeneration;
     _languageChosen = true;
@@ -162,11 +171,12 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
     try {
       // Serialized: a slow earlier save cannot overwrite this choice.
       await _languageSaver.save(next);
+      _savedLanguage = next;
     } catch (_) {
       // A newer choice wins: never revert over it.
       if (mounted && generation == _languageGeneration) {
         setState(() {
-          language = previous;
+          language = _savedLanguage;
           // First-launch failure keeps the picker open for retry.
           needsLanguagePicker = wasPicker;
           _failedLanguage = next;
@@ -472,9 +482,13 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
                   ),
                 ]),
     );
+    // The picker/error Stack sits outside MaterialApp, so it needs an
+    // explicit Directionality at the app root.
+    final directed =
+        Directionality(textDirection: TextDirection.ltr, child: scoped);
     return session == null
-        ? scoped
-        : CustomerScope(session: session!, child: scoped);
+        ? directed
+        : CustomerScope(session: session!, child: directed);
   }
 }
 

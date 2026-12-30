@@ -493,13 +493,15 @@ typedef SupplierListPage<T> = ({
 });
 
 /// Strict Batch 8 page unwrap: `{items, nextCursor, hasMore, truncated}`,
-/// older `{items, nextCursor}`, or a legacy bare array (one exhausted
-/// page). Non-boolean flags, a missing/empty cursor, or a flag that
-/// contradicts a present cursor are contract breaks, not empty data.
+/// older `{items, nextCursor}`, or a legacy bare array. A bare array at
+/// the 100-row server cap is truncated, not complete: exactly 100 rows
+/// cannot prove there is no 101st. Non-boolean flags, a missing/empty
+/// cursor, or a flag that contradicts a present cursor are contract
+/// breaks, not empty data.
 ({List<dynamic> items, bool truncated, String? nextCursor}) supplierPageItems(
     Object? value) {
   if (value is List<dynamic>) {
-    return (items: value, truncated: false, nextCursor: null);
+    return (items: value, truncated: value.length >= 100, nextCursor: null);
   }
   if (value is! Map<String, dynamic> ||
       value['items'] is! List<dynamic> ||
@@ -542,10 +544,19 @@ SupplierListPage<T> catalogPageList<T>(
   );
 }
 
+/// Complete-list parse for nested/bounded lists. Truncation is never
+/// silently dropped: a capped or cursor page fails loudly here, and
+/// callers that can page or disclose must use [catalogPageList] instead.
 List<T> catalogList<T>(
-        Object? value, T Function(Object?) parse, String Function(T) id,
-        {int max = 100}) =>
-    catalogPageList(value, parse, id, max: max).items;
+    Object? value, T Function(Object?) parse, String Function(T) id,
+    {int max = 100}) {
+  final page = catalogPageList(value, parse, id, max: max);
+  if (page.truncated) {
+    throw const FormatException(
+        'List is truncated; load the remaining rows before using it.');
+  }
+  return page.items;
+}
 
 /// Every row of a cursor-paged list, following nextCursor to the end.
 /// For picker/master lists where a silently truncated first page would

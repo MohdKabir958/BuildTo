@@ -3,7 +3,8 @@ import type {FormEvent} from 'react';
 import {FileClock,RefreshCw} from 'lucide-react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
-import {mergePage} from '../../lib/pagination';
+import {assertNotRepeatedCursor,mergePage} from '../../lib/pagination';
+import {humanEnumLabel,roleLabel} from '../../lib/labels';
 
 type AuditRow={
   id:string;createdAt:string;actorRole:string|null;actorUserId:string|null;
@@ -40,8 +41,11 @@ export function AuditPanel(){
           setItems(response.data.items);
           setCursor(response.data.nextCursor);
         }else{
+          // Repeated cursor: error and retain rows/cursor, never silently
+          // present a truncated trail as complete.
+          assertNotRepeatedCursor(response.data.nextCursor,next??null);
           setItems(old=>mergePage(old,response.data,next??null).items);
-          setCursor(next&&response.data.nextCursor===next?null:response.data.nextCursor);
+          setCursor(response.data.nextCursor);
         }
       }
     }catch(e){if(!signal?.aborted)setError(message(e));}
@@ -85,9 +89,9 @@ export function AuditPanel(){
           <th scope="col">Entity</th><th scope="col">Actor</th></tr></thead>
         <tbody>{items.map(item=><tr key={item.id} className="border-b border-slate-100 align-top">
           <td className="py-3 pr-4 whitespace-nowrap">{new Date(item.createdAt).toLocaleString('en-IN')}</td>
-          <td className="py-3 pr-4 font-semibold">{item.action}</td>
-          <td className="py-3 pr-4">{item.entityType}<span className="block break-all font-mono text-xs text-slate-500">{item.entityId}</span></td>
-          <td className="py-3">{item.actorRole||'System'}<span className="block break-all font-mono text-xs text-slate-500">{item.actorUserId||'No staff actor'}</span></td>
+          <td className="py-3 pr-4 font-semibold">{humanEnumLabel(item.action)}</td>
+          <td className="py-3 pr-4">{humanEnumLabel(item.entityType)}<span className="block break-all font-mono text-xs text-slate-500">{item.entityId}</span></td>
+          <td className="py-3">{item.actorRole?roleLabel(item.actorRole):'System'}<span className="block break-all font-mono text-xs text-slate-500">{item.actorUserId||'No staff actor'}</span></td>
         </tr>)}</tbody>
       </table>
     </div>}

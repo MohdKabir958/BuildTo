@@ -2,6 +2,7 @@
 const test=require('node:test');const assert=require('node:assert/strict');const {randomUUID}=require('node:crypto');
 const {PrismaClient}=require('../../generated/buildto-v21');const request=require('supertest');
 const {createV21App}=require('../dist/app');const {InMemoryTestLimiter}=require('../dist/rateLimit');const {ApiError}=require('../dist/errors');
+require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();test.after(()=>db.$disconnect());
 const k=()=>randomUUID(),tokens={},f={};
 const api=request(createV21App({db,allowedOrigins:[],proxyHops:0,limiter:new InMemoryTestLimiter(),log:()=>{},identityVerifier:{verify:async token=>{if(!tokens[token])throw new ApiError(401,'INVALID_SESSION','Invalid token');return {subject:tokens[token],sessionId:'sess_review'};}}}));

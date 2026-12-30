@@ -3,7 +3,7 @@ import type {FormEvent} from 'react';
 import {AlertCircle,ArrowRight,Building2,CheckCircle2,ClipboardCheck,FileCheck2,FileWarning,RefreshCw,Search,ShieldAlert,ShieldCheck,XCircle} from 'lucide-react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
-import {mergePage,TruncationBanner} from '../../lib/pagination';
+import {assertNotRepeatedCursor,mergePage,TruncationBanner} from '../../lib/pagination';
 
 type Approval='DRAFT'|'PENDING'|'UNDER_REVIEW'|'CHANGES_REQUESTED'|'APPROVED'|'REJECTED'|'SUSPENDED';
 type Supplier={
@@ -120,7 +120,7 @@ export function SupplierPanel({currentAdminId,initialId}:{currentAdminId:string;
     throw new Error('Invalid supplier list response');
    if(!signal?.aborted){
     if(reset){setItems(response.data.items);setCursor(response.data.nextCursor);}
-    else setItems(old=>{const merged=mergePage(old,response.data,next??null);setCursor(merged.nextCursor);return merged.items;});
+    else{assertNotRepeatedCursor(response.data.nextCursor,next??null);setItems(old=>{const merged=mergePage(old,response.data,next??null);setCursor(merged.nextCursor);return merged.items;});}
    }
   }catch(e){if(!signal?.aborted)setError(message(e));}
   finally{if(!signal?.aborted)setLoading(false);}
@@ -247,8 +247,8 @@ export function SupplierPanel({currentAdminId,initialId}:{currentAdminId:string;
     {detail.applicantCorrectionNote&&<div className="mt-6 rounded-xl border border-slate-200 p-4 text-sm"><h4 className="font-bold">Applicant correction note</h4><p className="mt-2 whitespace-pre-wrap">{detail.applicantCorrectionNote}</p></div>}
     <h4 className="mt-7 text-sm font-extrabold uppercase tracking-wide text-slate-700">Business details</h4>
     <dl className="mt-4 grid gap-3 rounded-2xl border border-slate-100 bg-slate-50/70 p-5 text-sm sm:grid-cols-2">
-     <div><dt className="text-slate-500">Approval</dt><dd className="font-bold">{detail.approval}</dd></div>
-     <div><dt className="text-slate-500">GST registration</dt><dd className="font-bold">{detail.gstRegistration}</dd></div>
+     <div><dt className="text-slate-500">Approval</dt><dd className="font-bold">{statusLabel(detail.approval)}</dd></div>
+     <div><dt className="text-slate-500">GST registration</dt><dd className="font-bold">{statusLabel(detail.gstRegistration)}</dd></div>
      <div><dt className="text-slate-500">GSTIN supplied</dt><dd className="font-bold">{detail.gstin||'Not registered'}</dd></div>
      <div><dt className="text-slate-500">Contact email</dt><dd className="mt-1 font-bold">{detail.contactEmail||'Not provided'}</dd></div>
      <div><dt className="text-slate-500">Phone number</dt><dd className="mt-1 font-bold">{detail.contactPhone||'Not provided'}</dd></div>
@@ -266,7 +266,7 @@ export function SupplierPanel({currentAdminId,initialId}:{currentAdminId:string;
       <ul className="mt-3 space-y-3">{detail.documents.map(d=><li key={d.id} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
        <div className="flex flex-wrap justify-between gap-3"><div>
         <p className="flex items-center gap-2 font-bold text-[#173251]"><FileCheck2 size={18}/>{statusLabel(d.documentType)} <span className={`rounded-full border px-2 py-0.5 text-[11px] ${statusColor(d.status)}`}>{statusLabel(d.status)}</span></p>
-        <p className="text-xs text-slate-500">{d.mimeType} · {d.sizeBytes} bytes · Digest {d.digestAvailable?'recorded':'missing'} · {d.status}</p>
+        <p className="text-xs text-slate-500">{d.mimeType} · {d.sizeBytes} bytes · Digest {d.digestAvailable?'recorded':'missing'} · {statusLabel(d.status)}</p>
         {!self&&d.downloadPath&&<button type="button" disabled={downloading!==null} onClick={()=>void download(d)} className="mt-2 rounded-lg border px-3 py-2 text-xs font-bold">{downloading===d.id?'Downloading…':'Download private document'}</button>}
         {d.expiresAt&&<p className="text-xs text-slate-500">Expires: {date(d.expiresAt)}</p>}
         {d.reviewNote&&<p className="mt-2 text-sm text-slate-600">Review note: {d.reviewNote}</p>}

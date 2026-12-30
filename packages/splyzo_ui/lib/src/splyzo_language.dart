@@ -183,6 +183,16 @@ class SplyzoStrings {
       'पास का दुकानदार चुनें', 'Paas ka dukaan-daar chunein');
   String get cashOnDelivery => _pick('Cash when material arrives',
       'सामान आने पर कैश दें', 'Samaan aane par cash dein');
+  String get codCancelledDoNotCollect => _pick(
+        'Order cancelled. Do not collect cash for this order.',
+        'ऑर्डर रद्द हो गया है। इस ऑर्डर के लिए कैश न लें।',
+        'Order cancel ho gaya hai. Is order ke liye cash mat lo.',
+      );
+  String get codDisputedCheckFinance => _pick(
+        'Cash collection is disputed. Check Payment and bills before collecting again.',
+        'कैश लेने पर विवाद है। फिर कैश लेने से पहले पेमेंट और बिल देखें।',
+        'Cash lene par vivaad hai. Dobara cash lene se pehle Payment aur bill dekho.',
+      );
   String get viewOffers =>
       _pick('See suppliers', 'दुकानदार देखें', 'Dukaan-daar dekhein');
 
@@ -233,10 +243,10 @@ class SplyzoStrings {
       _pick('Add to cart', 'टोकरी में डालें', 'Tokri mein daalo');
   String get chooseSupplierShort =>
       _pick('Choose supplier', 'दुकानदार चुनें', 'Dukaan-daar chuno');
-  String get loadingOffers => _pick(
-      'Loading offers…', 'रेट आ रहे हैं…', 'Rate aa rahe hain…');
-  String get noOffersAvailable => _pick(
-      'No offers available', 'अभी कोई रेट नहीं', 'Abhi koi rate nahi');
+  String get loadingOffers =>
+      _pick('Loading offers…', 'रेट आ रहे हैं…', 'Rate aa rahe hain…');
+  String get noOffersAvailable =>
+      _pick('No offers available', 'अभी कोई रेट नहीं', 'Abhi koi rate nahi');
   String get moreSuppliers =>
       _pick('More suppliers', 'और दुकानदार', 'Aur dukaan-daar');
   String get requestBulkQuote => _pick('Request a bulk quote',
@@ -509,10 +519,8 @@ class SplyzoStrings {
   String get continueCheckout =>
       _pick('Continue checkout', 'ऑर्डर आगे बढ़ाएं', 'Order aage badhao');
   String get loadMore => _pick('Load more', 'और देखें', 'Aur dekho');
-  String get moreListItemsExist => _pick(
-      'More items exist beyond this list.',
-      'इस सूची से आगे और आइटम हैं।',
-      'Is list se aage aur items hain.');
+  String get moreListItemsExist => _pick('More items exist beyond this list.',
+      'इस सूची से आगे और आइटम हैं।', 'Is list se aage aur items hain.');
   String get retry => _pick('Retry', 'फिर कोशिश करें', 'Phir try karo');
   String get bannerTitle => _pick('Building materials from trusted suppliers',
       'भरोसेमंद दुकानदारों से सामान', 'Bharosemand dukaan-daar se samaan');
@@ -857,6 +865,8 @@ class SplyzoStrings {
         add,
         chooseSupplier,
         cashOnDelivery,
+        codCancelledDoNotCollect,
+        codDisputedCheckFinance,
         viewOffers,
         callNow,
         whatsApp,
@@ -1103,4 +1113,3 @@ class SplyzoLanguageScope extends InheritedWidget {
 extension SplyzoStringsContext on BuildContext {
   SplyzoStrings get splyzo => SplyzoLanguageScope.of(this);
 }
-

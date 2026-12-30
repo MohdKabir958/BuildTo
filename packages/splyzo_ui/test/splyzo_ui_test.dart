@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -175,28 +176,90 @@ void main() {
     expect(written, ['hinglish', 'en']);
   });
 
+  // String names in allValues order, derived from the source so the
+  // count can never go stale: every `String get` in SplyzoStrings must
+  // be listed in allValues exactly once, and vice versa.
+  List<String> stringNames() {
+    final source = File('lib/src/splyzo_language.dart').readAsStringSync();
+    final getters = RegExp(r'String get ([a-zA-Z][a-zA-Z0-9]*)')
+        .allMatches(source)
+        .map((m) => m.group(1)!)
+        .toList();
+    final allValues =
+        source.substring(source.indexOf('List<String> get allValues'));
+    final listed = RegExp(r'^\s+([a-zA-Z][a-zA-Z0-9]*),$', multiLine: true)
+        .allMatches(allValues.substring(0, allValues.indexOf('];')))
+        .map((m) => m.group(1)!)
+        .toList();
+    expect(listed.toSet(), getters.toSet(),
+        reason: 'allValues must list every SplyzoStrings getter');
+    expect(listed.length, getters.length,
+        reason: 'allValues must not list a getter twice');
+    return listed;
+  }
+
   test('missing translation check all languages', () {
+    final names = stringNames();
     for (final lang in SplyzoLanguage.values) {
       final values = SplyzoStrings(lang).allValues;
-      expect(values.length, 262, reason: 'allValues must list every string');
-      for (final v in values) {
-        expect(v.trim(), isNotEmpty,
-            reason: '${lang.code} missing translation');
+      expect(values.length, names.length,
+          reason: 'allValues must list every string');
+      for (var i = 0; i < values.length; i++) {
+        expect(values[i].trim(), isNotEmpty,
+            reason: '${lang.code} ${names[i]} missing translation');
       }
     }
   });
 
-  test('Hindi body completeness: Devanagari in nearly every string', () {
-    final hindi = const SplyzoStrings(SplyzoLanguage.hindi).allValues;
-    final devanagari = RegExp(r'[\u0900-\u097F]');
-    final covered = hindi.where(devanagari.hasMatch).length;
-    expect(covered, greaterThanOrEqualTo(60),
-        reason: 'Hindi strings must be real Hindi, not English fallback');
+  test('Hindi Devanagari >=95%, Hinglish differs from English', () {
+    final names = stringNames();
     final english = const SplyzoStrings(SplyzoLanguage.english).allValues;
+    final hindi = const SplyzoStrings(SplyzoLanguage.hindi).allValues;
     final hinglish = const SplyzoStrings(SplyzoLanguage.hinglish).allValues;
-    for (var i = 0; i < english.length; i++) {
-      expect(hindi[i], isNot(english[i]), reason: 'Hindi[$i] equals English');
-      expect(hinglish[i].trim(), isNotEmpty);
+    // Explicit allowlists, by string name. Hindi: strings allowed to
+    // have no Devanagari (currently none; at most 5% may ever be added).
+    const hindiNoDevanagariAllowlist = <String>{};
+    // Hinglish: loanwords/proper nouns identical in Roman Hindi.
+    const hinglishSameAsEnglishAllowlist = <String>{
+      'home', // Home
+      'stock', // Stock
+      'mobileNumber', // Mobile number
+      'gstType', // GST type
+      'gstNumber', // GST number
+      'gstRegular', // GST regular
+      'gstComposition', // GST composition
+      'gstExempt', // GST exempt
+      'pinCode', // PIN code
+      'whatsApp', // WhatsApp
+      'deliveryFee', // Delivery charge
+      'statusSuffix', // status
+    };
+    final devanagari = RegExp(r'[\u0900-\u097F]');
+    var covered = 0;
+    for (var i = 0; i < names.length; i++) {
+      if (devanagari.hasMatch(hindi[i])) {
+        covered++;
+      } else {
+        expect(hindiNoDevanagariAllowlist, contains(names[i]),
+            reason: 'Hindi ${names[i]} has no Devanagari: ${hindi[i]}');
+      }
+      expect(hindi[i], isNot(english[i]),
+          reason: 'Hindi ${names[i]} equals English');
+      if (hinglish[i] == english[i]) {
+        expect(hinglishSameAsEnglishAllowlist, contains(names[i]),
+            reason: 'Hinglish ${names[i]} equals English: ${english[i]}');
+      }
+    }
+    expect(covered / names.length, greaterThanOrEqualTo(0.95),
+        reason: 'Hindi Devanagari coverage $covered/${names.length} below 95%');
+    // Allowlist entries must stay real: no stale names hiding gaps.
+    expect(hindiNoDevanagariAllowlist.length,
+        lessThanOrEqualTo(names.length * 0.05));
+    for (final name in hinglishSameAsEnglishAllowlist) {
+      final i = names.indexOf(name);
+      expect(i, greaterThanOrEqualTo(0), reason: 'stale allowlist $name');
+      expect(hinglish[i], english[i],
+          reason: 'allowlisted $name now differs; remove it');
     }
   });
 

@@ -5,6 +5,7 @@ import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
 import type {AdminRole} from '../../auth/adminSession';
 import {ADMIN_ROLES} from '../../auth/adminSession';
+import {ROLE_LABELS} from '../../lib/labels';
 
 type TeamMember={
  userId:string;displayName:string;email:string|null;role:AdminRole;active:boolean;
@@ -12,7 +13,6 @@ type TeamMember={
 };
 type TeamPage={items:TeamMember[];nextCursor:string|null};
 type Action={kind:'role'|'revoke';member:TeamMember;role:AdminRole;reason:string};
-const ROLE_LABELS:Record<AdminRole,string>={OWNER:'Owner',OPERATIONS:'Operations',CATALOG:'Catalog',FINANCE:'Finance',SUPPORT:'Support',AUDITOR:'Auditor'};
 const errorText=(e:unknown)=>e instanceof V21ApiError
  ?e.status===409?'The change conflicted with another administrator or the last-owner safeguard. Reload the team and retry.':
   e.status===403?'Only an active Owner can manage administrator access.':

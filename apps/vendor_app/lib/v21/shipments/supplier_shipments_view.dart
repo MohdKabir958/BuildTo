@@ -39,6 +39,7 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
   bool loading = true;
   String? error;
   int generation = 0;
+  final expandedEventShipments = <String>{};
 
   @override
   void initState() {
@@ -761,9 +762,24 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                     const SizedBox(height: 10),
                     const Text('Delivery history',
                         style: TextStyle(fontWeight: FontWeight.w700)),
-                    ...shipment.events.take(5).map((event) => Text(
-                        '${event.to.label} · ${event.at.toLocal().toString().split('.').first}',
-                        style: Theme.of(context).textTheme.bodySmall)),
+                    ...(expandedEventShipments.contains(shipment.id)
+                            ? shipment.events
+                            : shipment.events.take(5))
+                        .map((event) => Text(
+                            '${event.to.label} · ${event.at.toLocal().toString().split('.').first}',
+                            style: Theme.of(context).textTheme.bodySmall)),
+                    if (shipment.events.length > 5)
+                      TextButton(
+                        key: Key('shipment-events-toggle-${shipment.id}'),
+                        onPressed: () => setState(() {
+                          if (!expandedEventShipments.remove(shipment.id)) {
+                            expandedEventShipments.add(shipment.id);
+                          }
+                        }),
+                        child: Text(expandedEventShipments.contains(shipment.id)
+                            ? 'Show fewer delivery events'
+                            : 'Show all ${shipment.events.length} delivery events'),
+                      ),
                   ],
                   const SizedBox(height: 9),
                   if (widget.canFulfill && shipment.status.nextStep != null)

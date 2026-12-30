@@ -24,14 +24,24 @@ export function asPage<T>(data:unknown):Page<T>{
  throw new Error('Invalid paginated response');
 }
 
-/** Append a page: dedupe by id, and a repeated cursor ends paging. */
-export function mergePage<T extends {id:string}>(old:T[],page:{items:T[];nextCursor:string|null;truncated?:boolean},requestedCursor:string|null):Page<T>{
+/** A repeated cursor is a contract break, not end-of-list. Callers that
+ * merge inside a setState updater must run this check first, inside their
+ * try block, so the failure surfaces as an error and the loaded rows and
+ * cursor are retained instead of the list silently truncating. */
+export function assertNotRepeatedCursor(nextCursor:string|null,requestedCursor:string|null):void{
+ if(nextCursor!==null&&requestedCursor!==null&&nextCursor===requestedCursor)
+  throw new Error('Repeated pagination cursor');
+}
+
+/** Append a page: dedupe by id. A repeated cursor throws (see above);
+ * truncated/hasMore with no cursor still reports more rows exist. */
+export function mergePage<T extends {id:string}>(old:T[],page:{items:T[];nextCursor:string|null;truncated?:boolean;hasMore?:boolean},requestedCursor:string|null):Page<T>{
+ assertNotRepeatedCursor(page.nextCursor,requestedCursor);
  const seen=new Set(old.map(x=>x.id));
- const nextCursor=page.nextCursor!==null&&page.nextCursor===requestedCursor?null:page.nextCursor;
- const more=nextCursor!==null||(page.truncated===true&&page.nextCursor===null);
+ const more=page.nextCursor!==null||page.truncated===true||page.hasMore===true;
  return{
   items:[...old,...page.items.filter(x=>!seen.has(x.id)&&seen.add(x.id))],
-  nextCursor,hasMore:more,truncated:more,
+  nextCursor:page.nextCursor,hasMore:more,truncated:more,
  };
 }
 

@@ -6,6 +6,72 @@ import 'customer_return_terms.dart';
 import 'customer_orders.dart';
 import 'customer_workspace.dart';
 
+bool _nonNegativePaise(Object? value) =>
+    (value is int && value >= 0) ||
+    (value is String && RegExp(r'^\d+$').hasMatch(value));
+
+/// Fail-closed quote validation. Place stays disabled until the quote
+/// identity, OPEN status, non-negative integer totals, an explicit
+/// delivery-confirmation flag, and (when confirmation is required) a
+/// non-empty supplier list are all verified. A malformed breakdown must
+/// never read as "no delivery confirmation needed".
+bool validateQuote(Data? quote, {String? expectedId}) {
+  if (quote == null) return false;
+  final id = quote['id'];
+  if (id is! String || id.trim().isEmpty) return false;
+  if (expectedId != null && id != expectedId) return false;
+  if (quote['status'] != 'OPEN') return false;
+  for (final key in [
+    'subtotalPaise',
+    'discountPaise',
+    'taxPaise',
+    'deliveryPaise',
+    'totalPaise',
+  ]) {
+    if (!_nonNegativePaise(quote[key])) return false;
+  }
+  final breakdown = quote['breakdown'];
+  if (breakdown is! Map) return false;
+  final required = breakdown['deliveryConfirmationRequired'];
+  if (required is! bool) return false;
+  final suppliers = breakdown['suppliers'];
+  if (suppliers is! List) return false;
+  if (required) {
+    if (suppliers.isEmpty) return false;
+    for (final supplier in suppliers) {
+      if (supplier is! Map ||
+          supplier['supplierId'] is! String ||
+          (supplier['supplierId'] as String).trim().isEmpty) {
+        return false;
+      }
+    }
+  }
+  final confirmations = quote['deliveryConfirmations'];
+  if (confirmations != null && confirmations is! List) return false;
+  return true;
+}
+
+/// Saved-attempt confirmation ids are usable only as a complete list of
+/// non-empty strings whose count matches the suppliers that must
+/// confirm (or the count recorded when the attempt was saved). Anything
+/// else must be cleared with a notice, never placed with ids dropped.
+List<String>? validConfirmationIds(Data attempt, {int? expectedCount}) {
+  final raw = attempt['confirmationIds'];
+  if (raw is! List) return null;
+  final ids = <String>[];
+  for (final value in raw) {
+    if (value is! String || value.trim().isEmpty) return null;
+    ids.add(value);
+  }
+  if (ids.toSet().length != ids.length) return null;
+  final recorded = attempt['confirmationCount'];
+  if (recorded != null && (recorded is! int || recorded != ids.length)) {
+    return null;
+  }
+  if (expectedCount != null && ids.length != expectedCount) return null;
+  return ids;
+}
+
 class CartPage extends StatelessWidget {
   const CartPage({super.key, this.embedded = false, this.onBrowse});
   final bool embedded;
@@ -60,10 +126,11 @@ class _CartContentsState extends State<_CartContents> {
   @override
   void didUpdateWidget(covariant _CartContents oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final incoming = widget.cart['version'];
-    final current = cart['version'];
-    if (incoming is int && current is int && incoming >= current) {
-      updated = null;
+    try {
+      if (cartVersion(widget.cart) >= cartVersion(cart)) updated = null;
+    } on CustomerProblem {
+      // Corrupt incoming cart: keep the last readable one; the build
+      // error state handles a corrupt current cart.
     }
   }
 
@@ -73,12 +140,13 @@ class _CartContentsState extends State<_CartContents> {
     final session = CustomerScope.of(context);
     final api = session.api;
     final addressEpoch = session.addressEpoch;
-    final rawVersion = cart['version'];
-    if (rawVersion is! int) {
-      setState(() => error = 'Cart version unavailable. Pull to refresh.');
+    final int version;
+    try {
+      version = cartVersion(cart);
+    } on CustomerProblem catch (problem) {
+      setState(() => error = problem.message);
       return;
     }
-    final version = rawVersion;
     setState(() {
       pending = id;
       error = null;
@@ -113,28 +181,67 @@ class _CartContentsState extends State<_CartContents> {
       isScrollControlled: true,
       builder: (_) => QuantitySheet(item),
     );
-    if (mounted &&
-        quantity != null &&
-        scaled(quantity, 3) != scaled(field(item, 'quantity'), 3)) {
-      await change(item, quantity: quantity);
+    if (!mounted || quantity == null) return;
+    try {
+      if (scaled(quantity, 3) != scaled(field(item, 'quantity'), 3)) {
+        await change(item, quantity: quantity);
+      }
+    } on FormatException {
+      if (mounted) {
+        setState(() =>
+            error = 'A cart quantity could not be read. Refresh your cart.');
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final session = CustomerScope.of(context);
-    final items = rows(cart);
+    final List<Data> items;
+    try {
+      items = cartItems(cart);
+    } on CustomerProblem catch (problem) {
+      // Corrupt cart is an error state, never an empty cart.
+      return ListView(
+        padding: const EdgeInsets.all(22),
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: [
+          EmptyState(
+            'Cart could not be read',
+            problem.message,
+            icon: Icons.cloud_off_outlined,
+            action: ActionButton('Retry', () async => widget.reload()),
+          ),
+        ],
+      );
+    }
     final groups = <String, List<Data>>{};
     for (final item in items) {
       (groups[field(item, 'supplierId')] ??= []).add(item);
     }
-    final subtotal = items.fold<BigInt>(
-      BigInt.zero,
-      (sum, item) => sum + estimatedLinePaise(item),
-    );
+    BigInt? subtotal;
+    String? priceError;
+    try {
+      subtotal = items.fold<BigInt>(
+        BigInt.zero,
+        (sum, item) => sum + estimatedLinePaise(item),
+      );
+    } on CustomerProblem catch (problem) {
+      priceError = problem.message;
+    }
+    final addressId = session.address?['id'];
+    final addressReady = addressId is String && addressId.trim().isNotEmpty;
     final canCheckout = pending == null &&
         session.pendingCheckout == null &&
-        items.every((item) => item['available'] == true);
+        priceError == null &&
+        items.isNotEmpty &&
+        addressReady &&
+        items.every((item) =>
+            item['available'] == true &&
+            item['listingId'] is String &&
+            (item['listingId'] as String).trim().isNotEmpty &&
+            item['supplierId'] is String &&
+            (item['supplierId'] as String).trim().isNotEmpty);
     return Column(
       children: [
         Expanded(
@@ -163,8 +270,8 @@ class _CartContentsState extends State<_CartContents> {
                       const SizedBox(width: 12),
                       Expanded(
                         child: Text(
-                          session.address == null
-                              ? 'Choose a delivery address at checkout'
+                          !addressReady
+                              ? 'Choose a delivery address before checkout'
                               : 'Deliver to ${field(session.address!, 'label')}',
                           style: const TextStyle(fontWeight: FontWeight.w700),
                         ),
@@ -182,6 +289,23 @@ class _CartContentsState extends State<_CartContents> {
                   if (!context.mounted) return;
                   String orderId = field(saved, 'placedOrderId');
                   if (orderId.isEmpty) {
+                    final breakdown = object(saved['breakdown']);
+                    final expected =
+                        breakdown['deliveryConfirmationRequired'] == true
+                            ? rows(breakdown['suppliers']).length
+                            : 0;
+                    final ids = validateQuote(saved,
+                            expectedId: field(attempt, 'quoteId'))
+                        ? validConfirmationIds(attempt, expectedCount: expected)
+                        : null;
+                    if (ids == null || field(attempt, 'key').trim().isEmpty) {
+                      await session.clearPendingCheckout();
+                      if (context.mounted) {
+                        notice(context,
+                            'Saved checkout could not be verified and was cleared. No order was placed with incomplete details. Review a new price.');
+                      }
+                      return;
+                    }
                     if (!await confirm(context, 'Recover previous checkout?',
                         'Check the same order request for ${money(saved['totalPaise'])}. No new order request will be created.')) {
                       return;
@@ -190,12 +314,7 @@ class _CartContentsState extends State<_CartContents> {
                     try {
                       final order = await session.api.place(
                           field(attempt, 'quoteId'), field(attempt, 'key'),
-                          deliveryConfirmationIds:
-                              attempt['confirmationIds'] is List
-                                  ? (attempt['confirmationIds'] as List)
-                                      .whereType<String>()
-                                      .toList()
-                                  : const []);
+                          deliveryConfirmationIds: ids);
                       orderId = field(order, 'id');
                     } on CustomerProblem catch (problem) {
                       final checked = await session.api
@@ -309,7 +428,17 @@ class _CartContentsState extends State<_CartContents> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  AmountRow('Materials subtotal', subtotal, total: true),
+                  if (priceError case final message?)
+                    Text(message,
+                        style: TextStyle(
+                            color: Theme.of(context).colorScheme.error))
+                  else
+                    AmountRow('Materials subtotal', subtotal, total: true),
+                  if (!addressReady)
+                    TextButton(
+                      onPressed: () => push(context, const AddressesPage()),
+                      child: const Text('Choose delivery address'),
+                    ),
                   const Text(
                     'Delivery, taxes and any active deal discounts are confirmed in the final price. Only discounts shown at checkout apply.',
                     style: TextStyle(color: muted, fontSize: 11),
@@ -319,16 +448,17 @@ class _CartContentsState extends State<_CartContents> {
                     'Review checkout',
                     canCheckout
                         ? () async {
-                            final rawVersion = cart['version'];
-                            if (rawVersion is! int) {
-                              notice(context,
-                                  'Cart version unavailable. Pull to refresh.');
+                            final int version;
+                            try {
+                              version = cartVersion(cart);
+                            } on CustomerProblem catch (problem) {
+                              notice(context, problem.message);
                               return;
                             }
                             await Navigator.of(context).push(
                               MaterialPageRoute<void>(
                                 builder: (_) => CheckoutPage(
-                                  cartVersion: rawVersion,
+                                  cartVersion: version,
                                   deals: [
                                     for (final item in items)
                                       if (session.selectedDeals.containsKey(
@@ -376,14 +506,18 @@ class _CartItem extends StatelessWidget {
       final minimum = item['minOrderQty'];
       final step = item['stepQty'];
       if (minimum == null || step == null) return null;
-      final value = quantityStep(
-        quantity,
-        '$minimum',
-        '$step',
-        item['maxOrderQty']?.toString(),
-        direction,
-      );
-      return scaled(value, 3) == scaled(quantity, 3) ? null : value;
+      try {
+        final value = quantityStep(
+          quantity,
+          '$minimum',
+          '$step',
+          item['maxOrderQty']?.toString(),
+          direction,
+        );
+        return scaled(value, 3) == scaled(quantity, 3) ? null : value;
+      } on FormatException {
+        return null;
+      }
     }
 
     final less = next(-1), more = next(1);
@@ -492,13 +626,20 @@ class _CartItem extends StatelessWidget {
                 child: CircularProgressIndicator(strokeWidth: 2),
               )
             else
-              Text(
-                money(estimatedLinePaise(item)),
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
+              Builder(builder: (context) {
+                try {
+                  return Text(
+                    money(estimatedLinePaise(item)),
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  );
+                } on CustomerProblem {
+                  return const Text('Price unavailable',
+                      style: TextStyle(fontWeight: FontWeight.w800));
+                }
+              }),
           ],
         ),
       ],
@@ -731,6 +872,10 @@ class _CheckoutPageState extends State<CheckoutPage> {
   bool freightRequired = false;
   List<Data> get eligibleDeals =>
       widget.deals.where((d) => d['addressId'] == addressId).toList();
+  bool get dealsValid => eligibleDeals.every((d) =>
+      d['dailyDealId'] is String &&
+      (d['dailyDealId'] as String).trim().isNotEmpty);
+  bool get quoteValid => validateQuote(quote);
   List<Data> get deliverySuppliers =>
       rows(object(quote?['breakdown'])['suppliers']);
   bool get requiresDelivery =>
@@ -894,9 +1039,10 @@ class _CheckoutPageState extends State<CheckoutPage> {
                 final sites = <Data>[];
                 final seen = <String>{};
                 String? cursor;
-                do {
-                  final page =
-                      object(await s.api.call('/api/v2/me/sites', query: {
+                var complete = false;
+                for (var pageNo = 0; pageNo < 20; pageNo++) {
+                  final result =
+                      page(await s.api.call('/api/v2/me/sites', query: {
                     'addressId': chosenAddress,
                     if (cursor != null) 'cursor': cursor,
                   }));
@@ -905,18 +1051,25 @@ class _CheckoutPageState extends State<CheckoutPage> {
                       epoch != s.epoch) {
                     return;
                   }
-                  sites.addAll(rows(page));
-                  cursor = page['nextCursor']?.toString();
-                  if (cursor != null && !seen.add(cursor)) {
-                    throw const CustomerProblem(
-                        'Could not load all sites. Try again.');
+                  sites.addAll(result.items);
+                  if (!result.truncated) {
+                    complete = true;
+                    break;
                   }
-                } while (cursor != null);
+                  cursor = result.nextCursor;
+                  if (cursor == null || !seen.add(cursor)) break;
+                }
+                if (!complete) {
+                  throw const CustomerProblem(
+                      'Could not load all sites. Try again.');
+                }
                 final eligibleSites = sites
                     .where((a) =>
                         a['active'] == true &&
                         a['addressId'] == chosenAddress &&
-                        a['addressAvailable'] != false)
+                        a['addressAvailable'] == true &&
+                        a['id'] is String &&
+                        (a['id'] as String).trim().isNotEmpty)
                     .toList();
                 final selected = await showDialog<Data>(
                   context: context,
@@ -964,6 +1117,9 @@ class _CheckoutPageState extends State<CheckoutPage> {
               if (eligibleDeals.isEmpty)
                 const Text(
                     'Selected deals apply only to their original delivery address.')
+              else if (!dealsValid)
+                const Text(
+                    'A selected deal could not be verified. Turn deals off or open deals again.')
               else
                 SwitchListTile(
                   title: const Text('Apply selected daily deals'),
@@ -994,7 +1150,10 @@ class _CheckoutPageState extends State<CheckoutPage> {
             if (quote == null)
               ActionButton(
                 SplyzoLanguageScope.of(context).checkPrice,
-                addressId == null || placing
+                addressId == null ||
+                        addressId!.trim().isEmpty ||
+                        placing ||
+                        (applyDeals && !dealsValid)
                     ? null
                     : () async {
                         final requestedKey = previewKey;
@@ -1076,6 +1235,13 @@ class _CheckoutPageState extends State<CheckoutPage> {
             ],
             if (quote != null) ...[
               const Section('Order summary'),
+              if (!quoteValid)
+                const Panel(
+                  child: Text(
+                    'This price quote could not be verified. Check a new price before placing the order.',
+                    key: Key('quote-invalid'),
+                  ),
+                ),
               Panel(child: totals(quote!)),
               for (final item in rows(object(quote!['breakdown'])['items']))
                 Panel(
@@ -1184,11 +1350,13 @@ class _CheckoutPageState extends State<CheckoutPage> {
                               );
                               return;
                             }
-                            if (field(fresh, 'id') != id ||
-                                fresh['status'] != 'OPEN') {
-                              setState(invalidateQuote);
+                            if (!validateQuote(fresh, expectedId: id)) {
+                              setState(() {
+                                quote = fresh;
+                                deliveryAccepted = false;
+                              });
                               throw const CustomerProblem(
-                                  'Checkout is no longer open. Check the latest price.');
+                                  'Checkout could not be verified. Check the latest price.');
                             }
                             setState(() {
                               quote = fresh;
@@ -1224,12 +1392,17 @@ class _CheckoutPageState extends State<CheckoutPage> {
               ActionButton(
                 '${SplyzoLanguageScope.of(context).placeOrder} · ${money(quote!['totalPaise'])}',
                 placing ||
+                        !quoteValid ||
                         deliveryRestartRequired ||
                         (requiresDelivery &&
                             (!deliveryReady || !deliveryAccepted))
                     ? null
                     : () async {
                         final activeQuote = quote!;
+                        if (!validateQuote(activeQuote)) {
+                          throw const CustomerProblem(
+                              'This price quote could not be verified. Check a new price.');
+                        }
                         final expiry =
                             DateTime.tryParse(field(activeQuote, 'expiresAt'));
                         if (expiry == null || !expiry.isAfter(DateTime.now())) {
@@ -1252,7 +1425,8 @@ class _CheckoutPageState extends State<CheckoutPage> {
                           await s.savePendingCheckout({
                             'quoteId': field(activeQuote, 'id'),
                             'key': placeKey,
-                            'confirmationIds': ids
+                            'confirmationIds': ids,
+                            'confirmationCount': ids.length,
                           });
                           if (!context.mounted) return;
                           final order = await s.api.place(
@@ -1311,9 +1485,8 @@ class _CheckoutPageState extends State<CheckoutPage> {
                                 deliveryAccepted = false;
                                 final latest = recovered;
                                 if (latest != null &&
-                                    latest['status'] == 'OPEN' &&
-                                    field(latest, 'id') ==
-                                        field(activeQuote, 'id')) {
+                                    validateQuote(latest,
+                                        expectedId: field(activeQuote, 'id'))) {
                                   quote = latest;
                                 }
                                 deliveryNotice =
@@ -1342,26 +1515,41 @@ class _CheckoutPageState extends State<CheckoutPage> {
             const SizedBox(height: 20),
             ActionButton(
               'Place quoted order',
-              addressId == null
+              placing ||
+                      addressId == null ||
+                      addressId!.trim().isEmpty ||
+                      (widget.rfqId ?? '').trim().isEmpty ||
+                      (widget.acceptedQuoteId ?? '').trim().isEmpty
                   ? null
                   : () async {
-                      final order = object(
-                        await s.api.call(
-                          '/api/v2/rfqs/${widget.rfqId}/quotes/${widget.acceptedQuoteId}/order',
-                          method: 'POST',
-                          key: placeKey,
-                          body: {
-                            'addressId': addressId,
-                            'clientRequestId': placeKey,
-                          },
-                        ),
-                      );
-                      if (context.mounted) {
-                        Navigator.of(context).pushReplacement(
-                          MaterialPageRoute(
-                            builder: (_) => OrderPage(field(order, 'id')),
+                      if (placing) return;
+                      setState(() => placing = true);
+                      try {
+                        final order = object(
+                          await s.api.call(
+                            '/api/v2/rfqs/${widget.rfqId}/quotes/${widget.acceptedQuoteId}/order',
+                            method: 'POST',
+                            key: placeKey,
+                            body: {
+                              'addressId': addressId,
+                              'clientRequestId': placeKey,
+                            },
                           ),
                         );
+                        final orderId = order['id'];
+                        if (orderId is! String || orderId.trim().isEmpty) {
+                          throw const CustomerProblem(
+                              'Order not confirmed. Check your orders before trying again.');
+                        }
+                        if (context.mounted) {
+                          Navigator.of(context).pushReplacement(
+                            MaterialPageRoute(
+                              builder: (_) => OrderPage(orderId),
+                            ),
+                          );
+                        }
+                      } finally {
+                        if (mounted) setState(() => placing = false);
                       }
                     },
             ),

@@ -3,7 +3,7 @@ import type {FormEvent} from 'react';
 import {Layers3,PackageCheck,RefreshCw} from 'lucide-react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
-import {asPage,cappedPage,mergePage,TruncationBanner} from '../../lib/pagination';
+import {asPage,assertNotRepeatedCursor,cappedPage,mergePage,TruncationBanner} from '../../lib/pagination';
 import {CategorySetupPanel} from './CategorySetupPanel';
 import {ProductSetupPanel} from './ProductSetupPanel';
 import {GalleryAdminPanel} from './GalleryAdminPanel';
@@ -95,6 +95,7 @@ export function CatalogAdminPanel(){
    const nextRaw=await api.get<unknown>('/api/v2/admin/catalog/'+kind+'?limit=50&cursor='+encodeURIComponent(page[kind]!));
    const next={data:asPage<Category|Brand|Product>(nextRaw.data)};
    const requested=page[kind]!;
+   assertNotRepeatedCursor(next.data.nextCursor,requested);
    const apply=<T extends {id:string}>(setter:(fn:(prev:T[])=>T[])=>void)=>{
     setter(prev=>{const merged=mergePage(prev,next.data as unknown as Page<T>,requested);
      setPage(p=>({...p,[kind]:merged.nextCursor}));return merged.items;});

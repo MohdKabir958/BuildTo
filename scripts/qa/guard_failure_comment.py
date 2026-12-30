@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""Upsert a single Splyzo UI guard failure comment on a pull request.
+
+Each guard job owns one marker (e.g. <!-- splyzo-ui-guard:ratchet -->).
+On failure the job calls this script: if a comment with its marker already
+exists on the PR it is edited in place, otherwise one comment is created.
+Re-runs therefore update the same comment instead of spamming the PR, and
+concurrent jobs never overwrite each other because their markers differ.
+
+Only pull_request events comment. On push (or locally) this is a no-op.
+Commenting is best-effort: the workflow step is continue-on-error so a
+comment failure never masks the real guard failure.
+
+Usage:
+  guard_failure_comment.py --marker ratchet --title "Ratchet failed" \
+      --log "Hard-coded UI text ratchet=/tmp/guard-ratchet.log" [--dry-run]
+
+Environment: GITHUB_EVENT_NAME, GITHUB_REPOSITORY, PR_NUMBER, GH_TOKEN,
+optional RUN_URL.
+"""
+import argparse
+import json
+import os
+import sys
+import urllib.request
+from pathlib import Path
+
+MAX_LOG_CHARS = 5000
+MAX_BODY_CHARS = 60000
+
+
+def log_tail(path):
+    try:
+        text = Path(path).read_text(errors="ignore")
+    except OSError:
+        return "(log file not found)"
+    text = text.replace("```", "` ` `")  # keep the code fence intact
+    if len(text) > MAX_LOG_CHARS:
+        text = "...(truncated)...\n" + text[-MAX_LOG_CHARS:]
+    return text.strip() or "(log was empty)"
+
+
+def build_body(marker, title, logs, run_url):
+    parts = [f"<!-- splyzo-ui-guard:{marker} -->", f"## Splyzo UI guard: {title}"]
+    if run_url:
+        parts.append(f"[Workflow run]({run_url})")
+    for label, path in logs:
+        parts.append(
+            f"<details><summary>{label}</summary>\n\n"
+            f"```\n{log_tail(path)}\n```\n\n</details>"
+        )
+    body = "\n\n".join(parts)
+    return body[:MAX_BODY_CHARS]
+
+
+def api(method, url, token, payload=None):
+    request = urllib.request.Request(
+        url,
+        method=method,
+        data=json.dumps(payload).encode() if payload is not None else None,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": "splyzo-ui-guard",
+            "Content-Type": "application/json",
+        },
+    )
+    with urllib.request.urlopen(request) as response:
+        return json.loads(response.read() or b"null")
+
+
+def find_comment(repo, pr_number, marker, token):
+    needle = f"<!-- splyzo-ui-guard:{marker} -->"
+    page = 1
+    while True:
+        comments = api(
+            "GET",
+            f"https://api.github.com/repos/{repo}/issues/{pr_number}"
+            f"/comments?per_page=100&page={page}",
+            token,
+        )
+        for comment in comments:
+            if needle in (comment.get("body") or ""):
+                return comment["id"]
+        if len(comments) < 100:
+            return None
+        page += 1
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--marker", required=True)
+    parser.add_argument("--title", required=True)
+    parser.add_argument("--log", action="append", default=[],
+                        help="LABEL=PATH, repeatable")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="print the comment body instead of posting")
+    args = parser.parse_args()
+
+    logs = []
+    for item in args.log:
+        label, _, path = item.partition("=")
+        logs.append((label, path))
+    body = build_body(args.marker, args.title, logs, os.environ.get("RUN_URL", ""))
+
+    if args.dry_run:
+        print(body)
+        return 0
+    if os.environ.get("GITHUB_EVENT_NAME") != "pull_request":
+        print("Not a pull_request event; skipping guard failure comment.")
+        return 0
+    repo = os.environ.get("GITHUB_REPOSITORY", "")
+    pr_number = os.environ.get("PR_NUMBER", "")
+    token = os.environ.get("GH_TOKEN", "")
+    if not (repo and pr_number and token):
+        print("Missing GITHUB_REPOSITORY/PR_NUMBER/GH_TOKEN; skipping comment.")
+        return 0
+
+    existing = find_comment(repo, pr_number, args.marker, token)
+    if existing:
+        api("PATCH", f"https://api.github.com/repos/{repo}/issues/comments/{existing}",
+            token, {"body": body})
+        print(f"Updated existing guard comment {existing} (marker {args.marker}).")
+    else:
+        api("POST", f"https://api.github.com/repos/{repo}/issues/{pr_number}/comments",
+            token, {"body": body})
+        print(f"Created guard comment (marker {args.marker}).")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

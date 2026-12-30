@@ -17,6 +17,7 @@ const {
 }=require('../dist/release-integrity.js');
 const {verifyExistingSchema}=require('../../scripts/v21/schema-contract.cjs');
 
+require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();
 test.after(async()=>db.$disconnect());
 

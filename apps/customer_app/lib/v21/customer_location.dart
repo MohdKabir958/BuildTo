@@ -376,9 +376,10 @@ class _DeliveryLocationDialogState extends State<DeliveryLocationDialog> {
                                                       .toString()
                                                       .startsWith(code))));
                                     });
+                                    final matchList = matches.toList();
                                     return Column(
                                       children: [
-                                        for (final area in matches.take(5))
+                                        for (final area in matchList.take(5))
                                           ListTile(
                                             contentPadding: EdgeInsets.zero,
                                             leading: const Icon(
@@ -394,6 +395,17 @@ class _DeliveryLocationDialogState extends State<DeliveryLocationDialog> {
                                                     pins.single.toString();
                                               }
                                             }),
+                                          ),
+                                        if (matchList.length > 5)
+                                          const Padding(
+                                            padding: EdgeInsets.only(top: 8),
+                                            child: Text(
+                                              'Showing the first 5 matching areas. Type more of the area name or PIN code to narrow the list.',
+                                              key:
+                                                  Key('area-matches-truncated'),
+                                              style: TextStyle(
+                                                  color: muted, fontSize: 12),
+                                            ),
                                           ),
                                       ],
                                     );

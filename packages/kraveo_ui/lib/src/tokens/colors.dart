@@ -34,7 +34,7 @@ class KraveoPalette {
   static const line = Color(0xFFDCE5F0);
   static const ink = Color(0xFF14243B);
   static const ink2 = Color(0xFF46566F);
-  static const ink3 = Color(0xFF64748B);
+  static const ink3 = Color(0xFF5B6B82);
 
   // Navy neutrals (dark)
   static const nightBg = Color(0xFF070F1D);
@@ -53,7 +53,16 @@ class KraveoPalette {
 }
 
 /// One status colour language shared by every Splyzo surface (apps + dashboard).
-enum KStatus { placed, accepted, preparing, ready, pickedUp, atGate, delivered, cancelled }
+enum KStatus {
+  placed,
+  accepted,
+  preparing,
+  ready,
+  pickedUp,
+  atGate,
+  delivered,
+  cancelled
+}
 
 extension KStatusX on KStatus {
   Color get color => switch (this) {
@@ -84,7 +93,8 @@ extension KStatusX on KStatus {
     if (s.contains('CANCEL')) return KStatus.cancelled;
     if (s.contains('DELIVERED')) return KStatus.delivered;
     if (s.contains('GATE')) return KStatus.atGate;
-    if (s.contains('PICKED') || s.contains('TRANSIT') || s.contains('WAY')) return KStatus.pickedUp;
+    if (s.contains('PICKED') || s.contains('TRANSIT') || s.contains('WAY'))
+      return KStatus.pickedUp;
     if (s.contains('READY')) return KStatus.ready;
     if (s.contains('PREPAR')) return KStatus.preparing;
     if (s.contains('ACCEPT') || s.contains('ASSIGN')) return KStatus.accepted;

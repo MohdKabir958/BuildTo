@@ -66,7 +66,7 @@ test('COD child fields: due/obligation/status, dead child void, voided attempt n
 
 test('settings snapshot states: absent vs invalid vs valid',()=>{
  assert.equal(resolveSettingsSnapshot({city:'X'}).kind,'absent');
- assert.equal(resolveSettingsSnapshot(null).kind,'absent');
+ assert.equal(resolveSettingsSnapshot(null).kind,'invalid'); // non-object snapshot is corruption, fail closed
  assert.equal(resolveSettingsSnapshot({marketplaceSettings:{bogus:1}}).kind,'invalid');
  assert.equal(resolveSettingsSnapshot({marketplaceSettings:'junk'}).kind,'invalid');
  const valid=resolveSettingsSnapshot({marketplaceSettings:{version:2,codEnabled:true,

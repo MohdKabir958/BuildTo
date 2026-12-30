@@ -3351,7 +3351,7 @@
     "/api/v2/suppliers/{supplierId}/delivery": {
       "get": {
         "operationId": "listSupplierDeliveryCoverage",
-        "summary": "Read only own supplier coverage and flat fee configuration",
+        "summary": "Read only own supplier coverage and flat fee configuration, cursor-paged by area; ratesTruncated is true when more than 1000 currently-effective rates exist for the returned areas and only the first 1000 are included.",
         "security": [
           {
             "clerkBearer": []
@@ -3390,7 +3390,70 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/CursorPage"
+                      "type": "object",
+                      "required": [
+                        "items",
+                        "nextCursor",
+                        "hasMore",
+                        "truncated",
+                        "ratesTruncated"
+                      ],
+                      "description": "Cursor page of coverage areas. hasMore/truncated cover the area list; ratesTruncated separately flags the 1000-rate cap for the returned areas.",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "areaId",
+                              "areaName",
+                              "cityId",
+                              "active",
+                              "minimumPaise",
+                              "rates"
+                            ],
+                            "properties": {
+                              "areaId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "areaName": {
+                                "type": "string"
+                              },
+                              "cityId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "active": {
+                                "type": "boolean"
+                              },
+                              "minimumPaise": {
+                                "type": "string"
+                              },
+                              "rates": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object"
+                                }
+                              }
+                            }
+                          }
+                        },
+                        "nextCursor": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "hasMore": {
+                          "type": "boolean"
+                        },
+                        "truncated": {
+                          "type": "boolean"
+                        },
+                        "ratesTruncated": {
+                          "type": "boolean",
+                          "description": "True only when a 1001st currently-effective rate exists for the returned areas; at most 1000 rates are included across items[].rates."
+                        }
+                      }
                     },
                     "requestId": {
                       "type": "string"
@@ -9402,13 +9465,29 @@
     "/api/v2/admin/reviews": {
       "get": {
         "operationId": "adminReviewModerationQueue",
-        "summary": "Only SUPPORT_MANAGE sees unmoderated reviews",
+        "summary": "Only SUPPORT_MANAGE sees reviews in the chosen moderation status (default PENDING)",
         "security": [
           {
             "clerkBearer": []
           }
         ],
         "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Moderation status queue to list. Omit for PENDING; any other value is rejected with 400 INVALID_REVIEW_STATUS.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "PENDING",
+                "PUBLISHED",
+                "HIDDEN",
+                "REJECTED"
+              ],
+              "default": "PENDING"
+            }
+          },
           {
             "$ref": "#/components/parameters/Cursor"
           },
@@ -9420,6 +9499,16 @@
           }
         ],
         "responses": {
+          "400": {
+            "description": "Invalid review status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
           "200": {
             "description": "Success",
             "content": {
@@ -11475,7 +11564,7 @@
     "/api/v2/admin/finance/payouts-reconciliation": {
       "get": {
         "operationId": "financePayoutBankExceptions",
-        "summary": "Finance report of latest 100 payout statuses, which provider-processed payouts lack independent bank statement attestation; bankStatementAPIReconciled always false.",
+        "summary": "Finance payout report, cursor-paged newest first (limit up to 100 per page, not a fixed latest-100): each page lists payout status and whether an independent bank-statement attestation exists; missingBankAttestation counts only the returned page; bankStatementAPIReconciled and payoutExecutionEnabledByApi are always false.",
         "security": [
           {
             "clerkBearer": []
@@ -11505,7 +11594,92 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/CursorPage"
+                      "type": "object",
+                      "required": [
+                        "payouts",
+                        "nextCursor",
+                        "hasMore",
+                        "truncated",
+                        "missingBankAttestation",
+                        "bankStatementAPIReconciled",
+                        "payoutExecutionEnabledByApi"
+                      ],
+                      "properties": {
+                        "payouts": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "id",
+                              "supplierId",
+                              "status",
+                              "amountPaise",
+                              "providerPayoutId",
+                              "bankStatementAttested"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "supplierId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "PENDING",
+                                  "PROCESSING",
+                                  "SUCCEEDED",
+                                  "FAILED"
+                                ]
+                              },
+                              "amountPaise": {
+                                "type": "string",
+                                "description": "Integer paise as a decimal string."
+                              },
+                              "providerPayoutId": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "bankStatementAttested": {
+                                "type": "boolean",
+                                "description": "An independent human bank-statement attestation exists for this payout."
+                              }
+                            }
+                          }
+                        },
+                        "nextCursor": {
+                          "type": "string",
+                          "nullable": true,
+                          "description": "Pass as cursor for the next page; null when hasMore is false."
+                        },
+                        "hasMore": {
+                          "type": "boolean"
+                        },
+                        "truncated": {
+                          "type": "boolean",
+                          "description": "Same as hasMore: this page is not the complete report."
+                        },
+                        "missingBankAttestation": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "description": "SUCCEEDED payouts on this page without bank-statement attestation (page-scoped, not a global total)."
+                        },
+                        "bankStatementAPIReconciled": {
+                          "type": "boolean",
+                          "enum": [
+                            false
+                          ]
+                        },
+                        "payoutExecutionEnabledByApi": {
+                          "type": "boolean",
+                          "enum": [
+                            false
+                          ]
+                        }
+                      }
                     },
                     "requestId": {
                       "type": "string"

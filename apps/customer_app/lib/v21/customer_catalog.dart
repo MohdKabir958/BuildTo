@@ -162,7 +162,7 @@ class _CustomerHomeState extends State<CustomerHome> {
                 },
                 builder: (data, reload) {
                   final categories = rows(data['categories']);
-                  final page = object(data['page']);
+                  final page = data['page'] as CustomerPage;
                   return ListView(
                     padding: const EdgeInsets.fromLTRB(22, 10, 22, 30),
                     physics: const AlwaysScrollableScrollPhysics(),
@@ -223,7 +223,7 @@ class _CustomerHomeState extends State<CustomerHome> {
                                       Text(
                                         SplyzoLanguageScope.of(context)
                                             .heroTitle,
-                                        style: TextStyle(
+                                        style: const TextStyle(
                                           fontFamily:
                                               'packages/kraveo_ui/Bricolage',
                                           fontSize: 29,
@@ -316,17 +316,19 @@ class _CustomerHomeState extends State<CustomerHome> {
                         onTap: () => setState(() => category = null),
                       ),
                       ProductGrid(
-                        products: rows(page),
-                        empty:
-                            'No materials found. Try another category or search.',
+                        products: page.items,
+                        empty: page.capped
+                            ? 'More materials exist beyond this list.'
+                            : 'No materials found. Try another category or search.',
                       ),
+                      MoreItemsDisclosure(show: page.capped),
                       if (!widget.categoriesOnly &&
                           search.isEmpty &&
                           category == null) ...[
                         const Section('Your material partners'),
                         const SupplierStrip(),
                       ],
-                      if (page['nextCursor'] != null)
+                      if (page.nextCursor != null)
                         Padding(
                           padding: const EdgeInsets.only(top: 16),
                           child: OutlinedButton(
@@ -601,7 +603,7 @@ class _SupplierMaterialThumbnailState extends State<SupplierMaterialThumbnail> {
         supplier: supplier,
         category: widget.category,
       );
-      for (final product in rows(page)) {
+      for (final product in page.items) {
         final images = rows(product['images']);
         final path = product['imageUrl']?.toString() ??
             (images.isNotEmpty
@@ -1132,7 +1134,7 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                       ),
                       const VerticalDivider(width: 1),
                       Expanded(
-                        child: RemotePage<Data>(
+                        child: RemotePage<CustomerPage>(
                           key:
                               ValueKey('${scope.addressScope}|$active|$search'),
                           load: () => api.products(
@@ -1148,11 +1150,14 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                             physics: const AlwaysScrollableScrollPhysics(),
                             children: [
                               ProductGrid(
-                                products: rows(page),
-                                empty: 'No materials match this search.',
+                                products: page.items,
+                                empty: page.capped
+                                    ? 'More materials exist beyond this list.'
+                                    : 'No materials match this search.',
                                 compact: true,
                               ),
-                              if (page['nextCursor'] != null)
+                              MoreItemsDisclosure(show: page.capped),
+                              if (page.nextCursor != null)
                                 OutlinedButton(
                                   onPressed: () => push(
                                     context,
@@ -1161,7 +1166,7 @@ class _CustomerCategoryBrowserState extends State<CustomerCategoryBrowser> {
                                   ),
                                   child: const Text('See more materials'),
                                 ),
-                              if (page['nextCursor'] == null)
+                              if (page.nextCursor == null && !page.capped)
                                 Padding(
                                   padding: const EdgeInsets.only(
                                       top: 16, bottom: 12),
@@ -1408,7 +1413,7 @@ class _NearbySupplierBrowserState extends State<NearbySupplierBrowser> {
               ),
             ),
             Expanded(
-              child: RemotePage<Data>(
+              child: RemotePage<CustomerPage>(
                 key: ValueKey('$locationKey|$active|$search|$cursor'),
                 beforeRefresh: () {
                   cursor = null;
@@ -1421,12 +1426,15 @@ class _NearbySupplierBrowserState extends State<NearbySupplierBrowser> {
                   cursor: cursor,
                 ),
                 builder: (page, refresh) {
-                  final suppliers = rows(page);
+                  final suppliers = page.items;
+                  final repeatedCursor =
+                      page.nextCursor != null && page.nextCursor == cursor;
+                  final capped = page.capped || repeatedCursor;
                   return ListView(
                     padding: const EdgeInsets.all(12),
                     physics: const AlwaysScrollableScrollPhysics(),
                     children: [
-                      if (suppliers.isEmpty)
+                      if (suppliers.isEmpty && !capped)
                         const EmptyState(
                           'No matching suppliers',
                           'Try another material, supplier name or delivery address.',
@@ -1441,11 +1449,12 @@ class _NearbySupplierBrowserState extends State<NearbySupplierBrowser> {
                           }),
                           child: const Text('Previous page'),
                         ),
-                      if (page['nextCursor'] != null)
+                      MoreItemsDisclosure(show: capped),
+                      if (page.nextCursor != null && !repeatedCursor)
                         OutlinedButton(
                           onPressed: () => setState(() {
                             previous.add(cursor);
-                            cursor = field(page, 'nextCursor');
+                            cursor = page.nextCursor;
                           }),
                           child: const Text('More suppliers'),
                         ),
@@ -1753,7 +1762,10 @@ class ProductCard extends StatelessWidget {
                 if (product['fromPrice'] != null)
                   Text.rich(
                     TextSpan(
-                      text: price(product['fromPrice']),
+                      // A fromPrice spanning several sizes or supplier
+                      // offers is a starting price, never the exact price.
+                      text:
+                          '${(product['optionCount'] is int && (product['optionCount'] as int) > 1) || (product['offerCount'] is int && (product['offerCount'] as int) > 1) ? 'From ' : ''}${price(product['fromPrice'])}',
                       style: const TextStyle(
                         fontWeight: FontWeight.w800,
                         fontSize: 16,
@@ -1934,6 +1946,7 @@ class _CatalogPageState extends State<CatalogPage> {
       TextEditingController(text: widget.search ?? '');
   String search = '';
   String? cursor;
+  bool capped = false;
   String? error;
   bool loading = false;
   bool started = false;
@@ -1956,6 +1969,7 @@ class _CatalogPageState extends State<CatalogPage> {
       scopeKey = key;
       products.clear();
       cursor = null;
+      capped = false;
       error = null;
       load();
     }
@@ -2001,12 +2015,19 @@ class _CatalogPageState extends State<CatalogPage> {
       }
       setState(() {
         if (!more) products.clear();
-        for (final product in rows(page)) {
+        for (final product in page.items) {
           if (!products.any((p) => p['id'] == product['id'])) {
             products.add(product);
           }
         }
-        cursor = page['nextCursor']?.toString();
+        if (page.nextCursor != null && page.nextCursor == requestedCursor) {
+          // Repeated cursor: stop paging and disclose instead of looping.
+          cursor = null;
+          capped = true;
+        } else {
+          cursor = page.nextCursor;
+          capped = page.capped;
+        }
         loading = false;
       });
     } catch (problem) {
@@ -2087,9 +2108,15 @@ class _CatalogPageState extends State<CatalogPage> {
                     if (products.isNotEmpty || (!loading && error == null))
                       ProductGrid(
                         products: products,
-                        empty: 'No materials match this search.',
+                        empty: capped
+                            ? 'More materials exist beyond this list.'
+                            : 'No materials match this search.',
                       ),
-                    if (!loading && error == null && products.isEmpty)
+                    MoreItemsDisclosure(show: capped && !loading),
+                    if (!loading &&
+                        error == null &&
+                        products.isEmpty &&
+                        !capped)
                       ActionButton(
                         'Suggest a product',
                         () async => push(
@@ -2356,6 +2383,15 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
   final List<Data> offers = [];
   bool optionsFailed = false, offersFailed = false;
   bool optionsLoading = false, offersLoading = false, started = false;
+
+  /// True when the shown offers may not be the complete list: a capped
+  /// page (truncated, no cursor), the deep-link search page cap, or a
+  /// repeated cursor. While true, never auto-select the single shown
+  /// offer and never claim a saved offer is unavailable.
+  bool offersIncomplete = false;
+  bool optionsIncomplete = false;
+  final _offerCursorsSeen = <String>{};
+  final _optionCursorsSeen = <String>{};
   String? optionCursor, offerCursor, selectedOffer;
   int informationTab = 0;
   bool fullDescription = false;
@@ -2374,12 +2410,16 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
       offers.clear();
       selectedOffer = null;
       offerCursor = null;
+      offersIncomplete = false;
+      _offerCursorsSeen.clear();
       _quantities.clear();
       _cartError = null;
       // Options are address-scoped too: drop the old page/cursor.
       options = [widget.product];
       optionCursor = null;
       optionsFailed = false;
+      optionsIncomplete = false;
+      _optionCursorsSeen.clear();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         if (!widget.legacy) moreOptions();
@@ -2406,18 +2446,27 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
       optionsFailed = false;
     });
     try {
+      final requested = optionCursor;
       final page = await scope.api.productOptions(
         field(widget.product, 'id'),
-        cursor: optionCursor,
+        cursor: requested,
       );
       if (!mounted || scope.epoch != epoch) return;
       setState(() {
-        for (final option in rows(page)) {
+        for (final option in page.items) {
           if (!options.any((p) => p['id'] == option['id'])) {
             options.add(option);
           }
         }
-        optionCursor = page['nextCursor']?.toString();
+        if (page.nextCursor != null &&
+            (page.nextCursor == requested ||
+                !_optionCursorsSeen.add(page.nextCursor!))) {
+          optionCursor = null;
+          optionsIncomplete = true;
+        } else {
+          optionCursor = page.nextCursor;
+          optionsIncomplete = page.capped;
+        }
       });
     } catch (_) {
       if (mounted && scope.epoch == epoch) {
@@ -2454,7 +2503,13 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
               'productId': field(widget.product, 'id'),
             });
           }
-          if (selectedOffer == null && offers.length == 1) {
+          offersIncomplete = widget.product['offersTruncated'] == true;
+          // Auto-select only a provably complete single offer.
+          if (selectedOffer == null &&
+              offers.length == 1 &&
+              !offersIncomplete &&
+              (widget.initialOfferId == null ||
+                  widget.initialOfferId == field(offers.single, 'id'))) {
             selectedOffer = field(offers.single, 'id');
           }
         });
@@ -2473,13 +2528,14 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
       return current.epoch == epoch && currentAddress == addressId;
     }
 
-    Future<Data> fetchPage(String? cursor) async {
+    Future<CustomerPage> fetchPage(String? cursor) async {
       if (addressScoped) {
         return scope.api
             .addressProductOfferPage(productId, addressId, cursor: cursor);
       }
       if (widget.legacy) {
-        return {'items': await scope.api.offers(productId)};
+        // allPages fails loudly on a capped list, so this is complete.
+        return CustomerPage(await scope.api.offers(productId), null);
       }
       return scope.api.productOfferPage(productId, cursor: cursor);
     }
@@ -2489,20 +2545,46 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
       offersFailed = false;
     });
     try {
-      final Data page = await fetchPage(offerCursor);
-      final items = [...rows(page)];
-      var next = page['nextCursor']?.toString();
-      final seen = <String>{};
+      final requested = offerCursor;
+      final page = await fetchPage(requested);
+      final items = [...page.items];
+      var next = page.nextCursor;
+      var incomplete = page.capped;
+      var searched = 0;
+      bool wantedFound() =>
+          wanted != null &&
+          (items.any((o) => o['id'] == wanted) ||
+              offers.any((o) => o['id'] == wanted));
+      // Deep-link search: follow cursors for the saved offer, capped at
+      // 20 further pages. Hitting the cap, a capped page, or a repeated
+      // cursor means the list is incomplete — not that the saved offer
+      // is unavailable.
       while (wanted != null &&
           selectedOffer == null &&
-          !items.any((o) => o['id'] == wanted) &&
-          !offers.any((o) => o['id'] == wanted) &&
-          next != null &&
-          seen.length < 20 &&
-          seen.add(next)) {
+          !wantedFound() &&
+          next != null) {
+        if (searched >= 20) {
+          incomplete = true;
+          break;
+        }
+        if (next == requested || !_offerCursorsSeen.add(next)) {
+          incomplete = true;
+          next = null;
+          break;
+        }
+        searched++;
         final result = await fetchPage(next);
-        items.addAll(rows(result));
-        next = result['nextCursor']?.toString();
+        items.addAll(result.items);
+        if (result.capped) incomplete = true;
+        next = result.nextCursor;
+      }
+      if (next != null &&
+          wanted == null &&
+          (next == requested || _offerCursorsSeen.contains(next))) {
+        incomplete = true;
+        next = null;
+      } else if (next != null && wanted == null) {
+        _offerCursorsSeen.add(next);
       }
       if (!stillCurrent()) return;
       setState(() {
@@ -2513,12 +2595,15 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
           }
         }
         offerCursor = next;
+        offersIncomplete = incomplete;
         if (selectedOffer == null) {
           if (wanted != null && offers.any((o) => o['id'] == wanted)) {
             selectedOffer = wanted;
           } else if (wanted == null &&
               offers.length == 1 &&
-              offerCursor == null) {
+              offerCursor == null &&
+              !offersIncomplete) {
+            // Auto-select only when the single shown offer is complete.
             selectedOffer = field(offers.single, 'id');
           }
         }
@@ -2611,7 +2696,9 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
               if (optionsFailed)
                 ActionButton('Could not load sizes. Try again', moreOptions,
                     tonal: true),
-              if (options.length > 1 || optionCursor != null) ...[
+              if (options.length > 1 ||
+                  optionCursor != null ||
+                  optionsIncomplete) ...[
                 const Section('Choose size or type'),
                 Wrap(
                   spacing: 8,
@@ -2634,6 +2721,7 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
                 ),
                 if (optionCursor != null)
                   ActionButton('More sizes or types', moreOptions, tonal: true),
+                MoreItemsDisclosure(show: optionsIncomplete),
               ],
               const SizedBox(height: 16),
               DefaultTabController(
@@ -2751,14 +2839,28 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
                 style: TextStyle(color: muted, fontSize: 12),
               ),
               const SizedBox(height: 12),
+              if (offersIncomplete && !offersLoading)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 12),
+                  child: Text(
+                    'More supplier offers exist, but we could not load the complete list. Your saved offer may still be available; choose only from the offers shown or try again.',
+                    key: Key('offers-incomplete'),
+                    style: TextStyle(color: muted, fontSize: 12),
+                  ),
+                ),
               if (widget.initialOfferId != null &&
+                  !offersIncomplete &&
                   !offersFailed &&
                   !offersLoading &&
                   started &&
                   !offers.any((o) => o['id'] == widget.initialOfferId))
                 const Text(
                     'Your saved supplier offer is unavailable. Choose another offer explicitly.'),
-              if (offers.isEmpty && !offersFailed && !offersLoading && started)
+              if (offers.isEmpty &&
+                  !offersIncomplete &&
+                  !offersFailed &&
+                  !offersLoading &&
+                  started)
                 EmptyState(
                   SplyzoLanguageScope.of(context).noOffersAvailable,
                   'Try another size or request a bulk quotation.',
@@ -2788,7 +2890,9 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
                     ),
                   ),
               if (offerCursor != null)
-                ActionButton(SplyzoLanguageScope.of(context).moreSuppliers, moreOffers, tonal: true),
+                ActionButton(
+                    SplyzoLanguageScope.of(context).moreSuppliers, moreOffers,
+                    tonal: true),
               if (chosen.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 OfferCard(
@@ -2879,7 +2983,9 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
                                         padding: const EdgeInsets.fromLTRB(
                                             16, 0, 16, 16),
                                         children: [
-                                          Text(SplyzoLanguageScope.of(sheet).chooseSupplierShort,
+                                          Text(
+                                              SplyzoLanguageScope.of(sheet)
+                                                  .chooseSupplierShort,
                                               style: Theme.of(sheet)
                                                   .textTheme
                                                   .titleLarge),
@@ -2911,7 +3017,8 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
                               },
                         child: Text(offersLoading
                             ? SplyzoLanguageScope.of(context).loadingOffers
-                            : SplyzoLanguageScope.of(context).chooseSupplierShort))
+                            : SplyzoLanguageScope.of(context)
+                                .chooseSupplierShort))
                     : ActionButton(SplyzoLanguageScope.of(context).addToCart,
                         () async {
                         setState(() => _cartError = null);
@@ -3001,7 +3108,7 @@ Future<void> _addOfferToCart(
   final cart = await s.api.cart();
   if (!context.mounted || selectedEpoch != s.epoch) return;
   final listingId = field(o, 'id');
-  final existing = rows(cart).where(
+  final existing = cartItems(cart).where(
     (item) => item['listingId'] == listingId,
   );
   final updating = existing.isNotEmpty;
@@ -3047,7 +3154,7 @@ Future<void> _addOfferToCart(
   await s.api.setLine(
     listingId,
     selectedQuantity,
-    cart['version'] as int,
+    cartVersion(cart),
     addressId: selectedAddress,
   );
   if (context.mounted) {
@@ -3169,12 +3276,13 @@ class _OfferCardState extends State<OfferCard> {
             'Minimum ${o['minOrderQty']} ${o['unitCode']} · increments of ${o['stepQty']}',
             style: const TextStyle(fontSize: 11, color: muted),
           ),
-          Text(
-            o['taxInclusive'] == true
-                ? 'Tax included'
-                : 'Tax calculated at checkout',
-            style: const TextStyle(fontSize: 11, color: muted),
-          ),
+          if (o['taxInclusive'] is bool)
+            Text(
+              o['taxInclusive'] == true
+                  ? 'Tax included'
+                  : 'Tax calculated at checkout',
+              style: const TextStyle(fontSize: 11, color: muted),
+            ),
           if (rows(o['priceTiers']).isNotEmpty) ...[
             const SizedBox(height: 10),
             ...rows(o['priceTiers']).map(
@@ -3327,17 +3435,17 @@ class SupplierStrip extends StatefulWidget {
 }
 
 class _SupplierStripState extends State<SupplierStrip> {
-  Future<dynamic>? future;
+  Future<CustomerPage>? future;
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    future ??= CustomerScope.of(
-      context,
-    ).api.call('/api/v2/catalog/suppliers', authenticated: false);
+    future ??= CustomerScope.of(context)
+        .api
+        .pageOf('/api/v2/catalog/suppliers', authenticated: false);
   }
 
   @override
-  Widget build(BuildContext c) => FutureBuilder<dynamic>(
+  Widget build(BuildContext c) => FutureBuilder<CustomerPage>(
         future: future,
         builder: (c, s) {
           if (s.connectionState != ConnectionState.done) {
@@ -3352,67 +3460,74 @@ class _SupplierStripState extends State<SupplierStrip> {
               style: TextStyle(color: muted, fontSize: 12),
             );
           }
-          final list = rows(s.data);
-          if (list.isEmpty) {
+          final list = s.data!.items;
+          if (list.isEmpty && !s.data!.capped) {
             return const Text(
               'Supplier storefronts will appear as materials become available.',
               style: TextStyle(color: muted, fontSize: 12),
             );
           }
-          return SizedBox(
-            height: 148 + MediaQuery.textScalerOf(c).scale(36),
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: list.length,
-              separatorBuilder: (_, i) => const SizedBox(width: 10),
-              itemBuilder: (c, i) {
-                final p = list[i];
-                return SizedBox(
-                  width: 170,
-                  child: Material(
-                    color: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(18),
-                      side: const BorderSide(color: line),
-                    ),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(18),
-                      onTap: () => push(
-                        c,
-                        CatalogPage(
-                          supplier: field(p, 'id'),
-                          supplierName: field(p, 'displayName'),
+          if (list.isEmpty) return const MoreItemsDisclosure();
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                height: 148 + MediaQuery.textScalerOf(c).scale(36),
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: list.length,
+                  separatorBuilder: (_, i) => const SizedBox(width: 10),
+                  itemBuilder: (c, i) {
+                    final p = list[i];
+                    return SizedBox(
+                      width: 170,
+                      child: Material(
+                        color: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(18),
+                          side: const BorderSide(color: line),
+                        ),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(18),
+                          onTap: () => push(
+                            c,
+                            CatalogPage(
+                              supplier: field(p, 'id'),
+                              supplierName: field(p, 'displayName'),
+                            ),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(15),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                SupplierMaterialThumbnail(p, size: 60),
+                                const SizedBox(height: 8),
+                                Text(
+                                  field(p, 'displayName'),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                                const Spacer(),
+                                const Text(
+                                  'View materials  ↗',
+                                  style: TextStyle(fontSize: 10, color: muted),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(15),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            SupplierMaterialThumbnail(p, size: 60),
-                            const SizedBox(height: 8),
-                            Text(
-                              field(p, 'displayName'),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 12,
-                              ),
-                            ),
-                            const Spacer(),
-                            const Text(
-                              'View materials  ↗',
-                              style: TextStyle(fontSize: 10, color: muted),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
+                    );
+                  },
+                ),
+              ),
+              MoreItemsDisclosure(show: s.data!.capped),
+            ],
           );
         },
       );
@@ -3427,7 +3542,7 @@ class SimilarMaterials extends StatefulWidget {
 }
 
 class _SimilarMaterialsState extends State<SimilarMaterials> {
-  Future<Data>? request;
+  Future<CustomerPage>? request;
   String? cursor;
   final previous = <String?>[];
   String? _scopeKey;
@@ -3446,7 +3561,7 @@ class _SimilarMaterialsState extends State<SimilarMaterials> {
     }
   }
 
-  Future<Data> load() async {
+  Future<CustomerPage> load() async {
     final scope = CustomerScope.of(context);
     final addressId =
         scope.signedIn ? (scope.address?['id'])?.toString() : null;
@@ -3462,7 +3577,7 @@ class _SimilarMaterialsState extends State<SimilarMaterials> {
   }
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<Data>(
+  Widget build(BuildContext context) => FutureBuilder<CustomerPage>(
         key: ValueKey(_scopeKey),
         future: request,
         builder: (context, snapshot) {
@@ -3477,10 +3592,13 @@ class _SimilarMaterialsState extends State<SimilarMaterials> {
                 child:
                     const Text('Could not load similar materials. Try again'));
           }
-          final products = rows(snapshot.data)
-              .where((p) => p['id'] != widget.productId)
-              .toList();
-          if (products.isEmpty && previous.isEmpty) {
+          final pageData = snapshot.data!;
+          final repeatedCursor =
+              pageData.nextCursor != null && pageData.nextCursor == cursor;
+          final capped = pageData.capped || repeatedCursor;
+          final products =
+              pageData.items.where((p) => p['id'] != widget.productId).toList();
+          if (products.isEmpty && previous.isEmpty && !capped) {
             return const SizedBox.shrink();
           }
           return Column(
@@ -3502,7 +3620,7 @@ class _SimilarMaterialsState extends State<SimilarMaterials> {
                     ),
                   ),
                 )
-              else
+              else if (!capped)
                 const Text('No more similar materials.'),
               if (previous.isNotEmpty)
                 TextButton(
@@ -3511,11 +3629,12 @@ class _SimilarMaterialsState extends State<SimilarMaterials> {
                       reload();
                     },
                     child: const Text('Previous similar materials')),
-              if (snapshot.data?['nextCursor'] != null)
+              MoreItemsDisclosure(show: capped),
+              if (pageData.nextCursor != null && !repeatedCursor)
                 TextButton(
                     onPressed: () {
                       previous.add(cursor);
-                      cursor = field(snapshot.data!, 'nextCursor');
+                      cursor = pageData.nextCursor;
                       reload();
                     },
                     child: const Text('More similar materials')),

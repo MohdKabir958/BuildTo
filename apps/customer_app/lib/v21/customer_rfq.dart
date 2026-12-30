@@ -405,14 +405,15 @@ class _MaterialPickerState extends State<MaterialPicker> {
             ),
           ),
           Expanded(
-            child: RemotePage<Data>(
+            child: RemotePage<CustomerPage>(
               key: ValueKey(search),
               load: () async {
-                final page = await api.products(search: search, cursor: cursor);
-                for (final item in rows(page)) {
+                final result =
+                    await api.products(search: search, cursor: cursor);
+                for (final item in result.items) {
                   if (!items.any((x) => x['id'] == item['id'])) items.add(item);
                 }
-                return page;
+                return result;
               },
               builder: (page, reload) => ListView(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -429,15 +430,19 @@ class _MaterialPickerState extends State<MaterialPicker> {
                       onTap: () => Navigator.pop(c, p),
                     ),
                   ),
-                  if (items.isEmpty)
+                  if (items.isEmpty && !page.capped)
                     const EmptyState(
                       'No materials found',
                       'Try a different search.',
                     ),
-                  if (page['nextCursor'] != null)
+                  MoreItemsDisclosure(
+                      show: page.capped ||
+                          (page.nextCursor != null &&
+                              page.nextCursor == cursor)),
+                  if (page.nextCursor != null && page.nextCursor != cursor)
                     OutlinedButton(
                       onPressed: () {
-                        cursor = field(page, 'nextCursor');
+                        cursor = page.nextCursor;
                         reload();
                       },
                       child: const Text('Load more'),

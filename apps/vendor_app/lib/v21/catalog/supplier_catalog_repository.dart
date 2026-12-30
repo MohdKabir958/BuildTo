@@ -2,6 +2,7 @@ import 'dart:typed_data';
 import 'dart:convert';
 import '../api/supplier_v21_api.dart';
 import 'supplier_catalog_models.dart';
+import 'supplier_photo_type.dart';
 
 class CatalogMasters {
   const CatalogMasters(this.categories, this.units);
@@ -170,8 +171,7 @@ class SupplierCatalogRepository {
           throw const FormatException(
               'Update the server to load all approved offers.');
         }
-        cursor =
-            page.nextCursor == null ? null : catalogId(page.nextCursor);
+        cursor = page.nextCursor == null ? null : catalogId(page.nextCursor);
         if (cursor != null && !seen.add(cursor)) {
           throw const FormatException('Repeated offer page.');
         }
@@ -242,6 +242,11 @@ class SupplierCatalogRepository {
     required Uint8List bytes,
     required String contentType,
   }) async {
+    // Allowlist + byte check before anything leaves the phone: a declared
+    // type outside the list, or bytes that are not that type, never upload.
+    if (!supplierPhotoTypeMatches(bytes, contentType)) {
+      throw const FormatException(supplierPhotoTypeHint);
+    }
     final response = await client.sendBytes(
       '/api/v2/suppliers/${catalogId(supplierId)}/product-photos',
       bytes,

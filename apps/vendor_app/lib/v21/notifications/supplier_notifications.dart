@@ -152,9 +152,9 @@ String supplierBadgeLabel(int unread) => unread <= 0
         ? '99+'
         : '$unread';
 
-/// Simple localised title/body for known events. COD/application events use
-/// existing strings (generic localized fallback where no exact string
-/// exists yet); unknown events keep server text only for English readers.
+/// Simple localised title/body for known events. COD cancellation and
+/// dispute events have dedicated do-not-collect / check-finance strings;
+/// unknown events keep server text only for English readers.
 ({String title, String body}) supplierNotificationText(
     SupplierNotification notice, SplyzoStrings strings) {
   final event = notice.eventType;
@@ -171,11 +171,11 @@ String supplierBadgeLabel(int unread) => unread <= 0
   return switch (event) {
     'COD_CHILD_CANCELLATION_OBLIGATION' => (
         title: strings.cashOnDelivery,
-        body: strings.updatesHere
+        body: strings.codCancelledDoNotCollect
       ),
     'COD_COLLECTION_DISPUTED' => (
         title: strings.cashOnDelivery,
-        body: strings.updatesHere
+        body: strings.codDisputedCheckFinance
       ),
     'COD_COLLECTION_INDEPENDENTLY_VERIFIED' ||
     'COD_INDEPENDENTLY_VERIFIED' ||

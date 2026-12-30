@@ -152,7 +152,20 @@ class _SupplierCheckoutRequestsViewState
                               'Could not load requests. Try again.')));
                 }
                 final page = snapshot.data!;
-                final items = page['items'] as List<Map<String, dynamic>>;
+                final rawItems = page['items'];
+                if (rawItems is! List ||
+                    rawItems.any((row) => row is! Map<String, dynamic>)) {
+                  return Center(
+                      child: TextButton(
+                          onPressed: busy ? null : () => reload(reset: true),
+                          child: const Text(
+                              'Could not load requests. Try again.')));
+                }
+                final items = rawItems.cast<Map<String, dynamic>>();
+                final rawCursor = page['nextCursor'];
+                final nextCursor = rawCursor is String && rawCursor.isNotEmpty
+                    ? rawCursor
+                    : null;
                 return ListView(padding: const EdgeInsets.all(16), children: [
                   const Text(
                       'Confirm a delivery window so the customer can place the order. Times are in IST.'),
@@ -167,13 +180,13 @@ class _SupplierCheckoutRequestsViewState
                                 reload();
                               },
                         child: const Text('Previous page')),
-                  if (page['nextCursor'] != null)
+                  if (nextCursor != null)
                     OutlinedButton(
                         onPressed: busy
                             ? null
                             : () {
                                 previous.add(cursor);
-                                cursor = page['nextCursor'] as String;
+                                cursor = nextCursor;
                                 reload();
                               },
                         child: const Text('More requests'))
@@ -190,7 +203,8 @@ class _SupplierCheckoutRequestsViewState
     final active = expires != null && expires.isAfter(DateTime.now());
     final from = DateTime.tryParse('${confirmation?['deliveryFrom']}');
     final until = DateTime.tryParse('${confirmation?['deliveryUntil']}');
-    final lines = row['items'] as List<dynamic>;
+    final rawLines = row['items'];
+    final lines = rawLines is List ? rawLines : const <dynamic>[];
     return Card(
         child: Padding(
             padding: const EdgeInsets.all(16),
@@ -214,11 +228,9 @@ class _SupplierCheckoutRequestsViewState
                 const SizedBox(height: 6),
               ],
               for (final raw in lines)
-                Builder(builder: (_) {
-                  final item = catalogObject(raw);
-                  return Text(
-                      '${item['name']} — ${item['quantity']} ${item['unitCode']}');
-                }),
+                if (raw is Map<String, dynamic>)
+                  Text(
+                      '${raw['name']} — ${raw['quantity']} ${raw['unitCode']}'),
               if (revoked)
                 const Text('Withdrawn. Customer needs a new quote.')
               else if (confirmation != null && from != null && until != null)

@@ -59,7 +59,7 @@ export function featuredAuditState(row:HomeFeaturedPlacement){
   endsAt:row.endsAt?.toISOString()??null};
 }
 async function audit(tx:Tx,userId:string,role:string,row:HomeFeaturedPlacement,action:string,before?:HomeFeaturedPlacement){
- await tx.auditEvent.create({data:{actorUserId:userId,actorRole:role,entityType:'HomeFeaturedPlacement',entityId:row.id,action,
+ await tx.auditEvent.create({data:{actorUserId:userId,actorRole:'ADMIN_'+role,entityType:'HomeFeaturedPlacement',entityId:row.id,action,
   ...(before?{beforeState:featuredAuditState(before)}:{}),afterState:featuredAuditState(row)}});
 }
 export async function createFeatured(db:PrismaClient,userId:string,input:unknown){

@@ -25,8 +25,17 @@ import com.clerk.api.ui.ClerkColors
 
 /** Official native Clerk UI owns verification, recovery, MFA and browser OAuth state. */
 class GrozoClerkAuthActivity : ComponentActivity() {
+    @Volatile private var cancelledByBridge = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Invalid mode is explicit: never silently fall back to SignInOrUp.
+        if (intent.getStringExtra("mode") !in setOf("signInOrUp", "signIn", "signUp")) {
+            setResult(Activity.RESULT_CANCELED)
+            finish()
+            return
+        }
+        current = this
         GrozoClerkRuntime.configure(this)
         setResult(Activity.RESULT_CANCELED)
         val primary = Color(0xFF0B2D67)
@@ -41,7 +50,7 @@ class GrozoClerkAuthActivity : ComponentActivity() {
                         if (!ready) Text("Connecting to secure sign-in…")
                         else AuthView(
                             clerkTheme=ClerkTheme(colors=ClerkColors(primary=primary,success=success)),
-                            mode = when(intent.getStringExtra("mode")) {"signUp" -> AuthMode.SignUp; "signIn" -> AuthMode.SignIn; else -> AuthMode.SignInOrUp},
+                            mode = when(intent.getStringExtra("mode")) {"signUp" -> AuthMode.SignUp; "signIn" -> AuthMode.SignIn; else -> AuthMode.SignInOrUp}, // validated in onCreate
                             persistIdentifiers=false,
                             preferGoogleOneTap=false, // Official external-browser OAuth, never an embedded WebView.
                             isDismissible=true,
@@ -58,11 +67,28 @@ class GrozoClerkAuthActivity : ComponentActivity() {
                                 }
                             },
                             onDismiss={finish()},
-                            onAuthComplete={setResult(Activity.RESULT_OK);finish()},
+                            onAuthComplete={if (!cancelledByBridge) setResult(Activity.RESULT_OK);finish()},
                         )
                     }
                 }
             }
+        }
+    }
+
+    override fun onDestroy() {
+        if (current === this) current = null
+        super.onDestroy()
+    }
+
+    companion object {
+        @Volatile private var current: GrozoClerkAuthActivity? = null
+
+        /** Sign-out/switch/timeout/detach closes the auth UI as cancelled. */
+        fun finishCurrent() {
+            val activity = current ?: return
+            activity.cancelledByBridge = true
+            activity.setResult(Activity.RESULT_CANCELED)
+            activity.finish()
         }
     }
 }

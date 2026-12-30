@@ -29,6 +29,11 @@ void main() {
         isFalse,
       );
       expect(supplierPageItems(<Object>[]).truncated, isFalse);
+      // Bare-array cap boundary: 99 rows can be complete, exactly 100
+      // cannot prove there is no 101st row, so it is truncated.
+      expect(supplierPageItems(List.generate(99, (i) => i)).truncated, isFalse);
+      expect(supplierPageItems(List.generate(100, (i) => i)).truncated, isTrue);
+      expect(supplierPageItems(List.generate(101, (i) => i)).truncated, isTrue);
       expect(
         supplierPageItems({
           'items': <Object>[],
@@ -95,8 +100,7 @@ void main() {
       expect(cursors, [null, 'cursor-1']);
     });
 
-    test('allPages refuses capped or repeated-cursor partial lists',
-        () async {
+    test('allPages refuses capped or repeated-cursor partial lists', () async {
       await expectLater(
         supplierAllPages<String>(
           (_) async => {
@@ -121,6 +125,32 @@ void main() {
         ),
         throwsFormatException,
       );
+    });
+
+    test('catalogList never silently drops truncation', () {
+      String id(Object? raw) => raw as String;
+      expect(catalogList(['a', 'b'], id, id), ['a', 'b']);
+      // Capped page object: truncation must fail loudly, not vanish.
+      expect(
+          () => catalogList({
+                'items': ['a'],
+                'nextCursor': null,
+                'hasMore': true,
+                'truncated': true,
+              }, id, id),
+          throwsFormatException);
+      // Cursor page likewise.
+      expect(
+          () => catalogList({
+                'items': ['a'],
+                'nextCursor': 'next'
+              }, id, id),
+          throwsFormatException);
+      // Bare array at the 100 cap likewise.
+      expect(() => catalogList(List.generate(100, (i) => 'row-$i'), id, id),
+          throwsFormatException);
+      expect(catalogList(List.generate(99, (i) => 'row-$i'), id, id),
+          hasLength(99));
     });
 
     test('identity parses suppliers truncation strictly', () {

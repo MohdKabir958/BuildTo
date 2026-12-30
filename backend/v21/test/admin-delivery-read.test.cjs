@@ -7,6 +7,7 @@ const {PrismaClient}=require('../../generated/buildto-v21');
 const {createV21App}=require('../dist/app.js');
 const {ApiError}=require('../dist/errors.js');
 const {InMemoryTestLimiter}=require('../dist/rateLimit.js');
+require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();test.after(async()=>db.$disconnect());
 async function user(label){return db.user.create({data:{
  clerkUserId:'user_'+randomUUID().replaceAll('-',''),email:label+'-'+randomUUID()+'@example.test',displayName:label,status:'ACTIVE'

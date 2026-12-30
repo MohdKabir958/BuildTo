@@ -3,6 +3,7 @@ import type {FormEvent} from 'react';
 import {MapPin,TicketPercent} from 'lucide-react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
+import {humanEnumLabel} from '../../lib/labels';
 import {cappedPage,TruncationBanner} from '../../lib/pagination';
 import {AvailabilityReviewPanel} from './AvailabilityReviewPanel';
 import {MerchandisingPanel} from './MerchandisingPanel';
@@ -164,7 +165,7 @@ export function DeliveryAdminPanel(){
      <button disabled={busy} className="self-end rounded-lg bg-[#174C86] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Create inactive promotion</button>
     </form>
     {promosTruncated.truncated&&<TruncationBanner maybe={promosTruncated.maybe} shown={promos.length} label="promotions"/>}
-    <ul className="divide-y">{promos.map(p=><li key={p.id} className="flex flex-wrap items-center justify-between gap-3 py-4 text-sm"><div><b>{p.title}</b> · {p.code}<p className="text-xs text-slate-500">{p.type} · {p.startsAt.slice(0,10)} – {p.endsAt.slice(0,10)} · {p.active?'Active':'Inactive'}</p></div><button type="button" className="rounded-lg border px-3 py-2 font-semibold" onClick={()=>setConfirm({type:'promo',id:p.id,active:p.active,name:p.title})}>{p.active?'Deactivate':'Activate'}</button></li>)}</ul>
+    <ul className="divide-y">{promos.map(p=><li key={p.id} className="flex flex-wrap items-center justify-between gap-3 py-4 text-sm"><div><b>{p.title}</b> · {p.code}<p className="text-xs text-slate-500">{humanEnumLabel(p.type)} · {p.startsAt.slice(0,10)} – {p.endsAt.slice(0,10)} · {p.active?'Active':'Inactive'}</p></div><button type="button" className="rounded-lg border px-3 py-2 font-semibold" onClick={()=>setConfirm({type:'promo',id:p.id,active:p.active,name:p.title})}>{p.active?'Deactivate':'Activate'}</button></li>)}</ul>
    </>}
   </>}
   {confirm&&<div role="dialog" aria-label="Confirm delivery configuration change" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4"><div className="w-full max-w-sm rounded-xl bg-white p-6 shadow-lg"><h3 className="text-lg font-bold">Confirm change</h3><p className="my-4 text-sm">Update {confirm.name}? A change can affect customer delivery eligibility or discounts.</p><div className="flex gap-3"><button disabled={busy} onClick={applyChange} className="rounded-lg bg-[#174C86] px-4 py-2 text-sm font-bold text-white">Confirm</button><button onClick={()=>setConfirm(null)} className="rounded-lg border px-4 py-2 text-sm font-semibold">Cancel</button></div></div></div>}

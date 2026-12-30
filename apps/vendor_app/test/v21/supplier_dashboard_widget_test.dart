@@ -15,6 +15,7 @@ const orderId = '123e4567-e89b-12d3-a456-426614174013';
 
 http.Response data(Object value, {int status = 200}) =>
     http.Response(jsonEncode({'data': value}), status);
+
 /// Batch 8 cursor-page envelope for list endpoints.
 Map<String, Object?> paged(Object? items,
         {String? nextCursor, bool truncated = false}) =>
@@ -24,7 +25,6 @@ Map<String, Object?> paged(Object? items,
       'hasMore': truncated,
       'truncated': truncated,
     };
-
 
 class TestDashboard {
   TestDashboard({this.denied = false});
@@ -70,7 +70,7 @@ class TestDashboard {
           }
         ]));
       }
-      if (request.url.path.endsWith('/rfqs')) return data(paged([]);
+      if (request.url.path.endsWith('/rfqs')) return data(paged([]));
       return http.Response('{"error":{"code":"NOT_FOUND"}}', 404);
     }),
   );

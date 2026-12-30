@@ -31,6 +31,10 @@ class CustomerPage {
   final List<Data> items;
   final String? nextCursor;
   final bool truncated;
+
+  /// More rows exist but there is no cursor to reach them: surfaces must
+  /// disclose this instead of presenting the partial list as complete.
+  bool get capped => truncated && nextCursor == null;
 }
 
 const _unexpectedResponse = 'Unexpected service response. Please retry.';
@@ -50,6 +54,9 @@ CustomerPage page(Object? value) {
     if (value.containsKey(key) && value[key] is! bool) {
       throw const CustomerProblem(_unexpectedResponse);
     }
+  }
+  if ((value['items'] as List).any((item) => item is! Map)) {
+    throw const CustomerProblem(_unexpectedResponse);
   }
   final truncated =
       value['truncated'] == true || value['hasMore'] == true || next != null;
@@ -392,14 +399,14 @@ class CustomerApi {
 
   Future<List<Data>> categories() async =>
       allPages('/api/v2/catalog/categories', authenticated: false);
-  Future<Data> products({
+  Future<CustomerPage> products({
     String? category,
     String? search,
     String? cursor,
     String? supplier,
     String? addressId,
   }) async =>
-      object(
+      page(
         await call(
           addressId == null
               ? '/api/v2/catalog/products'
@@ -436,8 +443,9 @@ class CustomerApi {
     return result;
   }
 
-  Future<Data> productOptions(String productId, {String? cursor}) async =>
-      object(
+  Future<CustomerPage> productOptions(String productId,
+          {String? cursor}) async =>
+      page(
         await call(
           '/api/v2/catalog/products/$productId/options',
           authenticated: false,
@@ -445,8 +453,9 @@ class CustomerApi {
         ),
       );
 
-  Future<Data> productOfferPage(String productId, {String? cursor}) async =>
-      object(
+  Future<CustomerPage> productOfferPage(String productId,
+          {String? cursor}) async =>
+      page(
         await call(
           '/api/v2/catalog/products/$productId/offers',
           authenticated: false,
@@ -456,12 +465,12 @@ class CustomerApi {
 
   /// Priced offers eligible at [addressId] right now. Authenticated: the
   /// backend checks the address belongs to the signed-in customer.
-  Future<Data> addressProductOfferPage(
+  Future<CustomerPage> addressProductOfferPage(
     String productId,
     String addressId, {
     String? cursor,
   }) async =>
-      object(
+      page(
         await call(
           '/api/v2/me/catalog/products/$productId/offers',
           query: {
@@ -471,13 +480,13 @@ class CustomerApi {
         ),
       );
 
-  Future<Data> nearbySuppliers(
+  Future<CustomerPage> nearbySuppliers(
     String addressId, {
     String? category,
     String search = '',
     String? cursor,
   }) async =>
-      object(
+      page(
         await call(
           '/api/v2/me/catalog/nearby-suppliers',
           query: {
@@ -502,10 +511,10 @@ class CustomerApi {
           if (areaId != null) 'areaId': areaId,
         },
       ));
-  Future<Data> cart() async => object(await call('/api/v2/cart'));
+  Future<Data> cart() async => validateCart(object(await call('/api/v2/cart')));
   Future<Data> setLine(String id, String quantity, int version,
           {required String addressId}) async =>
-      object(
+      validateCart(object(
         await call(
           '/api/v2/cart/lines/$id',
           method: 'PUT',
@@ -515,14 +524,14 @@ class CustomerApi {
             'addressId': addressId
           },
         ),
-      );
-  Future<Data> removeLine(String id, int version) async => object(
+      ));
+  Future<Data> removeLine(String id, int version) async => validateCart(object(
         await call(
           '/api/v2/cart/lines/$id',
           method: 'DELETE',
           body: {'expectedVersion': version},
         ),
-      );
+      ));
 
   Future<List<Data>> addresses() async => allPages('/api/v2/me/addresses');
   Future<CustomerPage> ordersPage({String? cursor}) async => page(
@@ -549,19 +558,19 @@ class CustomerApi {
   /// version the user confirmed against.
   Future<Data> reorder(String orderId,
           {required int expectedVersion, required String addressId}) async =>
-      object(
+      validateCart(object(
         await call(
           '/api/v2/orders/$orderId/reorder',
           method: 'POST',
           body: {'expectedVersion': expectedVersion, 'addressId': addressId},
         ),
-      );
+      ));
 
   /// Similar materials: address-scoped when an address is selected (real
   /// nearby prices/offers), public guest list otherwise.
-  Future<Data> similarProducts(String productId,
+  Future<CustomerPage> similarProducts(String productId,
           {String? addressId, String? cursor}) async =>
-      object(
+      page(
         await call(
           addressId == null
               ? '/api/v2/catalog/products/$productId/similar'
@@ -582,45 +591,101 @@ class CustomerApi {
     String? site,
     String? promotion,
     List<String> dailyDealIds = const [],
-  }) async =>
-      object(
-        await call(
-          '/api/v2/checkouts',
-          method: 'POST',
-          key: key,
-          body: {
-            'addressId': address,
-            'expectedCartVersion': version,
-            if (site != null) 'siteId': site,
-            if (promotion != null && promotion.isNotEmpty)
-              'promotionCode': promotion,
-            if (dailyDealIds.isNotEmpty) 'dailyDealIds': dailyDealIds,
-          },
-        ),
-      );
+  }) async {
+    if (dailyDealIds.any((id) => id.trim().isEmpty)) {
+      throw const CustomerProblem(
+          'A selected deal could not be verified. Open deals again.');
+    }
+    return object(
+      await call(
+        '/api/v2/checkouts',
+        method: 'POST',
+        key: key,
+        body: {
+          'addressId': address,
+          'expectedCartVersion': version,
+          if (site != null) 'siteId': site,
+          if (promotion != null && promotion.isNotEmpty)
+            'promotionCode': promotion,
+          if (dailyDealIds.isNotEmpty) 'dailyDealIds': dailyDealIds,
+        },
+      ),
+    );
+  }
+
   Future<Data> checkoutQuote(String quote) async =>
       object(await call('/api/v2/checkouts/$quote'));
 
   Future<Data> place(String quote, String key,
-          {List<String> deliveryConfirmationIds = const []}) async =>
-      object(
-        await call(
-          '/api/v2/checkouts/$quote/place',
-          method: 'POST',
-          key: key,
-          body: {
-            'clientRequestId': key,
-            if (deliveryConfirmationIds.isNotEmpty)
-              'deliveryConfirmationIds': deliveryConfirmationIds,
-          },
-        ),
-      );
+      {List<String> deliveryConfirmationIds = const []}) async {
+    if (deliveryConfirmationIds.any((id) => id.trim().isEmpty)) {
+      throw const CustomerProblem(
+          'Delivery confirmation could not be verified. Check the latest windows.');
+    }
+    final order = object(
+      await call(
+        '/api/v2/checkouts/$quote/place',
+        method: 'POST',
+        key: key,
+        body: {
+          'clientRequestId': key,
+          if (deliveryConfirmationIds.isNotEmpty)
+            'deliveryConfirmationIds': deliveryConfirmationIds,
+        },
+      ),
+    );
+    if (order['id'] is! String || (order['id'] as String).trim().isEmpty) {
+      throw const CustomerProblem(
+          'Order not confirmed. Check your orders before trying again.');
+    }
+    return order;
+  }
+
   void close() => client.close();
 }
 
+const _cartUnreadable =
+    'Your cart could not be read. Pull to refresh; do not place a new order until it loads.';
+
+/// Structural cart validation. A corrupt cart must surface as an error,
+/// never as an empty cart (which would invite a duplicate order) and
+/// never as a cast crash. Price/quantity parsing is handled separately
+/// by [estimatedLinePaise] so the line can still be shown and removed.
+Data validateCart(Data cart) {
+  final version = cart['version'];
+  final items = cart['items'];
+  if (version is! int || version < 0 || items is! List) {
+    throw const CustomerProblem(_cartUnreadable);
+  }
+  for (final item in items) {
+    if (item is! Map ||
+        item['listingId'] is! String ||
+        (item['listingId'] as String).trim().isEmpty ||
+        item['supplierId'] is! String ||
+        (item['supplierId'] as String).trim().isEmpty) {
+      throw const CustomerProblem(_cartUnreadable);
+    }
+  }
+  return cart;
+}
+
+/// The one cart-version accessor for every surface (deals, catalog,
+/// checkout, orders, workspace): validates shape instead of casting.
+int cartVersion(Data cart) => validateCart(cart)['version'] as int;
+
+List<Data> cartItems(Data cart) => rows(validateCart(cart)['items']);
+
 BigInt estimatedLinePaise(Data line) {
-  return (scaled(field(line, 'unitPrice', '0'), 4) *
-              scaled(field(line, 'quantity', '0'), 3) +
-          BigInt.from(50000)) ~/
-      BigInt.from(100000);
+  try {
+    final unitPrice = line['unitPrice'];
+    final quantity = line['quantity'];
+    if (unitPrice is! String || quantity is! String) {
+      throw const FormatException('missing price or quantity');
+    }
+    return (scaled(unitPrice, 4) * scaled(quantity, 3) + BigInt.from(50000)) ~/
+        BigInt.from(100000);
+  } on FormatException {
+    throw const CustomerProblem(
+        'A cart price could not be read. Refresh your cart before checkout.');
+  }
 }

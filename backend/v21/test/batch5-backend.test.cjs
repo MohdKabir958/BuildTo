@@ -13,6 +13,7 @@ const {supplierNotificationHandlers}=require('../dist/supplier-notification-hand
 const {recoverExpiredAcceptance}=require('../dist/order-cancellation.js');
 const {reserveStock}=require('../dist/order-service.js');
 const {checkSupplierDelivery}=require('../dist/delivery-customers.js');
+require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();
 test.after(async()=>db.$disconnect());
 const id=()=>randomUUID(),sub=()=>'user_'+id().replaceAll('-','');

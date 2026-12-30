@@ -37,7 +37,7 @@ export function returnPolicyAuditState(r:ReturnPolicyRow){
 }
 async function audit(tx:Tx,userId:string,role:string,id:string,action:string,
  before?:ReturnPolicyRow,after?:ReturnPolicyRow){
- await tx.auditEvent.create({data:{actorUserId:userId,actorRole:role,entityType:'ReturnPolicyVersion',entityId:id,action,
+ await tx.auditEvent.create({data:{actorUserId:userId,actorRole:'ADMIN_'+role,entityType:'ReturnPolicyVersion',entityId:id,action,
   ...(before?{beforeState:returnPolicyAuditState(before)}:{}),
   ...(after?{afterState:returnPolicyAuditState(after)}:{})}});
 }

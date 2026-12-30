@@ -10,6 +10,7 @@ const {ApiError}=require('../dist/errors.js');
 const {financialYear}=require('../dist/invoice-service.js');
 const {customerPayments}=require('../dist/payment-service.js');
 
+require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();
 test.after(async()=>db.$disconnect());
 const id=()=>randomUUID(),sub=()=> 'user_'+id().replaceAll('-','');

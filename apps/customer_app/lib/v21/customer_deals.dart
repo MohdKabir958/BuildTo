@@ -40,9 +40,13 @@ class DailyDealCard extends StatelessWidget {
             if (ist != null)
               Text(
                   'Ends ${labels.formatMediumDate(ist)}, ${labels.formatTimeOfDay(TimeOfDay.fromDateTime(ist))} IST'),
-            Text(deal['taxInclusive'] == true
-                ? 'Tax included'
-                : 'Tax calculated at checkout'),
+            if (deal['optionCount'] is int && (deal['optionCount'] as int) > 1)
+              const Text(
+                  'Other sizes or types are available. This deal price is for the size shown.'),
+            if (deal['taxInclusive'] is bool)
+              Text(deal['taxInclusive'] == true
+                  ? 'Tax included'
+                  : 'Tax calculated at checkout'),
             if (deal['supplierMinimumPaise'] != null &&
                 field(deal, 'supplierMinimumPaise') != '0')
               Text(
@@ -73,8 +77,13 @@ class DailyDealCard extends StatelessWidget {
                               'Delivery address or account changed. Open deals again.');
                         }
                         final listing = field(deal, 'listingId');
+                        if (listing.trim().isEmpty ||
+                            field(deal, 'dailyDealId').trim().isEmpty) {
+                          throw const CustomerProblem(
+                              'This deal could not be verified. Refresh deals.');
+                        }
                         final cart = await session.api.cart();
-                        final existing = rows(cart)
+                        final existing = cartItems(cart)
                             .where((item) => item['listingId'] == listing);
                         if (!context.mounted) return;
                         if (existing.isNotEmpty &&
@@ -102,7 +111,7 @@ class DailyDealCard extends StatelessWidget {
                               'This deal is no longer available for your address. Refresh deals.');
                         }
                         await session.api.setLine(
-                            listing, quantity, cart['version'] as int,
+                            listing, quantity, cartVersion(cart),
                             addressId: address);
                         if (!context.mounted ||
                             session.epoch != epoch ||

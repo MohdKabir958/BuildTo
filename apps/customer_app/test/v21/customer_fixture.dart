@@ -282,7 +282,8 @@ class CustomerFixture {
         return http.Response('{"error":{"message":"Try again"}}', 503);
       }
       data = paged(categories);
-    } else if (path == '/api/v2/catalog/products') {
+    } else if (path == '/api/v2/catalog/products' ||
+        path == '/api/v2/me/catalog/products') {
       if (failProducts) {
         return http.Response(
             '{"error":{"message":"Product service unavailable"}}', 503);
@@ -506,11 +507,20 @@ class CustomerFixture {
       }
       data = {
         'id': id(15),
+        'status': 'OPEN',
         'totalPaise': '395000',
         'subtotalPaise': '390000',
         'taxPaise': '0',
         'deliveryPaise': '5000',
         'discountPaise': '0',
+        'breakdown': {
+          'deliveryConfirmationRequired': false,
+          'suppliers': [
+            {'supplierId': id(6)}
+          ],
+          'items': [],
+        },
+        'deliveryConfirmations': [],
         'expiresAt': DateTime.now()
             .add(const Duration(minutes: 10))
             .toUtc()
@@ -526,6 +536,14 @@ class CustomerFixture {
         'taxPaise': '0',
         'deliveryPaise': '5000',
         'discountPaise': '0',
+        'breakdown': {
+          'deliveryConfirmationRequired': false,
+          'suppliers': [
+            {'supplierId': id(6)}
+          ],
+          'items': [],
+        },
+        'deliveryConfirmations': [],
         'expiresAt': DateTime.now()
             .add(const Duration(minutes: 10))
             .toUtc()

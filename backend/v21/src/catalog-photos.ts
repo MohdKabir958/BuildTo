@@ -1,3 +1,4 @@
+import sharp from 'sharp';
 import {Prisma,PrismaClient} from '../../generated/buildto-v21';
 import {ApiError} from './errors';
 import {requireSupplierPermission,requireAdminPermission,isUuid} from './permissions';
@@ -25,7 +26,7 @@ export function productPhotoContentType(header:string):string|null {
 }
 function isoBrand(bytes:Buffer):string|null {
  if(bytes.length<12||bytes.toString('ascii',4,8)!=='ftyp')return null;
- return bytes.toString('ascii',8,12).toLowerCase();
+ return bytes.toString('ascii',8,12); // brands are case-sensitive
 }
 function detectedPhotoType(bytes:Buffer):string|null {
  if(bytes.length>=3&&bytes[0]===0xff&&bytes[1]===0xd8&&bytes[2]===0xff)return 'image/jpeg';
@@ -55,6 +56,62 @@ export function sniffProductPhoto(bytes:Buffer,declared:string):string {
  if(bytes.length>MAX_PHOTO_BYTES)throw new ApiError(413,'PAYLOAD_TOO_LARGE',PHOTO_SIZE_MESSAGE);
  return mime;
 }
+const SHARP_FORMAT:Record<string,string>={'image/jpeg':'jpeg','image/png':'png',
+ 'image/webp':'webp','image/gif':'gif','image/avif':'heif',
+ 'image/heic':'heif','image/heif':'heif'};
+function stripBmp(bytes:Buffer):Buffer{
+ // BMP has no EXIF container, but appended trailing bytes (where GPS or
+ // other payloads can hide) must not be stored/served. Keep exactly the
+ // header + pixel array of an uncompressed BITMAPINFOHEADER image and
+ // fail closed on anything we cannot bound precisely.
+ const bad=()=>new ApiError(415,'UNSUPPORTED_IMAGE',
+  'Photo could not be decoded safely. Use a JPEG or PNG photo.');
+ if(bytes.length<54||bytes.readUInt32LE(14)<40)throw bad();
+ const offset=bytes.readUInt32LE(10),width=bytes.readInt32LE(18),
+  height=bytes.readInt32LE(22),planes=bytes.readUInt16LE(26),
+  bpp=bytes.readUInt16LE(28),compression=bytes.readUInt32LE(30);
+ if(offset<54||offset>bytes.length||width<=0||height===0||planes!==1||
+  ![1,4,8,16,24,32].includes(bpp)||compression!==0)throw bad();
+ const stride=Math.floor((bpp*width+31)/32)*4;
+ const end=offset+stride*Math.abs(height);
+ if(!Number.isSafeInteger(end)||end>bytes.length)throw bad();
+ return bytes.subarray(0,end);
+}
+/** Decode and re-encode every catalog photo server-side so EXIF/GPS and
+ * other embedded metadata (JPEG APP1, PNG text/eXIf, WebP EXIF/XMP, ...)
+ * are never stored or served. Orientation is baked in via rotate() before
+ * the EXIF tag is dropped. Undecodable bytes fail closed instead of being
+ * stored on magic-byte sniffing alone. HEIC/HEIF, when this sharp build
+ * can decode them, are stored as JPEG; otherwise they are rejected rather
+ * than stored raw. media.ts uploadMedia already re-encodes its path to
+ * PNG; this covers the catalogImage paths it does not. */
+export async function sanitizeCatalogPhoto(bytes:Buffer,declared:string):
+ Promise<{mimeType:string;bytes:Buffer}>{
+ const mimeType=sniffProductPhoto(bytes,declared);
+ if(mimeType==='image/bmp')return {mimeType,bytes:stripBmp(bytes)};
+ try{
+  const image=sharp(bytes,{limitInputPixels:20_000_000,
+   animated:mimeType==='image/gif'||mimeType==='image/webp',failOn:'error'});
+  const metadata=await image.metadata();
+  if(metadata.format!==SHARP_FORMAT[mimeType]||!metadata.width||!metadata.height)
+   throw new Error('format mismatch');
+  const pipeline=(metadata.pages??1)>1?image:image.rotate();
+  const out=mimeType==='image/jpeg'?await pipeline.jpeg({quality:90,mozjpeg:true}).toBuffer()
+   :mimeType==='image/png'?await pipeline.png().toBuffer()
+   :mimeType==='image/webp'?await pipeline.webp({quality:90}).toBuffer()
+   :mimeType==='image/gif'?await pipeline.gif().toBuffer()
+   :mimeType==='image/avif'?await pipeline.avif({quality:60}).toBuffer()
+   :await pipeline.jpeg({quality:90,mozjpeg:true}).toBuffer();
+  if(out.length>MAX_PHOTO_BYTES)
+   throw new ApiError(413,'PAYLOAD_TOO_LARGE',PHOTO_SIZE_MESSAGE);
+  return {mimeType:mimeType==='image/heic'||mimeType==='image/heif'
+   ?'image/jpeg':mimeType,bytes:out};
+ }catch(e){
+  if(e instanceof ApiError)throw e;
+  throw new ApiError(415,'UNSUPPORTED_IMAGE',
+   'Photo could not be decoded safely. Use a JPEG or PNG photo.');
+ }
+}
 const missing=()=>new ApiError(404,'NOT_FOUND','Photo not found.');
 const pathFor=(id:string)=>'/api/v2/catalog/images/'+id;
 const ownPath=(supplierId:string,id:string)=>'/api/v2/suppliers/'+supplierId+'/product-photos/'+id;
@@ -69,10 +126,10 @@ async function reviewer(tx:Tx,actorId:string){
  return requireAdminPermission(tx,actorId,'CATALOG_APPROVE');
 }
 export async function storeProductPhoto(db:PrismaClient,actorId:string,supplierId:string,bytes:Buffer,declared:string) {
- const mimeType=sniffProductPhoto(bytes,declared);
+ const {mimeType,bytes:safeBytes}=await sanitizeCatalogPhoto(bytes,declared);
  return serializable(db,async tx=>{
   await seller(tx,actorId,supplierId);
-  const row=await tx.catalogImage.create({data:{mimeType,bytes,uploadedByUserId:actorId,uploadedBySupplierId:supplierId,reviewStatus:'DRAFT'},select:{id:true,reviewStatus:true}});
+  const row=await tx.catalogImage.create({data:{mimeType,bytes:safeBytes,uploadedByUserId:actorId,uploadedBySupplierId:supplierId,reviewStatus:'DRAFT'},select:{id:true,reviewStatus:true}});
   return {id:row.id,reviewStatus:row.reviewStatus,imageUrl:pathFor(row.id),previewUrl:ownPath(supplierId,row.id)};
  });
 }
@@ -258,12 +315,12 @@ export async function saveAdminGallery(db:PrismaClient,actor:string,id:string,in
 export async function uploadAdminGalleryPhoto(db:PrismaClient,actor:string,id:string,body:unknown,declared:string){
  uuid(id,'productId');
  if(!Buffer.isBuffer(body)||!body.length)throw new ApiError(415,'UNSUPPORTED_IMAGE','Choose a supported image file.');
- const mimeType=sniffProductPhoto(body,declared);
+ const {mimeType,bytes:safeBytes}=await sanitizeCatalogPhoto(body,declared);
  return serializable(db,async tx=>{
   const access=await reviewer(tx,actor);const old=await lockGallery(tx,id);
   if(old.length>=12)throw new ApiError(409,'GALLERY_FULL','Gallery has 12 photos.');
   // Append to the saved order, compacting gaps without changing image provenance.
-  const photo=await tx.catalogImage.create({data:{mimeType,bytes:body,uploadedByUserId:actor,proposedProductId:id,reviewStatus:'APPROVED'},select:{id:true}});
+  const photo=await tx.catalogImage.create({data:{mimeType,bytes:safeBytes,uploadedByUserId:actor,proposedProductId:id,reviewStatus:'APPROVED'},select:{id:true}});
   await tx.productGalleryImage.deleteMany({where:{productId:id}});
   await tx.productGalleryImage.createMany({data:[...old.map((x,i)=>({productId:id,imageId:x.imageId,position:i,createdAt:x.createdAt})),{productId:id,imageId:photo.id,position:old.length}]});
   await refreshApprovedCover(tx,id);

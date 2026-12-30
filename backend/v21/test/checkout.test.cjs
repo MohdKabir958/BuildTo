@@ -8,6 +8,7 @@ const {createV21App}=require('../dist/app.js');
 const {InMemoryTestLimiter}=require('../dist/rateLimit.js');
 const {ApiError}=require('../dist/errors.js');
 const {recoverExpiredOrders}=require('../dist/order-service.js');
+require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();
 test.after(async()=>db.$disconnect());
 const id=()=>randomUUID(),subject=()=> 'user_'+id().replaceAll('-',''),key=()=> 'checkout_'+id().replaceAll('-','');

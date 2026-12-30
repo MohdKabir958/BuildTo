@@ -9,6 +9,7 @@ const {InMemoryTestLimiter}=require('../dist/rateLimit.js');
 const {ApiError}=require('../dist/errors.js');
 const {serializable}=require('../dist/transaction.js');
 const {holdOrderItemStock,releaseOrderItemStock,commitOrderItemStock}=require('../dist/inventory-reservations.js');
+require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();
 test.after(async()=>db.$disconnect());
 const uid=()=>randomUUID(),sub=()=> 'user_'+uid().replaceAll('-','');

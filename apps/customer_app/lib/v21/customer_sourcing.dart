@@ -168,20 +168,13 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
     return Scaffold(
       appBar: AppBar(title: const Text('My product suggestions')),
       body: SignedIn(
-        child: RemotePage<Data>(
+        child: RemotePage<CustomerPage>(
           key: ValueKey('${s.epoch}|$cursor'),
           retainDuringRefresh: true,
-          load: () async {
-            final page = object(await s.api.call(
-              '/api/v2/me/product-suggestions',
-              query: {if (cursor != null) 'cursor': cursor!},
-            ));
-            if (page['items'] is! List) {
-              throw const CustomerProblem(
-                  'Could not read your product suggestions. Please retry.');
-            }
-            return page;
-          },
+          load: () async => page(await s.api.call(
+            '/api/v2/me/product-suggestions',
+            query: {if (cursor != null) 'cursor': cursor!},
+          )),
           builder: (data, reload) => ListView(
             padding: const EdgeInsets.all(20),
             physics: const AlwaysScrollableScrollPhysics(),
@@ -199,12 +192,12 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
                 }
               }),
               const SizedBox(height: 16),
-              if (rows(data).isEmpty)
+              if (data.items.isEmpty && !data.capped)
                 const EmptyState('No suggestions yet',
                     'Can’t find a material in the catalog? Send us a request using Suggest a product above.')
-              else
+              else if (data.items.isNotEmpty)
                 const Section('Your requests'),
-              for (final item in rows(data))
+              for (final item in data.items)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
                   child: Panel(
@@ -224,10 +217,12 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
                         },
                       )),
                 ),
-              if (data['nextCursor'] != null)
+              MoreItemsDisclosure(
+                  show: data.capped ||
+                      (data.nextCursor != null && data.nextCursor == cursor)),
+              if (data.nextCursor != null && data.nextCursor != cursor)
                 OutlinedButton(
-                  onPressed: () =>
-                      setState(() => cursor = field(data, 'nextCursor')),
+                  onPressed: () => setState(() => cursor = data.nextCursor),
                   child: const Text('Earlier suggestions'),
                 ),
               if (cursor != null)

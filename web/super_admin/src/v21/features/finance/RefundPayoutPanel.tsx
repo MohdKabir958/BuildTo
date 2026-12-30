@@ -3,7 +3,8 @@ import type {FormEvent} from 'react';
 import {Landmark,RefreshCw,ShieldCheck} from 'lucide-react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
-import {asPage,cappedPage,mergePage,TruncationBanner} from '../../lib/pagination';
+import {asPage,assertNotRepeatedCursor,cappedPage,mergePage,TruncationBanner} from '../../lib/pagination';
+import {humanEnumLabel} from '../../lib/labels';
 
 type Candidate={id:string;supplierId:string;supplierOrderId:string;status:string;createdAt:string;supplierTotalPaise:string;
  creditNote:null|{id:string;kind:string;status:string;totalPaise:string;originalInvoiceLinked:boolean};fullRefundEligible:false;eligibilityNote:string};
@@ -83,7 +84,7 @@ export function RefundPayoutPanel({initialRefundId}:{initialRefundId?:string}={}
   const requested=refundCursor;
   setBusy(true);setError('');
   try{const r=await api.get<unknown>('/api/v2/admin/finance/refunds?cursor='+encodeURIComponent(requested));
-   const page=asPage<Refund>(r.data);
+   const page=asPage<Refund>(r.data);assertNotRepeatedCursor(page.nextCursor,requested);
    setRefunds(old=>{const merged=mergePage(old,page,requested);setRefundCursor(merged.nextCursor);return merged.items;});
   }catch(e){setError(errors(e));}finally{setBusy(false);}
  }
@@ -93,6 +94,7 @@ export function RefundPayoutPanel({initialRefundId}:{initialRefundId?:string}={}
   setBusy(true);setError('');
   try{const r=await api.get<{items:Supplier[];nextCursor:string|null}>('/api/v2/admin/finance/suppliers?limit=50&cursor='+encodeURIComponent(requested));
    if(!Array.isArray(r.data.items))throw new Error('Invalid supplier page');
+   assertNotRepeatedCursor(r.data.nextCursor,requested);
    setSuppliers(old=>{const merged=mergePage(old,r.data,requested);setSupplierCursor(merged.nextCursor);return merged.items;});
   }catch(e){setError(errors(e));}finally{setBusy(false);}
  }
@@ -120,7 +122,7 @@ export function RefundPayoutPanel({initialRefundId}:{initialRefundId?:string}={}
   if(!supplier||!bankCursor||busy||loading)return;
   const requested=bankCursor;setBusy(true);setError('');
   try{const r=await api.get<unknown>('/api/v2/admin/finance/suppliers/'+encodeURIComponent(supplier)+'/beneficiaries?cursor='+encodeURIComponent(requested));
-   const page=asPage<Beneficiary>(r.data);
+   const page=asPage<Beneficiary>(r.data);assertNotRepeatedCursor(page.nextCursor,requested);
    setBanks(old=>{const merged=mergePage(old,page,requested);setBankCursor(merged.nextCursor);return merged.items;});
   }catch(e){setError(errors(e));}finally{setBusy(false);}
  }
@@ -183,7 +185,7 @@ export function RefundPayoutPanel({initialRefundId}:{initialRefundId?:string}={}
      <p className="mt-2 text-xs text-slate-500">Candidate list is NOT eligibility. Only full returned orders with valid credit note, verified Razorpay capture and no settlement may pass the backend.</p>
      <div className="mt-3 space-y-3">{candidates.map(c=><article key={c.id} className="flex flex-wrap justify-between gap-3 rounded-xl border p-4 text-sm">
       <div><b>Return {c.id.slice(0,8)}…</b> · {money(c.supplierTotalPaise)}
-       <p className="mt-1 text-xs text-slate-500">Credit note: {c.creditNote?c.creditNote.status+' / '+c.creditNote.kind:'Not issued'} · Original invoice link {c.creditNote?.originalInvoiceLinked?'present':'missing'}</p></div>
+       <p className="mt-1 text-xs text-slate-500">Credit note: {c.creditNote?humanEnumLabel(c.creditNote.status)+' / '+humanEnumLabel(c.creditNote.kind):'Not issued'} · Original invoice link {c.creditNote?.originalInvoiceLinked?'present':'missing'}</p></div>
       {c.creditNote&&c.creditNote.originalInvoiceLinked
        ?<button type="button" onClick={()=>setAction({type:'refundRequest',id:c.id,label:'Return '+c.id,providerRef:'',secondRef:'',selectedBank:''})} className="rounded-lg border px-3 py-2 text-xs font-bold">Request verified full refund</button>
        :<span><button type="button" disabled aria-describedby={'refund-why-'+c.id} className="rounded-lg border px-3 py-2 text-xs font-bold opacity-50">Request verified full refund</button>
@@ -193,9 +195,9 @@ export function RefundPayoutPanel({initialRefundId}:{initialRefundId?:string}={}
      <h3 className="mt-6 font-bold">Refund requests and provider verification</h3>
      {initialRefundId&&!refunds.some(r=>r.id===initialRefundId)&&<p role="status" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Opened from a notification for refund {initialRefundId}. It is not in this page yet — load more refunds to reach it.</p>}
      <div className="mt-3 space-y-3">{refunds.map(r=><article key={r.id} aria-current={r.id===initialRefundId||undefined} className={'rounded-xl border p-4 text-sm '+(r.id===initialRefundId?'border-[#174C86] bg-[#f2f7ff] ring-1 ring-[#174C86]':'')}><div className="flex flex-wrap items-center justify-between gap-3"><div>
-      <b>{r.status} · {money(r.amountPaise)}</b>
+      <b>{humanEnumLabel(r.status)} · {money(r.amountPaise)}</b>
       <p className="mt-1 text-xs text-slate-500">Refund {r.id.slice(0,8)}… · Razorpay {r.providerRefundId||'not linked'}</p>
-      <p className="mt-1 text-xs text-amber-900">Bank credit: NOT VERIFIED {r.providerCompletedAt?'· provider processed '+new Date(r.providerCompletedAt).toLocaleString():''}</p></div>
+      <p className="mt-1 text-xs text-amber-900">Bank credit: not verified {r.providerCompletedAt?'· provider processed '+new Date(r.providerCompletedAt).toLocaleString():''}</p></div>
       {r.status==='MANUAL_REVIEW'&&<p className="text-sm text-amber-900">Contact the provider about the recorded refund. Recheck the same ID after investigation. If still failed, funds remain reserved. If the provider has independently resolved the failure with an already processed replacement, reconcile its evidence below. Do not create a new refund here.</p>}
       <div className="flex flex-wrap gap-2">{r.status==='REQUESTED'&&<button type="button" onClick={()=>setAction({type:'refundApprove',id:r.id,label:'Refund '+r.id,providerRef:'',secondRef:'',selectedBank:''})} className="rounded-lg border px-3 py-2 text-xs font-bold">Second finance approval</button>}
        {(['APPROVED','PROCESSING','SUCCEEDED'].includes(r.status)||(r.status==='MANUAL_REVIEW'&&!!r.providerRefundId))&&<button type="button" onClick={()=>setAction({type:'refundReconcile',id:r.id,label:'Refund '+r.id,providerRef:r.providerRefundId||'',secondRef:'',selectedBank:'',manualReview:r.status==='MANUAL_REVIEW'})} className="rounded-lg border px-3 py-2 text-xs font-bold" >{r.status==='MANUAL_REVIEW'?'Review and recheck recorded refund':'Check provider status'}</button>}{r.status==='MANUAL_REVIEW'&&r.providerRefundId&&<button type="button" disabled={busy} onClick={()=>setAction({type:'refundReconcile',id:r.id,label:'Refund '+r.id,providerRef:'',secondRef:'',selectedBank:'',manualReview:true,replacementOf:r.providerRefundId!})} className="rounded-lg border px-3 py-2 text-sm font-bold">Reconcile processed replacement evidence</button>}</div></div>
@@ -211,13 +213,13 @@ export function RefundPayoutPanel({initialRefundId}:{initialRefundId?:string}={}
       {report?.truncated&&<p role="status" className="mt-1 text-xs font-semibold text-amber-900">This report shows the first {report.payouts.length} payouts; more exist, so the count above is not a total.</p>}
      </div>
      <div className="mt-4 space-y-3">{payouts.map(p=><article key={p.id} className="rounded-xl border p-4 text-sm"><div className="flex flex-wrap justify-between gap-3"><div>
-      <b>{p.status} · {money(p.amountPaise)}</b><p className="mt-1 text-xs text-slate-500">Supplier {p.supplierId.slice(0,8)}… · {p.maskedBankAccount||'No masked destination'} · {p.payoutStatusMeaning}</p>
-      <p className="mt-1 text-xs text-slate-500">Provider payout: {p.providerPayoutId||'not linked'} · bank attested: {report?.payouts.find(x=>x.id===p.id)?.bankStatementAttested?'YES':'NO'}</p></div>
+      <b>{humanEnumLabel(p.status)} · {money(p.amountPaise)}</b><p className="mt-1 text-xs text-slate-500">Supplier {p.supplierId.slice(0,8)}… · {p.maskedBankAccount||'No masked destination'} · {p.payoutStatusMeaning}</p>
+      <p className="mt-1 text-xs text-slate-500">Provider payout: {p.providerPayoutId||'not linked'} · bank attested: {report?.payouts.find(x=>x.id===p.id)?.bankStatementAttested?'yes':'no'}</p></div>
       <div className="flex flex-wrap gap-2">{['PENDING','PROCESSING'].includes(p.status)&&<button type="button" onClick={()=>setAction({type:'payoutReconcile',id:p.id,label:'Payout '+p.id,providerRef:p.providerPayoutId||'',secondRef:'',selectedBank:''})} className="rounded-lg border px-3 py-2 text-xs font-bold">GET provider status</button>}
        {p.status==='SUCCEEDED'&&!report?.payouts.find(x=>x.id===p.id)?.bankStatementAttested&&<button type="button" onClick={()=>setAction({type:'bankAttest',id:p.id,label:'Payout '+p.id,providerRef:'',secondRef:'',selectedBank:''})} className="rounded-lg border px-3 py-2 text-xs font-bold">Independent bank attestation</button>}</div></div>
      </article>)}{payouts.length===0&&<p className="text-sm text-slate-500">No payout intents in the current review queue.</p>}</div>
      {payoutsTruncated.truncated&&<TruncationBanner maybe={payoutsTruncated.maybe} shown={payouts.length} label="payouts"/>}
-     <p className="mt-3 text-xs text-slate-500">Provider SUCCEEDED records may appear only in the reconciliation report.</p>
+     <p className="mt-3 text-xs text-slate-500">Provider succeeded records may appear only in the reconciliation report.</p>
     </>}
     {tab==='beneficiaries'&&<>
      <label className="mt-5 block text-sm font-bold">Search suppliers<input className={cls+' mt-2'} value={supplierSearch}
@@ -225,7 +227,7 @@ export function RefundPayoutPanel({initialRefundId}:{initialRefundId?:string}={}
      <label className="mt-3 block text-sm font-bold">Supplier<select className={cls+' mt-2'} value={supplier} onChange={e=>setSupplier(e.target.value)}>
       <option value="">Select supplier</option>{suppliers
         .filter(s=>s.id===supplier||s.displayName.toLowerCase().includes(supplierSearch.trim().toLowerCase()))
-        .map(s=><option value={s.id} key={s.id}>{s.displayName} · {s.approval}</option>)}
+        .map(s=><option value={s.id} key={s.id}>{s.displayName} · {humanEnumLabel(s.approval)}</option>)}
      </select></label>
      {supplierCursor&&<div className="mt-2 flex flex-wrap items-center gap-2">
       <button type="button" disabled={busy||loading} className="v21-outline-button" onClick={()=>void moreSuppliers()}>Load more suppliers</button>
@@ -243,7 +245,7 @@ export function RefundPayoutPanel({initialRefundId}:{initialRefundId?:string}={}
       <h3 className="mt-6 font-bold">Create payout intent (not a transfer)</h3>
       <label className="mt-2 block text-sm font-semibold">Independently approved destination<select className={cls+' mt-1'} value={selectedBank} onChange={e=>setSelectedBank(e.target.value)}>
        <option value="">Select approved bank</option>{banks.filter(x=>x.active&&x.validated&&x.independentlyApproved).map(x=><option key={x.id} value={x.id}>{x.maskedBankAccount}</option>)}</select></label>
-      {settlements.filter(x=>x.status==='APPROVED').map(s=><article key={s.id} className="mt-3 flex flex-wrap justify-between gap-3 rounded-xl border p-4 text-sm"><div><b>{s.settlementKey} · {money(s.payablePaise)}</b><p className="text-xs text-slate-500">APPROVED settlement, not disbursed</p></div>
+      {settlements.filter(x=>x.status==='APPROVED').map(s=><article key={s.id} className="mt-3 flex flex-wrap justify-between gap-3 rounded-xl border p-4 text-sm"><div><b>{s.settlementKey} · {money(s.payablePaise)}</b><p className="text-xs text-slate-500">Approved settlement, not disbursed</p></div>
        <button type="button" disabled={!selectedBank} onClick={()=>setAction({type:'payoutIntent',id:s.id,label:s.settlementKey,providerRef:'',secondRef:'',selectedBank})} className="rounded-lg border px-3 py-2 text-xs font-bold disabled:opacity-50">Reserve payout intent</button></article>)}
      </>}
     </>}

@@ -6,6 +6,7 @@ import 'package:splyzo_ui/splyzo_ui.dart';
 import 'supplier_catalog_models.dart';
 import 'supplier_catalog_repository.dart';
 import 'supplier_photo_picker_activity.dart';
+import 'supplier_photo_type.dart';
 import '../design/buildto_components.dart';
 
 class SupplierPhotoReviewView extends StatefulWidget {
@@ -19,53 +20,6 @@ class SupplierPhotoReviewView extends StatefulWidget {
 }
 
 class _SupplierPhotoReviewViewState extends State<SupplierPhotoReviewView> {
-  static String? _detectPhotoType(Uint8List bytes) {
-    if (bytes.length >= 3 &&
-        bytes[0] == 0xff &&
-        bytes[1] == 0xd8 &&
-        bytes[2] == 0xff) {
-      return 'image/jpeg';
-    }
-    if (bytes.length >= 8 &&
-        bytes[0] == 0x89 &&
-        bytes[1] == 0x50 &&
-        bytes[2] == 0x4e &&
-        bytes[3] == 0x47) {
-      return 'image/png';
-    }
-    if (bytes.length >= 12 &&
-        bytes[0] == 0x52 &&
-        bytes[1] == 0x49 &&
-        bytes[2] == 0x46 &&
-        bytes[3] == 0x46 &&
-        bytes[8] == 0x57 &&
-        bytes[9] == 0x45 &&
-        bytes[10] == 0x42 &&
-        bytes[11] == 0x50) {
-      return 'image/webp';
-    }
-    if (bytes.length >= 6 &&
-        bytes[0] == 0x47 &&
-        bytes[1] == 0x49 &&
-        bytes[2] == 0x46) {
-      return 'image/gif';
-    }
-    if (bytes.length >= 2 && bytes[0] == 0x42 && bytes[1] == 0x4d) {
-      return 'image/bmp';
-    }
-    if (bytes.length >= 12 &&
-        String.fromCharCodes(bytes.sublist(4, 8)) == 'ftyp') {
-      final brand = String.fromCharCodes(bytes.sublist(8, 12)).toLowerCase();
-      if (brand == 'avif' || brand == 'avis') return 'image/avif';
-      if (const {'heic', 'heix', 'hevc', 'hevx', 'heim', 'heis'}
-          .contains(brand)) {
-        return 'image/heic';
-      }
-      if (const {'heif', 'mif1', 'msf1'}.contains(brand)) return 'image/heif';
-    }
-    return null;
-  }
-
   List<SupplierPhotoSubmission> rows = [];
   bool busy = false, loading = true;
   String? error;
@@ -126,6 +80,8 @@ class _SupplierPhotoReviewViewState extends State<SupplierPhotoReviewView> {
     try {
       await operation();
       if (mounted) await load();
+    } on FormatException catch (e) {
+      if (mounted) setState(() => error = e.message);
     } catch (_) {
       if (mounted) {
         setState(
@@ -145,14 +101,20 @@ class _SupplierPhotoReviewViewState extends State<SupplierPhotoReviewView> {
             source: ImageSource.gallery,
             maxWidth: 1600,
             maxHeight: 1600,
-            imageQuality: 85);
+            imageQuality: 85,
+            requestFullMetadata: false);
         if (file == null || !mounted) return;
         final bytes = await file.readAsBytes();
         if (!mounted) return;
         if (bytes.isEmpty || bytes.length > 8 * 1024 * 1024) {
           throw const FormatException('Invalid photo size');
         }
-        final type = _detectPhotoType(bytes) ?? file.mimeType ?? 'image/jpeg';
+        // Bytes decide the type. Unknown bytes are rejected; a
+        // picker-supplied mime type or a default never substitutes.
+        final type = supplierDetectPhotoType(bytes);
+        if (type == null) {
+          throw const FormatException(supplierPhotoTypeHint);
+        }
         final url = await widget.repository.uploadProductPhoto(
             supplierId: supplier, bytes: bytes, contentType: type);
         if (!mounted) return;

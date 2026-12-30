@@ -3,6 +3,8 @@ import React from 'react';
 import {afterEach,describe,expect,it,vi} from 'vitest';
 import {cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {AdminShell} from './AdminShell';
+import {V21ApiProvider} from './lib/ApiProvider';
+import type {V21ApiClient} from './lib/apiClient';
 import {fetchPublicRelease,validateApiOrigin} from './publicRelease';
 
 afterEach(()=>{cleanup();vi.unstubAllGlobals();vi.restoreAllMocks();});
@@ -35,6 +37,17 @@ describe('Splyzo A01 admin shell',()=>{
     const sent=fetch.mock.calls[0][1] as RequestInit;
     expect(sent.headers).not.toHaveProperty('Authorization');
     expect(screen.getAllByText('disabled')).toHaveLength(2);
+  });
+
+  it('shows the human role label, never the raw role value',async()=>{
+    const api={get:vi.fn(async()=>{throw new Error('offline');})};
+    const {container}=render(<V21ApiProvider client={api as unknown as V21ApiClient}>
+      <AdminShell apiBaseUrl="" administrator={{id:'11111111-1111-4111-a111-111111111111',
+        displayName:'Ops Admin',role:'OPERATIONS'}}/></V21ApiProvider>);
+    // Sidebar session line and header badge both use the label.
+    expect(container.textContent).toContain('Ops Admin · Operations · Permissions enforced by the server.');
+    expect(screen.getAllByText('Operations').length).toBeGreaterThanOrEqual(2);
+    expect(container.textContent).not.toContain('OPERATIONS');
   });
 
   it('searches and opens a module from the quick navigation',()=>{

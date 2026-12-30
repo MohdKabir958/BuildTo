@@ -156,10 +156,13 @@ class _ActionButtonState extends State<ActionButton> {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (busy)
+          // Determinate (static) arc: an indeterminate spinner keeps
+          // animating behind confirmation dialogs, so the screen never
+          // settles and reduced-motion users get constant motion.
           const SizedBox(
             width: 18,
             height: 18,
-            child: CircularProgressIndicator(strokeWidth: 2),
+            child: CircularProgressIndicator(strokeWidth: 2, value: 0.7),
           )
         else if (widget.icon != null)
           Icon(widget.icon, size: 18),
@@ -201,6 +204,25 @@ class _ActionButtonState extends State<ActionButton> {
       child: ExcludeSemantics(child: button),
     );
   }
+}
+
+/// Disclosure for a capped list: more items exist beyond what is shown
+/// and there is no cursor to reach them. Render whenever a page is
+/// truncated with a null nextCursor (or a cursor repeats).
+class MoreItemsDisclosure extends StatelessWidget {
+  const MoreItemsDisclosure({super.key, this.show = true});
+  final bool show;
+  @override
+  Widget build(BuildContext context) => show
+      ? Padding(
+          padding: const EdgeInsets.only(top: 12, bottom: 4),
+          child: Text(
+            SplyzoLanguageScope.of(context).moreListItemsExist,
+            key: const Key('more-items-disclosure'),
+            style: const TextStyle(color: muted, fontSize: 12),
+          ),
+        )
+      : const SizedBox.shrink();
 }
 
 class Panel extends StatelessWidget {
@@ -693,11 +715,7 @@ class _CustomerPagedListState extends State<CustomerPagedList> {
               ),
             )
           else if (_truncated)
-            // Capped list: more exist but there is no cursor to reach them.
-            Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: Text(strings.moreListItemsExist),
-            ),
+            const MoreItemsDisclosure(),
         ],
       ),
     );

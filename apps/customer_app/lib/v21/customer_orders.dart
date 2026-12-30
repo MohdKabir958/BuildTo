@@ -711,7 +711,7 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                 Future<bool> confirmReplace(Data cart,
                     {bool changed = false}) async {
                   final strings = SplyzoLanguageScope.of(context);
-                  final currentCount = rows(cart).length;
+                  final currentCount = cartItems(cart).length;
                   return await showDialog<bool>(
                         context: context,
                         builder: (d) => AlertDialog(
@@ -739,29 +739,24 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                 // the one the user just saw.
                 var cart = await api.cart();
                 if (!context.mounted || !scopeCurrent()) return;
-                if (cart['version'] is! int) {
-                  throw const CustomerProblem(
-                      'Could not check your cart. Please try again.');
-                }
+                var version = cartVersion(cart);
                 if (!await confirmReplace(cart)) return;
                 if (!context.mounted || !scopeCurrent()) return;
                 try {
                   await api.reorder(widget.id,
-                      expectedVersion: cart['version'] as int,
-                      addressId: addressId);
+                      expectedVersion: version, addressId: addressId);
                 } on CustomerProblem catch (problem) {
                   if (problem.code != 'CART_VERSION_CONFLICT') rethrow;
                   // Cart changed under us: re-fetch and re-confirm once.
                   cart = await api.cart();
                   if (!context.mounted || !scopeCurrent()) return;
-                  if (cart['version'] is! int ||
-                      !await confirmReplace(cart, changed: true)) {
+                  version = cartVersion(cart);
+                  if (!await confirmReplace(cart, changed: true)) {
                     return;
                   }
                   if (!context.mounted || !scopeCurrent()) return;
                   await api.reorder(widget.id,
-                      expectedVersion: cart['version'] as int,
-                      addressId: addressId);
+                      expectedVersion: version, addressId: addressId);
                 }
                 if (context.mounted) push(context, const CartPage());
               }, tonal: true),
@@ -787,7 +782,7 @@ class _OrderRecordLinks extends StatefulWidget {
 }
 
 class _OrderRecordLinksState extends State<_OrderRecordLinks> {
-  Future<List<List<Data>?>>? _records;
+  Future<List<CustomerPage?>>? _records;
   String? _scopeKey;
 
   @override
@@ -809,15 +804,11 @@ class _OrderRecordLinksState extends State<_OrderRecordLinks> {
     }
   }
 
-  Future<List<List<Data>?>> _load(CustomerApi api) async {
-    Future<List<Data>?> read(String kind) async {
+  Future<List<CustomerPage?>> _load(CustomerApi api) async {
+    Future<CustomerPage?> read(String kind) async {
       try {
-        final response =
-            await api.call('/api/v2/orders/${widget.orderId}/$kind');
-        if (response is List ||
-            (response is Map && response['items'] is List)) {
-          return rows(response);
-        }
+        return await _orderListPage(
+            api, '/api/v2/orders/${widget.orderId}/$kind');
       } catch (_) {
         // Keep an explicit unavailable link; do not infer a record is absent.
       }
@@ -843,7 +834,7 @@ class _OrderRecordLinksState extends State<_OrderRecordLinks> {
 
     return Column(
       children: [
-        FutureBuilder<List<List<Data>?>>(
+        FutureBuilder<List<CustomerPage?>>(
           future: _records,
           builder: (context, snapshot) {
             if (snapshot.connectionState != ConnectionState.done) {
@@ -855,17 +846,21 @@ class _OrderRecordLinksState extends State<_OrderRecordLinks> {
             }
             final records = snapshot.data ?? [null, null, null, null];
             final attempts = records[3];
+            // A truncated attempts list cannot prove every attempt failed
+            // or that none exists, so it never enables cancellation.
+            final attemptsComplete = attempts != null && !attempts.truncated;
             final canCancel = widget.onCancel != null &&
-                (pay == 'NOT_STARTED' &&
-                        (attempts == null || attempts.isEmpty) ||
+                attemptsComplete &&
+                (pay == 'NOT_STARTED' && attempts.items.isEmpty ||
                     pay == 'NOT_CAPTURED' &&
-                        attempts != null &&
-                        attempts.isNotEmpty &&
-                        attempts.every((attempt) => ['FAILED', 'CANCELLED']
-                            .contains(attempt['status'])));
+                        attempts.items.isNotEmpty &&
+                        attempts.items.every((attempt) => [
+                              'FAILED',
+                              'CANCELLED'
+                            ].contains(attempt['status'])));
 
             return Column(children: [
-              if (attempts?.isNotEmpty == true ||
+              if (attempts?.items.isNotEmpty == true ||
                   (attempts == null && pay != 'NOT_STARTED') ||
                   ['PENDING', 'AUTHORIZED', 'CAPTURED_NEEDS_REVIEW']
                       .contains(pay))
@@ -879,15 +874,15 @@ class _OrderRecordLinksState extends State<_OrderRecordLinks> {
                   child: ActionButton('Cancel unpaid order', widget.onCancel,
                       tonal: true),
                 ),
-              if (records[0]?.isNotEmpty != false)
+              if (records[0]?.items.isNotEmpty != false)
                 link('Refund status', RefundsPage(widget.orderId),
                     subtitle:
                         records[0] == null ? 'Could not check records' : null),
-              if (delivered || records[1]?.isNotEmpty != false)
+              if (delivered || records[1]?.items.isNotEmpty != false)
                 link('Return requests', ReturnsPage(widget.orderId),
                     subtitle:
                         records[1] == null ? 'Could not check records' : null),
-              if (records[2]?.isNotEmpty != false)
+              if (records[2]?.items.isNotEmpty != false)
                 link('Invoices & credit notes', InvoicesPage(widget.orderId),
                     subtitle:
                         records[2] == null ? 'Could not check records' : null),
@@ -929,24 +924,34 @@ Future<bool> confirm(BuildContext c, String title, String text) async =>
     ) ??
     false;
 
+/// Order sub-lists may be a bare list or a cursor page. A page goes
+/// through the strict validator so truncation is never ignored.
+Future<CustomerPage> _orderListPage(CustomerApi api, String path) async {
+  final result = await api.call(path);
+  if (result is List) {
+    if (result.any((row) => row is! Map)) {
+      throw const CustomerProblem(
+          'Order records could not be read. Try again.');
+    }
+    return CustomerPage(rows(result), null);
+  }
+  if (result is Map) {
+    return page(Map<String, dynamic>.from(result));
+  }
+  throw const CustomerProblem('Order records could not be read. Try again.');
+}
+
 class PaymentAttemptsPage extends StatelessWidget {
   const PaymentAttemptsPage(this.id, {super.key});
   final String id;
   @override
   Widget build(BuildContext c) {
     final api = CustomerScope.of(c).api;
-    return RemotePage<List<Data>>(
+    return RemotePage<CustomerPage>(
       title: 'Payment attempts',
-      load: () async {
-        final result = await api.call('/api/v2/orders/$id/payments');
-        if (result is List || (result is Map && result['items'] is List)) {
-          return rows(result);
-        }
-        throw const CustomerProblem(
-            'Payment history could not be read. Try again.');
-      },
+      load: () => _orderListPage(api, '/api/v2/orders/$id/payments'),
       retainDuringRefresh: true,
-      builder: (list, reload) => ListView(
+      builder: (result, reload) => ListView(
         padding: const EdgeInsets.all(22),
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
@@ -954,12 +959,12 @@ class PaymentAttemptsPage extends StatelessWidget {
             'A payment-window response is not confirmation. Only provider-verified payments update your order.',
             style: TextStyle(color: muted),
           ),
-          if (list.isEmpty)
+          if (result.items.isEmpty && !result.capped)
             const EmptyState(
               'No payment attempts yet',
               'Payment history will appear here after a payment is attempted.',
             ),
-          ...list.map(
+          ...result.items.map(
             (p) => Padding(
               padding: const EdgeInsets.only(top: 14),
               child: Panel(
@@ -994,6 +999,7 @@ class PaymentAttemptsPage extends StatelessWidget {
               ),
             ),
           ),
+          MoreItemsDisclosure(show: result.capped),
         ],
       ),
     );
@@ -1044,22 +1050,22 @@ class ShipmentsPage extends StatelessWidget {
   @override
   Widget build(BuildContext c) {
     final api = CustomerScope.of(c).api;
-    return RemotePage<List<Data>>(
+    return RemotePage<CustomerPage>(
       title: 'Shipment tracking',
-      load: () async => rows(await api.call('/api/v2/orders/$id/shipments')),
-      builder: (list, reload) => ListView(
+      load: () => _orderListPage(api, '/api/v2/orders/$id/shipments'),
+      builder: (result, reload) => ListView(
         padding: const EdgeInsets.all(22),
         children: [
           const Text(
             'Your supplier manages delivery. Each shipment below has its own progress.',
             style: TextStyle(color: muted),
           ),
-          if (list.isEmpty)
+          if (result.items.isEmpty && !result.capped)
             const EmptyState(
               'Preparing your delivery',
               'Shipment details will appear once your supplier creates a shipment.',
             ),
-          ...list.map(
+          ...result.items.map(
             (p) => Padding(
               padding: const EdgeInsets.only(top: 16),
               child: Panel(
@@ -1122,7 +1128,8 @@ class ShipmentsPage extends StatelessWidget {
                       Text(
                           'Support case: ${field(object(p['failureReview']), 'caseNumber')}'),
                       Text(switch (object(p['failureReview'])['disposition']) {
-                        'REPLACE' => _replacementTrackingMessage(p, list),
+                        'REPLACE' =>
+                          _replacementTrackingMessage(p, result.items),
                         'LEAVE_UNDELIVERED' =>
                           'Reviewed: rejected quantities remain undelivered. Contact Support for separate financial review.',
                         _ =>
@@ -1199,6 +1206,7 @@ class ShipmentsPage extends StatelessWidget {
               ),
             ),
           ),
+          MoreItemsDisclosure(show: result.capped),
         ],
       ),
     );
@@ -1251,17 +1259,14 @@ class InvoicesPage extends StatelessWidget {
                     Text('Unit price: ₹${l['unitPrice']}'),
                   if (l['discountPaise'] != null)
                     AmountRow('Discount', l['discountPaise']),
-                  if (l['taxPaise'] != null)
-                    AmountRow('Tax', l['taxPaise']),
+                  if (l['taxPaise'] != null) AmountRow('Tax', l['taxPaise']),
                   if (l['lineTotalPaise'] != null)
                     AmountRow('Line total', l['lineTotalPaise']),
                 ],
                 if (object(object(p['lines'])['delivery'])['amountPaise'] !=
                     null)
-                  AmountRow(
-                      'Delivery charge',
-                      object(
-                          object(p['lines'])['delivery'])['amountPaise']),
+                  AmountRow('Delivery charge',
+                      object(object(p['lines'])['delivery'])['amountPaise']),
               ],
             ),
           ),

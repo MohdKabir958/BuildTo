@@ -97,8 +97,11 @@ export type SettingsSnapshotResolution=
  * current settings); 'invalid' = a snapshot is present but corrupt, which
  * must fail closed and never fall back to current/default terms. */
 export function resolveSettingsSnapshot(addressSnapshot:unknown):SettingsSnapshotResolution{
+ // A non-object addressSnapshot is corruption, not a legacy order: legacy
+ // orders carry an address object without marketplaceSettings (absent
+ // below), while every writer stores an object. Fail closed.
  if(!addressSnapshot||typeof addressSnapshot!=='object'||Array.isArray(addressSnapshot))
-  return {kind:'absent',snapshot:null};
+  return {kind:'invalid',snapshot:null};
  const raw=(addressSnapshot as Record<string,unknown>).marketplaceSettings;
  if(raw===undefined||raw===null)return {kind:'absent',snapshot:null};
  const snapshot=parseSettingsSnapshot(raw);

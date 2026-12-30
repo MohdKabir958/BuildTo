@@ -9,6 +9,7 @@ const {InMemoryTestLimiter}=require('../dist/rateLimit.js');
 const {ApiError}=require('../dist/errors.js');
 const {isStagingSupplierTestBypass}=require('../dist/admin-supplier-service.js');
 
+require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();
 test.after(async()=>db.$disconnect());
 const subject=()=> 'user_'+randomUUID().replaceAll('-','');

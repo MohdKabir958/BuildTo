@@ -62,6 +62,12 @@ if __name__=="__main__":
  for app,root in [("customer","apps/customer_app/lib"),("vendor","apps/vendor_app/lib")]:
   n,h=ui_literal_count(root);c=ceilings.get(app)
   print(f"{app} hard-coded UI literals: {n} (ceiling {c})")
-  if c is not None and n>c:
+  if c is None:
+   # A ratchet with no ceiling is a no-op; fail loudly instead of
+   # silently passing (e.g. if the workflow invocation loses an arg).
+   failed=True;print(f"ERROR: no ceiling given for {app}; pass {app}=<count>")
+  elif n>c:
    failed=True;print("\n".join(h[:20]))
+  elif n<c:
+   print(f"NOTE: {app} is {c-n} below its ceiling; tighten it to {n} in splyzo-ui-guard.yml")
  sys.exit(1 if failed else 0)

@@ -224,6 +224,17 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
                   labelText: context.splyzo.searchProducts,
                   hintText: 'e.g. cement, steel, sand'),
               onChanged: (_) => setState(() {})),
+          // Search filters only the loaded page (the listings endpoint
+          // has no server keyword), so a truncated page must say so
+          // instead of implying "no such product".
+          if (bounded && keyword.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Search covers only the first ${listings.length} products shown. More products exist, so a missing match may still be in your catalog.',
+              key: const Key('catalog-search-truncated'),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
           const SizedBox(height: 12),
           if (widget.canWrite) ...[
             BuildToPrimaryButton(
@@ -282,7 +293,9 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
                     : 'No matching listings',
                 message: listings.isEmpty
                     ? 'Add a product you keep in your warehouse.'
-                    : 'Try another product name.',
+                    : bounded
+                        ? 'No match in the products shown. More products exist beyond this list.'
+                        : 'Try another product name.',
                 icon: Icons.category_outlined)
           else
             for (final listing in shown) ...[

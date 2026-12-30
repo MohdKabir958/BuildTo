@@ -89,17 +89,18 @@ class _HomeFeedState extends State<_HomeFeed> {
     final api = session.api;
     final area = session.homeAreaId;
     if (!await api.supports(capability)) return {'unsupported': true};
-    final areas = rows(await api.call(
-      '/api/v2/me/addresses/${widget.address}/areas',
-    ));
+    // allPages fails loudly on a capped list, so a single shown area is
+    // only auto-selected when the list is known complete.
+    final areas =
+        await api.allPages('/api/v2/me/addresses/${widget.address}/areas');
     final selected = areas.any((a) => a['id'] == area)
         ? area
         : areas.length == 1
             ? field(areas.single, 'id')
             : null;
     if (selected == null) return {'areas': areas};
-    final page = await homeFeed(api, widget.kind, widget.address, selected);
-    return {'areas': areas, 'area': selected, 'page': page};
+    final feed = await homeFeed(api, widget.kind, widget.address, selected);
+    return {'areas': areas, 'area': selected, 'feed': feed};
   }
 
   void reload() {
@@ -130,7 +131,8 @@ class _HomeFeedState extends State<_HomeFeed> {
         final result = snapshot.data ?? {};
         final areas = rows(result['areas']);
         final selected = result['area']?.toString();
-        final products = rows(result['page']);
+        final feed = result['feed'] as CustomerPage?;
+        final products = feed?.items ?? const <Data>[];
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -166,16 +168,17 @@ class _HomeFeedState extends State<_HomeFeed> {
               if (areas.isEmpty)
                 const Text('No verified delivery area for this address.')
               else if (selected != null) ...[
-                if (products.isEmpty)
+                if (products.isEmpty && feed?.capped != true)
                   Text(
                       'No ${widget.title.toLowerCase()} available for this area right now.')
-                else
+                else if (products.isNotEmpty)
                   FeedProducts(
                       kind: widget.kind,
                       address: widget.address,
                       area: selected,
                       products: products.take(4).toList()),
-                if (products.isNotEmpty)
+                MoreItemsDisclosure(show: feed?.capped == true),
+                if (products.isNotEmpty || feed?.nextCursor != null)
                   TextButton(
                     onPressed: () => push(
                       context,
@@ -198,14 +201,14 @@ class _HomeFeedState extends State<_HomeFeed> {
   }
 }
 
-Future<Data> homeFeed(
+Future<CustomerPage> homeFeed(
   CustomerApi api,
   String kind,
   String address,
   String area, {
   String? cursor,
 }) async =>
-    object(await api.call(
+    page(await api.call(
       '/api/v2/me/home/$kind',
       query: {
         'addressId': address,
@@ -242,7 +245,7 @@ class _HomeFeedPageState extends State<HomeFeedPage> {
             child: Text('Delivery address changed. Open this section again.')),
       );
     }
-    return RemotePage<Data>(
+    return RemotePage<CustomerPage>(
       title: widget.title,
       key: ValueKey('${session.addressScope}|${widget.area}|$cursor'),
       load: () => homeFeed(
@@ -252,29 +255,34 @@ class _HomeFeedPageState extends State<HomeFeedPage> {
         widget.area,
         cursor: cursor,
       ),
-      builder: (data, reload) => ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          FeedProducts(
-              kind: widget.kind,
-              address: widget.address,
-              area: widget.area,
-              products: rows(data)),
-          if (previous.isNotEmpty)
-            OutlinedButton(
-              onPressed: () => setState(() => cursor = previous.removeLast()),
-              child: const Text('Previous page'),
-            ),
-          if (data['nextCursor'] != null)
-            OutlinedButton(
-              onPressed: () => setState(() {
-                previous.add(cursor);
-                cursor = field(data, 'nextCursor');
-              }),
-              child: const Text('More materials'),
-            ),
-        ],
-      ),
+      builder: (data, reload) {
+        final repeatedCursor =
+            data.nextCursor != null && data.nextCursor == cursor;
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            FeedProducts(
+                kind: widget.kind,
+                address: widget.address,
+                area: widget.area,
+                products: data.items),
+            MoreItemsDisclosure(show: data.capped || repeatedCursor),
+            if (previous.isNotEmpty)
+              OutlinedButton(
+                onPressed: () => setState(() => cursor = previous.removeLast()),
+                child: const Text('Previous page'),
+              ),
+            if (data.nextCursor != null && !repeatedCursor)
+              OutlinedButton(
+                onPressed: () => setState(() {
+                  previous.add(cursor);
+                  cursor = data.nextCursor;
+                }),
+                child: const Text('More materials'),
+              ),
+          ],
+        );
+      },
     );
   }
 }

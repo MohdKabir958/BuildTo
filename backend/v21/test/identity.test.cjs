@@ -10,6 +10,7 @@ const {InMemoryTestLimiter}=require('../dist/rateLimit.js');
 const {requireSupplierPermission,requireAdminPermission,SUPPLIER_PERMISSIONS,ADMIN_PERMISSIONS}=require('../dist/permissions.js');
 const {verifyClerkWebhook}=require('../dist/clerk-webhooks.js');
 
+require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();
 test.after(async()=>db.$disconnect());
 const subject=()=> 'user_'+randomUUID().replaceAll('-','');

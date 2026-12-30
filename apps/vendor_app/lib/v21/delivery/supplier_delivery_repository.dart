@@ -96,6 +96,25 @@ class SupplierDeliveryRepository {
     final items = catalogList(data['items'], catalogObject,
         (Map<String, dynamic> row) => catalogId(row['quoteId']),
         max: 50);
+    for (final row in items) {
+      catalogObject(row['location']);
+      final lines = row['items'];
+      if (lines is! List<dynamic> || lines.length > 100) {
+        throw const FormatException('Invalid checkout request lines');
+      }
+      for (final raw in lines) {
+        final line = catalogObject(raw);
+        catalogString(line['name'], max: 240);
+        final quantity = line['quantity'];
+        if (quantity is String) {
+          catalogString(quantity, max: 40);
+        } else if (quantity is! num || !quantity.isFinite) {
+          throw const FormatException('Invalid checkout request quantity');
+        }
+        catalogString(line['unitCode'], max: 20);
+      }
+      if (row['confirmation'] != null) catalogObject(row['confirmation']);
+    }
     return {
       'items': items,
       'nextCursor':
@@ -147,11 +166,12 @@ class SupplierDeliveryRepository {
     final validCity = catalogId(cityId);
     return supplierAllPages(
       (cursor) async => (await client.get('/api/v2/delivery/areas', query: {
-            'cityId': validCity,
-            if (cursor != null) 'cursor': cursor,
-          }))
+        'cityId': validCity,
+        if (cursor != null) 'cursor': cursor,
+      }))
           .data,
-      (data) => deliveryPageRows(data,
+      (data) => deliveryPageRows(
+          data,
           (raw) => SupplierArea.parse(raw, validCity),
           (SupplierArea area) => area.id),
       maxItems: 1000,

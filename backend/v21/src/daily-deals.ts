@@ -45,7 +45,7 @@ export function dailyDealAuditState(d:ListingDailyDeal){
   reviewStatus:d.reviewStatus};
 }
 async function audit(tx:Tx,userId:string,role:string,row:ListingDailyDeal,action:string,before?:ListingDailyDeal){
- await tx.auditEvent.create({data:{actorUserId:userId,actorRole:role,entityType:'ListingDailyDeal',entityId:row.id,action,
+ await tx.auditEvent.create({data:{actorUserId:userId,actorRole:'ADMIN_'+role,entityType:'ListingDailyDeal',entityId:row.id,action,
  ...(before?{beforeState:dailyDealAuditState(before)}:{}),afterState:dailyDealAuditState(row)}});
 }
 async function exactListing(tx:Tx,listingId:string,now:Date){
@@ -210,7 +210,7 @@ export async function dailyDealFeed(db:PrismaClient,userId:string,addressInput:u
      taxInclusive:d.taxInclusive,taxRateBps:d.taxRateBps,priceTiers:[],priceTiersTruncated:false,
      deliveryMode:'FLAT',stockStatus:'SUFFICIENT'}],
     startsAt:d.startsAt.toISOString(),endsAt:d.endsAt.toISOString(),timezone:'Asia/Kolkata',
-    canAdd:true,storeStatus:'OPEN',stockStatus:'SUFFICIENT',serviceability:'SERVICEABLE',deliveryMode:'FLAT',eta:null,requiresDeliveryConfirmation:true};
+    canAdd:r.optionCount===1,storeStatus:'OPEN',stockStatus:'SUFFICIENT',serviceability:'SERVICEABLE',deliveryMode:'FLAT',eta:null,requiresDeliveryConfirmation:true};
   });
   const last=page[page.length-1];
   return {addressId,areaId,items,nextCursor:rows.length>limit&&last?Buffer.from(JSON.stringify({addressId,areaId,end:last.endsAt.toISOString(),id:last.id})).toString('base64url'):null};

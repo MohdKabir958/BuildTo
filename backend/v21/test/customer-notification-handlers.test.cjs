@@ -5,6 +5,7 @@ const {randomUUID}=require('node:crypto');
 const {PrismaClient}=require('../../generated/buildto-v21');
 const {customerNotificationHandlers}=require('../dist/customer-notification-handlers.js');
 const {processOutboxBatch}=require('../dist/outbox.js');
+require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();
 test.after(async()=>db.$disconnect());
 test('outbox creates precisely one owned customer notice on replay',async()=>{

@@ -900,10 +900,11 @@ class CheckoutEntryPage extends StatelessWidget {
         final results =
             await Future.wait([s.api.cart(), s.api.checkoutQuote(quoteId)]);
         final cart = results[0], quote = results[1];
-        if (field(quote, 'id') != quoteId || cart['version'] is! int) {
+        if (field(quote, 'id') != quoteId) {
           throw const CustomerProblem(
               'Could not verify this checkout. Please check your cart.');
         }
+        cartVersion(cart); // throws a handled error on a corrupt cart
         return {'cart': cart, 'quote': quote};
       },
       builder: (data, reload) {
@@ -911,9 +912,9 @@ class CheckoutEntryPage extends StatelessWidget {
         final quote = object(data['quote']);
         final placed = field(quote, 'placedOrderId');
         if (_uuidPattern.hasMatch(placed)) return OrderPage(placed);
-        final open = field(quote, 'status') == 'OPEN';
+        final open = validateQuote(quote, expectedId: quoteId);
         return CheckoutPage(
-          cartVersion: cart['version'] as int,
+          cartVersion: cartVersion(cart),
           initialQuote: open ? quote : null,
           initialAddressId: field(quote, 'addressId').isEmpty
               ? null
@@ -1127,7 +1128,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
     return Scaffold(
       appBar: AppBar(title: Text(SplyzoLanguageScope.of(c).notifications)),
       body: SignedIn(
-        child: RemotePage<Data>(
+        child: RemotePage<CustomerPage>(
           key: ValueKey(s.epoch),
           beforeRefresh: () {
             // Invalidate any in-flight page load so a slow earlier
@@ -1139,7 +1140,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
           load: () async {
             final generation = ++_generation;
             final requestedCursor = cursor;
-            final p = object(
+            final p = page(
               await s.api.call(
                 '/api/v2/me/notifications',
                 query: {if (requestedCursor != null) 'cursor': requestedCursor},
@@ -1147,7 +1148,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
             );
             if (generation != _generation || _epoch != s.epoch) return p;
             if (requestedCursor == null) items.clear();
-            for (final i in rows(p)) {
+            for (final i in p.items) {
               if (!items.any((x) => x['id'] == i['id'])) items.add(i);
             }
             return p;
@@ -1155,7 +1156,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
           builder: (p, reload) => ListView(
             padding: const EdgeInsets.all(22),
             children: [
-              if (items.isEmpty)
+              if (items.isEmpty && !p.capped)
                 EmptyState(
                   SplyzoLanguageScope.of(c).noUpdatesYet,
                   SplyzoLanguageScope.of(c).updatesHere,
@@ -1233,10 +1234,13 @@ class _NotificationsPageState extends State<NotificationsPage> {
                   ),
                 );
               }),
-              if (p['nextCursor'] != null)
+              MoreItemsDisclosure(
+                  show: p.capped ||
+                      (p.nextCursor != null && p.nextCursor == cursor)),
+              if (p.nextCursor != null && p.nextCursor != cursor)
                 OutlinedButton(
                   onPressed: () {
-                    cursor = field(p, 'nextCursor');
+                    cursor = p.nextCursor;
                     reload();
                   },
                   child: Text(SplyzoLanguageScope.of(c).loadEarlierUpdates),
@@ -1654,19 +1658,18 @@ Future<List<Data>> _workspacePages(CustomerApi api, String path) async {
   final items = <Data>[];
   final seen = <String>{};
   String? cursor;
-  do {
-    final result = object(
+  for (var pageNo = 0; pageNo < 20; pageNo++) {
+    final result = page(
         await api.call(path, query: {if (cursor != null) 'cursor': cursor}));
-    if (result['items'] is! List) {
-      throw const CustomerProblem('Could not read your project or site list.');
-    }
-    items.addAll(rows(result));
-    cursor = result['nextCursor']?.toString();
-    if (cursor != null && (cursor.isEmpty || !seen.add(cursor))) {
+    items.addAll(result.items);
+    if (!result.truncated) return items;
+    cursor = result.nextCursor;
+    if (cursor == null || !seen.add(cursor)) {
+      // Capped or repeated cursor: never present a partial list as complete.
       throw const CustomerProblem('Could not load all records. Please retry.');
     }
-  } while (cursor != null);
-  return items;
+  }
+  throw const CustomerProblem('Could not load all records. Please retry.');
 }
 
 class ProjectsPage extends StatelessWidget {
@@ -1744,7 +1747,7 @@ class ProjectsPage extends StatelessWidget {
               final active = site['active'] == true;
               final address = addresses[site['addressId']];
               final available =
-                  site['addressAvailable'] != false && address != null;
+                  site['addressAvailable'] == true && address != null;
               final projectActive = project == null
                   ? site['projectId'] == null
                   : project['status'] == 'ACTIVE';

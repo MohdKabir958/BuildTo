@@ -8,6 +8,7 @@ const {createV21App}=require('../dist/app.js');
 const {InMemoryTestLimiter}=require('../dist/rateLimit.js');
 const {ApiError}=require('../dist/errors.js');
 
+require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();
 test.after(async()=>db.$disconnect());
 const id=()=>randomUUID();
@@ -169,7 +170,7 @@ test('supplier names a warehouse product but master and offer require admin publ
  assert(visible.body.data.items.some(item=>item.name==='Warehouse Cement 53'));
 });
 test('supplier photo stays private until independent catalog approval, then is served',async()=>{
- const jpeg=Buffer.from([0xff,0xd8,0xff,0xd9]);
+ const jpeg=Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAUAQEAAAAAAAAAAAAAAAAAAAAA/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8AvwH/2Q==','base64'); // real 1x1 JPEG: uploads are decoded/re-encoded, magic bytes alone no longer pass
  const uploaded=await http.post('/api/v2/suppliers/'+store.supplier.id+'/product-photos')
   .set(H('seller')).set('Content-Type','image/jpeg').send(jpeg);
  assert.equal(uploaded.status,201,JSON.stringify(uploaded.body));
@@ -191,7 +192,7 @@ test('supplier photo stays private until independent catalog approval, then is s
  assert.equal(file.headers['content-type'],'image/jpeg');
  const found=await http.get('/api/v2/catalog/products?search=Photo%20Cement');
  assert(found.body.data.items.some(item=>item.name==='Photo Cement'&&item.imageUrl===imageUrl));
- const gif=Buffer.concat([Buffer.from('GIF89a','ascii'),Buffer.from([0,0])]);
+ const gif=Buffer.from('R0lGODlhAQABAIAAAExpcQAAACH5BAUAAAAALAAAAAABAAEAAAICRAEAOw==','base64');
  const gifUpload=await http.post('/api/v2/suppliers/'+store.supplier.id+'/product-photos')
   .set(H('seller')).set('Content-Type','image/gif').send(gif);
  assert.equal(gifUpload.status,201,JSON.stringify(gifUpload.body));
@@ -199,7 +200,7 @@ test('supplier photo stays private until independent catalog approval, then is s
  heic.writeUInt32BE(16,0);heic.write('ftyp',4);heic.write('heic',8);
  const heicUpload=await http.post('/api/v2/suppliers/'+store.supplier.id+'/product-photos')
   .set(H('seller')).set('Content-Type','image/heic').send(heic);
- assert.equal(heicUpload.status,201,JSON.stringify(heicUpload.body));
+ assert.equal(heicUpload.status,415,JSON.stringify(heicUpload.body)); // undecodable HEIC fails closed, never stored raw with EXIF
  const junk=await http.post('/api/v2/suppliers/'+store.supplier.id+'/product-photos')
   .set(H('seller')).set('Content-Type','image/gif').send(Buffer.from('not-a-photo'));
  assert.equal(junk.status,415);

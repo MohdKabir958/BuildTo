@@ -3,6 +3,7 @@ const test=require('node:test');const assert=require('node:assert/strict');const
 const request=require('supertest');const {PrismaClient}=require('../../generated/buildto-v21');
 const {createV21App}=require('../dist/app');const {InMemoryTestLimiter}=require('../dist/rateLimit');const {ApiError}=require('../dist/errors');
 const {evaluateOperatingHours}=require('../dist/operating-hours');
+require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();test.after(()=>db.$disconnect());
 const k=()=>randomUUID(),tokens={},f={};
 const all=(w)=>Array.from({length:7},()=>w);

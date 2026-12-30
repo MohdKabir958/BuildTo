@@ -7,6 +7,7 @@ const {PrismaClient}=require('../../generated/buildto-v21');
 const {createV21App}=require('../dist/app');
 const {InMemoryTestLimiter}=require('../dist/rateLimit');
 const {ApiError}=require('../dist/errors');
+require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();
 test.after(()=>db.$disconnect());
 const key=()=>randomUUID();
@@ -19,7 +20,7 @@ const H=(req,token)=>token?req.set('Authorization','Bearer '+token):req;
 const root='/api/v2/admin/catalog/photos';
 const p=s=>'/api/v2/suppliers/'+s.id+'/product-photos';
 const l=s=>'/api/v2/suppliers/'+s.id+'/listings';
-const jpeg=Buffer.from([255,216,255,217]);
+const jpeg=Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAUAQEAAAAAAAAAAAAAAAAAAAAA/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8AvwH/2Q==','base64');
 const upload=async(s,token)=>{
  const r=await H(api.post(p(s)),token).set('Content-Type','image/jpeg').send(jpeg);
  assert.equal(r.status,201,JSON.stringify(r.body));return r.body.data;

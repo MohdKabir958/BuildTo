@@ -1,6 +1,7 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
+import {humanEnumLabel} from '../../lib/labels';
 type Product={id:string;name:string;code:string};
 type Entry={imageId:string;position:number;image:{reviewStatus:string;uploadedBySupplierId:string|null}};
 type Pending={id:string;proposedProductId:string|null;uploadedBySupplierId:string|null;proposedProduct:{name:string;code:string}|null;uploadedBySupplier:{displayName:string}|null;galleryEntries:{productId:string;product:{name:string;code:string}}[]};
@@ -58,7 +59,7 @@ export function GalleryAdminPanel({products,moreProducts,loadingProducts}:{produ
    {galleryLoading?<p role="status">Loading gallery…</p>:productId&&<>
     <div className="flex flex-wrap gap-2"><button type="button" className={button} disabled={busy} onClick={()=>void run(async()=>{await readGallery();setPreviewId('');},'Gallery reloaded.')}>Reload gallery (discard edits)</button></div>
     {galleryReady&&<><p className="text-sm font-semibold">{ids.length} / 12 photos</p>{!ids.length&&<p>No gallery photos.</p>}
-    <ol className="space-y-2">{ids.map((id,i)=>{const entry=entryMap.get(id)!;return <li key={id} className="flex flex-wrap items-center gap-2 rounded-lg border p-3"><span className="min-w-0 flex-1 break-all text-sm"><b>Photo {i+1}</b> · {entry.image.reviewStatus}{cover===id?' · Cover':''}<span className="block text-xs text-slate-500">{id}</span></span>
+    <ol className="space-y-2">{ids.map((id,i)=>{const entry=entryMap.get(id)!;return <li key={id} className="flex flex-wrap items-center gap-2 rounded-lg border p-3"><span className="min-w-0 flex-1 break-all text-sm"><b>Photo {i+1}</b> · {humanEnumLabel(entry.image.reviewStatus)}{cover===id?' · Cover':''}<span className="block text-xs text-slate-500">{id}</span></span>
       <button type="button" className={button} disabled={busy} onClick={()=>setPreviewId(id)}>Preview photo {i+1}</button>
       <button type="button" className={button} disabled={busy||i===0||entry.image.reviewStatus!=='APPROVED'} onClick={()=>move(i,0)}>Set cover photo {i+1}</button>
       <button type="button" className={button} disabled={busy||i===0} onClick={()=>move(i,i-1)}>Move photo {i+1} up</button>

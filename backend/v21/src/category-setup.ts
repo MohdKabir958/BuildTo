@@ -3,7 +3,7 @@ import {ApiError} from './errors';
 import {record,uuid,code,requiredString,boolean,integer} from './catalog-validation';
 import {requireAdminPermission} from './permissions';
 import {serializable} from './transaction';
-import {sniffProductPhoto} from './catalog-photos';
+import {sanitizeCatalogPhoto} from './catalog-photos';
 type Tx=Prisma.TransactionClient;
 export const categorySetupSelect={id:true,parentId:true,slug:true,name:true,displayOrder:true,popularOrder:true,imageId:true,active:true,createdAt:true} as const;
 export function categorySetupDTO(c:Prisma.CategoryGetPayload<{select:typeof categorySetupSelect}>){return {...c,createdAt:c.createdAt.toISOString()};}
@@ -78,10 +78,10 @@ export async function saveCategoryDefinition(db:PrismaClient,userId:string,id:st
 }
 export async function uploadCategoryImage(db:PrismaClient,userId:string,id:string,body:unknown,declared:string){
  if(!Buffer.isBuffer(body)||!body.length)throw new ApiError(415,'UNSUPPORTED_IMAGE','Choose a supported image file.');
- const mimeType=sniffProductPhoto(body,declared);
+ const {mimeType,bytes:safeBytes}=await sanitizeCatalogPhoto(body,declared);
  return serializable(db,async tx=>{
   const access=await manager(tx,userId);const old=await lockCategory(tx,id);
-  const image=await tx.catalogImage.create({data:{mimeType,bytes:body,uploadedByUserId:userId,reviewStatus:'APPROVED'},select:{id:true}});
+  const image=await tx.catalogImage.create({data:{mimeType,bytes:safeBytes,uploadedByUserId:userId,reviewStatus:'APPROVED'},select:{id:true}});
   await tx.category.update({where:{id},data:{imageId:image.id}});
   await audit(tx,userId,id,'CATEGORY_IMAGE_REPLACED',{imageId:old.imageId},{imageId:image.id},access.role);return detail(tx,id);
  });

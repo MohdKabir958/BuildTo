@@ -285,7 +285,14 @@ async function journal(tx:Tx,referenceKey:string,eventType:string,lines:Array<{
 export async function approveSettlement(db:PrismaClient,userId:string,settlementId:string,raw:unknown){
  uuid(settlementId);
  const input=body(raw,['bankStatementReference']);
- const bankStatementReference=text(input.bankStatementReference,12,120,'bank_statement_reference');
+ // Same case-insensitive semantics as payout-bank-statement attestation:
+ // trim, collapse internal whitespace and uppercase BEFORE the advisory
+ // lock, uniqueness check and stored audit value, so 'bank  ref' and
+ // 'BANK REF' are one reference, never two.
+ const bankStatementReference=text(
+  typeof input.bankStatementReference==='string'
+   ?input.bankStatementReference.trim().replace(/\s+/g,' ').toUpperCase()
+   :input.bankStatementReference,12,120,'bank_statement_reference');
  return serializable(db,async tx=>{
   const access=await requireAdminPermission(tx,userId,'FINANCE_MANAGE');
   const current=await tx.settlement.findUnique({where:{id:settlementId},select:{

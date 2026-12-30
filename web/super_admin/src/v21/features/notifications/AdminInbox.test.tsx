@@ -24,10 +24,12 @@ describe('admin deepLink parser',()=>{
    '/admin/orders/'+uuid+'x'.repeat(200)])
    expect(parseAdminDeepLink(bad)).toBeNull();
  });
- it('mark-read parse is exact: id + read:true, no extra keys',()=>{
-  expect(()=>parseMarkRead({id:uuid,read:true},uuid)).not.toThrow();
+ it('mark-read parse is exact: id + read:true, optional server unreadCount only',()=>{
+  expect(parseMarkRead({id:uuid,read:true},uuid)).toBeUndefined();
+  expect(parseMarkRead({id:uuid,read:true,unreadCount:7},uuid)).toBe(7);
   for(const bad of [{id:uuid,read:false},{id:'other',read:true},{read:true},
-   {id:uuid,read:true,extra:1},null,'ok',42])
+   {id:uuid,read:true,extra:1},{id:uuid,read:true,unreadCount:-1},
+   {id:uuid,read:true,unreadCount:1.5},{id:uuid,read:true,unreadCount:'7'},null,'ok',42])
    expect(()=>parseMarkRead(bad,uuid)).toThrow();
  });
  it('notice parse drops an overlong deepLink instead of navigating',()=>{
@@ -48,10 +50,15 @@ describe('shared pagination helpers',()=>{
    {items:[1,2],nextCursor:null,hasMore:false,truncated:false});
   expect(()=>asPage({nope:true})).toThrow();
  });
- it('mergePage dedupes and stops on repeated cursor',()=>{
-  const merged=mergePage([{id:'a'}],{items:[{id:'a'},{id:'b'}],nextCursor:'c1'},'c1');
+ it('mergePage dedupes and errors on a repeated cursor, never silently truncates',()=>{
+  const merged=mergePage([{id:'a'}],{items:[{id:'a'},{id:'b'}],nextCursor:'c2'},'c1');
   expect(merged.items.map(x=>x.id)).toEqual(['a','b']);
-  expect(merged.nextCursor).toBeNull();
+  expect(merged.nextCursor).toBe('c2');
+  expect(()=>mergePage([{id:'a'}],{items:[{id:'b'}],nextCursor:'c1'},'c1'))
+   .toThrow(/Repeated pagination cursor/);
+  // truncated/hasMore without a cursor still reports more rows exist.
+  expect(mergePage([{id:'a'}],{items:[{id:'b'}],nextCursor:null,hasMore:true},'c1'))
+   .toMatchObject({nextCursor:null,hasMore:true,truncated:true});
  });
  it('cappedPage flags a full bare-array cap, not a short page',()=>{
   expect(cappedPage([1,2],2).truncated).toBe(true);
@@ -108,7 +115,7 @@ describe('admin inbox bell and drawer',()=>{
   const {onOpen}=setup('CATALOG','/admin/finance/refunds/'+uuid);
   fireEvent.click(await screen.findByRole('button',{name:'Notifications: 3'}));
   fireEvent.click(await screen.findByRole('button',{name:/Refund approval needed/}));
-  expect(await screen.findByText(/CATALOG role cannot open the finance section/)).toBeTruthy();
+  expect(await screen.findByText(/Catalog role cannot open the Finance section/)).toBeTruthy();
   expect(onOpen).not.toHaveBeenCalled();
  });
  it('bad mark-read shape: no navigation, stays unread, error shown',async()=>{
@@ -132,5 +139,75 @@ describe('admin inbox bell and drawer',()=>{
   fireEvent.click(await screen.findByRole('button',{name:/Refund approval needed/}));
   expect(await screen.findByText(/not a recognised admin record/)).toBeTruthy();
   expect(onOpen).not.toHaveBeenCalled();
+ });
+});
+
+describe('admin inbox truncation, stale poll and server unread count',()=>{
+ const notice={id:'22222222-2222-4222-a222-222222222222',title:'Refund approval needed',
+  body:'A refund is waiting.',deepLink:'/admin/finance/refunds/'+uuid,readAt:null,
+  createdAt:'2026-12-28T04:00:00Z'};
+ function renderInbox(get:ReturnType<typeof vi.fn>,write?:ReturnType<typeof vi.fn>){
+  const onOpen=vi.fn();
+  render(<V21ApiProvider client={{get,write:write??vi.fn()} as unknown as V21ApiClient}>
+   <AdminInbox role="OWNER" onOpen={onOpen}/></V21ApiProvider>);
+  return onOpen;
+ }
+ it('surfaces truncated/hasMore with a banner when nextCursor is null',async()=>{
+  const get=vi.fn(async()=>({data:{items:[notice],nextCursor:null,
+   hasMore:true,truncated:true,unreadCount:9},requestId:'n'}));
+  renderInbox(get);
+  fireEvent.click(await screen.findByRole('button',{name:'Notifications: 9'}));
+  expect(await screen.findByText(/Showing the first 1 notifications\. More exist beyond this list/)).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Load earlier notifications'})).toBeNull();
+ });
+ it('repeated cursor errors and retains loaded notices and paging',async()=>{
+  const older={...notice,id:'33333333-3333-4333-a333-333333333333',title:'Older notice'};
+  const get=vi.fn(async(path:string)=>({data:path.includes('cursor=')
+   ?{items:[older],nextCursor:'c1',unreadCount:3}
+   :{items:[notice],nextCursor:'c1',unreadCount:3},requestId:'n'}));
+  renderInbox(get);
+  fireEvent.click(await screen.findByRole('button',{name:'Notifications: 3'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Load earlier notifications'}));
+  expect(await screen.findByText(/Earlier notifications could not be loaded/)).toBeTruthy();
+  expect(screen.getByRole('button',{name:/Refund approval needed/})).toBeTruthy();
+  expect(screen.queryByRole('button',{name:/Older notice/})).toBeNull();
+  expect(screen.getByRole('button',{name:'Load earlier notifications'})).toBeTruthy();
+ });
+ it('poll failure marks the badge stale; a successful load clears it',async()=>{
+  let fail=true;
+  const get=vi.fn(async()=>{if(fail)throw new Error('offline');
+   return{data:{items:[notice],nextCursor:null,unreadCount:3},requestId:'n'};});
+  renderInbox(get);
+  const bell=await screen.findByRole('button',{name:'Notifications, may be out of date'});
+  fail=false;
+  fireEvent.click(bell);
+  expect(await screen.findByRole('button',{name:/Refund approval needed/})).toBeTruthy();
+  expect(screen.queryByText(/may be out of date/)).toBeNull();
+  expect(screen.getByRole('button',{name:'Notifications: 3'})).toBeTruthy();
+ });
+ it('unread count comes from the mark-read server response, not a decrement',async()=>{
+  const get=vi.fn(async()=>({data:{items:[notice],nextCursor:null,unreadCount:3},requestId:'n'}));
+  // Server says 7 unread after marking read (new notices arrived):
+  // a local decrement would wrongly show 2.
+  const write=vi.fn(async()=>({data:{id:notice.id,read:true,unreadCount:7},requestId:'r'}));
+  const onOpen=renderInbox(get,write);
+  fireEvent.click(await screen.findByRole('button',{name:'Notifications: 3'}));
+  fireEvent.click(await screen.findByRole('button',{name:/Refund approval needed/}));
+  await waitFor(()=>expect(onOpen).toHaveBeenCalled());
+  expect(await screen.findByRole('button',{name:'Notifications: 7'})).toBeTruthy();
+ });
+ it('without a response count, unread is refetched from the server',async()=>{
+  let calls=0;
+  const get=vi.fn(async()=>{calls+=1;
+   // Poll + drawer load see 3; the post-mark-read refetch sees 1
+   // (another notice was read elsewhere) — decrement would show 2.
+   return{data:{items:[notice],nextCursor:null,unreadCount:calls<3?3:1},requestId:'n'};});
+  const write=vi.fn(async()=>({data:{id:notice.id,read:true},requestId:'r'}));
+  const onOpen=renderInbox(get,write);
+  fireEvent.click(await screen.findByRole('button',{name:'Notifications: 3'}));
+  fireEvent.click(await screen.findByRole('button',{name:/Refund approval needed/}));
+  await waitFor(()=>expect(onOpen).toHaveBeenCalled());
+  expect(await screen.findByRole('button',{name:'Notifications: 1'})).toBeTruthy();
+  expect(calls).toBeGreaterThanOrEqual(3);
  });
 });

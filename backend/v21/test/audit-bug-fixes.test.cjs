@@ -90,6 +90,7 @@ test('handoverLines accepts fractional decimal quantities against fulfillment-se
 
 test('database sanity: reference-seeded PostGIS DB stays clean after contract checks',async()=>{
  if(!process.env.DATABASE_URL)return;
+ require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
  const db=new PrismaClient();
  try{
   const count=await db.unitOfMeasure.count();

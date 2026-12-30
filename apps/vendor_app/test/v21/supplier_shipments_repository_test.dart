@@ -59,6 +59,7 @@ Map<String, Object?> shipmentDto({String status = 'PLANNED'}) => {
     };
 http.Response ok(Object? data, {int status = 200}) =>
     http.Response(jsonEncode({'data': data}), status);
+
 /// Batch 8 cursor-page envelope for list endpoints.
 Map<String, Object?> paged(Object? items,
         {String? nextCursor, bool truncated = false}) =>
@@ -68,7 +69,6 @@ Map<String, Object?> paged(Object? items,
       'hasMore': truncated,
       'truncated': truncated,
     };
-
 
 SupplierShipmentsRepository repo(http.Client transport) =>
     SupplierShipmentsRepository(SupplierV21Api(
@@ -492,7 +492,7 @@ void main() {
                 'shipmentNumber': 'SH-REPLACEMENT',
                 'replacementForShipmentId': shipmentId,
               },
-          ]));
+          ]);
         }),
       );
       addTearDown(client.close);

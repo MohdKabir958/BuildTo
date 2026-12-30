@@ -1,7 +1,8 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {Bell,X} from 'lucide-react';
 import {useOptionalV21Api} from '../../lib/ApiProvider';
-import {asPage,badgeLabel,mergePage} from '../../lib/pagination';
+import {asPage,assertNotRepeatedCursor,badgeLabel,mergePage} from '../../lib/pagination';
+import {humanEnumLabel,roleLabel} from '../../lib/labels';
 import type {SectionId} from '../../navigation';
 import {canViewSection} from '../../auth/roles';
 import type {AdminRole} from '../../auth/adminSession';
@@ -30,7 +31,7 @@ export function parseAdminDeepLink(deepLink:unknown):AdminDeepLink|null{
 }
 
 type Notice={id:string;title:string;body:string;deepLink:string;readAt:string|null;createdAt:string};
-type InboxPage={items:Notice[];nextCursor:string|null;unreadCount:number};
+type InboxPage={items:Notice[];nextCursor:string|null;unreadCount:number;hasMore?:boolean;truncated?:boolean};
 
 const isRecord=(v:unknown):v is Record<string,unknown>=>
  typeof v==='object'&&v!==null&&!Array.isArray(v);
@@ -50,11 +51,16 @@ export function parseNotice(value:unknown):Notice{
   readAt:value.readAt as string|null,createdAt:value.createdAt};
 }
 /** Mark-read succeeds only on the exact backend shape {id,read:true} for
- * this notice. Anything else must not flip the UI to read. */
-export function parseMarkRead(value:unknown,noticeId:string):void{
+ * this notice, optionally carrying the server's unreadCount. Anything
+ * else must not flip the UI to read. Returns the server unread count
+ * when the API provides one. */
+export function parseMarkRead(value:unknown,noticeId:string):number|undefined{
  if(!isRecord(value)||value.id!==noticeId||value.read!==true||
-  Object.keys(value).some(k=>k!=='id'&&k!=='read'))
+  Object.keys(value).some(k=>k!=='id'&&k!=='read'&&k!=='unreadCount')||
+  (value.unreadCount!==undefined&&
+   (!Number.isSafeInteger(value.unreadCount)||(value.unreadCount as number)<0)))
   throw new Error('Invalid mark-read response');
+ return value.unreadCount as number|undefined;
 }
 
 export function AdminInbox({role,onOpen}:{role:AdminRole;onOpen:(link:AdminDeepLink)=>void}){
@@ -64,6 +70,8 @@ export function AdminInbox({role,onOpen}:{role:AdminRole;onOpen:(link:AdminDeepL
  const [items,setItems]=useState<Notice[]>([]);
  const [cursor,setCursor]=useState<string|null>(null);
  const [loading,setLoading]=useState(false);
+ const [capped,setCapped]=useState(false);
+ const [stale,setStale]=useState(false);
  const [error,setError]=useState('');
  const [permission,setPermission]=useState('');
  const busy=useRef(false);
@@ -73,16 +81,22 @@ export function AdminInbox({role,onOpen}:{role:AdminRole;onOpen:(link:AdminDeepL
   const path='/api/v2/me/notifications'+(next?'?cursor='+encodeURIComponent(next):'');
   const response=await api.get<InboxPage>(path);
   const page=asPage<unknown>(response.data);
+  // Repeated cursor is a contract break, not end-of-list.
+  assertNotRepeatedCursor(page.nextCursor,next??null);
   const count=(response.data as InboxPage)?.unreadCount;
   if(!Number.isSafeInteger(count)||count<0)throw new Error('Invalid unread count');
-  return{items:page.items.map(parseNotice),nextCursor:page.nextCursor,unreadCount:count};
+  // Surface truncated/hasMore even when nextCursor is null (capped page
+  // that cannot page further) instead of presenting it as complete.
+  return{items:page.items.map(parseNotice),nextCursor:page.nextCursor,
+   unreadCount:count,truncated:page.truncated,hasMore:page.hasMore};
  },[api]);
 
  const poll=useCallback(async()=>{
   if(!api||busy.current)return;
   busy.current=true;
-  try{const page=await fetchPage();if(page)setUnread(page.unreadCount);}
-  catch{/* badge keeps last known count; next poll retries */}
+  try{const page=await fetchPage();if(page){setUnread(page.unreadCount);setStale(false);}}
+  catch{/* badge keeps last known count, marked stale; next poll retries */
+   setStale(true);}
   finally{busy.current=false;}
  },[api,fetchPage]);
 
@@ -99,7 +113,8 @@ export function AdminInbox({role,onOpen}:{role:AdminRole;onOpen:(link:AdminDeepL
   setLoading(true);setError('');setPermission('');
   try{
    const page=await fetchPage();
-   if(page){setItems(page.items);setCursor(page.nextCursor);setUnread(page.unreadCount);}
+   if(page){setItems(page.items);setCursor(page.nextCursor);setUnread(page.unreadCount);
+    setCapped(page.truncated&&!page.nextCursor);setStale(false);}
   }catch{setError('Notifications could not be loaded. Try again.');}
   finally{setLoading(false);}
  }
@@ -112,6 +127,7 @@ export function AdminInbox({role,onOpen}:{role:AdminRole;onOpen:(link:AdminDeepL
    if(page){
     const merged=mergePage(items,page,requested);
     setItems(merged.items);setCursor(merged.nextCursor);setUnread(page.unreadCount);
+    setCapped(merged.truncated&&!merged.nextCursor);setStale(false);
    }
   }catch{setError('Earlier notifications could not be loaded. Try again.');}
   finally{setLoading(false);}
@@ -122,15 +138,21 @@ export function AdminInbox({role,onOpen}:{role:AdminRole;onOpen:(link:AdminDeepL
   const link=parseAdminDeepLink(notice.deepLink);
   if(!link){setPermission('This notification link is not a recognised admin record, so nothing was opened.');return;}
   if(!canViewSection(role,link.section)){
-   setPermission('Your '+role+' role cannot open the '+link.section+' section. Ask an owner or operations admin to review this.');
+   setPermission('Your '+roleLabel(role)+' role cannot open the '+humanEnumLabel(link.section)+' section. Ask an owner or operations admin to review this.');
    return;
   }
   if(!notice.readAt){
    try{
     const response=await api!.write('POST','/api/v2/me/notifications/'+encodeURIComponent(notice.id)+'/read',{});
-    parseMarkRead(response.data,notice.id);
+    const serverUnread=parseMarkRead(response.data,notice.id);
     setItems(old=>old.map(n=>n.id===notice.id?{...n,readAt:new Date().toISOString()}:n));
-    setUnread(old=>Math.max(0,old-1));
+    // Unread count comes from the server, never a local decrement: use
+    // the mark-read response count when provided, otherwise refetch it.
+    // A failed refetch marks the badge stale instead of guessing.
+    if(serverUnread!==undefined){setUnread(serverUnread);setStale(false);}
+    else void fetchPage().then(page=>{
+     if(page){setUnread(page.unreadCount);setStale(false);}
+    }).catch(()=>setStale(true));
    }catch{
     // No silent success: stay unread, say so, and do not navigate on a
     // response we could not verify.
@@ -144,11 +166,13 @@ export function AdminInbox({role,onOpen}:{role:AdminRole;onOpen:(link:AdminDeepL
  }
 
  return <>
-  <button type="button" aria-label={unread>0?'Notifications: '+unread:'Notifications'}
+  <button type="button" aria-label={(unread>0?'Notifications: '+unread:'Notifications')+(stale?', may be out of date':'')}
+   title={stale?'Notifications may be out of date — the last update failed':undefined}
    onClick={()=>{setOpen(true);void loadFirst();}}
    className="relative inline-flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 bg-white">
    <Bell size={19} aria-hidden="true"/>
    {unread>0&&<span aria-hidden="true" className="absolute -right-1 -top-1 min-w-5 rounded-full bg-rose-600 px-1 text-center text-[11px] font-bold leading-5 text-white">{badgeLabel(unread)}</span>}
+   {stale&&<span aria-hidden="true" className="absolute -bottom-1 -right-1 h-3 w-3 rounded-full border-2 border-white bg-amber-500"/>}
   </button>
   {open&&<div className="fixed inset-0 z-50">
    <div className="absolute inset-0 bg-[#10213D]/60" aria-hidden="true" onClick={()=>setOpen(false)}/>
@@ -160,6 +184,7 @@ export function AdminInbox({role,onOpen}:{role:AdminRole;onOpen:(link:AdminDeepL
       className="flex h-11 w-11 items-center justify-center rounded-full hover:bg-slate-100"><X size={19}/></button>
     </div>
     <div className="flex-1 overflow-y-auto px-4 py-3">
+     {stale&&<p role="status" className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-900">Notifications may be out of date — the last update failed. Showing the last known list and count.</p>}
      {permission&&<p role="alert" className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{permission}</p>}
      {error&&<p role="alert" className="mb-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error} <button type="button" className="font-bold underline" onClick={()=>void loadFirst()}>Retry</button></p>}
      {loading&&items.length===0?<p role="status" className="p-3 text-sm">Loading notifications…</p>
@@ -174,10 +199,11 @@ export function AdminInbox({role,onOpen}:{role:AdminRole;onOpen:(link:AdminDeepL
            {!notice.readAt&&<span className="shrink-0 rounded-full bg-[#174C86] px-2 py-0.5 text-[11px] font-bold text-white">New</span>}
           </span>
           <span className="mt-1 block text-xs leading-5 text-slate-600">{notice.body}</span>
-          <span className="mt-1 block text-[11px] text-slate-400">{new Date(notice.createdAt).toLocaleString()}{link?(canViewSection(role,link.section)?' · Opens '+link.section:' · '+link.section+' (no access for your role)'):''}</span>
+          <span className="mt-1 block text-[11px] text-slate-400">{new Date(notice.createdAt).toLocaleString()}{link?(canViewSection(role,link.section)?' · Opens '+humanEnumLabel(link.section):' · '+humanEnumLabel(link.section)+' (no access for your role)'):''}</span>
          </button>
         </li>;
        })}</ul>}
+     {capped&&!cursor&&<p role="status" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs font-semibold text-amber-900">Showing the first {items.length} notifications. More exist beyond this list — the unread count above is the server total.</p>}
      {cursor&&<button type="button" disabled={loading} onClick={()=>void loadMore()}
       className="mt-3 w-full rounded-lg border px-4 py-2 text-sm font-bold disabled:opacity-50">
       {loading?'Loading…':'Load earlier notifications'}</button>}

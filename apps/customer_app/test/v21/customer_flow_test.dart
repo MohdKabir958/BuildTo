@@ -84,8 +84,10 @@ void main() {
       f.session.chooseAddress(f.address);
       await page(t, f, const Scaffold(body: SafeArea(child: CustomerHome())));
       expect(find.textContaining('Good materials'), findsWidgets);
+      // Supplier strip is below the products in the lazy home list:
+      // scroll to it so it builds and loads the directory, then back.
       await t.scrollUntilVisible(
-        find.text('UltraTech Cement 50 kg'),
+        find.text('Your material partners'),
         400,
         scrollable: find
             .byWidgetPredicate(
@@ -93,9 +95,19 @@ void main() {
             )
             .first,
       );
+      await t.pumpAndSettle();
       expect(
         f.requests.any((r) => r.url.path == '/api/v2/catalog/suppliers'),
         isTrue,
+      );
+      await t.scrollUntilVisible(
+        find.text('UltraTech Cement 50 kg'),
+        -400,
+        scrollable: find
+            .byWidgetPredicate(
+              (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+            )
+            .first,
       );
       await t.ensureVisible(find.text('UltraTech Cement 50 kg').first);
       await t.pumpAndSettle();
@@ -348,6 +360,7 @@ void main() {
       final f = CustomerFixture();
       addTearDown(f.dispose);
       await f.api.setLine(id(12), '10', 3, addressId: id(99));
+      f.session.chooseAddress(f.address);
       await page(
         t,
         f,
@@ -465,6 +478,8 @@ void main() {
       final f = CustomerFixture();
       addTearDown(f.dispose);
       await f.api.setLine(id(12), '10', 3, addressId: id(99));
+      // Checkout requires a chosen delivery address.
+      f.session.chooseAddress(f.address);
       await page(t, f, const CartPage());
       await t.tap(find.text('Review checkout'));
       await t.pumpAndSettle();
