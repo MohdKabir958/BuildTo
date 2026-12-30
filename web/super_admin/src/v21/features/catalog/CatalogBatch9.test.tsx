@@ -56,29 +56,49 @@ describe('Batch 9 admin catalog workflow',()=>{
   await waitFor(()=>expect(write).toHaveBeenCalledWith('PATCH',
    '/api/v2/admin/catalog/products/'+product.id,{active:true}));
  });
- it('gallery has no supplier-photo moderation queue and shows product category',async()=>{
+ it('gallery keeps the legacy pending-photo queue and shows product category',async()=>{
   const get=vi.fn(async(path:string)=>{
    if(path.endsWith('/gallery'))return {data:{items:[
     {imageId:'draft-1',position:0,image:{reviewStatus:'DRAFT',uploadedBySupplierId:'s1'}}]},requestId:'g'};
+   if(path==='/api/v2/admin/catalog/photos')return {data:{items:[
+    {id:'legacy-1',reviewStatus:'DRAFT',proposedProductId:product.id,uploadedBySupplierId:'s1',
+     createdAt:'2026-12-30T00:00:00Z',proposedProduct:{name:'Cement 50 kg',code:'CEM-50'},
+     uploadedBySupplier:{displayName:'Old Supplier'},galleryEntries:[]},
+    {id:'legacy-2',reviewStatus:'DRAFT',proposedProductId:null,uploadedBySupplierId:null,
+     createdAt:'2026-12-30T00:00:00Z',proposedProduct:null,uploadedBySupplier:null,galleryEntries:[]},
+   ],nextCursor:null},requestId:'queue'};
    throw new Error('unexpected '+path);
   });
   const write=vi.fn(async()=>({data:{items:[]},requestId:'saved'}));
   render(<V21ApiProvider client={{get,write} as unknown as V21ApiClient}>
    <GalleryAdminPanel products={[{...product}]} loadingProducts={false}/></V21ApiProvider>);
-  expect(screen.queryByLabelText('Photo review queue')).toBeNull();
+  expect(await screen.findByLabelText('Legacy pending photo queue')).toBeTruthy();
+  expect(screen.getByText(/Migration policy/)).toBeTruthy();
+  expect(screen.getByText(/Uploaded by Old Supplier/)).toBeTruthy();
+  expect(screen.getByText(/No product attached/)).toBeTruthy();
+  // Unattached legacy photo cannot be approved from the UI.
+  expect((screen.getByRole('button',{name:'Approve legacy photo 2'}) as HTMLButtonElement).disabled).toBe(true);
   expect(screen.getByText(/suppliers do not upload product photos/)).toBeTruthy();
   fireEvent.change(screen.getByLabelText('Gallery product'),{target:{value:product.id}});
   expect(await screen.findByRole('button',{name:'Reject pending photo 1'})).toBeTruthy();
   expect(screen.getByRole('option',{name:/Cement 50 kg \(CEM-50\) · Cement · Not published/})).toBeTruthy();
-  expect(get.mock.calls.some(([p])=>p==='/api/v2/admin/catalog/photos')).toBe(false);
+  expect(get.mock.calls.some(([p])=>p==='/api/v2/admin/catalog/photos')).toBe(true);
+  // Legacy queue approve goes through the same review endpoint.
+  fireEvent.click(screen.getByRole('button',{name:'Approve legacy photo 1'}));
+  fireEvent.click(screen.getByRole('button',{name:'Confirm photo decision'}));
+  await waitFor(()=>expect(write).toHaveBeenCalledWith('POST',
+   '/api/v2/admin/catalog/photos/legacy-1/review',{decision:'APPROVED',expectedReviewStatus:'DRAFT'}));
+  // Pending gallery photo can be approved too, not only rejected.
+  expect(screen.getByRole('button',{name:'Approve pending photo 1'})).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'Reject pending photo 1'}));
   fireEvent.click(screen.getByRole('button',{name:'Confirm photo decision'}));
   await waitFor(()=>expect(write).toHaveBeenCalledWith('POST',
    '/api/v2/admin/catalog/photos/draft-1/review',{decision:'REJECTED',expectedReviewStatus:'DRAFT'}));
  });
  it('missing-product request offers a create-master-product path',async()=>{
-  const row={id:'req-1',publicNumber:'SRC-1',materialName:'AAC block 600x200',brandText:null,
-   sizeText:null,quantityText:'500',notes:null,status:'NEW',version:1,assignedAdminId:null,
+  const row={id:'req-1',publicNumber:'SRC-1',materialName:'AAC block 600x200',brandText:'Birla A1',
+   sizeText:'600x200x100',quantityText:'500',notes:'Customers ask daily',status:'NEW',version:1,assignedAdminId:null,
+   requesterType:'SUPPLIER',supplierName:'Shree Traders',
    assignedSupplierId:null,sourcedProductId:null,duplicateOfId:null,resolutionNote:null,
    searchContext:null,createdAt:'2026-12-30T00:00:00Z',history:[]};
   const get=vi.fn(async(path:string)=>{
@@ -89,9 +109,28 @@ describe('Batch 9 admin catalog workflow',()=>{
   const onCreateProduct=vi.fn();
   render(<V21ApiProvider client={{get,write:vi.fn()} as unknown as V21ApiClient}>
    <SourcingPanel onCreateProduct={onCreateProduct}/></V21ApiProvider>);
+  expect(await screen.findByText(/Supplier: Shree Traders/)).toBeTruthy();
+  expect(screen.getByText(/Brand: Birla A1/)).toBeTruthy();
+  expect(screen.getByText(/Note: Customers ask daily/)).toBeTruthy();
+  expect(screen.queryByText(/Customers asked for these materials/)).toBeNull();
   fireEvent.click(await screen.findByRole('button',{name:/AAC block 600x200/}));
+  expect(await screen.findByText(/Requested by: Supplier: Shree Traders/)).toBeTruthy();
   fireEvent.click(await screen.findByRole('button',
    {name:'Create master product for “AAC block 600x200”'}));
-  expect(onCreateProduct).toHaveBeenCalledWith('AAC block 600x200');
+  expect(onCreateProduct).toHaveBeenCalledWith('AAC block 600x200','Birla A1');
+ });
+ it('sourcing request without requester identity is not called a customer',async()=>{
+  const row={id:'req-2',publicNumber:'SRC-2',materialName:'White cement',brandText:null,
+   sizeText:null,quantityText:null,notes:null,status:'NEW',version:1,assignedAdminId:null,
+   assignedSupplierId:null,sourcedProductId:null,duplicateOfId:null,resolutionNote:null,
+   searchContext:null,createdAt:'2026-12-30T00:00:00Z',history:[]};
+  const get=vi.fn(async(path:string)=>{
+   if(path.includes('/choices/'))return {data:[],requestId:'choices'};
+   if(path.endsWith('/req-2'))return {data:row,requestId:'detail'};
+   return {data:{items:[row],nextCursor:null},requestId:'rows'};
+  });
+  render(<V21ApiProvider client={{get,write:vi.fn()} as unknown as V21ApiClient}>
+   <SourcingPanel/></V21ApiProvider>);
+  expect(await screen.findByText(/Requester not recorded/)).toBeTruthy();
  });
 });

@@ -4,8 +4,8 @@ import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
 import {humanEnumLabel} from '../../lib/labels';
 type Page<T>={items:T[];nextCursor:string|null;hasMore?:boolean;truncated?:boolean};
-type Category={id:string;name:string;active:boolean;parentId:string|null};
-type Brand={id:string;name:string};
+type Category={id:string;name:string;slug?:string;active:boolean;parentId:string|null};
+type Brand={id:string;name:string;slug?:string};
 type Family={id:string;code:string;name:string;categoryId:string;brandId:string|null;active:boolean};
 type Product={id:string;name:string;code:string;categoryId:string;brandId:string|null;active:boolean};
 type Value=string|number|boolean;
@@ -18,7 +18,7 @@ const field='v21-input mt-1 w-full';
 const blank=():Detail=>({id:'',name:'',code:'',categoryId:'',brandId:null,active:false,familyId:null,optionKey:null,optionLabel:null,netWeightKg:null,physicalIdentityLocked:false,description:null,hsnCode:null,specification:{}});
 const blankFamily=():Family=>({id:'',code:'',name:'',categoryId:'',brandId:null,active:false});
 const errorText=(e:unknown)=>e instanceof V21ApiError?e.message:e instanceof Error&&e.message?e.message:'Product setup request failed. Reload and retry.';
-export function ProductSetupPanel({createRequest=null,photoGateSupported=false,onOpenGallery}:{createRequest?:{name:string;nonce:number}|null;photoGateSupported?:boolean;onOpenGallery?:()=>void}={}){
+export function ProductSetupPanel({createRequest=null,photoGateSupported=false,onOpenGallery}:{createRequest?:{name:string;brand?:string|null;nonce:number}|null;photoGateSupported?:boolean;onOpenGallery?:(productId?:string)=>void}={}){
  const api=useV21Api();
  const [families,setFamilies]=useState<Family[]>([]),[categories,setCategories]=useState<Category[]>([]),[brands,setBrands]=useState<Brand[]>([]),[products,setProducts]=useState<Product[]>([]);
  const [family,setFamily]=useState<Family|null>(null),[draft,setDraft]=useState<Detail|null>(null),[defs,setDefs]=useState<Definition[]>([]),[specReady,setSpecReady]=useState(false);
@@ -27,6 +27,7 @@ export function ProductSetupPanel({createRequest=null,photoGateSupported=false,o
  function loadDraft(d:Detail){setSaved(d);setDraft(d);}
  const [busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState(''),[search,setSearch]=useState('');
  const [confirm,setConfirm]=useState<'family'|'product'|null>(null);
+ const [codeTouched,setCodeTouched]=useState(false);
  const all=useCallback(async<T,>(kind:string,signal?:AbortSignal):Promise<T[]>=>{
   let cursor:string|null=null;const rows:T[]=[];const seen=new Set<string>();
   do{const r:{data:Page<T>}=await api.get<Page<T>>(root+kind+'?limit=50'+(cursor?'&cursor='+encodeURIComponent(cursor):''),signal);if(!Array.isArray(r.data.items))throw Error('Invalid catalog page');rows.push(...r.data.items);cursor=r.data.nextCursor;if((r.data.truncated||r.data.hasMore)&&!cursor)throw Error('Catalog list is truncated and cannot be paged further');if(cursor&&seen.has(cursor))throw Error('Invalid cursor');if(cursor)seen.add(cursor);if(rows.length>10000)throw Error('Catalog too large');}while(cursor);
@@ -36,8 +37,18 @@ export function ProductSetupPanel({createRequest=null,photoGateSupported=false,o
   const [f,c,b,p]=await Promise.all([all<Family>('families',signal),all<Category>('categories',signal),all<Brand>('brands',signal),all<Product>('products',signal)]);
   if(!signal?.aborted){setFamilies(f);setCategories(c);setBrands(b);setProducts(p);}
  },[all]);
- useEffect(()=>{if(createRequest){setSaved(null);setDraft({...blank(),name:createRequest.name});setNotice('');}},[createRequest]);
+ useEffect(()=>{if(createRequest){setSaved(null);setCodeTouched(false);
+  // Prefill the asked-for brand only on an exact master-brand match;
+  // never invent a brand from free text.
+  const brand=createRequest.brand?brands.find(b=>b.name.trim().toLowerCase()===createRequest.brand!.trim().toLowerCase()):undefined;
+  setDraft({...blank(),name:createRequest.name,code:createRequest.name.toUpperCase().replace(/[^A-Z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,80),brandId:brand?.id??null});
+  setNotice(createRequest.brand&&!brand?'Brand asked: “'+createRequest.brand+'” is not a master brand yet. Create it in Brands first, or choose Unbranded.':'');
+ }},[createRequest]);
  useEffect(()=>{const c=new AbortController();setLoading(true);reload(c.signal).catch(e=>{if(!c.signal.aborted)setError(errorText(e));}).finally(()=>{if(!c.signal.aborted)setLoading(false);});return()=>c.abort();},[reload]);
+ useEffect(()=>{if(createRequest?.brand&&draft&&!draft.id&&!draft.brandId){
+  const brand=brands.find(b=>b.name.trim().toLowerCase()===createRequest.brand!.trim().toLowerCase());
+  if(brand){setDraft({...draft,brandId:brand.id});setNotice('');}
+ }},[brands]); // eslint-disable-line react-hooks/exhaustive-deps
  const categoryId=draft?.categoryId??'';
  useEffect(()=>{setDefs([]);setSpecReady(false);if(!categoryId)return;const c=new AbortController();api.get<{attributeDefinitions:Definition[]}>(root+'categories/'+categoryId,c.signal).then(r=>{if(!c.signal.aborted){setDefs(r.data.attributeDefinitions);setSpecReady(true);}}).catch(e=>{if(!c.signal.aborted)setError(errorText(e));});return()=>c.abort();},[api,categoryId]);
  function activeCategory(c:Category){const seen=new Set<string>();let x:Category|undefined=c;while(x){if(!x.active||seen.has(x.id))return false;seen.add(x.id);if(!x.parentId)return true;const pid:string=x.parentId;x=categories.find(a=>a.id===pid);}return false;}
@@ -72,7 +83,7 @@ export function ProductSetupPanel({createRequest=null,photoGateSupported=false,o
   <div className="grid gap-4 lg:grid-cols-[minmax(240px,1fr)_minmax(0,2fr)]">
    <div className="space-y-4 min-w-0"><div className="rounded-xl border p-3"><div className="flex flex-wrap justify-between gap-2"><h4 className="font-bold">Families</h4><button type="button" className={secondary} disabled={busy} onClick={()=>{setFamily(blankFamily());setNotice('');}}>New family</button></div>
     <div className="max-h-64 overflow-auto">{families.map(f=><button type="button" key={f.id} disabled={busy} className="block w-full rounded-lg p-2 text-left text-sm hover:bg-slate-50" onClick={()=>setFamily(f)}>{f.name} · {f.code} · {f.active?'Active':'Inactive'}</button>)}</div>{!families.length&&<p className="text-sm text-slate-500">No families yet.</p>}</div>
-    <div className="rounded-xl border p-3"><div className="flex flex-wrap justify-between gap-2"><h4 className="font-bold">Products and options</h4><button type="button" className={secondary} disabled={busy} onClick={()=>{setSaved(null);setDraft(blank());setNotice('');}}>New product option</button></div>
+    <div className="rounded-xl border p-3"><div className="flex flex-wrap justify-between gap-2"><h4 className="font-bold">Products and options</h4><button type="button" className={secondary} disabled={busy} onClick={()=>{setSaved(null);setCodeTouched(false);setDraft(blank());setNotice('');}}>New product option</button></div>
     <label className="block text-xs font-bold mt-2">Search products<input className={field} value={search} onChange={e=>setSearch(e.target.value)}/></label>
     <div className="max-h-96 overflow-auto">{products.filter(p=>(p.name+' '+p.code).toLowerCase().includes(search.toLowerCase())).map(p=><button type="button" disabled={busy} key={p.id} className="block w-full rounded-lg p-2 text-left text-sm hover:bg-slate-50" onClick={()=>openProduct(p.id)}>{p.name} · {p.code} · {p.active?'Published':'Inactive'}</button>)}</div></div>
    </div>
@@ -83,10 +94,10 @@ export function ProductSetupPanel({createRequest=null,photoGateSupported=false,o
     <label className="text-xs font-bold">Family brand<select disabled={!!family.id} className={field} value={family.brandId??''} onChange={e=>setFamily({...family,brandId:e.target.value||null})}><option value="">Unbranded</option>{brands.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label></div><button type="submit" className={primary} disabled={busy}>Save family</button></form>}
     {draft&&<form onSubmit={saveProduct} className="space-y-3 rounded-xl border p-4"><div className="flex flex-wrap justify-between gap-2"><h4 className="font-bold">{draft.id?'Edit product option':'New product option'}</h4>{draft.id&&<button type="button" className={secondary} disabled={busy} onClick={()=>setConfirm('product')}>{draft.active?'Archive option':'Publish option'}</button>}</div>
     {draft.physicalIdentityLocked&&<p className="rounded-lg bg-slate-100 p-3 text-sm">Physical identity locked by a supplier listing. Create a distinct option to change its weight, key, label or existing specifications.</p>}
-    <div className="grid gap-3 sm:grid-cols-2"><label className="text-xs font-bold">Product name<input required maxLength={240} className={field} value={draft.name} onChange={e=>edit({name:e.target.value})}/></label><label className="text-xs font-bold">Product code<input required disabled={!!draft.id} maxLength={80} className={field} value={draft.code} onChange={e=>edit({code:e.target.value})}/></label>
-    <label className="text-xs font-bold">Product family<select disabled={!!draft.id} className={field} value={draft.familyId??''} onChange={e=>changeFamily(e.target.value)}><option value="">Standalone product</option>{families.map(f=><option key={f.id} value={f.id}>{f.name} ({f.code})</option>)}</select></label>
-    <label className="text-xs font-bold">Product category<select required disabled={!!draft.id||!!draft.familyId} className={field} value={draft.categoryId} onChange={e=>edit({categoryId:e.target.value,specification:{}})}><option value="">Select category</option>{categoryOptions(draft.categoryId).map(c=><option value={c.id} key={c.id}>{c.name}</option>)}</select></label>
-    <label className="text-xs font-bold">Product brand<select disabled={!!draft.id||!!draft.familyId} className={field} value={draft.brandId??''} onChange={e=>edit({brandId:e.target.value||null})}><option value="">Unbranded</option>{brands.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
+    <div className="grid gap-3 sm:grid-cols-2"><label className="text-xs font-bold">Product name<input required maxLength={240} className={field} value={draft.name} onChange={e=>edit(draft.id||codeTouched?{name:e.target.value}:{name:e.target.value,code:e.target.value.toUpperCase().replace(/[^A-Z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,80)})}/></label><label className="text-xs font-bold">Product code (auto-filled)<input required disabled={!!draft.id} maxLength={80} className={field} value={draft.code} onChange={e=>{setCodeTouched(true);edit({code:e.target.value});}}/></label>
+    <label className="text-xs font-bold">Product family<select disabled={!!draft.id} className={field} value={draft.familyId??''} onChange={e=>changeFamily(e.target.value)}><option value="">Standalone product</option>{families.filter(f=>f.active||f.id===draft.familyId).map(f=><option key={f.id} value={f.id}>{f.name} ({f.code}){f.active?'':' · Inactive family'}</option>)}</select></label>
+    <label className="text-xs font-bold">Product category<select required disabled={!!draft.id||!!draft.familyId} className={field} value={draft.categoryId} onChange={e=>edit({categoryId:e.target.value,specification:{}})}><option value="">Select category</option>{categoryOptions(draft.categoryId).map(c=><option value={c.id} key={c.id}>{c.name}{c.slug?' ('+c.slug+')':''}{c.active?'':' · Inactive'}</option>)}</select></label>
+    <label className="text-xs font-bold">Product brand<select disabled={!!draft.id||!!draft.familyId} className={field} value={draft.brandId??''} onChange={e=>edit({brandId:e.target.value||null})}><option value="">Unbranded</option>{brands.map(b=><option key={b.id} value={b.id}>{b.name}{b.slug?' ('+b.slug+')':''}</option>)}</select></label>
     <label className="text-xs font-bold">Net weight (kg)<input disabled={draft.physicalIdentityLocked} className={field} inputMode="decimal" value={draft.netWeightKg??''} onChange={e=>edit({netWeightKg:e.target.value||null})}/></label>
     {draft.familyId&&<><label className="text-xs font-bold">Option key<input required disabled={draft.physicalIdentityLocked} maxLength={120} className={field} value={draft.optionKey??''} onChange={e=>edit({optionKey:e.target.value})}/></label><label className="text-xs font-bold">Option label<input required disabled={draft.physicalIdentityLocked} maxLength={160} className={field} value={draft.optionLabel??''} onChange={e=>edit({optionLabel:e.target.value})}/></label></>}
     <label className="text-xs font-bold">HSN code<input maxLength={12} className={field} value={draft.hsnCode??''} onChange={e=>edit({hsnCode:e.target.value||null})}/></label><label className="text-xs font-bold sm:col-span-2">Description<textarea aria-label="Description" maxLength={4000} className={field} rows={3} value={draft.description??''} onChange={e=>edit({description:e.target.value})}/></label></div>
@@ -94,13 +105,15 @@ export function ProductSetupPanel({createRequest=null,photoGateSupported=false,o
     <div className="grid gap-3 sm:grid-cols-2">{defs.filter(x=>x.active).map(def=>{const v=draft.specification[def.key],locked=draft.physicalIdentityLocked&&v!==undefined;const label=def.label+(def.unitLabel?' ('+def.unitLabel+')':'')+(def.required?' *':'');return <label key={def.key} className="text-xs font-bold">{label}{def.valueType==='BOOLEAN'||def.valueType==='CHOICE'?<select aria-label={label} className={field} disabled={locked} required={def.required&&specChanged} value={v===undefined?'':String(v)} onChange={e=>specChange(def.key,e.target.value===''?undefined:def.valueType==='BOOLEAN'?e.target.value==='true':e.target.value)}><option value="">Choose</option>{locked&&v!==undefined&&!(def.valueType==='BOOLEAN'?['true','false']:def.choices??[]).includes(String(v))&&<option value={String(v)}>{def.valueType==='BOOLEAN'?(v?'Yes':'No'):String(v)} (historical value)</option>}{(def.valueType==='BOOLEAN'?['true','false']:def.choices??[]).map(x=><option key={x} value={x}>{def.valueType==='BOOLEAN'?(x==='true'?'Yes':'No'):x}</option>)}</select>:<input aria-label={label} className={field} disabled={locked} required={def.required&&specChanged} type={def.valueType==='TEXT'?'text':'number'} step={def.valueType==='INTEGER'?'1':def.valueType==='DECIMAL'?'any':undefined} value={v===undefined?'':String(v)} onChange={e=>specChange(def.key,e.target.value===''?undefined:def.valueType==='TEXT'?e.target.value:Number(e.target.value))}/>}</label>;})}</div>
     {Object.entries(draft.specification).filter(([key])=>!defs.some(d=>d.key===key&&d.active)).map(([key,v])=><p key={key} className="text-xs text-slate-500">{humanEnumLabel(key)}: {typeof v==='boolean'?(v?'Yes':'No'):String(v)} (retained historical value)</p>)}
     <button type="submit" className={primary} disabled={busy||!specReady}>Save product option</button>
-    {draft.id&&!draft.active&&<p className="text-sm text-slate-600">Next step: add an approved photo in “Gallery and photos”, then publish this option.{onOpenGallery&&<> <button type="button" className={secondary} disabled={busy} onClick={onOpenGallery}>Open gallery photos</button></>}</p>}
+    {draft.id&&!draft.active&&<p className="text-sm text-slate-600">Next step: add an approved photo in “Gallery and photos”, then publish this option.{onOpenGallery&&<> <button type="button" className={secondary} disabled={busy} onClick={()=>onOpenGallery(draft.id)}>Open gallery photos for this product</button></>}</p>}
     {!draft.id&&<p className="text-sm text-slate-600">Save in an active category first. After saving, add its gallery photo, then publish.</p>}</form>}
    </div>
   </div></>}
   {confirm&&<div role="dialog" aria-modal="true" aria-label="Confirm master change" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4"><div className="w-full max-w-md rounded-xl bg-white p-5"><h4 className="font-bold">Confirm status change</h4><p className="my-3 text-sm">Existing product and supplier links will be retained.</p><div className="flex gap-2"><button type="button" className={primary} onClick={()=>{const target=confirm;setConfirm(null);void run(async()=>{if(target==='family'&&family)setFamily((await api.write<Family>('PATCH',root+'families/'+family.id,{active:!family.active})).data);if(target==='product'&&draft){
      if(!draft.active){
       if(!eligibleCategories.some(c=>c.id===draft.categoryId))throw new Error('Activate this product’s category first, then publish the product.');
+      const family=draft.familyId?families.find(f=>f.id===draft.familyId):undefined;
+      if(family&&!family.active)throw new Error('Activate the family “'+family.name+'” first, then publish the product.');
       if(photoGateSupported){
        const gallery=await api.get<{items:{image:{reviewStatus:string}}[]}>(root+'products/'+draft.id+'/gallery');
        if(!gallery.data.items.some(x=>x.image.reviewStatus==='APPROVED'))
