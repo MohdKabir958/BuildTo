@@ -219,7 +219,7 @@ void main() {
         isFalse);
     expect(find.text('Browse all materials'), findsNothing);
     final searchBottom = tester.getBottomLeft(find.byType(TextField)).dy;
-    final firstGroupTop = tester.getTopLeft(find.text('Shop by category')).dy;
+    final firstGroupTop = tester.getTopLeft(find.text('Shop by Category')).dy;
     expect(firstGroupTop - searchBottom, inInclusiveRange(0, 20));
     await tester.enterText(find.byType(TextField), 'cement');
     await tester.testTextInput.receiveAction(TextInputAction.search);

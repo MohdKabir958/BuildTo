@@ -466,11 +466,12 @@ class _AddressEditorState extends State<AddressEditor> {
   Future<void> _recapture() async {
     if (recapturing) return;
     setState(() => recapturing = true);
+    final strings = SplyzoLanguageScope.of(context);
     try {
       final found = await widget.locationLookup();
       final accuracy = double.tryParse(field(found, 'gpsAccuracyM'));
       if (accuracy == null || accuracy > 500) {
-        throw CustomerProblem(SplyzoLanguageScope.of(context).gpsWeak);
+        throw CustomerProblem(strings.gpsWeak);
       }
       if (!mounted) return;
       setState(() {
@@ -904,6 +905,10 @@ class _NotificationBellButtonState extends State<NotificationBellButton>
 
   Future<void> _poll() async {
     if (_busy || !mounted) return;
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (lifecycle != null && lifecycle != AppLifecycleState.resumed) {
+      return;
+    }
     final scope = CustomerScope.of(context);
     if (!scope.signedIn) {
       if (unread != 0 && mounted) setState(() => unread = 0);
@@ -915,7 +920,9 @@ class _NotificationBellButtonState extends State<NotificationBellButton>
         await scope.api.call('/api/v2/me/notifications', query: {'limit': '1'}),
       );
       final count = page['unreadCount'];
-      if (mounted && count is int) setState(() => unread = count);
+      if (mounted && count is int && count >= 0) {
+        setState(() => unread = count);
+      }
     } catch (_) {
       // Keep last count; next poll retries.
     } finally {
@@ -1201,6 +1208,7 @@ class NotificationsPage extends StatefulWidget {
 class _NotificationsPageState extends State<NotificationsPage> {
   String? cursor;
   final items = <Data>[];
+  final _seenCursors = <String>{};
   int _generation = 0;
   int? _epoch;
   @override
@@ -1212,6 +1220,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
       _generation++;
       cursor = null;
       items.clear();
+      _seenCursors.clear();
     }
     return Scaffold(
       appBar: AppBar(title: Text(SplyzoLanguageScope.of(c).notifications)),
@@ -1224,6 +1233,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
             _generation++;
             cursor = null;
             items.clear();
+            _seenCursors.clear();
           },
           load: () async {
             final generation = ++_generation;
@@ -1235,7 +1245,12 @@ class _NotificationsPageState extends State<NotificationsPage> {
               ),
             );
             if (generation != _generation || _epoch != s.epoch) return p;
-            if (requestedCursor == null) items.clear();
+            if (requestedCursor == null) {
+              items.clear();
+              _seenCursors.clear();
+            } else {
+              _seenCursors.add(requestedCursor);
+            }
             for (final i in p.items) {
               if (!items.any((x) => x['id'] == i['id'])) items.add(i);
             }
@@ -1329,9 +1344,13 @@ class _NotificationsPageState extends State<NotificationsPage> {
               }),
               MoreItemsDisclosure(
                 show: p.capped ||
-                    (p.nextCursor != null && p.nextCursor == cursor),
+                    (p.nextCursor != null &&
+                        (p.nextCursor == cursor ||
+                            _seenCursors.contains(p.nextCursor))),
               ),
-              if (p.nextCursor != null && p.nextCursor != cursor)
+              if (p.nextCursor != null &&
+                  p.nextCursor != cursor &&
+                  !_seenCursors.contains(p.nextCursor))
                 OutlinedButton(
                   onPressed: () {
                     cursor = p.nextCursor;
@@ -1761,9 +1780,12 @@ class ContentPage extends StatelessWidget {
                     const SizedBox(height: 8),
                     Text(
                       [
-                        if (p['version'] != null) 'Version ${p['version']}',
+                        if (p['version'] != null)
+                          SplyzoLanguageScope.of(c)
+                              .documentVersionLine(p['version']),
                         if (p['updatedAt'] != null)
-                          'Updated ${field(p, 'updatedAt').split('T').first}',
+                          SplyzoLanguageScope.of(c).updatedLine(
+                              field(p, 'updatedAt').split('T').first),
                       ].join(' · '),
                       style: const TextStyle(color: muted, fontSize: 12),
                     ),
@@ -2118,7 +2140,10 @@ class ProjectsPage extends StatelessWidget {
                             children: [
                               StatusPill(field(project, 'status')),
                               Text(
-                                '${sites.where((site) => site['projectId'] == project['id']).length} sites',
+                                SplyzoLanguageScope.of(c).sitesCountLine(sites
+                                    .where((site) =>
+                                        site['projectId'] == project['id'])
+                                    .length),
                                 style: const TextStyle(color: muted),
                               ),
                             ],

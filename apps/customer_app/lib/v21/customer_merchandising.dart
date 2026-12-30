@@ -299,8 +299,8 @@ class _HomeFeedPageState extends State<HomeFeedPage> {
         cursor: cursor,
       ),
       builder: (data, reload) {
-        final repeatedCursor =
-            data.nextCursor != null && data.nextCursor == cursor;
+        final repeatedCursor = data.nextCursor != null &&
+            (data.nextCursor == cursor || previous.contains(data.nextCursor));
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [

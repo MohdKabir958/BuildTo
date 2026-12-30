@@ -423,13 +423,13 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
     final start = await showTimePicker(
       context: context,
       initialTime: const TimeOfDay(hour: 9, minute: 0),
-      helpText: 'Choose opening time (IST)',
+      helpText: SplyzoLanguageScope.of(context).chooseOpeningTime,
     );
     if (!mounted || !canEdit || start == null) return;
     final end = await showTimePicker(
       context: context,
       initialTime: const TimeOfDay(hour: 18, minute: 0),
-      helpText: 'Choose closing time (midnight means end of day)',
+      helpText: SplyzoLanguageScope.of(context).chooseClosingTime,
     );
     if (!mounted || !canEdit || end == null) return;
     final startMinutes = start.hour * 60 + start.minute;
@@ -463,7 +463,7 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
       initialDate: now,
       firstDate: DateTime(now.year, now.month, now.day),
       lastDate: now.add(const Duration(days: 365)),
-      helpText: 'Choose a day the shop is closed',
+      helpText: SplyzoLanguageScope.of(context).chooseClosedDay,
     );
     if (!mounted || !canEdit || selected == null) return;
     try {
@@ -482,7 +482,7 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
   }
 
   String displayDate(DateTime? d) => d == null
-      ? 'Choose date'
+      ? SplyzoLanguageScope.of(context).chooseDate
       : d
           .toUtc()
           .add(const Duration(hours: 5, minutes: 30))
@@ -566,15 +566,7 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
               ),
               for (var i = 0; i < 7; i++) ...[
                 field(
-                  [
-                    'Monday',
-                    'Tuesday',
-                    'Wednesday',
-                    'Thursday',
-                    'Friday',
-                    'Saturday',
-                    'Sunday',
-                  ][i],
+                  SplyzoLanguageScope.of(context).weekdayName(i),
                   hours[i],
                 ),
                 Wrap(
@@ -595,7 +587,7 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
                   ],
                 ),
               ],
-              field('Holiday closures', holidays),
+              field(SplyzoLanguageScope.of(context).holidayClosures, holidays),
               Wrap(
                 children: [
                   TextButton.icon(
@@ -681,11 +673,21 @@ class _SupplierAvailabilityViewState extends State<SupplierAvailabilityView> {
                 ],
                 onChanged: canEdit ? (v) => setState(() => rate = v) : null,
               ),
-              field('Maximum serviceable quantity', quantity, numeric: true),
-              field('Dispatch minimum minutes', dispatchMin, numeric: true),
-              field('Dispatch maximum minutes', dispatchMax, numeric: true),
-              field('Transit minimum minutes', transitMin, numeric: true),
-              field('Transit maximum minutes', transitMax, numeric: true),
+              field(SplyzoLanguageScope.of(context).maximumServiceableQuantity,
+                  quantity,
+                  numeric: true),
+              field(SplyzoLanguageScope.of(context).dispatchMinimumMinutes,
+                  dispatchMin,
+                  numeric: true),
+              field(SplyzoLanguageScope.of(context).dispatchMaximumMinutes,
+                  dispatchMax,
+                  numeric: true),
+              field(SplyzoLanguageScope.of(context).transitMinimumMinutes,
+                  transitMin,
+                  numeric: true),
+              field(SplyzoLanguageScope.of(context).transitMaximumMinutes,
+                  transitMax,
+                  numeric: true),
               OutlinedButton(
                 onPressed: canEdit ? () => unawaited(pickDate(true)) : null,
                 child: Text(

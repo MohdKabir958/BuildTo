@@ -259,10 +259,13 @@ test('similar/daily optionCount uses unfiltered family offers; daily offerMeta',
 
 test('OpenAPI schemas for cursor pages, choices, settings, daily parity',()=>{
  const spec=require('../openapi.json');
- for(const name of ['CursorPage','ChoicePage','OfferMeta','MarketplaceSettings',
-  'CommissionPolicy','DailyDealItem','CatalogCardOptionFields'])
+ for(const name of ['ChoicePage','OfferMeta','MarketplaceSettings',
+  'CommissionPolicy','DailyDealItem'])
   assert.ok(spec.components.schemas[name],name);
- assert.equal(spec.components.schemas.CursorPage.properties.hasMore.type,'boolean');
+ // Round 3: generic CursorPage/CatalogCardOptionFields deleted; every
+ // page schema carries its own typed items (nested-zero ratchet).
+ assert.equal(spec.components.schemas.CursorPage,undefined);
+ assert.equal(spec.components.schemas.CatalogCardOptionFields,undefined);
  assert.equal(spec.components.schemas.MarketplaceSettings.properties.corrupt.type,'boolean');
  assert.ok(spec.components.parameters.Cursor);
  assert.equal(spec.components.parameters.Limit.schema.maximum,100);

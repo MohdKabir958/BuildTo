@@ -40,6 +40,14 @@ class SplyzoStrings {
   const SplyzoStrings(this.language);
   final SplyzoLanguage language;
 
+  /// Language picker heading, shown before any language is chosen, so
+  /// it always carries all three languages together.
+  static const chooseLanguageAllLanguages =
+      'Choose language\nभाषा चुनें\nBhasha chunein';
+
+  /// Retry label for the language picker error, all three languages.
+  static const retryAllLanguages = 'Retry / फिर कोशिश करें / Phir try karein';
+
   String _pick(String en, String hi, String hinglish) => switch (language) {
         SplyzoLanguage.english => en,
         SplyzoLanguage.hindi => hi,
@@ -889,7 +897,6 @@ class SplyzoStrings {
       'One shop order was cancelled. If you paid online, money will come back.',
       'एक दुकान ऑर्डर रद्द हो गया। ऑनलाइन पेमेंट किया था तो पैसे वापस आएंगे।',
       'Ek dukaan order cancel ho gaya. Online payment kiya tha to paise wapas aayenge.');
-  String get ok => _pick('OK', 'ठीक है', 'Theek hai');
   String get goBack => _pick('Go back', 'वापस जाएं', 'Wapas jao');
   String get addAll => _pick('Add all', 'सब डालें', 'Sab daalo');
   String get keepGps => _pick('Keep GPS', 'GPS रखें', 'GPS rakho');
@@ -1223,18 +1230,26 @@ class SplyzoStrings {
 
   /// Support topic values are sent to the server in English; only the
   /// words on screen change with language.
-  String supportTopicLabel(String topic) => switch (topic) {
-        'Order issue' =>
+  String supportTopicLabel(String topic) =>
+      switch (topic.trim().toLowerCase()) {
+        'order issue' =>
           _pick('Order issue', 'ऑर्डर की समस्या', 'Order ki problem'),
-        'Refund request' =>
+        'refund request' =>
           _pick('Refund request', 'पैसे वापसी की मांग', 'Refund ki maang'),
-        'Missing or damaged items' => _pick('Missing or damaged items',
+        'missing or damaged items' => _pick('Missing or damaged items',
             'सामान कम या टूटा है', 'Samaan kam ya toota hai'),
-        'Delivery issue' =>
+        'delivery issue' =>
           _pick('Delivery issue', 'डिलीवरी की समस्या', 'Delivery ki problem'),
-        'Account help' =>
+        'account help' =>
           _pick('Account help', 'खाते में मदद', 'Account mein madad'),
-        _ => topic,
+        'payment issue' =>
+          _pick('Payment issue', 'पेमेंट की समस्या', 'Payment ki problem'),
+        'account issue' =>
+          _pick('Account issue', 'खाते की समस्या', 'Khate ki problem'),
+        'other' => _pick('Other', 'अन्य', 'Doosra'),
+        // Unknown/new server topic: generic localized label, never the
+        // raw English subject in Hindi/Hinglish.
+        _ => _pick('Help request', 'मदद की मांग', 'Madad ki maang'),
       };
 
   String shipmentStatusLabel(String status) =>
@@ -5375,6 +5390,204 @@ class SplyzoStrings {
   String get replySupport =>
       _pick('Reply to support', 'मदद को जवाब दें', 'Madad ko jawab dein');
 
+  // Neo PR144 round-3 language sweep: strings that previously leaked
+  // as raw English literals outside the catalog.
+  String get pleaseCheckAppConfiguration => _pick(
+      'Please check the app configuration.',
+      'ऐप की सेटिंग जांचें।',
+      'App ki setting check karein.');
+  String get constructionMaterials =>
+      _pick('Construction materials', 'निर्माण सामग्री', 'Nirmaan samagri');
+  String get announcement => _pick('Announcement', 'घोषणा', 'Ghoshna');
+  String get registration => _pick('registration', 'पंजीकरण', 'panjeekaran');
+  String get andWord => _pick(' and ', ' और ', ' aur ');
+  String get requiredQuantity =>
+      _pick('Required quantity', 'कितनी मात्रा चाहिए', 'Kitni matra chahiye');
+  String get chooseHowSellMaterial => _pick(
+      'Choose how you sell this material.',
+      'चुनें कि आप यह सामग्री कैसे बेचते हैं।',
+      'Chunein ki aap ye samagri kaise bechte hain.');
+  String get chooseOpeningTime => _pick('Choose opening time (IST)',
+      'खुलने का समय चुनें (IST)', 'Khulne ka samay chunein (IST)');
+  String get chooseClosingTime => _pick(
+      'Choose closing time (midnight means end of day)',
+      'बंद होने का समय चुनें (आधी रात मतलब दिन का अंत)',
+      'Band hone ka samay chunein (aadhi raat matlab din ka ant)');
+  String get chooseClosedDay => _pick(
+      'Choose a day the shop is closed',
+      'वह दिन चुनें जब दुकान बंद रहती है',
+      'Woh din chunein jab dukaan band rehti hai');
+  String get chooseDate =>
+      _pick('Choose date', 'तारीख चुनें', 'Tareekh chunein');
+  String get holidayClosures =>
+      _pick('Holiday closures', 'छुट्टी के दिन', 'Chhutti ke din');
+  String get maximumServiceableQuantity => _pick(
+      'Maximum serviceable quantity',
+      'ज़्यादा से ज़्यादा कितनी मात्रा दे सकते हैं',
+      'Zyada se zyada kitni matra de sakte hain');
+  String get dispatchMinimumMinutes => _pick('Dispatch minimum minutes',
+      'भेजने में कम से कम मिनट', 'Bhejne mein kam se kam minute');
+  String get dispatchMaximumMinutes => _pick('Dispatch maximum minutes',
+      'भेजने में ज़्यादा से ज़्यादा मिनट', 'Bhejne mein zyada se zyada minute');
+  String get transitMinimumMinutes => _pick('Transit minimum minutes',
+      'रास्ते में कम से कम मिनट', 'Raaste mein kam se kam minute');
+  String get transitMaximumMinutes => _pick(
+      'Transit maximum minutes',
+      'रास्ते में ज़्यादा से ज़्यादा मिनट',
+      'Raaste mein zyada se zyada minute');
+  String get cannotConfirmCoverage => _pick(
+      'Cannot confirm coverage. Close and refresh before retrying.',
+      'कवरेज पक्का नहीं हो रहा। बंद करके फिर खोलें, फिर कोशिश करें।',
+      'Coverage pakka nahi ho raha. Band karke phir kholein, phir try karein.');
+  String get cannotConfirmRate => _pick(
+      'Cannot confirm the rate. Close and refresh before retrying.',
+      'रेट पक्का नहीं हो रहा। बंद करके फिर खोलें, फिर कोशिश करें।',
+      'Rate pakka nahi ho raha. Band karke phir kholein, phir try karein.');
+  String get vehicleClass =>
+      _pick('Vehicle class', 'गाड़ी की किस्म', 'Gaadi ki kism');
+  String get baseChargePerTrip => _pick('Base charge per trip (₹)',
+      'हर चक्कर का मूल चार्ज (₹)', 'Har chakkar ka mool charge (₹)');
+  String get handlingPerTrip => _pick(
+      'Handling per trip (₹)',
+      'हर चक्कर की लोडिंग-अनलोडिंग (₹)',
+      'Har chakkar ki loading-unloading (₹)');
+  String get chargePerVehicleKm => _pick('Charge per vehicle km (₹)',
+      'गाड़ी के हर km का चार्ज (₹)', 'Gaadi ke har km ka charge (₹)');
+  String get chargePerTonneKm => _pick('Charge per tonne km (₹)',
+      'हर टन-km का चार्ज (₹)', 'Har tonne-km ka charge (₹)');
+  String get chargePerCubicMeterKm => _pick('Charge per m³ km (₹)',
+      'हर m³-km का चार्ज (₹)', 'Har m³-km ka charge (₹)');
+  String get vehicleCapacityKg => _pick(
+      'Vehicle capacity (kg, if applicable)',
+      'गाड़ी की क्षमता (kg, अगर लागू हो)',
+      'Gaadi ki kshamata (kg, agar lagu ho)');
+  String get vehicleCapacityCubicMeter => _pick(
+      'Vehicle capacity (m³, if applicable)',
+      'गाड़ी की क्षमता (m³, अगर लागू हो)',
+      'Gaadi ki kshamata (m³, agar lagu ho)');
+  String get financeInvoices => _pick('Invoices', 'बिल', 'Bill');
+  String get financeReturns => _pick('Returns', 'वापसी', 'Wapasi');
+  String get statements => _pick('Statements', 'हिसाब विवरण', 'Hisaab vivaran');
+  String get invoicesAndCredit =>
+      _pick('Invoices & credit', 'बिल और क्रेडिट', 'Bill aur credit');
+  String get verifiedDeliveredShipmentRequiredCod => _pick(
+      'A verified delivered shipment is required to record COD.',
+      'COD लिखने के लिए जांची हुई डिलीवर शिपमेंट चाहिए।',
+      'COD likhne ke liye jaanchi hui deliver shipment chahiye.');
+  String get codRecordedUnverified => _pick(
+      'COD recorded as unverified. Await independent finance review.',
+      'COD बिना जांच के लिखा गया। अलग वित्त जांच का इंतज़ार करें।',
+      'COD bina jaanch ke likha gaya. Alag finance jaanch ka intezaar karein.');
+  String get warehouseNotSaved => _pick(
+      'Warehouse not saved. Check the code and permissions.',
+      'गोदाम सेव नहीं हुआ। कोड और अनुमति जांचें।',
+      'Godam save nahi hua. Code aur anumati check karein.');
+  String get stockEntryUnconfirmedRetry => _pick(
+      'We could not confirm whether this entry was saved. Retry the same entry, or check stock history before making another change.',
+      'यह एंट्री सेव हुई या नहीं, पक्का नहीं हो पाया। वही एंट्री फिर भेजें, या दूसरा बदलाव करने से पहले स्टॉक इतिहास जांचें।',
+      'Ye entry save hui ya nahi, pakka nahi ho paya. Wahi entry phir bhejein, ya doosra badlav karne se pehle stock history check karein.');
+  String get stockEntryUnconfirmedClose => _pick(
+      'This entry could not be confirmed. Close and refresh your stock before trying again.',
+      'यह एंट्री पक्की नहीं हो पाई। बंद करके स्टॉक फिर देखें, फिर कोशिश करें।',
+      'Ye entry pakki nahi ho payi. Band karke stock phir dekhein, phir try karein.');
+  String get enterReason =>
+      _pick('Enter a reason.', 'कारण लिखें।', 'Kaaran likhein.');
+  String get yourBusiness =>
+      _pick('Your business', 'आपका व्यवसाय', 'Aapka vyavsaay');
+  String get gstAndContact =>
+      _pick('GST & contact', 'GST और संपर्क', 'GST aur sampark');
+  String get billingAddress =>
+      _pick('Billing address', 'बिल का पता', 'Bill ka pata');
+  String get reviewAndSubmit =>
+      _pick('Review & submit', 'जांचें और भेजें', 'Check karein aur bhejein');
+  String get enterShopBusinessName => _pick(
+      'Enter your shop or business name.',
+      'अपनी दुकान या व्यवसाय का नाम लिखें।',
+      'Apni dukaan ya vyavsaay ka naam likhein.');
+  String get tellBusinessRegisteredGst => _pick(
+      'Tell us how your business is registered for GST.',
+      'बताएं कि आपका व्यवसाय GST में कैसे पंजीकृत है।',
+      'Batayein ki aapka vyavsaay GST mein kaise registered hai.');
+  String get enterBillingAddress => _pick(
+      'Enter the address used for your business bills.',
+      'वह पता लिखें जो आपके व्यवसाय के बिल पर आता है।',
+      'Woh pata likhein jo aapke vyavsaay ke bill par aata hai.');
+  String get checkDetailsBeforeSending => _pick(
+      'Check your details before sending your application.',
+      'आवेदन भेजने से पहले अपनी जानकारी जांच लें।',
+      'Application bhejne se pehle apni jaankari check lein.');
+
+  String quantityInUnitLine(Object? a) =>
+      _pick('Quantity in $a', 'मात्रा $a में', 'Matra $a mein');
+  String documentVersionLine(Object? a) =>
+      _pick('Version $a', 'वर्ज़न $a', 'Version number $a');
+  String updatedLine(Object? a) =>
+      _pick('Updated $a', '$a को अपडेट हुआ', '$a ko update hua');
+  String sitesCountLine(Object? a) => _pick('$a sites', '$a जगह', '$a jagah');
+  String ratingStarsLine(Object? a) =>
+      _pick('$a stars', '$a सितारे', '$a sitaare');
+  String cartItemsSuppliersLine(int items, int suppliers) => _pick(
+      '$items ${items == 1 ? 'item' : 'items'} · '
+          '$suppliers ${suppliers == 1 ? 'supplier' : 'suppliers'}',
+      '$items सामान · $suppliers दुकानदार',
+      '$items samaan · $suppliers dukaan-daar');
+  String currentlyInCartLine(Object? a, Object? b) => _pick(
+      'Currently in cart: $a $b. Enter the new total, not an additional amount.',
+      'अभी कार्ट में: $a $b। नई कुल मात्रा लिखें, अतिरिक्त नहीं।',
+      'Abhi cart mein: $a $b. Nayi kul matra likhein, extra nahi.');
+  String unavailableLine(Object? a) =>
+      _pick('$a unavailable', '$a उपलब्ध नहीं है', '$a uplabdh nahi hai');
+  String fromTierLine(Object? a, Object? b) =>
+      _pick('From $a $b', '$a $b से शुरू', '$a $b se shuru');
+  String productsCountLine(Object? a) =>
+      _pick('$a products', '$a प्रोडक्ट', '$a product');
+  String approvedCountLine(Object? a, Object? b) =>
+      _pick('$a$b approved', '$a$b मंज़ूर', '$a$b manzoor');
+  String draftsCountLine(Object? a, Object? b) =>
+      _pick('$a$b drafts', '$a$b अधूरे', '$a$b adhoore');
+  String warehousesCountLine(Object? a) =>
+      _pick('$a warehouses', '$a गोदाम', '$a godam');
+  String documentIssuedLine(Object? a) => _pick('Document $a issued by Splyzo.',
+      'दस्तावेज़ $a Splyzo ने जारी किया।', 'Document $a Splyzo ne jaari kiya.');
+  String gstCreditNoteIssuedLine(Object? a) => _pick(
+      'GST credit note $a issued; refund not processed.',
+      'GST क्रेडिट नोट $a जारी हुआ; रिफंड नहीं हुआ।',
+      'GST credit note $a jaari hua; refund nahi hua.');
+  String avatarLine(Object? a) =>
+      _pick('$a avatar', '$a अवतार', '$a ka avatar');
+
+  /// Weekday name for [index] 0 = Monday .. 6 = Sunday.
+  String weekdayName(int index) => switch (index) {
+        0 => _pick('Monday', 'सोमवार', 'Somvaar'),
+        1 => _pick('Tuesday', 'मंगलवार', 'Mangalvaar'),
+        2 => _pick('Wednesday', 'बुधवार', 'Budhvaar'),
+        3 => _pick('Thursday', 'गुरुवार', 'Guruvaar'),
+        4 => _pick('Friday', 'शुक्रवार', 'Shukravaar'),
+        5 => _pick('Saturday', 'शनिवार', 'Shanivaar'),
+        _ => _pick('Sunday', 'रविवार', 'Ravivaar'),
+      };
+
+  /// Avatar display name by stable avatar id. Unknown ids get a
+  /// generic localized name, never a raw English fallback.
+  String avatarName(String id) => switch (id.trim().toLowerCase()) {
+        'garuda' => _pick('Garuda', 'गरुड़', 'Garud'),
+        'naga' => _pick('Naga', 'नाग', 'Naag'),
+        'makara' => _pick('Makara', 'मकर', 'Makar'),
+        'airavata' => _pick('Airavata', 'ऐरावत', 'Airaavat'),
+        'nandi' => _pick('Nandi', 'नंदी', 'Nandi ji'),
+        'hamsa' => _pick('Hamsa', 'हंस', 'Hans'),
+        'sharabha' => _pick('Sharabha', 'शरभ', 'Sharabh'),
+        'yali' => _pick('Yali', 'याली', 'Yaali'),
+        'kamadhenu' => _pick('Kamadhenu', 'कामधेनु', 'Kamdhenu'),
+        'phoenix' => _pick('Phoenix', 'फीनिक्स', 'Phoenix pakshi'),
+        'dragon' => _pick('Dragon', 'ड्रैगन', 'Dragon (ajgar)'),
+        'unicorn' => _pick('Unicorn', 'यूनिकॉर्न', 'Unicorn ghoda'),
+        'griffin' => _pick('Griffin', 'ग्रिफिन', 'Griffin pakshi'),
+        'kitsune' => _pick('Kitsune', 'कित्सुने', 'Kitsune lomdi'),
+        'pegasus' => _pick('Pegasus', 'पेगासस', 'Pegasus ghoda'),
+        _ => _pick('Avatar', 'अवतार', 'Avatar tasveer'),
+      };
+
   /// Sample value of every template/label method, for the completeness
   /// test: Hindi must carry Devanagari and differ from English, and
   /// Hinglish must differ from English, for methods as well as getters.
@@ -5406,6 +5619,28 @@ class SplyzoStrings {
       '$a mein $b–$c akshar chahiye.');
 
   List<String> get allMethodValues => [
+        quantityInUnitLine('x'),
+        documentVersionLine('x'),
+        updatedLine('x'),
+        sitesCountLine('x'),
+        ratingStarsLine('x'),
+        cartItemsSuppliersLine(1, 2),
+        currentlyInCartLine('x', 'x'),
+        unavailableLine('x'),
+        fromTierLine('x', 'x'),
+        productsCountLine('x'),
+        approvedCountLine('x', 'x'),
+        draftsCountLine('x', 'x'),
+        warehousesCountLine('x'),
+        documentIssuedLine('x'),
+        gstCreditNoteIssuedLine('x'),
+        avatarLine('x'),
+        weekdayName(0),
+        weekdayName(6),
+        avatarName('garuda'),
+        avatarName('unknown'),
+        supportTopicLabel('Order issue'),
+        supportTopicLabel('Something new'),
         needsCharactersLine('x', 'x', 'x'),
         cashDeliveryAvailableOnlyUpToLine('x'),
         minimumOrderLine2('x', 'x'),
@@ -5728,6 +5963,51 @@ class SplyzoStrings {
       '8 MB या छोटा फोटो चुनें।', '8 MB ya chhota photo chunein.');
 
   List<String> get allValues => [
+        pleaseCheckAppConfiguration,
+        constructionMaterials,
+        announcement,
+        registration,
+        andWord,
+        requiredQuantity,
+        chooseHowSellMaterial,
+        chooseOpeningTime,
+        chooseClosingTime,
+        chooseClosedDay,
+        chooseDate,
+        holidayClosures,
+        maximumServiceableQuantity,
+        dispatchMinimumMinutes,
+        dispatchMaximumMinutes,
+        transitMinimumMinutes,
+        transitMaximumMinutes,
+        cannotConfirmCoverage,
+        cannotConfirmRate,
+        vehicleClass,
+        baseChargePerTrip,
+        handlingPerTrip,
+        chargePerVehicleKm,
+        chargePerTonneKm,
+        chargePerCubicMeterKm,
+        vehicleCapacityKg,
+        vehicleCapacityCubicMeter,
+        financeInvoices,
+        financeReturns,
+        statements,
+        invoicesAndCredit,
+        verifiedDeliveredShipmentRequiredCod,
+        codRecordedUnverified,
+        warehouseNotSaved,
+        stockEntryUnconfirmedRetry,
+        stockEntryUnconfirmedClose,
+        enterReason,
+        yourBusiness,
+        gstAndContact,
+        billingAddress,
+        reviewAndSubmit,
+        enterShopBusinessName,
+        tellBusinessRegisteredGst,
+        enterBillingAddress,
+        checkDetailsBeforeSending,
         home,
         orders,
         products,
@@ -6067,7 +6347,6 @@ class SplyzoStrings {
         deliveryCancelledBody,
         supplierOrderCancelledTitle,
         supplierOrderCancelledBody,
-        ok,
         goBack,
         addAll,
         keepGps,

@@ -156,6 +156,7 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
   }
 
   Future<void> loadOrder(String orderId) async {
+    final strings = SplyzoLanguageScope.of(context);
     final ticket = ++orderGeneration;
     final supplierId = widget.supplierId;
     setState(() {
@@ -189,7 +190,8 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
 
     await Future.wait<void>([
       if (widget.canRead)
-        read('Invoices', () => widget.finance.invoices(supplierId, orderId), (
+        read(strings.financeInvoices,
+            () => widget.finance.invoices(supplierId, orderId), (
           value,
         ) {
           invoices = value;
@@ -197,19 +199,19 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
         }),
       if (widget.canRead)
         read(
-          'Cash receipts',
+          strings.cashReceipts,
           () => widget.finance.codReceipts(supplierId, orderId),
           (value) => cod = value,
         ),
       if (widget.canRead)
         read(
-          'Returns',
+          strings.financeReturns,
           () => widget.care.returns(supplierId, orderId),
           (value) => returns = value,
         ),
       if (widget.canRecordCod)
         read(
-          'Shipments',
+          strings.shipments,
           () => widget.shipments.list(supplierId, orderId),
           (value) => shipments = value,
         ),
@@ -261,13 +263,14 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
       ),
     );
     if (approved != true || !mounted) return;
+    final strings = SplyzoLanguageScope.of(context);
     setState(() => actionBusy = true);
     try {
       final invoice = await widget.finance.issueInvoice(
         widget.supplierId,
         order.id,
       );
-      _notice('Document ${invoice.number} issued by Splyzo.');
+      _notice(strings.documentIssuedLine(invoice.number));
     } catch (e) {
       _notice(_failure(e));
     } finally {
@@ -304,15 +307,14 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
       ),
     );
     if (approved != true || !mounted) return;
+    final strings = SplyzoLanguageScope.of(context);
     setState(() => actionBusy = true);
     try {
       final note = await widget.finance.issueCreditNote(
         supplierId: widget.supplierId,
         returnId: item.id,
       );
-      _notice(
-        'GST credit note ${note.invoiceNumber} issued; refund not processed.',
-      );
+      _notice(strings.gstCreditNoteIssuedLine(note.invoiceNumber));
     } catch (e) {
       _notice(_failure(e));
     } finally {
@@ -338,7 +340,8 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
         )
         .toList();
     if (delivered.isEmpty) {
-      _notice('A verified delivered shipment is required to record COD.');
+      _notice(
+          SplyzoLanguageScope.of(context).verifiedDeliveredShipmentRequiredCod);
       return;
     }
     final receipt = TextEditingController();
@@ -453,10 +456,8 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
           ),
         ),
       );
-      if (saved == true) {
-        _notice(
-          'COD recorded as unverified. Await independent finance review.',
-        );
+      if (saved == true && mounted) {
+        _notice(SplyzoLanguageScope.of(context).codRecordedUnverified);
       }
     } finally {
       receipt.dispose();
@@ -555,26 +556,15 @@ class _SupplierFinanceViewState extends State<SupplierFinanceView> {
               spacing: 7,
               runSpacing: 6,
               children: [
-                for (final item in [
-                  'Statements',
-                  'Invoices & credit',
+                for (final (index, item) in [
+                  SplyzoLanguageScope.of(context).statements,
+                  SplyzoLanguageScope.of(context).invoicesAndCredit,
                   SplyzoLanguageScope.of(context).codReceipts,
-                ])
+                ].indexed)
                   ChoiceChip(
                     label: Text(item),
-                    selected: tab ==
-                        [
-                          'Statements',
-                          'Invoices & credit',
-                          SplyzoLanguageScope.of(context).codReceipts,
-                        ].indexOf(item),
-                    onSelected: (_) => setState(
-                      () => tab = [
-                        'Statements',
-                        'Invoices & credit',
-                        SplyzoLanguageScope.of(context).codReceipts,
-                      ].indexOf(item),
-                    ),
+                    selected: tab == index,
+                    onSelected: (_) => setState(() => tab = index),
                   ),
               ],
             ),

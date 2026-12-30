@@ -77,7 +77,7 @@ EOF
 
 # 1. Pinned match (expected in colon/lowercase form) passes as PINNED.
 run_gate "$GOOD" "$SIGNER1_COLON_LOWER"
-[ "$RC" -eq 0 ] && contains "$OUT" "Signer status: PINNED" && contains "$(cat "$GITHUB_OUTPUT")" "signer_status=PINNED" && contains "$(cat "$GITHUB_OUTPUT")" "signer_sha256=${SIGNER1}"
+[ "$RC" -eq 0 ] && contains "$OUT" "Signer status: PINNED" && contains "$(cat "$GITHUB_OUTPUT")" "signer_status=PINNED" && contains "$(cat "$GITHUB_OUTPUT")" "signer_sha256=${SIGNER1}" && contains "$(cat "$GITHUB_OUTPUT")" "signer_variable=SPLYZO_TEST_STAGING_SIGNER_SHA256"
 check "pinned match passes and reports PINNED" $?
 
 # 2. Unset expected passes staging but is labelled UNPINNED everywhere and
@@ -99,6 +99,7 @@ FAKE_STDERR="DOES NOT VERIFY: fixture signature failure" \
 Signer #1 certificate SHA-256 digest: $(printf '%s' "$SIGNER1" | tr '[:upper:]' '[:lower:]')
 EOF
 )"
+unset FAKE_STDERR
 run_gate "$BAD" "$SIGNER1"
 [ "$RC" -ne 0 ] && contains "$OUT" "apksigner verify FAILED" && contains "$OUT" "DOES NOT VERIFY" && [ ! -s "$GITHUB_OUTPUT" ]
 check "apksigner failure fails closed even when a digest is printed" $?
@@ -110,7 +111,7 @@ Signer #2 certificate SHA-256 digest: $(printf '%s' "$SIGNER2" | tr '[:upper:]' 
 EOF
 )"
 run_gate "$NO_FIRST" ""
-[ "$RC" -ne 0 ] && contains "$OUT" "first-signer"
+[ "$RC" -ne 0 ] && contains "$OUT" "Extra signer"
 check "missing Signer #1 digest fails closed" $?
 
 # 6. Malformed (short) first-signer digest fails.
@@ -120,8 +121,8 @@ Signer #1 certificate SHA-256 digest: abc123
 EOF
 )"
 run_gate "$SHORT" ""
-[ "$RC" -ne 0 ] && contains "$OUT" "malformed"
-check "malformed first-signer digest fails closed" $?
+[ "$RC" -ne 0 ] && contains "$OUT" "malformed" && [ ! -s "$GITHUB_OUTPUT" ]
+check "malformed signer digest fails closed" $?
 
 # 7. Malformed expected variable fails (not silently treated as unset).
 run_gate "$GOOD" "not-a-fingerprint"
@@ -133,8 +134,9 @@ run_gate "${WORK}/no-such-apksigner" ""
 [ "$RC" -ne 0 ] && contains "$OUT" "not executable"
 check "missing apksigner fails closed" $?
 
-# 9. First-signer parse: with two signers, pinning Signer #1 passes and
-#    pinning Signer #2 fails, proving the pin applies to Signer #1 only.
+# 9. Exactly one signer: an extra Signer #2 is rejected outright, even
+#    when Signer #1 matches the pin. Verifying only the first signer
+#    while an unchecked extra signer rides along is not verification.
 TWO="$(make_apksigner apksigner-two 0 <<EOF
 Verifies
 Signer #1 certificate SHA-256 digest: $(printf '%s' "$SIGNER1" | tr '[:upper:]' '[:lower:]')
@@ -142,11 +144,11 @@ Signer #2 certificate SHA-256 digest: $(printf '%s' "$SIGNER2" | tr '[:upper:]' 
 EOF
 )"
 run_gate "$TWO" "$SIGNER1"
-[ "$RC" -eq 0 ] && contains "$OUT" "unique first-signer digests"
-check "two signers: pinning Signer #1 passes" $?
-run_gate "$TWO" "$SIGNER2"
-[ "$RC" -ne 0 ] && contains "$OUT" "Signer mismatch"
-check "two signers: pinning Signer #2 fails (pin is Signer #1)" $?
+[ "$RC" -ne 0 ] && contains "$OUT" "Extra signer" && [ ! -s "$GITHUB_OUTPUT" ]
+check "two signers: extra Signer #2 rejected even when Signer #1 is pinned" $?
+run_gate "$TWO" ""
+[ "$RC" -ne 0 ] && contains "$OUT" "Extra signer"
+check "two signers: extra Signer #2 rejected even when UNPINNED" $?
 
 # 10. Missing APK fails before apksigner is consulted.
 OUT="$(APKSIGNER_BIN="$GOOD" bash "$GATE" "${WORK}/missing.apk" "" "SPLYZO_TEST_STAGING_SIGNER_SHA256" 2>&1)"
@@ -165,6 +167,102 @@ EOF
 run_gate "$SCHEMES" "$SIGNER1"
 [ "$RC" -eq 0 ] && contains "$OUT" "PINNED"
 check "per-scheme V2/V3 signer format passes" $?
+
+# 12. Extra signer with the SAME digest as Signer #1 still rejects:
+#     exactly one signer means one signer, not one unique digest.
+SAME_TWO="$(make_apksigner apksigner-same-two 0 <<EOF
+Verifies
+Signer #1 certificate SHA-256 digest: $(printf '%s' "$SIGNER1" | tr '[:upper:]' '[:lower:]')
+Signer #2 certificate SHA-256 digest: $(printf '%s' "$SIGNER1" | tr '[:upper:]' '[:lower:]')
+EOF
+)"
+run_gate "$SAME_TWO" "$SIGNER1"
+[ "$RC" -ne 0 ] && contains "$OUT" "Extra signer"
+check "extra signer with same digest rejected" $?
+
+# 13. Per-scheme extra signer (V2 Signer #2) rejects; V3.1 single
+#     signer passes (newer apksigner format).
+SCHEME_TWO="$(make_apksigner apksigner-scheme-two 0 <<EOF
+Verifies
+V2 Signer #1 certificate SHA-256 digest: $(printf '%s' "$SIGNER1" | tr '[:upper:]' '[:lower:]')
+V2 Signer #2 certificate SHA-256 digest: $(printf '%s' "$SIGNER2" | tr '[:upper:]' '[:lower:]')
+EOF
+)"
+run_gate "$SCHEME_TWO" "$SIGNER1"
+[ "$RC" -ne 0 ] && contains "$OUT" "Extra signer"
+check "per-scheme V2 Signer #2 rejected" $?
+V31="$(make_apksigner apksigner-v31 0 <<EOF
+Verifies
+V3.1 Signer #1 certificate SHA-256 digest: $(printf '%s' "$SIGNER1" | tr '[:upper:]' '[:lower:]')
+EOF
+)"
+run_gate "$V31" "$SIGNER1"
+[ "$RC" -eq 0 ] && contains "$OUT" "PINNED"
+check "V3.1 single signer format passes" $?
+
+# 14. Schemes disagreeing on the signer digest reject (two signers
+#     hiding across schemes), and an unrecognised digest line (source
+#     stamp) rejects instead of being ignored.
+DISAGREE="$(make_apksigner apksigner-disagree 0 <<EOF
+Verifies
+V2 Signer: certificate SHA-256 digest: $(printf '%s' "$SIGNER1" | tr '[:upper:]' '[:lower:]')
+V3 Signer: certificate SHA-256 digest: $(printf '%s' "$SIGNER2" | tr '[:upper:]' '[:lower:]')
+EOF
+)"
+run_gate "$DISAGREE" "$SIGNER1"
+[ "$RC" -ne 0 ] && contains "$OUT" "exactly one unique signer"
+check "schemes with different signer digests rejected" $?
+STAMP="$(make_apksigner apksigner-stamp 0 <<EOF
+Verifies
+Signer #1 certificate SHA-256 digest: $(printf '%s' "$SIGNER1" | tr '[:upper:]' '[:lower:]')
+Source Stamp Signer certificate SHA-256 digest: $(printf '%s' "$SIGNER2" | tr '[:upper:]' '[:lower:]')
+EOF
+)"
+run_gate "$STAMP" "$SIGNER1"
+[ "$RC" -ne 0 ] && contains "$OUT" "Extra signer"
+check "unrecognised extra digest line rejected, not ignored" $?
+
+# 15. Set-but-blank pin (whitespace-only / colons-only) is malformed,
+#     never masked as unset/UNPINNED.
+run_gate "$GOOD" "   "
+[ "$RC" -ne 0 ] && contains "$OUT" "is set but is not a 64-hex" && [ ! -s "$GITHUB_OUTPUT" ]
+check "whitespace-only pinned variable fails, not UNPINNED" $?
+run_gate "$GOOD" "::"
+[ "$RC" -ne 0 ] && contains "$OUT" "is set but is not a 64-hex"
+check "colons-only pinned variable fails, not UNPINNED" $?
+
+# 16. DOES NOT VERIFY text fails even when apksigner exits 0.
+FAKE_STDERR="DOES NOT VERIFY: fixture" \
+  LYING="$(make_apksigner apksigner-lying 0 <<EOF
+Signer #1 certificate SHA-256 digest: $(printf '%s' "$SIGNER1" | tr '[:upper:]' '[:lower:]')
+EOF
+)"
+unset FAKE_STDERR
+run_gate "$LYING" "$SIGNER1"
+[ "$RC" -ne 0 ] && contains "$OUT" "DOES NOT VERIFY" && [ ! -s "$GITHUB_OUTPUT" ]
+check "DOES NOT VERIFY verdict fails despite exit 0" $?
+
+# 17. Unwritable GITHUB_OUTPUT fails the gate instead of publishing
+#     empty outputs for downstream steps to mask.
+GITHUB_OUTPUT="${WORK}/no-such-dir/output.txt"
+GITHUB_STEP_SUMMARY="${WORK}/github_summary.md"
+: >"$GITHUB_STEP_SUMMARY"
+export GITHUB_OUTPUT GITHUB_STEP_SUMMARY
+OUT="$(APKSIGNER_BIN="$GOOD" bash "$GATE" "$APK" "$SIGNER1" "SPLYZO_TEST_STAGING_SIGNER_SHA256" 2>&1)"
+RC=$?
+[ "$RC" -ne 0 ] && contains "$OUT" "Could not write signer outputs"
+check "unwritable GITHUB_OUTPUT fails closed" $?
+
+# 18. Empty APK and invalid variable-name label fail closed.
+: >"${WORK}/empty.apk"
+OUT="$(APKSIGNER_BIN="$GOOD" bash "$GATE" "${WORK}/empty.apk" "" "SPLYZO_TEST_STAGING_SIGNER_SHA256" 2>&1)"
+RC=$?
+[ "$RC" -ne 0 ] && contains "$OUT" "APK is empty"
+check "empty APK fails closed" $?
+OUT="$(APKSIGNER_BIN="$GOOD" bash "$GATE" "$APK" "" "not a variable" 2>&1)"
+RC=$?
+[ "$RC" -ne 0 ] && contains "$OUT" "not a valid repo variable name"
+check "invalid variable-name label fails closed" $?
 
 echo "verify_apk_signer tests: ${PASS} passed, ${FAIL} failed"
 [ "$FAIL" -eq 0 ]

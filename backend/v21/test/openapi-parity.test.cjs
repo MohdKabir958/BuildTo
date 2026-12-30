@@ -168,10 +168,15 @@ test('named endpoints wire the typed schemas, not a generic page/envelope',()=>{
  const coverageRates=data('get','/api/v2/suppliers/{supplierId}/delivery')
   .properties.items.items.properties.rates.items.$ref;
  assert.equal(coverageRates,'#/components/schemas/SupplierCoverageRate');
- // Payout intent/reconcile wrap the payout: {payout,replayed[,providerStatus]}.
+ // Payout intent handler unwraps: data is the payout itself and replayed
+ // sits on the envelope (payout-routes.ts). Reconcile wraps in data.
  const intent=data('post','/api/v2/admin/finance/settlements/{settlementId}/payout-intent','201');
- assert.deepEqual(sorted(intent.required),['payout','replayed']);
- assert.equal(intent.properties.payout.$ref,'#/components/schemas/PayoutTransferStatus');
+ assert.equal(intent.$ref,'#/components/schemas/PayoutTransferStatus');
+ const intentEnv=spec.paths['/api/v2/admin/finance/settlements/{settlementId}/payout-intent']
+  .post.responses['201'].content['application/json'].schema;
+ assert.deepEqual(sorted(intentEnv.required),['data','replayed','requestId']);
+ const beneficiary=data('post','/api/v2/admin/finance/suppliers/{supplierId}/beneficiaries','201');
+ assert.equal(beneficiary.$ref,'#/components/schemas/PayoutBeneficiary');
  const reconcile=data('post','/api/v2/admin/finance/payouts/{payoutId}/reconcile');
  assert.deepEqual(sorted(reconcile.required),['payout','providerStatus','replayed']);
 });
@@ -219,6 +224,9 @@ function isGenericData(d){
 }
 test('ratchet: no generic data responses, typed count only improves',()=>{
  const GENERIC_CEILING=0; // was 221/332 before round-2 typing
+ // 288 on PR144; Batch 9 deletes 7 typed supplier-photo ops and adds
+ // 3 typed master-catalog/sourcing ops (5 typed 2xx data schemas net
+ // -2 after replay pairs), so the merged floor is 286. Generic stays 0.
  const TYPED_FLOOR=286;
  let generic=0,typed=0;
  for(const {method,path,op} of ops)
@@ -293,6 +301,301 @@ test('GET/PATCH parity: same resource, same typed data schema',()=>{
   ref('patch','/api/v2/admin/catalog/families/{familyId}'));
 });
 
+// --- Round 3 (Neo PR144): nested-zero, route, envelope, security and
+// permission parity extracted from the handler source, not fixtures. ---
+const fs=require('node:fs');
+const pathMod=require('node:path');
+const SRC=pathMod.join(__dirname,'..','src');
+
+test('nested zero: no empty/untyped/generic schema anywhere in the spec',()=>{
+ const bad=[];
+ const check=(node,where)=>{
+  if(!node||typeof node!=='object')return;
+  if(node.$ref){
+   assert.ok(schemas[node.$ref.split('/').pop()],`${where} dangling ${node.$ref}`);
+   return;
+  }
+  if(Object.keys(node).length===0)bad.push(`${where} empty {}`);
+  else if(!node.type&&!node.oneOf&&!node.anyOf&&!node.allOf&&!node.enum)
+   bad.push(`${where} untyped ${JSON.stringify(node).slice(0,80)}`);
+  if(node.type==='object'&&!node.properties&&!('additionalProperties' in node))
+   bad.push(`${where} object without properties`);
+  if(node.type==='array'&&!node.items)bad.push(`${where} array without items`);
+  for(const [k,v] of Object.entries(node.properties||{}))check(v,`${where}.${k}`);
+  if(node.items)check(node.items,`${where}[]`);
+  if(node.additionalProperties&&typeof node.additionalProperties==='object')
+   check(node.additionalProperties,`${where}.*`);
+  for(const k of ['oneOf','anyOf','allOf'])
+   (node[k]||[]).forEach((v,i)=>check(v,`${where}.${k}[${i}]`));
+ };
+ for(const [name,sch] of Object.entries(schemas))check(sch,name);
+ for(const {method,path,op} of ops){
+  for(const p of op.parameters||[])if(p.schema)check(p.schema,`${method} ${path} ?${p.name}`);
+  const body=op.requestBody?.content?.['application/json']?.schema;
+  if(body)check(body,`${method} ${path} body`);
+  for(const [code,resp] of Object.entries(op.responses||{}))
+   for(const media of Object.values(resp.content||{}))
+    if(media.schema)check(media.schema,`${method} ${path} ${code}`);
+ }
+ assert.deepEqual(bad,[],`generic schemas remain:\n${bad.join('\n')}`);
+ for(const name of Object.keys(schemas))
+  assert.ok(!/^(IsUuid|CreateHash|Missing|Serializable|RequireAdminPermission|RequireSupplierPermission|SlugData|CursorPage|.*Envelope$)/.test(name)
+   ||['SystemEnvelope','AdminTeamMemberEnvelope','AdminTeamListEnvelope'].includes(name),
+   `misleading/generic schema name ${name}`);
+});
+
+function balanced(src,i){
+ let depth=0,inq=null,esc=false;
+ for(let j=i;j<src.length;j++){
+  const ch=src[j];
+  if(inq){if(esc)esc=false;else if(ch==='\\')esc=true;else if(ch===inq)inq=null;}
+  else if(ch==="'"||ch==='"'||ch==='`')inq=ch;
+  else if(ch==='(')depth++;
+  else if(ch===')'){depth--;if(depth===0)return j+1;}
+ }
+ return src.length;
+}
+function splitArgs(s){
+ const args=[];let depth=0,inq=null,esc=false,start=0;
+ for(let i=0;i<s.length;i++){
+  const ch=s[i];
+  if(inq){if(esc)esc=false;else if(ch==='\\')esc=true;else if(ch===inq)inq=null;}
+  else if(ch==="'"||ch==='"'||ch==='`')inq=ch;
+  else if('([{'.includes(ch))depth++;
+  else if(')]}'.includes(ch))depth--;
+  else if(ch===','&&depth===0){args.push(s.slice(start,i).trim());start=i+1;}
+ }
+ args.push(s.slice(start).trim());
+ return args;
+}
+function extractRoutes(){
+ const routes=[];
+ for(const file of fs.readdirSync(SRC).filter(f=>f.endsWith('.ts')).sort()){
+  const src=fs.readFileSync(pathMod.join(SRC,file),'utf8');
+  const assigns=[];
+  for(const m of src.matchAll(/\b([A-Za-z_$][\w$]*)\s*=\s*('(?:\/[^']*)'(?:\s*\+\s*(?:'[^']*'|[A-Za-z_$][\w$]*))*)\s*[,;]/g))
+   assigns.push([m.index,m[1],m[2]]);
+  const varsAt=pos=>{
+   const vars={};
+   for(const [p,name,expr] of assigns){
+    if(p>=pos)break;
+    let val='',ok=true;
+    for(const tok of expr.matchAll(/'([^']*)'|([A-Za-z_$][\w$]*)/g)){
+     if(tok[2]){if(tok[2] in vars)val+=vars[tok[2]];else ok=false;}
+     else val+=tok[1];
+    }
+    if(ok&&val.startsWith('/'))vars[name]=val;
+   }
+   return vars;
+  };
+  for(const m of src.matchAll(/\bapp\.(get|post|put|patch|delete)\(/g)){
+   const open=m.index+m[0].length-1,end=balanced(src,open);
+   const call=src.slice(m.index,end);
+   const args=splitArgs(src.slice(open+1,end-1));
+   const vars=varsAt(m.index);
+   const resolve=(expr,extra={})=>{
+    let out='';
+    for(const p of expr.split('+').map(x=>x.trim())){
+     if(p.startsWith("'")&&p.endsWith("'"))out+=p.slice(1,-1);
+     else if(p in extra)out+=extra[p];
+     else if(p in vars)out+=vars[p];
+     else return null;
+    }
+    return out;
+   };
+   let entries=[];
+   const single=resolve(args[0]);
+   if(single)entries=[single];
+   else if(args[0].includes('stage'))
+    entries=['pack','dispatch','out-for-delivery'].map(stage=>resolve(args[0],{stage}));
+   else assert.fail(`unresolved route path ${file}: ${args[0]}`);
+   for(const p of entries)routes.push({method:m[1],
+    path:p.replace(/:([A-Za-z0-9_]+)/g,'{$1}'),file,call,args});
+  }
+ }
+ return routes;
+}
+function classify(r){
+ const auth=r.args.slice(1).some(a=>a==='auth')||r.call.includes('requireIdentity');
+ const handler=r.args[r.args.length-1];
+ let replayed=false;
+ const hm=handler.match(/^(go|result|handlers|created|route|handle|wrap|safe|action|op)\(/);
+ if(!hm){
+  const sm=r.call.match(/res\.status\(([^)]*)\)\.json\(\{(.*)\}\)/s);
+  const jm=r.call.match(/res\.json\(\{(.*)\}\)/s);
+  const env=sm?sm[2]:(jm?jm[1]:'');
+  replayed=/\breplayed\s*[:,}]/.test(env);
+ }
+ return {auth,replayed};
+}
+function functionIndex(){
+ const files={},funcs={},imports={};
+ for(const file of fs.readdirSync(SRC).filter(f=>f.endsWith('.ts'))){
+  const src=fs.readFileSync(pathMod.join(SRC,file),'utf8');
+  files[file]=src;funcs[file]=Object.create(null);imports[file]=Object.create(null);
+  const braceBody=from=>{
+   const b=src.indexOf('{',from);if(b<0)return '';
+   let depth=0,inq=null,esc=false;
+   for(let j=b;j<src.length;j++){
+    const ch=src[j];
+    if(inq){if(esc)esc=false;else if(ch==='\\')esc=true;else if(ch===inq)inq=null;}
+    else if(ch==="'"||ch==='"'||ch==='`')inq=ch;
+    else if(ch==='{')depth++;
+    else if(ch==='}'){depth--;if(depth===0)return src.slice(b,j+1);}
+   }
+   return src.slice(b);
+  };
+  for(const m of src.matchAll(/(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/g)){
+   let depth=0,j=m.index+m[0].length-1;
+   for(;j<src.length;j++){
+    if(src[j]==='(')depth++;
+    else if(src[j]===')'){depth--;if(depth===0)break;}
+   }
+   funcs[file][m[1]]=braceBody(j);
+  }
+  for(const m of src.matchAll(/(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s*)?\([^)]*\)\s*(?::[^=]+?)?=>\s*\{/g))
+   funcs[file][m[1]]=braceBody(m.index+m[0].length-1);
+  for(const m of src.matchAll(/import\s*\{([^}]+)\}\s*from\s*'\.\/([\w-]+)'/g))
+   for(let part of m[1].split(',')){
+    part=part.trim().replace(/^type\s+/,'');if(!part)continue;
+    const [orig,alias]=part.includes(' as ')?part.split(' as ').map(x=>x.trim()):[part,part];
+    imports[file][alias]=[m[2]+'.ts',orig];
+   }
+ }
+ return {files,funcs,imports};
+}
+const PERM_RE=/require(?:Admin|Supplier)Permission\([^)]*?'([A-Z_]+)'/g;
+function bodyPerms(idx,file,name,depth=0,seen=new Set()){
+ const key=file+':'+name;
+ if(seen.has(key)||depth>4)return {perms:new Set(),variable:false};
+ seen.add(key);
+ const body=idx.funcs[file]?.[name];
+ if(body===undefined)return {perms:new Set(),variable:false};
+ const perms=new Set([...body.matchAll(PERM_RE)].map(m=>m[1]));
+ let variable=false;
+ for(const m of body.matchAll(/require(?:Admin|Supplier)Permission\(([^)]*)\)/g))
+  if(!/'[A-Z_]+'\s*$/.test(m[1].trim()))variable=true;
+ for(const callee of new Set([...body.matchAll(/\b([A-Za-z_$][\w$]*)\s*\(/g)].map(m=>m[1]))){
+  let sub=null;
+  if(idx.funcs[file]?.[callee]!==undefined&&callee!==name)
+   sub=bodyPerms(idx,file,callee,depth+1,seen);
+  else if(idx.imports[file]?.[callee]&&depth<2){
+   const [tf,orig]=idx.imports[file][callee];
+   sub=bodyPerms(idx,tf,orig,depth+1,seen);
+  }
+  if(sub){sub.perms.forEach(p=>perms.add(p));variable=variable||sub.variable;}
+ }
+ return {perms,variable};
+}
+const KNOWN_PERMS=new Set(['SUPPLIER_READ','CATALOG_WRITE','INVENTORY_WRITE',
+ 'ORDERS_FULFILL','FINANCE_READ','INVOICE_ISSUE','MEMBERS_MANAGE','DELIVERY_MANAGE',
+ 'RFQ_QUOTE','ADMIN_READ','SUPPLIER_APPROVE','CATALOG_APPROVE','FINANCE_MANAGE',
+ 'SUPPORT_MANAGE','TEAM_MANAGE','AUDIT_READ','SERVICE_AREA_MANAGE',
+ 'PROMOTION_MANAGE','RETURN_POLICY_MANAGE']);
+// Conditional/shared service functions: permission depends on which route
+// (admin vs supplier/customer) calls it. Verified in availability-review.ts
+// manager()/admin(), catalog-photos.ts reviewer(), cod-service.ts
+// listSupplierCod(), fulfillment-service.ts supplierOrders()/reject.
+const PERM_OVERRIDE={
+ 'get /api/v2/suppliers/{supplierId}/availability/{kind}':['DELIVERY_MANAGE'],
+ 'get /api/v2/admin/availability/{kind}':['SERVICE_AREA_MANAGE'],
+ 'patch /api/v2/admin/availability/{kind}/{id}':['SERVICE_AREA_MANAGE'],
+ 'post /api/v2/admin/catalog/photos/{imageId}/review':['CATALOG_APPROVE'],
+ 'get /api/v2/suppliers/{supplierId}/orders/{supplierOrderId}/cod':['FINANCE_READ'],
+ 'get /api/v2/suppliers/{supplierId}/orders':['SUPPLIER_READ'],
+ 'post /api/v2/suppliers/{supplierId}/orders/{supplierOrderId}/reject':['ORDERS_FULFILL'],
+ // Batch 9: reviewListing() gates on reviewer()=CATALOG_APPROVE only;
+ // extractor also reaches supplier helpers (seller/own) it shares DTO
+ // code with, which are not permission gates on this admin route.
+ 'post /api/v2/admin/catalog/listings/{listingId}/review':['CATALOG_APPROVE'],
+};
+test('route/envelope/security/permission parity with handler source',()=>{
+ const idx=functionIndex();
+ const routes=extractRoutes();
+ const specKeys=new Set(ops.map(({method,path})=>`${method} ${path}`));
+ const seen=new Set();
+ for(const r of routes){
+  if(r.file==='app.ts'&&r.method==='post'&&r.path==='/api/v2/media')continue;
+  const path=r.path==='/api/v2/catalog/images/{imageId}'
+   ?'/api/v2/catalog/images/{mediaId}':r.path;
+  const key=`${r.method} ${path}`;
+  seen.add(key);
+  const op=spec.paths[path]?.[r.method];
+  assert.ok(op,`route not in spec: ${key} (${r.file})`);
+  const {auth,replayed}=classify(r);
+  assert.deepEqual(op.security,auth?[{'clerkBearer':[]}]:[],
+   `${key} security drift (handler auth=${auth})`);
+  const want=[...path.matchAll(/\{(\w+)\}/g)].map(m=>m[1]).sort();
+  const have=(op.parameters||[]).filter(p=>p.in==='path').map(p=>p.name).sort();
+  assert.deepEqual(have,want,`${key} path parameters drift`);
+  for(const [code,resp] of Object.entries(op.responses||{})){
+   if(!code.startsWith('2'))continue;
+   const sch=resp.content?.['application/json']?.schema;
+   if(!sch?.properties?.data)continue;
+   assert.equal(sch.additionalProperties,false,`${key} ${code} envelope must be closed`);
+   assert.equal('replayed' in sch.properties,replayed,
+    `${key} ${code} envelope replayed ${replayed?'missing':'phantom'}`);
+   if(replayed)assert.ok(sch.required.includes('replayed'),
+    `${key} ${code} replayed must be required`);
+  }
+  let expected=PERM_OVERRIDE[key];
+  if(!expected){
+   const perms=new Set([...r.call.matchAll(PERM_RE)].map(m=>m[1]));
+   let variable=false;
+   for(const callee of new Set([...r.call.matchAll(/\b([A-Za-z_$][\w$]*)\s*\(/g)].map(m=>m[1]))){
+    let sub=null;
+    if(idx.imports[r.file]?.[callee]){
+     const [tf,orig]=idx.imports[r.file][callee];
+     sub=bodyPerms(idx,tf,orig);
+    }else if(idx.funcs[r.file]?.[callee]!==undefined)
+     sub=bodyPerms(idx,r.file,callee);
+    if(sub){sub.perms.forEach(p=>perms.add(p));variable=variable||sub.variable;}
+   }
+   if(variable)
+    for(const lit of r.call.matchAll(/'([A-Z][A-Z_]{3,})'/g))
+     if(KNOWN_PERMS.has(lit[1]))perms.add(lit[1]);
+   expected=[...perms].sort();
+  }
+  assert.deepEqual([...(op['x-required-permissions']||[])].sort(),[...expected].sort(),
+   `${key} x-required-permissions drift`);
+ }
+ for(const key of specKeys)
+  assert.ok(seen.has(key),`spec operation has no handler route: ${key}`);
+});
+
+test('membership, cart, device, support and notification shapes are typed',()=>{
+ const membership=schemas.ListOwnMembershipsData;
+ assert.equal(membership.properties.adminRole.nullable,true);
+ assert.equal(membership.properties.suppliersNextCursor.nullable,true);
+ assert.equal(membership.properties.suppliers.items.$ref,
+  '#/components/schemas/Membership');
+ assert.deepEqual(sorted(Object.keys(schemas.Membership.properties)),
+  ['role','supplierId']);
+ const cartData=spec.paths['/api/v2/cart'].get.responses['200']
+  .content['application/json'].schema.properties.data;
+ assert.equal(cartData.$ref,'#/components/schemas/CartData');
+ assert.equal(schemas.CartData.properties.items.items.$ref,
+  '#/components/schemas/CartItem');
+ assert.equal(schemas.CartItem.properties.available.type,'boolean');
+ assert.deepEqual(schemas.DeviceRegistration.properties.app.enum,['customer','supplier']);
+ assert.deepEqual(schemas.DeviceRegistration.properties.platform.enum,['android','ios','web']);
+ assert.deepEqual(sorted(Object.keys(schemas.SupportCaseSummary.properties)),
+  ['createdAt','id','orderId','priority','publicNumber','resolvedAt','status','subject']);
+ assert.ok(schemas.SupportCaseDetail.required.includes('messages'));
+ assert.ok(schemas.SupportCaseDetail.required.includes('shipmentReview'));
+ assert.deepEqual(sorted(Object.keys(schemas.SupportCasePage.properties)),
+  ['hasMore','items','nextCursor','truncated']);
+ const createEnv=spec.paths['/api/v2/support/cases'].post.responses['201']
+  .content['application/json'].schema;
+ assert.deepEqual(sorted(createEnv.required),['data','replayed','requestId']);
+ const notif=spec.paths['/api/v2/me/notifications'].get;
+ assert.deepEqual(sorted(Object.keys(
+  notif.responses['200'].content['application/json'].schema.properties.data.properties)),
+  ['hasMore','items','nextCursor','truncated','unreadCount']);
+ const qnames=notif.parameters.filter(p=>p.in==='query').map(p=>p.name);
+ assert.ok(qnames.includes('cursor')&&qnames.includes('limit'),
+  'notifications cursor/limit parameters documented');
+});
 test('Batch 9 master catalog: supplier photo routes gone, toggle/list typed',()=>{
  for(const path of Object.keys(spec.paths))
   assert.ok(!path.includes('/product-photos'),`${path} supplier photo route must be removed`);
@@ -313,6 +616,6 @@ test('Batch 9 master catalog: supplier photo routes gone, toggle/list typed',()=
   ['categoryId','cursor','limit','search','selectedOnly','supplierId']);
  const sourcing=spec.paths['/api/v2/suppliers/{supplierId}/sourcing'].post;
  assert.equal(sourcing.requestBody.content['application/json'].schema.$ref,
-  '#/components/schemas/MissingProductSuggestionInput');
- assert.deepEqual(schemas.MissingProductSuggestionInput.required,['materialName']);
+  '#/components/schemas/SupplierMissingProductInput');
+ assert.deepEqual(schemas.SupplierMissingProductInput.required,['materialName']);
 });

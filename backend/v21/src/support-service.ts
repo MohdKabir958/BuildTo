@@ -83,7 +83,8 @@ export async function customerCases(db:PrismaClient,userId:string,order?:unknown
   select:summarySelect,orderBy:[{createdAt:'desc'},{id:'desc'}],
   take:limit+1});
  const items=rows.slice(0,limit).map(summary);
- return {items,nextCursor:rows.length>limit?rows[limit-1].id:null};
+ const hasMore=rows.length>limit;
+ return {items,nextCursor:hasMore?rows[limit-1].id:null,hasMore,truncated:hasMore};
 }
 export async function getSupportCase(db:PrismaClient,userId:string,id:string,admin=false,before?:unknown){
  uuid(id);
@@ -138,7 +139,8 @@ export async function adminCases(db:PrismaClient,adminId:string,page?:unknown,cu
   ...(anchor?[{OR:[{createdAt:{gt:anchor.createdAt}},{createdAt:anchor.createdAt,id:{gt:anchor.id}}]}]:[])]},
   select:summarySelect,orderBy:[{createdAt:'asc'},{id:'asc'}],take:limit+1});
  const items=rows.slice(0,limit).map(summary);
- return {items,nextCursor:rows.length>limit?rows[limit-1].id:null};
+ const hasMore=rows.length>limit;
+ return {items,nextCursor:hasMore?rows[limit-1].id:null,hasMore,truncated:hasMore};
 }
 export async function adminUpdateCase(db:PrismaClient,adminId:string,id:string,body:unknown){
  uuid(id);

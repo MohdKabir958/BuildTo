@@ -45,6 +45,10 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
   List<CatalogCategory> _categories = const [];
   List<MasterProduct> _items = const [];
   String? _cursor;
+  // PR144 pagination guard ported from the deleted exact picker: a
+  // cursor seen before (even non-consecutively) stops paging instead
+  // of looping forever on scroll.
+  final _seenCursors = <String>{};
   bool _loading = true;
   bool _loadingMore = false;
   bool _loadFailed = false;
@@ -120,13 +124,15 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
       _loadFailed = false;
       _items = const [];
       _cursor = null;
+      _seenCursors.clear();
     });
     try {
       final page = await _fetch(null);
       if (!mounted || generation != _generation) return;
       setState(() {
         _items = page.items;
-        _cursor = page.nextCursor;
+        final next = page.nextCursor;
+        _cursor = next != null && _seenCursors.add(next) ? next : null;
         _loading = false;
       });
     } catch (_) {
@@ -152,7 +158,11 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
           ..._items,
           ...page.items.where((x) => seen.add(x.id)),
         ];
-        _cursor = page.nextCursor;
+        final next = page.nextCursor;
+        _cursor =
+            next != null && next != cursor && _seenCursors.add(next)
+                ? next
+                : null;
         _loadingMore = false;
       });
     } catch (_) {

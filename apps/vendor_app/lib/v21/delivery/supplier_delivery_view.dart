@@ -291,8 +291,8 @@ class _SupplierDeliveryViewState extends State<SupplierDeliveryView> {
                             } catch (_) {
                               if (sheet.mounted) {
                                 change(() {
-                                  note =
-                                      'Cannot confirm coverage. Close and refresh before retrying.';
+                                  note = SplyzoLanguageScope.of(sheet)
+                                      .cannotConfirmCoverage;
                                   saving = false;
                                 });
                               }
@@ -528,7 +528,7 @@ class _SupplierDeliveryViewState extends State<SupplierDeliveryView> {
                         if (sheet.mounted) {
                           change(() {
                             note =
-                                'Cannot confirm the rate. Close and refresh before retrying.';
+                                SplyzoLanguageScope.of(sheet).cannotConfirmRate;
                             saving = false;
                           });
                         }
@@ -975,15 +975,16 @@ class _FreightRateEditorState extends State<_FreightRateEditor> {
                   context,
                 ).replacesActiveTariffAreaCustomersReceive,
               ),
-              for (final entry in const {
-                'vehicle': 'Vehicle class',
-                'base': 'Base charge per trip (₹)',
-                'handling': 'Handling per trip (₹)',
-                'km': 'Charge per vehicle km (₹)',
-                'tonne': 'Charge per tonne km (₹)',
-                'volume': 'Charge per m³ km (₹)',
-                'kgCapacity': 'Vehicle capacity (kg, if applicable)',
-                'm3Capacity': 'Vehicle capacity (m³, if applicable)',
+              for (final entry in {
+                'vehicle': SplyzoLanguageScope.of(context).vehicleClass,
+                'base': SplyzoLanguageScope.of(context).baseChargePerTrip,
+                'handling': SplyzoLanguageScope.of(context).handlingPerTrip,
+                'km': SplyzoLanguageScope.of(context).chargePerVehicleKm,
+                'tonne': SplyzoLanguageScope.of(context).chargePerTonneKm,
+                'volume': SplyzoLanguageScope.of(context).chargePerCubicMeterKm,
+                'kgCapacity': SplyzoLanguageScope.of(context).vehicleCapacityKg,
+                'm3Capacity':
+                    SplyzoLanguageScope.of(context).vehicleCapacityCubicMeter,
               }.entries) ...[
                 const SizedBox(height: 14),
                 TextField(

@@ -72,10 +72,12 @@ export async function customerNotifications(db:PrismaClient,userId:string,cursor
   orderBy:[{createdAt:'desc'},{id:'desc'}],take:limit+1});
  const page=items.slice(0,limit);
  const unreadCount=await db.notification.count({where:{userId,readAt:null}});
+ const hasMore=items.length>limit;
  return {unreadCount,items:page.map((x:any)=>({...x,createdAt:x.createdAt.toISOString(),
   readAt:x.readAt?.toISOString()??null})),
-  nextCursor:items.length>limit
-   ?page[page.length-1].createdAt.toISOString()+'|'+page[page.length-1].id:null};
+  nextCursor:hasMore
+   ?page[page.length-1].createdAt.toISOString()+'|'+page[page.length-1].id:null,
+  hasMore,truncated:hasMore};
 }
 export async function markCustomerNotificationRead(db:PrismaClient,userId:string,notificationId:string){
  if(!isUuid(notificationId))throw new ApiError(404,'NOT_FOUND','Notification not found.');

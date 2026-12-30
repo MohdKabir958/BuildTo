@@ -130,8 +130,8 @@ class _NewRfqPageState extends State<NewRfqPage> {
     if (unit == null || !mounted) return;
     final quantity = await ask(
       context,
-      'Required quantity',
-      'Quantity in $unit',
+      SplyzoLanguageScope.of(context).requiredQuantity,
+      SplyzoLanguageScope.of(context).quantityInUnitLine(unit),
       initial: field(
         offers.firstWhere((o) => o['unitCode'] == unit),
         'minOrderQty',
@@ -408,6 +408,7 @@ class MaterialPicker extends StatefulWidget {
 class _MaterialPickerState extends State<MaterialPicker> {
   String search = '';
   String? cursor;
+  final _seenCursors = <String>{};
   final text = TextEditingController();
   final items = <Data>[];
   @override
@@ -433,6 +434,7 @@ class _MaterialPickerState extends State<MaterialPicker> {
                 search = v.trim();
                 cursor = null;
                 items.clear();
+                _seenCursors.clear();
               }),
               decoration: InputDecoration(
                 labelText: SplyzoLanguageScope.of(context).searchMaterials2,
@@ -444,9 +446,15 @@ class _MaterialPickerState extends State<MaterialPicker> {
             child: RemotePage<CustomerPage>(
               key: ValueKey(search),
               load: () async {
+                final requested = cursor;
+                if (requested == null) {
+                  _seenCursors.clear();
+                } else {
+                  _seenCursors.add(requested);
+                }
                 final result = await api.products(
                   search: search,
-                  cursor: cursor,
+                  cursor: requested,
                 );
                 for (final item in result.items) {
                   if (!items.any((x) => x['id'] == item['id'])) items.add(item);
@@ -475,9 +483,13 @@ class _MaterialPickerState extends State<MaterialPicker> {
                     ),
                   MoreItemsDisclosure(
                     show: page.capped ||
-                        (page.nextCursor != null && page.nextCursor == cursor),
+                        (page.nextCursor != null &&
+                            (page.nextCursor == cursor ||
+                                _seenCursors.contains(page.nextCursor))),
                   ),
-                  if (page.nextCursor != null && page.nextCursor != cursor)
+                  if (page.nextCursor != null &&
+                      page.nextCursor != cursor &&
+                      !_seenCursors.contains(page.nextCursor))
                     OutlinedButton(
                       onPressed: () {
                         cursor = page.nextCursor;

@@ -314,4 +314,18 @@ void main() {
     expect(approved.single.sku, 'CEMENT-43');
     expect(approved.single.active, isTrue);
   });
+
+  test('approvedListings stops after 20 pages of distinct cursors', () async {
+    var calls = 0;
+    final service = repository(MockClient((request) async {
+      calls++;
+      return ok(paged([row(status: 'APPROVED')],
+          nextCursor:
+              '123e4567-e89b-42d3-a456-4266141740${calls.toString().padLeft(2, '0')}',
+          truncated: true));
+    }));
+    await expectLater(
+        service.approvedListings(supplier), throwsFormatException);
+    expect(calls, 20);
+  });
 }

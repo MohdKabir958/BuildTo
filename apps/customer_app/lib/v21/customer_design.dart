@@ -415,7 +415,7 @@ class _RemotePageState<T> extends State<RemotePage<T>> {
             403 => strings.accessUnavailable,
             404 => widget.title == null
                 ? strings.thisItemIsUnavailable
-                : '${widget.title} unavailable',
+                : strings.unavailableLine(widget.title),
             429 => strings.tooManyRequests,
             >= 500 => strings.serviceTemporarilyUnavailable,
             _ => SplyzoLanguageScope.of(context).couldLoadLine(
