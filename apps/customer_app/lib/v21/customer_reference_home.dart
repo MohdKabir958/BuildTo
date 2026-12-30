@@ -62,7 +62,8 @@ class SplyzoReferenceBanner extends StatelessWidget {
           child: Stack(
             children: [
               const Positioned.fill(
-                  child: ColoredBox(color: SplyzoReferenceColors.deepBlue)),
+                child: ColoredBox(color: SplyzoReferenceColors.deepBlue),
+              ),
               Positioned.fill(
                 child: Image.asset(
                   'assets/images/construction_hero_banner.jpg',
@@ -106,10 +107,14 @@ class SplyzoReferenceBanner extends StatelessWidget {
                       spacing: 14,
                       runSpacing: 8,
                       children: [
-                        _trust(Icons.verified_user_outlined,
-                            strings.bannerTrustVerified),
-                        _trust(Icons.local_shipping_outlined,
-                            strings.bannerTrustDelivery),
+                        _trust(
+                          Icons.verified_user_outlined,
+                          strings.bannerTrustVerified,
+                        ),
+                        _trust(
+                          Icons.local_shipping_outlined,
+                          strings.bannerTrustDelivery,
+                        ),
                       ],
                     ),
                   ],
@@ -161,8 +166,9 @@ class _PublishedHomeAnnouncementState extends State<PublishedHomeAnnouncement> {
 
   Future<Data?> _load(CustomerApi api) async {
     try {
-      final page =
-          object(await api.call('/api/v2/content/$slug', authenticated: false));
+      final page = object(
+        await api.call('/api/v2/content/$slug', authenticated: false),
+      );
       if (field(page, 'slug') != slug ||
           field(page, 'title').trim().isEmpty ||
           field(page, 'body').trim().isEmpty) {
@@ -190,15 +196,22 @@ class _PublishedHomeAnnouncementState extends State<PublishedHomeAnnouncement> {
               children: [
                 const Icon(Icons.campaign_outlined, color: accent),
                 const SizedBox(height: 8),
-                Text(field(page, 'title'),
-                    style: Theme.of(context).textTheme.titleMedium),
+                Text(
+                  field(page, 'title'),
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
                 const SizedBox(height: 6),
-                Text(field(page, 'body'),
-                    maxLines: 3, overflow: TextOverflow.ellipsis),
+                Text(
+                  field(page, 'body'),
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                ),
                 TextButton(
                   onPressed: () =>
                       push(context, const ContentPage(slug, 'Announcement')),
-                  child: const Text('Read full announcement'),
+                  child: Text(
+                    SplyzoLanguageScope.of(context).readFullAnnouncement,
+                  ),
                 ),
               ],
             ),
@@ -217,8 +230,13 @@ class SplyzoReferenceHome extends StatefulWidget {
 }
 
 class _HomeContent {
-  const _HomeContent(this.categories, this.products, this.suppliers,
-      {this.productsCapped = false, this.suppliersCapped = false});
+  const _HomeContent(
+    this.categories,
+    this.products,
+    this.suppliers, {
+    this.productsCapped = false,
+    this.suppliersCapped = false,
+  });
   final List<Data>? categories, products, suppliers;
   final bool productsCapped, suppliersCapped;
 }
@@ -311,88 +329,107 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 13, 13, 9),
-              child: LayoutBuilder(builder: (context, constraints) {
-                final stacked = constraints.maxWidth < 340 ||
-                    MediaQuery.textScalerOf(context).scale(12) > 17;
-                final location = Material(
-                  color: Colors.white,
-                  shape: const StadiumBorder(
-                    side: BorderSide(color: SplyzoReferenceColors.border),
-                  ),
-                  child: InkWell(
-                    key: const Key('reference-location'),
-                    customBorder: const StadiumBorder(),
-                    onTap: () {
-                      final choose = widget.onChooseLocation;
-                      if (choose == null) {
-                        push(context, const AddressesPage());
-                      } else {
-                        choose();
-                      }
-                    },
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(minHeight: 48),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.location_on_rounded,
-                                color: SplyzoReferenceColors.orange, size: 20),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                scope.address == null
-                                    ? SplyzoLanguageScope.of(context)
-                                        .chooseAddressFirst
-                                    : field(
-                                        scope.address!,
-                                        'locality',
-                                        field(scope.address!, 'label',
-                                            'Your site')),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w800,
-                                  color: SplyzoReferenceColors.navy,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final stacked = constraints.maxWidth < 340 ||
+                      MediaQuery.textScalerOf(context).scale(12) > 17;
+                  final location = Material(
+                    color: Colors.white,
+                    shape: const StadiumBorder(
+                      side: BorderSide(color: SplyzoReferenceColors.border),
+                    ),
+                    child: InkWell(
+                      key: const Key('reference-location'),
+                      customBorder: const StadiumBorder(),
+                      onTap: () {
+                        final choose = widget.onChooseLocation;
+                        if (choose == null) {
+                          push(context, AddressesPage());
+                        } else {
+                          choose();
+                        }
+                      },
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 48),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.location_on_rounded,
+                                color: SplyzoReferenceColors.orange,
+                                size: 20,
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  scope.address == null
+                                      ? SplyzoLanguageScope.of(
+                                          context,
+                                        ).chooseAddressFirst
+                                      : field(
+                                          scope.address!,
+                                          'locality',
+                                          field(
+                                            scope.address!,
+                                            'label',
+                                            SplyzoLanguageScope.of(
+                                              context,
+                                            ).site,
+                                          ),
+                                        ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: SplyzoReferenceColors.navy,
+                                  ),
                                 ),
                               ),
-                            ),
-                            const Icon(Icons.keyboard_arrow_down_rounded,
-                                size: 18, color: SplyzoReferenceColors.navy),
-                          ],
+                              const Icon(
+                                Icons.keyboard_arrow_down_rounded,
+                                size: 18,
+                                color: SplyzoReferenceColors.navy,
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                );
-                final notifications = NotificationBellButton(
-                  color: SplyzoReferenceColors.navy,
-                  onPressed: () => push(context, const NotificationsPage()),
-                );
-                if (stacked) {
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                  );
+                  final notifications = NotificationBellButton(
+                    color: SplyzoReferenceColors.navy,
+                    onPressed: () => push(context, const NotificationsPage()),
+                  );
+                  if (stacked) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            const Expanded(child: SplyzoReferenceLogo()),
+                            notifications,
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        location,
+                      ],
+                    );
+                  }
+                  return Row(
                     children: [
-                      Row(children: [
-                        const Expanded(child: SplyzoReferenceLogo()),
-                        notifications,
-                      ]),
-                      const SizedBox(height: 6),
-                      location,
+                      const Expanded(child: SplyzoReferenceLogo()),
+                      const SizedBox(width: 8),
+                      Expanded(child: location),
+                      notifications,
                     ],
                   );
-                }
-                return Row(children: [
-                  const Expanded(child: SplyzoReferenceLogo()),
-                  const SizedBox(width: 8),
-                  Expanded(child: location),
-                  notifications,
-                ]);
-              }),
+                },
+              ),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 0, 14, 13),
@@ -475,8 +512,10 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                             context,
                             Scaffold(
                               appBar: AppBar(
-                                  title: Text(SplyzoLanguageScope.of(context)
-                                      .categories)),
+                                title: Text(
+                                  SplyzoLanguageScope.of(context).categories,
+                                ),
+                              ),
                               body: const SafeArea(
                                 child: CustomerHome(categoriesOnly: true),
                               ),
@@ -484,20 +523,29 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                           ),
                         ),
                         if (!loading && data?.categories == null)
-                          _HomeRetry('Could not load categories.', _reload)
+                          _HomeRetry(
+                            SplyzoLanguageScope.of(context).couldLoadCategories,
+                            _reload,
+                          )
                         else
                           _Categories(
                             categories: data?.categories ?? [],
                             loading: loading,
                           ),
                         _SectionTitle(
-                          title: 'Nearby Suppliers',
-                          action: 'See All',
+                          title: SplyzoLanguageScope.of(
+                            context,
+                          ).nearbySuppliers,
+                          action: SplyzoLanguageScope.of(context).seeAll2,
                           onTap: () => push(
                             context,
                             Scaffold(
                               appBar: AppBar(
-                                title: const Text('Nearby Suppliers'),
+                                title: Text(
+                                  SplyzoLanguageScope.of(
+                                    context,
+                                  ).nearbySuppliers,
+                                ),
                               ),
                               body: const SafeArea(
                                 child: NearbySupplierBrowser(),
@@ -508,21 +556,26 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                         if (scope.address == null || !scope.signedIn)
                           Column(
                             children: [
-                              const _EmptyRow(
-                                'Choose your delivery address to see nearby suppliers.',
+                              _EmptyRow(
+                                SplyzoLanguageScope.of(
+                                  context,
+                                ).chooseDeliveryAddressSeeNearbySuppliers,
                                 icon: Icons.location_on_outlined,
                               ),
                               TextButton(
                                 onPressed: () {
                                   final choose = widget.onChooseLocation;
                                   if (choose == null) {
-                                    push(context, const AddressesPage());
+                                    push(context, AddressesPage());
                                   } else {
                                     choose();
                                   }
                                 },
-                                child: Text(SplyzoLanguageScope.of(context)
-                                    .chooseAddressFirst),
+                                child: Text(
+                                  SplyzoLanguageScope.of(
+                                    context,
+                                  ).chooseAddressFirst,
+                                ),
                               ),
                             ],
                           )
@@ -533,11 +586,17 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                           )
                         else if (data?.suppliers == null)
                           _HomeRetry(
-                              'Could not load nearby suppliers.', _reload)
+                            SplyzoLanguageScope.of(
+                              context,
+                            ).couldLoadNearbySuppliers,
+                            _reload,
+                          )
                         else if (data!.suppliers!.isEmpty &&
                             !data.suppliersCapped)
-                          const _EmptyRow(
-                            'No suppliers deliver to this address yet.',
+                          _EmptyRow(
+                            SplyzoLanguageScope.of(
+                              context,
+                            ).suppliersDeliverAddressYet,
                             icon: Icons.storefront_outlined,
                           )
                         else ...[
@@ -546,23 +605,34 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                           MoreItemsDisclosure(show: data.suppliersCapped),
                         ],
                         HomeFeedSection(
-                            key: ValueKey(
-                                'deals-$_feedRevision-${scope.addressScope}'),
-                            kind: 'deals',
-                            title: 'Deal of the Day'),
+                          key: ValueKey(
+                            'deals-$_feedRevision-${scope.addressScope}',
+                          ),
+                          kind: 'deals',
+                          title: SplyzoLanguageScope.of(context).dealDay,
+                        ),
                         HomeFeedSection(
-                            key: ValueKey(
-                                'featured-$_feedRevision-${scope.addressScope}'),
-                            kind: 'featured',
-                            title: 'Featured Products'),
+                          key: ValueKey(
+                            'featured-$_feedRevision-${scope.addressScope}',
+                          ),
+                          kind: 'featured',
+                          title: SplyzoLanguageScope.of(
+                            context,
+                          ).featuredProducts,
+                        ),
                         HomeFeedSection(
-                            key: ValueKey(
-                                'best-selling-$_feedRevision-${scope.addressScope}'),
-                            kind: 'best-selling',
-                            title: 'Best Selling Products'),
+                          key: ValueKey(
+                            'best-selling-$_feedRevision-${scope.addressScope}',
+                          ),
+                          kind: 'best-selling',
+                          title: SplyzoLanguageScope.of(
+                            context,
+                          ).bestSellingProducts,
+                        ),
                         _SectionTitle(
-                          title:
-                              SplyzoLanguageScope.of(context).exploreMaterials,
+                          title: SplyzoLanguageScope.of(
+                            context,
+                          ).exploreMaterials,
                           action: SplyzoLanguageScope.of(context).seeAll,
                           onTap: () => push(context, const CatalogPage()),
                         ),
@@ -573,11 +643,16 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                             child: Center(child: CircularProgressIndicator()),
                           )
                         else if (data?.products == null)
-                          _HomeRetry('Could not load materials.', _reload)
+                          _HomeRetry(
+                            SplyzoLanguageScope.of(context).couldLoadMaterials,
+                            _reload,
+                          )
                         else if (data!.products!.isEmpty &&
                             !data.productsCapped)
-                          const _EmptyRow(
-                            'Products and live prices will appear here.',
+                          _EmptyRow(
+                            SplyzoLanguageScope.of(
+                              context,
+                            ).productsLivePricesAppearHere,
                             icon: Icons.inventory_2_outlined,
                           )
                         else if (data.products!.isEmpty)
@@ -616,10 +691,10 @@ class _QuickActions extends StatelessWidget {
   Widget build(BuildContext context) {
     final strings = SplyzoLanguageScope.of(context);
     final actions = <(IconData, String, Widget)>[
-      (Icons.request_quote_outlined, strings.bulkQuote, const RfqsPage()),
-      (Icons.receipt_long_outlined, strings.yourOrders, const OrdersPage()),
+      (Icons.request_quote_outlined, strings.bulkQuote, RfqsPage()),
+      (Icons.receipt_long_outlined, strings.yourOrders, OrdersPage()),
       (Icons.local_offer_outlined, strings.savedOffers, const WishlistPage()),
-      (Icons.support_agent_outlined, strings.helpSupport, const SupportPage()),
+      (Icons.support_agent_outlined, strings.helpSupport, SupportPage()),
     ];
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -632,8 +707,10 @@ class _QuickActions extends StatelessWidget {
               borderRadius: BorderRadius.circular(16),
               child: Container(
                 constraints: const BoxConstraints(minHeight: 48),
-                padding:
-                    const EdgeInsets.symmetric(vertical: 16, horizontal: 6),
+                padding: const EdgeInsets.symmetric(
+                  vertical: 16,
+                  horizontal: 6,
+                ),
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(16),
@@ -767,7 +844,10 @@ class _HomeRetry extends StatelessWidget {
         child: Column(
           children: [
             Text(message, textAlign: TextAlign.center),
-            TextButton(onPressed: reload, child: const Text('Try again')),
+            TextButton(
+              onPressed: reload,
+              child: Text(SplyzoLanguageScope.of(context).tryAgain),
+            ),
           ],
         ),
       );
@@ -789,29 +869,36 @@ class _Categories extends StatelessWidget {
     final parents =
         categories.map((c) => c['parentId']).whereType<String>().toSet();
     final roots = categories
-        .where((c) => field(c, 'id').isNotEmpty && !parents.contains(c['id']))
+        .where(
+          (c) => field(c, 'id').isNotEmpty && !parents.contains(c['id']),
+        )
         .toList()
       ..sort((a, b) {
         int rank(Data c) =>
             int.tryParse(field(c, 'popularOrder')) ?? 2147483647;
         final order = rank(a).compareTo(rank(b));
         if (order != 0) return order;
-        return (int.tryParse(field(a, 'displayOrder')) ?? 0)
-            .compareTo(int.tryParse(field(b, 'displayOrder')) ?? 0);
+        return (int.tryParse(field(a, 'displayOrder')) ?? 0).compareTo(
+          int.tryParse(field(b, 'displayOrder')) ?? 0,
+        );
       });
-    final photos =
-        CategoryThumbnail.uniquePhotos(CustomerScope.of(context).api, roots);
+    final photos = CategoryThumbnail.uniquePhotos(
+      CustomerScope.of(context).api,
+      roots,
+    );
     if (roots.isEmpty) {
-      return const _EmptyRow(
-        'No categories available yet.',
+      return _EmptyRow(
+        SplyzoLanguageScope.of(context).categoriesAvailableYet,
         icon: Icons.category_outlined,
       );
     }
     return LayoutBuilder(
       builder: (context, constraints) {
         final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
-        final columns =
-            (constraints.maxWidth / (80 * scale)).floor().clamp(1, 4);
+        final columns = (constraints.maxWidth / (80 * scale)).floor().clamp(
+              1,
+              4,
+            );
         final width = (constraints.maxWidth - (columns - 1) * 8) / columns;
         return Wrap(
           spacing: 8,
@@ -833,15 +920,15 @@ class _Categories extends StatelessWidget {
                     child: Column(
                       children: [
                         Padding(
-                            padding: const EdgeInsets.all(4),
-                            child:
-                                CategoryThumbnail(category, size: width - 8)),
+                          padding: EdgeInsets.all(4),
+                          child: CategoryThumbnail(category, size: width - 8),
+                        ),
                         Padding(
-                          padding: const EdgeInsets.all(6),
+                          padding: EdgeInsets.all(6),
                           child: Text(
                             field(category, 'name'),
                             textAlign: TextAlign.center,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
                             ),
@@ -860,11 +947,15 @@ class _Categories extends StatelessWidget {
 }
 
 class _MaterialCard extends StatelessWidget {
-  const _MaterialCard(this.product);
+  _MaterialCard(this.product);
   final Data product;
   @override
   Widget build(BuildContext context) {
-    final name = field(product, 'name', 'Material');
+    final name = field(
+      product,
+      'name',
+      SplyzoLanguageScope.of(context).material,
+    );
     return SizedBox(
       width: 120,
       child: Material(
@@ -872,7 +963,7 @@ class _MaterialCard extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
-          side: const BorderSide(color: SplyzoReferenceColors.border),
+          side: BorderSide(color: SplyzoReferenceColors.border),
         ),
         child: InkWell(
           onTap: () => push(context, ProductPage(product)),
@@ -881,7 +972,7 @@ class _MaterialCard extends StatelessWidget {
             children: [
               Expanded(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(5, 5, 5, 0),
+                  padding: EdgeInsets.fromLTRB(5, 5, 5, 0),
                   child: SizedBox(
                     width: double.infinity,
                     child: ProductPhoto(product, height: 76),
@@ -889,12 +980,12 @@ class _MaterialCard extends StatelessWidget {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(6, 2, 6, 0),
+                padding: EdgeInsets.fromLTRB(6, 2, 6, 0),
                 child: Text(
                   name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 10,
                     color: SplyzoReferenceColors.navy,
                     fontWeight: FontWeight.w700,
@@ -902,17 +993,17 @@ class _MaterialCard extends StatelessWidget {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(6, 3, 6, 6),
+                padding: EdgeInsets.fromLTRB(6, 3, 6, 6),
                 child: Row(
                   children: [
                     Expanded(
                       child: Text(
-                        product['fromPrice'] == null
-                            ? 'View price'
-                            : '${(product['optionCount'] is int && (product['optionCount'] as int) > 1) || (product['offerCount'] is int && (product['offerCount'] as int) > 1) ? 'From ' : ''}${price(product['fromPrice'])}',
+                        !hasUsablePrice(product['fromPrice'])
+                            ? SplyzoLanguageScope.of(context).viewPrice
+                            : '${(product['optionCount'] is int && (product['optionCount'] as int) > 1) || (product['offerCount'] is int && (product['offerCount'] as int) > 1) ? SplyzoLanguageScope.of(context).from : ''}${price(product['fromPrice'], SplyzoLanguageScope.of(context))}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           color: SplyzoReferenceColors.navy,
                           fontSize: 12,
                           fontWeight: FontWeight.w800,
@@ -924,12 +1015,12 @@ class _MaterialCard extends StatelessWidget {
                         color: SplyzoReferenceColors.orange,
                         borderRadius: BorderRadius.circular(9),
                       ),
-                      padding: const EdgeInsets.symmetric(
+                      padding: EdgeInsets.symmetric(
                         horizontal: 7,
                         vertical: 5,
                       ),
-                      child: const Text(
-                        'View',
+                      child: Text(
+                        SplyzoLanguageScope.of(context).view,
                         style: TextStyle(
                           fontSize: 9,
                           fontWeight: FontWeight.w800,

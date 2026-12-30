@@ -27,17 +27,6 @@ enum SupplierShipmentStatus {
         _ => throw const FormatException('Unknown shipment status'),
       };
 
-  String get label => switch (this) {
-        planned => 'Planned',
-        packed => 'Packed',
-        dispatched => 'Dispatched',
-        outForDelivery => 'Out for delivery',
-        partiallyDelivered => 'Partially delivered',
-        delivered => 'Delivered',
-        failed => 'Delivery failed',
-        returned => 'Returned',
-        cancelled => 'Cancelled',
-      };
   String? get nextStep => switch (this) {
         planned => 'pack',
         packed => 'dispatch',
@@ -143,23 +132,30 @@ class SupplierShipment {
   final List<SupplierShipmentLine> items;
   final List<SupplierShipmentEvent> events;
 
-  factory SupplierShipment.parse(Object? value,
-      {required String supplierId, required String orderId}) {
+  factory SupplierShipment.parse(
+    Object? value, {
+    required String supplierId,
+    required String orderId,
+  }) {
     final row = catalogObject(value);
     if (catalogId(row['supplierId']) != supplierId ||
         catalogId(row['supplierOrderId']) != orderId ||
         row['handoverVerified'] is! bool) {
       throw const FormatException('Foreign or invalid shipment');
     }
-    final items = shipmentRows(row['items'], SupplierShipmentLine.parse,
-        (SupplierShipmentLine item) => item.id,
-        max: 40);
+    final items = shipmentRows(
+      row['items'],
+      SupplierShipmentLine.parse,
+      (SupplierShipmentLine item) => item.id,
+      max: 40,
+    );
     final events = shipmentRows(
-        row['events'],
-        SupplierShipmentEvent.parse,
-        (SupplierShipmentEvent event) =>
-            '${event.at.toIso8601String()}-${event.to.name}',
-        max: 100);
+      row['events'],
+      SupplierShipmentEvent.parse,
+      (SupplierShipmentEvent event) =>
+          '${event.at.toIso8601String()}-${event.to.name}',
+      max: 100,
+    );
     if (items.isEmpty) {
       throw const FormatException('Shipment has no material lines');
     }
@@ -172,8 +168,11 @@ class SupplierShipment {
         : catalogString(review['disposition'] ?? 'PENDING', max: 40);
     if (review != null) {
       catalogId(review['caseId']);
-      if (!const {'PENDING', 'REPLACE', 'LEAVE_UNDELIVERED'}
-              .contains(disposition) ||
+      if (!const {
+            'PENDING',
+            'REPLACE',
+            'LEAVE_UNDELIVERED',
+          }.contains(disposition) ||
           row['handoverVerified'] != true ||
           (status != SupplierShipmentStatus.failed &&
               status != SupplierShipmentStatus.partiallyDelivered)) {
@@ -184,10 +183,18 @@ class SupplierShipment {
       }
       var rejected = BigInt.zero;
       for (final line in items) {
-        final accepted = catalogScaled(line.deliveredQty,
-            whole: 15, scale: 3, positive: false);
-        final refused = catalogScaled(line.rejectedQty,
-            whole: 15, scale: 3, positive: false);
+        final accepted = catalogScaled(
+          line.deliveredQty,
+          whole: 15,
+          scale: 3,
+          positive: false,
+        );
+        final refused = catalogScaled(
+          line.rejectedQty,
+          whole: 15,
+          scale: 3,
+          positive: false,
+        );
         final shipped = catalogScaled(line.quantity, whole: 15, scale: 3);
         if (accepted + refused != shipped ||
             (status == SupplierShipmentStatus.failed &&
@@ -233,8 +240,11 @@ class SupplierShipment {
 }
 
 List<T> shipmentRows<T>(
-    Object? raw, T Function(Object?) parse, String Function(T) identity,
-    {int max = 100}) {
+  Object? raw,
+  T Function(Object?) parse,
+  String Function(T) identity, {
+  int max = 100,
+}) {
   final page = supplierPageItems(raw);
   if (page.items.length > max) {
     throw const FormatException('Invalid bounded shipment data');
@@ -247,13 +257,19 @@ List<T> shipmentRows<T>(
 }
 
 class SupplierShipmentDecision {
-  const SupplierShipmentDecision(
-      {required this.id, required this.status, required this.replayed});
+  const SupplierShipmentDecision({
+    required this.id,
+    required this.status,
+    required this.replayed,
+  });
   final String id;
   final SupplierShipmentStatus status;
   final bool replayed;
-  factory SupplierShipmentDecision.parse(Object? raw,
-      {required String shipmentId, required SupplierShipmentStatus expected}) {
+  factory SupplierShipmentDecision.parse(
+    Object? raw, {
+    required String shipmentId,
+    required SupplierShipmentStatus expected,
+  }) {
     final row = catalogObject(raw);
     final status = SupplierShipmentStatus.parse(row['status']);
     if (catalogId(row['id']) != shipmentId ||
@@ -262,7 +278,10 @@ class SupplierShipmentDecision {
       throw const FormatException('Unconfirmed shipment state transition');
     }
     return SupplierShipmentDecision(
-        id: shipmentId, status: status, replayed: row['replayed'] as bool);
+      id: shipmentId,
+      status: status,
+      replayed: row['replayed'] as bool,
+    );
   }
 }
 
@@ -283,15 +302,19 @@ class SupplierShipmentsRepository {
       '/api/v2/suppliers/${catalogId(supplierId)}';
 
   Future<List<SupplierShipment>> list(
-      String supplierId, String supplierOrderId) async {
+    String supplierId,
+    String supplierOrderId,
+  ) async {
     final id = catalogId(supplierOrderId);
-    final data =
-        (await client.get('${_base(supplierId)}/orders/$id/shipments')).data;
+    final data = (await client.get(
+      '${_base(supplierId)}/orders/$id/shipments',
+    ))
+        .data;
     return shipmentRows(
-        data,
-        (row) =>
-            SupplierShipment.parse(row, supplierId: supplierId, orderId: id),
-        (SupplierShipment shipment) => shipment.id);
+      data,
+      (row) => SupplierShipment.parse(row, supplierId: supplierId, orderId: id),
+      (SupplierShipment shipment) => shipment.id,
+    );
   }
 
   Future<SupplierShipment> plan({
@@ -329,12 +352,18 @@ class SupplierShipmentsRepository {
       'carrierName': optional(carrierName, 160),
       'trackingReference': optional(trackingReference, 100),
     };
-    final data = (await client.request('POST',
-            '${_base(supplierId)}/orders/${catalogId(order.id)}/shipments',
-            idempotencyKey: intent, body: payload))
+    final data = (await client.request(
+      'POST',
+      '${_base(supplierId)}/orders/${catalogId(order.id)}/shipments',
+      idempotencyKey: intent,
+      body: payload,
+    ))
         .data;
-    return SupplierShipment.parse(data,
-        supplierId: supplierId, orderId: order.id);
+    return SupplierShipment.parse(
+      data,
+      supplierId: supplierId,
+      orderId: order.id,
+    );
   }
 
   Future<SupplierShipmentDecision> progress({
@@ -352,12 +381,17 @@ class SupplierShipmentsRepository {
       'out-for-delivery' => SupplierShipmentStatus.outForDelivery,
       _ => throw StateError('Unsupported shipment stage'),
     };
-    final data = (await client.request('POST',
-            '${_base(supplierId)}/shipments/${catalogId(shipment.id)}/$stage',
-            body: {}))
+    final data = (await client.request(
+      'POST',
+      '${_base(supplierId)}/shipments/${catalogId(shipment.id)}/$stage',
+      body: {},
+    ))
         .data;
-    return SupplierShipmentDecision.parse(data,
-        shipmentId: shipment.id, expected: expected);
+    return SupplierShipmentDecision.parse(
+      data,
+      shipmentId: shipment.id,
+      expected: expected,
+    );
   }
 
   /// Customer obtains OTP in THEIR app. Supplier may only submit the code
@@ -400,8 +434,12 @@ class SupplierShipmentsRepository {
         throw const FormatException('Enter every accepted quantity');
       }
       for (final item in shipment.items) {
-        final amount = catalogScaled(acceptedQuantities[item.orderItemId] ?? '',
-            whole: 15, scale: 3, positive: false);
+        final amount = catalogScaled(
+          acceptedQuantities[item.orderItemId] ?? '',
+          whole: 15,
+          scale: 3,
+          positive: false,
+        );
         final shipped = catalogScaled(item.quantity, whole: 15, scale: 3);
         if (amount > shipped || amount < BigInt.zero) {
           throw const FormatException('Accepted quantity exceeds shipment');
@@ -414,10 +452,11 @@ class SupplierShipmentsRepository {
               'WRONG_MATERIAL',
               'SHORT_DELIVERY',
               'CUSTOMER_REFUSED',
-              'OTHER'
+              'OTHER',
             }.contains(reason)) {
           throw const FormatException(
-              'Choose a rejection reason for every rejected material.');
+            'Choose a rejection reason for every rejected material.',
+          );
         }
         received += amount;
         partial = partial || rejected > BigInt.zero;
@@ -430,22 +469,26 @@ class SupplierShipmentsRepository {
       }
     }
 
-    final data = (await client.request('POST',
-            '${_base(supplierId)}/shipments/${catalogId(shipment.id)}/handover',
-            body: {
-          'method': 'OTP',
-          'otp': otp,
-          if (acceptedQuantities != null) 'lines': lines,
-          if (recipient != null && recipient.isNotEmpty) 'receivedBy': recipient
-        }))
+    final data = (await client.request(
+      'POST',
+      '${_base(supplierId)}/shipments/${catalogId(shipment.id)}/handover',
+      body: {
+        'method': 'OTP',
+        'otp': otp,
+        if (acceptedQuantities != null) 'lines': lines,
+        if (recipient != null && recipient.isNotEmpty) 'receivedBy': recipient,
+      },
+    ))
         .data;
-    return SupplierShipmentDecision.parse(data,
-        shipmentId: shipment.id,
-        expected: acceptedQuantities != null && received == BigInt.zero
-            ? SupplierShipmentStatus.failed
-            : partial
-                ? SupplierShipmentStatus.partiallyDelivered
-                : SupplierShipmentStatus.delivered);
+    return SupplierShipmentDecision.parse(
+      data,
+      shipmentId: shipment.id,
+      expected: acceptedQuantities != null && received == BigInt.zero
+          ? SupplierShipmentStatus.failed
+          : partial
+              ? SupplierShipmentStatus.partiallyDelivered
+              : SupplierShipmentStatus.delivered,
+    );
   }
 
   Future<SupplierShipmentDecision> cancel({
@@ -462,7 +505,8 @@ class SupplierShipmentsRepository {
     final trimmed = reason.trim();
     if (trimmed.length < 8 || trimmed.length > 500) {
       throw const FormatException(
-          'Reason must be between 8 and 500 characters');
+        'Reason must be between 8 and 500 characters',
+      );
     }
     final data = (await client.request(
       'POST',

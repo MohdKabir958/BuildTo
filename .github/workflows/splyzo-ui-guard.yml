@@ -119,8 +119,9 @@ jobs:
           status=${PIPESTATUS[0]}
           if [ "$status" -eq 0 ]; then
             # Ceilings equal the exact actual counts (2026-12-30:
-            # customer 395, vendor 495 after localizing notice,
-            # confirm-dialog and error strings). Slack fails, growth fails,
+            # customer 0, vendor 0, kraveo 0, splyzo 0 after the full
+            # body-string localization burn; scanner also covers the
+            # kraveo_ui/splyzo_ui packages). Slack fails, growth fails,
             # and widening versus the base guard file fails: only
             # ever lower these, in the same change that lowers the
             # actual count.
@@ -134,7 +135,7 @@ jobs:
                 exit 1
               fi
             fi
-            python3 scripts/qa/dart_literals.py $base_arg customer=395 vendor=495 2>&1 | tee -a "$log"
+            python3 scripts/qa/dart_literals.py $base_arg customer=0 vendor=0 kraveo=0 splyzo=0 2>&1 | tee -a "$log"
             status=${PIPESTATUS[0]}
           fi
           exit "$status"

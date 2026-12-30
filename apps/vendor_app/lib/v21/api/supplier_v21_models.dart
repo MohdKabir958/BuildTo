@@ -7,7 +7,7 @@ enum SupplierV21Role {
   inventory,
   fulfillment,
   finance,
-  viewer
+  viewer,
 }
 
 class SupplierV21Membership {
@@ -22,8 +22,9 @@ class SupplierV21Membership {
     final id = value['supplierId'];
     final role = value['role'];
     if (id is! String ||
-        !RegExp(r'^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$')
-            .hasMatch(id)) {
+        !RegExp(
+          r'^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$',
+        ).hasMatch(id)) {
       throw const FormatException('Invalid supplier membership identity');
     }
     final known = switch (role) {

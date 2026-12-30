@@ -15,12 +15,6 @@ List<Data> rows(Object? value) => value is List
         : <Data>[];
 String field(Data value, String key, [String fallback = '']) =>
     value[key]?.toString() ?? fallback;
-String label(Object? value) => (value ?? '')
-    .toString()
-    .toLowerCase()
-    .split('_')
-    .map((s) => s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}')
-    .join(' ');
 
 /// One cursor page: `{items, nextCursor, hasMore, truncated}` (Batch 8).
 /// Fails loudly when the server omits `nextCursor` — silently treating
@@ -47,27 +41,34 @@ CustomerPage page(Object? value) {
       value['items'] is! List ||
       !value.containsKey('nextCursor')) {
     throw const CustomerProblem.of(
-        CustomerProblemKind.unexpectedServiceResponsePleaseRetry);
+      CustomerProblemKind.unexpectedServiceResponsePleaseRetry,
+    );
   }
   final next = value['nextCursor'];
   if (next != null && (next is! String || next.isEmpty)) {
     throw const CustomerProblem.of(
-        CustomerProblemKind.unexpectedServiceResponsePleaseRetry);
+      CustomerProblemKind.unexpectedServiceResponsePleaseRetry,
+    );
   }
   for (final key in ['hasMore', 'truncated']) {
     if (value.containsKey(key) && value[key] is! bool) {
       throw const CustomerProblem.of(
-          CustomerProblemKind.unexpectedServiceResponsePleaseRetry);
+        CustomerProblemKind.unexpectedServiceResponsePleaseRetry,
+      );
     }
   }
   if ((value['items'] as List).any((item) => item is! Map)) {
     throw const CustomerProblem.of(
-        CustomerProblemKind.unexpectedServiceResponsePleaseRetry);
+      CustomerProblemKind.unexpectedServiceResponsePleaseRetry,
+    );
   }
   final truncated =
       value['truncated'] == true || value['hasMore'] == true || next != null;
-  return CustomerPage(rows(value['items']), next as String?,
-      truncated: truncated);
+  return CustomerPage(
+    rows(value['items']),
+    next as String?,
+    truncated: truncated,
+  );
 }
 
 String requestKey() =>
@@ -118,15 +119,27 @@ String money(Object? paise) {
   return '${n.isNegative ? '-' : ''}₹${chunks.join(',')}${cents == '00' ? '' : '.$cents'}';
 }
 
-String price(Object? rupees) {
+/// Unit price for display. A zero, missing or unreadable price is never
+/// shown as a bare ₹0 (that reads as free); it shows the localized
+/// price-unavailable words instead.
+bool hasUsablePrice(Object? rupees) {
+  try {
+    return scaled('$rupees', 4) > BigInt.zero;
+  } catch (_) {
+    return false;
+  }
+}
+
+String price(Object? rupees, SplyzoStrings strings) {
   try {
     final unitPrice = scaled('$rupees', 4);
+    if (unitPrice <= BigInt.zero) return strings.priceUnavailable;
     if (unitPrice % BigInt.from(100) != BigInt.zero) {
       return '₹${decimal(unitPrice, 4)}';
     }
     return money(unitPrice ~/ BigInt.from(100));
   } catch (_) {
-    return 'Price unavailable';
+    return strings.priceUnavailable;
   }
 }
 
@@ -149,6 +162,7 @@ String quantityStep(
 /// [CustomerProblem.localizedMessage] in the chosen language. Unknown
 /// server messages keep the server text (no kind).
 enum CustomerProblemKind {
+  cartCouldReadPullRefreshPlace,
   cartPriceCouldNotBeReadRefresh,
   selectedDealCouldNotBeVerifiedOpen,
   addMaterialsSelectAddressAndInviteSuppliers,
@@ -233,6 +247,8 @@ enum CustomerProblemKind {
 
 extension CustomerProblemKindText on CustomerProblemKind {
   String localized(SplyzoStrings strings) => switch (this) {
+        CustomerProblemKind.cartCouldReadPullRefreshPlace =>
+          strings.cartCouldReadPullRefreshPlace,
         CustomerProblemKind.cartPriceCouldNotBeReadRefresh =>
           strings.cartPriceCouldNotBeReadRefresh,
         CustomerProblemKind.selectedDealCouldNotBeVerifiedOpen =>
@@ -438,7 +454,8 @@ class CustomerApi {
                 u.scheme != 'http' ||
                 !['localhost', '127.0.0.1', '10.0.2.2'].contains(u.host)))) {
       throw const CustomerProblem.of(
-          CustomerProblemKind.configureTrustedHttpsApiOrigin);
+        CustomerProblemKind.configureTrustedHttpsApiOrigin,
+      );
     }
     return u.replace(path: '');
   }
@@ -486,7 +503,8 @@ class CustomerApi {
     void checkScope() {
       if (scope != _scope) {
         throw const CustomerProblem.of(
-            CustomerProblemKind.yourAccountChangedPleaseTryAgain);
+          CustomerProblemKind.yourAccountChangedPleaseTryAgain,
+        );
       }
     }
 
@@ -510,8 +528,10 @@ class CustomerApi {
         final t = await token();
         checkScope();
         if (t == null || t.isEmpty) {
-          throw const CustomerProblem.of(CustomerProblemKind.signInToContinue,
-              status: 401);
+          throw const CustomerProblem.of(
+            CustomerProblemKind.signInToContinue,
+            status: 401,
+          );
         }
         headers['Authorization'] = 'Bearer $t';
       }
@@ -537,7 +557,8 @@ class CustomerApi {
         decoded = jsonDecode(res.body);
       } catch (_) {
         throw const CustomerProblem.of(
-            CustomerProblemKind.serviceReturnedUnreadableResponsePleaseRetry);
+          CustomerProblemKind.serviceReturnedUnreadableResponsePleaseRetry,
+        );
       }
       if (res.statusCode < 200 || res.statusCode >= 300) {
         final error = object(object(decoded)['error']);
@@ -591,24 +612,36 @@ class CustomerApi {
         if (kind != null) {
           throw CustomerProblem.of(kind, status: res.statusCode, code: code);
         }
-        // Unknown 4xx: preserve the server's own message.
+        // Unknown 4xx: preserve the server's own message; without one,
+        // show the localized check-details message.
+        final serverMessage = field(error, 'message');
+        if (serverMessage.isEmpty) {
+          throw CustomerProblem.of(
+            CustomerProblemKind.pleaseCheckDetailsAndTryAgain,
+            status: res.statusCode,
+            code: code,
+          );
+        }
         throw CustomerProblem(
-          field(error, 'message', 'Please check the details and try again.'),
+          serverMessage,
           status: res.statusCode,
           code: code,
         );
       }
       if (decoded is! Map || !decoded.containsKey('data')) {
         throw const CustomerProblem.of(
-            CustomerProblemKind.unexpectedServiceResponsePleaseRetry);
+          CustomerProblemKind.unexpectedServiceResponsePleaseRetry,
+        );
       }
       return decoded['data'];
     } on TimeoutException {
       throw const CustomerProblem.of(
-          CustomerProblemKind.connectionIsTakingTooLongPleaseRetry);
+        CustomerProblemKind.connectionIsTakingTooLongPleaseRetry,
+      );
     } on http.ClientException {
       throw const CustomerProblem.of(
-          CustomerProblemKind.unableToConnectCheckYourInternetAnd);
+        CustomerProblemKind.unableToConnectCheckYourInternetAnd,
+      );
     }
   }
 
@@ -629,22 +662,26 @@ class CustomerApi {
     final seen = <String>{};
     String? cursor;
     for (var pageNo = 0; pageNo < 20; pageNo++) {
-      final raw = await call(path, authenticated: authenticated, query: {
-        ...?query,
-        if (cursor != null) 'cursor': cursor,
-      });
+      final raw = await call(
+        path,
+        authenticated: authenticated,
+        query: {...?query, if (cursor != null) 'cursor': cursor},
+      );
       if (raw is List) {
         if (cursor != null) {
           throw const CustomerProblem.of(
-              CustomerProblemKind.unexpectedServiceResponsePleaseRetry);
+            CustomerProblemKind.unexpectedServiceResponsePleaseRetry,
+          );
         }
         if (raw.length >= customerBareArrayCap) {
           throw const CustomerProblem.of(
-              CustomerProblemKind.thisListIsTooLongToLoad);
+            CustomerProblemKind.thisListIsTooLongToLoad,
+          );
         }
         if (raw.any((row) => row is! Map)) {
           throw const CustomerProblem.of(
-              CustomerProblemKind.unexpectedServiceResponsePleaseRetry);
+            CustomerProblemKind.unexpectedServiceResponsePleaseRetry,
+          );
         }
         return rows(raw);
       }
@@ -654,7 +691,8 @@ class CustomerApi {
       cursor = result.nextCursor;
       if (cursor == null || !seen.add(cursor)) {
         throw const CustomerProblem.of(
-            CustomerProblemKind.thisListIsTooLongToLoad);
+          CustomerProblemKind.thisListIsTooLongToLoad,
+        );
       }
     }
     throw const CustomerProblem.of(CustomerProblemKind.thisListIsTooLongToLoad);
@@ -667,10 +705,13 @@ class CustomerApi {
     Map<String, String>? query,
     bool authenticated = true,
   }) async =>
-      page(await call(path, authenticated: authenticated, query: {
-        ...?query,
-        if (cursor != null) 'cursor': cursor,
-      }));
+      page(
+        await call(
+          path,
+          authenticated: authenticated,
+          query: {...?query, if (cursor != null) 'cursor': cursor},
+        ),
+      );
 
   Future<List<Data>> categories() async =>
       allPages('/api/v2/catalog/categories', authenticated: false);
@@ -714,13 +755,16 @@ class CustomerApi {
     );
     if (result['id'] != productId) {
       throw const CustomerProblem.of(
-          CustomerProblemKind.materialDetailsCouldNotBeVerified);
+        CustomerProblemKind.materialDetailsCouldNotBeVerified,
+      );
     }
     return result;
   }
 
-  Future<CustomerPage> productOptions(String productId,
-          {String? cursor}) async =>
+  Future<CustomerPage> productOptions(
+    String productId, {
+    String? cursor,
+  }) async =>
       page(
         await call(
           '/api/v2/catalog/products/$productId/options',
@@ -729,8 +773,10 @@ class CustomerApi {
         ),
       );
 
-  Future<CustomerPage> productOfferPage(String productId,
-          {String? cursor}) async =>
+  Future<CustomerPage> productOfferPage(
+    String productId, {
+    String? cursor,
+  }) async =>
       page(
         await call(
           '/api/v2/catalog/products/$productId/offers',
@@ -749,10 +795,7 @@ class CustomerApi {
       page(
         await call(
           '/api/v2/me/catalog/products/$productId/offers',
-          query: {
-            'addressId': addressId,
-            if (cursor != null) 'cursor': cursor,
-          },
+          query: {'addressId': addressId, if (cursor != null) 'cursor': cursor},
         ),
       );
 
@@ -779,35 +822,45 @@ class CustomerApi {
     String quantity, {
     String? areaId,
   }) async =>
-      object(await call(
-        '/api/v2/me/offers/$listingId/availability',
-        query: {
-          'addressId': addressId,
-          'quantity': quantity,
-          if (areaId != null) 'areaId': areaId,
-        },
-      ));
-  Future<Data> cart() async => validateCart(object(await call('/api/v2/cart')));
-  Future<Data> setLine(String id, String quantity, int version,
-          {required String addressId}) async =>
-      validateCart(object(
+      object(
         await call(
-          '/api/v2/cart/lines/$id',
-          method: 'PUT',
-          body: {
+          '/api/v2/me/offers/$listingId/availability',
+          query: {
+            'addressId': addressId,
             'quantity': quantity,
-            'expectedVersion': version,
-            'addressId': addressId
+            if (areaId != null) 'areaId': areaId,
           },
         ),
-      ));
-  Future<Data> removeLine(String id, int version) async => validateCart(object(
-        await call(
-          '/api/v2/cart/lines/$id',
-          method: 'DELETE',
-          body: {'expectedVersion': version},
+      );
+  Future<Data> cart() async => validateCart(object(await call('/api/v2/cart')));
+  Future<Data> setLine(
+    String id,
+    String quantity,
+    int version, {
+    required String addressId,
+  }) async =>
+      validateCart(
+        object(
+          await call(
+            '/api/v2/cart/lines/$id',
+            method: 'PUT',
+            body: {
+              'quantity': quantity,
+              'expectedVersion': version,
+              'addressId': addressId,
+            },
+          ),
         ),
-      ));
+      );
+  Future<Data> removeLine(String id, int version) async => validateCart(
+        object(
+          await call(
+            '/api/v2/cart/lines/$id',
+            method: 'DELETE',
+            body: {'expectedVersion': version},
+          ),
+        ),
+      );
 
   Future<List<Data>> addresses() async => allPages('/api/v2/me/addresses');
   Future<CustomerPage> ordersPage({String? cursor}) async => page(
@@ -815,37 +868,52 @@ class CustomerApi {
             query: {if (cursor != null) 'cursor': cursor}),
       );
   Future<List<Data>> orders() async => (await ordersPage()).items;
-  Future<CustomerPage> supportCasesPage(
-          {String? cursor, String? orderId}) async =>
+  Future<CustomerPage> supportCasesPage({
+    String? cursor,
+    String? orderId,
+  }) async =>
       page(
-        await call('/api/v2/support/cases', query: {
-          if (cursor != null) 'cursor': cursor,
-          if (orderId != null) 'orderId': orderId,
-        }),
+        await call(
+          '/api/v2/support/cases',
+          query: {
+            if (cursor != null) 'cursor': cursor,
+            if (orderId != null) 'orderId': orderId,
+          },
+        ),
       );
   Future<CustomerPage> refundsPage(String orderId, {String? cursor}) async =>
       page(
-        await call('/api/v2/orders/$orderId/refunds',
-            query: {if (cursor != null) 'cursor': cursor}),
+        await call(
+          '/api/v2/orders/$orderId/refunds',
+          query: {if (cursor != null) 'cursor': cursor},
+        ),
       );
 
   /// Atomic reorder: server replaces the WHOLE cart with the past order's
   /// lines, or leaves it unchanged. [expectedVersion] is the fresh cart
   /// version the user confirmed against.
-  Future<Data> reorder(String orderId,
-          {required int expectedVersion, required String addressId}) async =>
-      validateCart(object(
-        await call(
-          '/api/v2/orders/$orderId/reorder',
-          method: 'POST',
-          body: {'expectedVersion': expectedVersion, 'addressId': addressId},
+  Future<Data> reorder(
+    String orderId, {
+    required int expectedVersion,
+    required String addressId,
+  }) async =>
+      validateCart(
+        object(
+          await call(
+            '/api/v2/orders/$orderId/reorder',
+            method: 'POST',
+            body: {'expectedVersion': expectedVersion, 'addressId': addressId},
+          ),
         ),
-      ));
+      );
 
   /// Similar materials: address-scoped when an address is selected (real
   /// nearby prices/offers), public guest list otherwise.
-  Future<CustomerPage> similarProducts(String productId,
-          {String? addressId, String? cursor}) async =>
+  Future<CustomerPage> similarProducts(
+    String productId, {
+    String? addressId,
+    String? cursor,
+  }) async =>
       page(
         await call(
           addressId == null
@@ -869,8 +937,9 @@ class CustomerApi {
     List<String> dailyDealIds = const [],
   }) async {
     if (dailyDealIds.any((id) => id.trim().isEmpty)) {
-      throw const CustomerProblem.of(
-          CustomerProblemKind.selectedDealCouldNotBeVerifiedOpen);
+      throw CustomerProblem.of(
+        CustomerProblemKind.selectedDealCouldNotBeVerifiedOpen,
+      );
     }
     return object(
       await call(
@@ -892,11 +961,15 @@ class CustomerApi {
   Future<Data> checkoutQuote(String quote) async =>
       object(await call('/api/v2/checkouts/$quote'));
 
-  Future<Data> place(String quote, String key,
-      {List<String> deliveryConfirmationIds = const []}) async {
+  Future<Data> place(
+    String quote,
+    String key, {
+    List<String> deliveryConfirmationIds = const [],
+  }) async {
     if (deliveryConfirmationIds.any((id) => id.trim().isEmpty)) {
-      throw const CustomerProblem.of(
-          CustomerProblemKind.deliveryConfirmationCouldNotBeVerifiedCheck);
+      throw CustomerProblem.of(
+        CustomerProblemKind.deliveryConfirmationCouldNotBeVerifiedCheck,
+      );
     }
     final order = object(
       await call(
@@ -911,17 +984,15 @@ class CustomerApi {
       ),
     );
     if (order['id'] is! String || (order['id'] as String).trim().isEmpty) {
-      throw const CustomerProblem.of(
-          CustomerProblemKind.orderNotConfirmedCheckYourOrdersBefore);
+      throw CustomerProblem.of(
+        CustomerProblemKind.orderNotConfirmedCheckYourOrdersBefore,
+      );
     }
     return order;
   }
 
   void close() => client.close();
 }
-
-const _cartUnreadable =
-    'Your cart could not be read. Pull to refresh; do not place a new order until it loads.';
 
 /// Structural cart validation. A corrupt cart must surface as an error,
 /// never as an empty cart (which would invite a duplicate order) and
@@ -931,7 +1002,9 @@ Data validateCart(Data cart) {
   final version = cart['version'];
   final items = cart['items'];
   if (version is! int || version < 0 || items is! List) {
-    throw const CustomerProblem(_cartUnreadable);
+    throw const CustomerProblem.of(
+      CustomerProblemKind.cartCouldReadPullRefreshPlace,
+    );
   }
   for (final item in items) {
     if (item is! Map ||
@@ -939,7 +1012,9 @@ Data validateCart(Data cart) {
         (item['listingId'] as String).trim().isEmpty ||
         item['supplierId'] is! String ||
         (item['supplierId'] as String).trim().isEmpty) {
-      throw const CustomerProblem(_cartUnreadable);
+      throw const CustomerProblem.of(
+        CustomerProblemKind.cartCouldReadPullRefreshPlace,
+      );
     }
   }
   return cart;
@@ -962,6 +1037,7 @@ BigInt estimatedLinePaise(Data line) {
         BigInt.from(100000);
   } on FormatException {
     throw const CustomerProblem.of(
-        CustomerProblemKind.cartPriceCouldNotBeReadRefresh);
+      CustomerProblemKind.cartPriceCouldNotBeReadRefresh,
+    );
   }
 }

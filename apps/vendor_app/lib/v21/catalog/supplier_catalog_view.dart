@@ -11,12 +11,13 @@ import 'supplier_catalog_repository.dart';
 
 /// Own supplier listing view. No admin approval controls or legacy API calls.
 class SupplierCatalogView extends StatefulWidget {
-  const SupplierCatalogView(
-      {super.key,
-      required this.supplierId,
-      required this.repository,
-      required this.canWrite,
-      this.onRecheckAccess});
+  const SupplierCatalogView({
+    super.key,
+    required this.supplierId,
+    required this.repository,
+    required this.canWrite,
+    this.onRecheckAccess,
+  });
   final String supplierId;
   final SupplierCatalogRepository repository;
   final bool canWrite;
@@ -118,9 +119,11 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
       ),
     );
     if (mounted && result != null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(context.splyzo.listingSavedCheckItsApprovalStatus),
-      ));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(context.splyzo.listingSavedCheckItsApprovalStatus),
+        ),
+      );
     }
     if (mounted) await refresh();
   }
@@ -134,11 +137,12 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
       builder: (_) => FractionallySizedBox(
         heightFactor: .94,
         child: SupplierListingDetails(
-            supplierId: widget.supplierId,
-            listing: listing,
-            repository: widget.repository,
-            masters: masters ?? const CatalogMasters([], []),
-            canWrite: widget.canWrite),
+          supplierId: widget.supplierId,
+          listing: listing,
+          repository: widget.repository,
+          masters: masters ?? const CatalogMasters([], []),
+          canWrite: widget.canWrite,
+        ),
       ),
     );
     if (mounted) await refresh();
@@ -155,41 +159,49 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
   Widget build(BuildContext context) {
     if (loading) {
       return ListView(
-          key: const Key('catalog-loading'),
-          padding: const EdgeInsets.all(20),
-          children: const [
-            BuildToSkeleton(height: 150),
-            SizedBox(height: 15),
-            BuildToSkeleton(height: 140),
-            SizedBox(height: 12),
-            BuildToSkeleton(height: 140)
-          ]);
+        key: const Key('catalog-loading'),
+        padding: const EdgeInsets.all(20),
+        children: const [
+          BuildToSkeleton(height: 150),
+          SizedBox(height: 15),
+          BuildToSkeleton(height: 140),
+          SizedBox(height: 12),
+          BuildToSkeleton(height: 140),
+        ],
+      );
     }
     if (error != null) {
       return ListView(
-          key: const Key('catalog-error'),
-          padding: const EdgeInsets.all(20),
-          children: [
-            BuildToStatePanel(
-                title: 'Catalog unavailable',
-                message: error!,
-                icon: Icons.shield_outlined,
-                actionLabel: 'Retry supplier catalog',
-                onAction: () => unawaited(refresh())),
-            if (widget.onRecheckAccess != null)
-              OutlinedButton.icon(
-                  onPressed: widget.onRecheckAccess,
-                  icon: const Icon(Icons.verified_user_outlined),
-                  label: const Text('Recheck supplier permissions')),
-          ]);
+        key: const Key('catalog-error'),
+        padding: const EdgeInsets.all(20),
+        children: [
+          BuildToStatePanel(
+            title: SplyzoLanguageScope.of(context).catalogUnavailable,
+            message: error!,
+            icon: Icons.shield_outlined,
+            actionLabel: SplyzoLanguageScope.of(context).retrySupplierCatalog,
+            onAction: () => unawaited(refresh()),
+          ),
+          if (widget.onRecheckAccess != null)
+            OutlinedButton.icon(
+              onPressed: widget.onRecheckAccess,
+              icon: const Icon(Icons.verified_user_outlined),
+              label: Text(
+                SplyzoLanguageScope.of(context).recheckSupplierPermissions,
+              ),
+            ),
+        ],
+      );
     }
     final keyword = search.text.trim().toUpperCase();
     final shown = listings
-        .where((x) =>
-            (filter == null || x.status == filter) &&
-            (keyword.isEmpty ||
-                x.sku.contains(keyword) ||
-                (x.productName ?? '').toUpperCase().contains(keyword)))
+        .where(
+          (x) =>
+              (filter == null || x.status == filter) &&
+              (keyword.isEmpty ||
+                  x.sku.contains(keyword) ||
+                  (x.productName ?? '').toUpperCase().contains(keyword)),
+        )
         .toList();
     return RefreshIndicator(
       color: BuildToPalette.navy,
@@ -199,37 +211,50 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(20, 18, 20, 36),
         children: [
-          Row(children: [
-            Expanded(
+          Row(
+            children: [
+              Expanded(
                 child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                  Text(context.splyzo.yourProducts,
-                      style: Theme.of(context).textTheme.headlineMedium),
-                  Text(context.splyzo.productsHelp,
-                      style: Theme.of(context).textTheme.bodyMedium),
-                ])),
-            IconButton(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      context.splyzo.yourProducts,
+                      style: Theme.of(context).textTheme.headlineMedium,
+                    ),
+                    Text(
+                      context.splyzo.productsHelp,
+                      style: Theme.of(context).textTheme.bodyMedium,
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
                 tooltip: context.splyzo.refresh,
                 onPressed: () => unawaited(refresh()),
-                icon: const Icon(Icons.refresh_rounded)),
-          ]),
+                icon: const Icon(Icons.refresh_rounded),
+              ),
+            ],
+          ),
           const SizedBox(height: 8),
           TextField(
-              key: const Key('catalog-sku-search'),
-              controller: search,
-              decoration: InputDecoration(
-                  prefixIcon: const Icon(Icons.search_rounded),
-                  labelText: context.splyzo.searchProducts,
-                  hintText: 'e.g. cement, steel, sand'),
-              onChanged: (_) => setState(() {})),
+            key: const Key('catalog-sku-search'),
+            controller: search,
+            decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.search_rounded),
+              labelText: context.splyzo.searchProducts,
+              hintText: SplyzoLanguageScope.of(context).eGCementSteelSand,
+            ),
+            onChanged: (_) => setState(() {}),
+          ),
           // Search filters only the loaded page (the listings endpoint
           // has no server keyword), so a truncated page must say so
           // instead of implying "no such product".
           if (bounded && keyword.isNotEmpty) ...[
             const SizedBox(height: 8),
             Text(
-              'Search covers only the first ${listings.length} products shown. More products exist, so a missing match may still be in your catalog.',
+              SplyzoLanguageScope.of(
+                context,
+              ).searchCoversFirstProductsShownMoreLine(listings.length),
               key: const Key('catalog-search-truncated'),
               style: Theme.of(context).textTheme.bodySmall,
             ),
@@ -246,7 +271,7 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
           ],
           Text(
             bounded
-                ? '${listings.length}+ products'
+                ? SplyzoLanguageScope.of(context).productsLine(listings.length)
                 : '${listings.length} products',
             style: Theme.of(context).textTheme.titleMedium,
           ),
@@ -256,95 +281,123 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
             runSpacing: 4,
             children: [
               Text(
-                  '${count(CatalogListingStatus.approved)}${bounded ? '+' : ''} approved'),
+                '${count(CatalogListingStatus.approved)}${bounded ? '+' : ''} approved',
+              ),
               Text(
-                  '${count(CatalogListingStatus.pending)}${bounded ? '+' : ''} in review'),
+                SplyzoLanguageScope.of(context).reviewLine(
+                  count(CatalogListingStatus.pending),
+                  bounded ? '+' : '',
+                ),
+              ),
               Text(
-                  '${count(CatalogListingStatus.draft)}${bounded ? '+' : ''} drafts'),
+                '${count(CatalogListingStatus.draft)}${bounded ? '+' : ''} drafts',
+              ),
             ],
           ),
           const SizedBox(height: 10),
           SizedBox(
-              height: 44,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                children: [
+            height: 44,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(
+                    label: Text(SplyzoLanguageScope.of(context).all),
+                    selected: filter == null,
+                    onSelected: (_) => setState(() => filter = null),
+                  ),
+                ),
+                for (final state in CatalogListingStatus.values)
                   Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: ChoiceChip(
-                          label: const Text('All'),
-                          selected: filter == null,
-                          onSelected: (_) => setState(() => filter = null))),
-                  for (final state in CatalogListingStatus.values)
-                    Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: ChoiceChip(
-                            label: Text(state.label),
-                            selected: filter == state,
-                            onSelected: (_) => setState(() => filter = state))),
-                ],
-              )),
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      label: Text(
+                        SplyzoLanguageScope.of(
+                          context,
+                        ).catalogListingStatusLabel(state.name),
+                      ),
+                      selected: filter == state,
+                      onSelected: (_) => setState(() => filter = state),
+                    ),
+                  ),
+              ],
+            ),
+          ),
           const SizedBox(height: 16),
           if (shown.isEmpty)
             BuildToStatePanel(
-                title: listings.isEmpty
-                    ? 'No supplier listings yet'
-                    : 'No matching listings',
-                message: listings.isEmpty
-                    ? 'Add a product you keep in your warehouse.'
-                    : bounded
-                        ? 'No match in the products shown. More products exist beyond this list.'
-                        : 'Try another product name.',
-                icon: Icons.category_outlined)
+              title: listings.isEmpty
+                  ? SplyzoLanguageScope.of(context).supplierListingsYet
+                  : SplyzoLanguageScope.of(context).matchingListings,
+              message: listings.isEmpty
+                  ? SplyzoLanguageScope.of(context).addProductKeepWarehouse
+                  : bounded
+                      ? SplyzoLanguageScope.of(
+                          context,
+                        ).matchProductsShownMoreProductsExist
+                      : SplyzoLanguageScope.of(context).tryAnotherProductName,
+              icon: Icons.category_outlined,
+            )
           else
             for (final listing in shown) ...[
               BuildToCard(
                 padding: EdgeInsets.zero,
                 child: ListTile(
-                    key: Key('catalog-listing-${listing.id}'),
-                    contentPadding: const EdgeInsets.all(14),
-                    leading: listing.imageUrl == null
-                        ? const CircleAvatar(
-                            backgroundColor: BuildToPalette.sky,
-                            foregroundColor: BuildToPalette.navy,
-                            child: Icon(Icons.construction_rounded))
-                        : ClipRRect(
-                            borderRadius: BorderRadius.circular(12),
-                            child: Image.network(
-                              widget.repository.client.origin
-                                  .resolve(listing.imageUrl!)
-                                  .toString(),
-                              width: 52,
-                              height: 52,
-                              fit: BoxFit.contain,
-                              errorBuilder: (_, __, ___) => const Icon(
-                                  Icons.image_not_supported_outlined),
-                            ),
+                  key: Key('catalog-listing-${listing.id}'),
+                  contentPadding: const EdgeInsets.all(14),
+                  leading: listing.imageUrl == null
+                      ? const CircleAvatar(
+                          backgroundColor: BuildToPalette.sky,
+                          foregroundColor: BuildToPalette.navy,
+                          child: Icon(Icons.construction_rounded),
+                        )
+                      : ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: Image.network(
+                            widget.repository.client.origin
+                                .resolve(listing.imageUrl!)
+                                .toString(),
+                            width: 52,
+                            height: 52,
+                            fit: BoxFit.contain,
+                            errorBuilder: (_, __, ___) =>
+                                const Icon(Icons.image_not_supported_outlined),
                           ),
-                    title: Text(listing.productName ?? listing.sku,
-                        style: Theme.of(context).textTheme.titleMedium),
-                    subtitle: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const SizedBox(height: 5),
-                          Text(
-                              '${catalogInr(listing.unitPrice)} / ${listing.unitCode}'),
-                          const SizedBox(height: 7),
-                          BuildToStatusChip(
-                              label: listing.status.label,
-                              status: stateChip(listing.status)),
-                        ]),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: () => unawaited(details(listing))),
+                        ),
+                  title: Text(
+                    listing.productName ?? listing.sku,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const SizedBox(height: 5),
+                      Text(
+                        '${catalogInr(listing.unitPrice)} / ${listing.unitCode}',
+                      ),
+                      const SizedBox(height: 7),
+                      BuildToStatusChip(
+                        label: SplyzoLanguageScope.of(
+                          context,
+                        ).catalogListingStatusLabel(listing.status.name),
+                        status: stateChip(listing.status),
+                      ),
+                    ],
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => unawaited(details(listing)),
+                ),
               ),
               const SizedBox(height: 10),
             ],
           const SizedBox(height: 15),
           Text(
-              bounded
-                  ? context.splyzo.moreListItemsExist
-                  : 'Listings become public after approval.',
-              style: Theme.of(context).textTheme.bodySmall),
+            bounded
+                ? context.splyzo.moreListItemsExist
+                : SplyzoLanguageScope.of(context).listingsBecomePublicApproval,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
         ],
       ),
     );

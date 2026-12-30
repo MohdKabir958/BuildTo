@@ -61,7 +61,7 @@ enum KStatus {
   pickedUp,
   atGate,
   delivered,
-  cancelled
+  cancelled,
 }
 
 extension KStatusX on KStatus {
@@ -74,17 +74,6 @@ extension KStatusX on KStatus {
         KStatus.atGate => const Color(0xFF8B5CF6),
         KStatus.delivered => const Color(0xFF16A34A),
         KStatus.cancelled => const Color(0xFFE5484D),
-      };
-
-  String get label => switch (this) {
-        KStatus.placed => 'Placed',
-        KStatus.accepted => 'Accepted',
-        KStatus.preparing => 'Preparing',
-        KStatus.ready => 'Ready',
-        KStatus.pickedUp => 'On the way',
-        KStatus.atGate => 'At your door',
-        KStatus.delivered => 'Delivered',
-        KStatus.cancelled => 'Cancelled',
       };
 
   /// Tolerant parser for backend strings (PLACED, READY_FOR_PICKUP, ARRIVED_AT_GATE ...).

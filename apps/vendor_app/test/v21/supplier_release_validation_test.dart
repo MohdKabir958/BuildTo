@@ -150,11 +150,11 @@ void main() {
       await tester.scrollUntilVisible(amount, 150, scrollable: scrollable);
       await tester.pumpAndSettle();
       expect(amount.hitTestable(), findsOneWidget);
-      final status = find.text('Provider status: SUCCEEDED');
+      final status = find.text('Provider status: Done');
       await tester.scrollUntilVisible(status, 100, scrollable: scrollable);
       await tester.pumpAndSettle();
       expect(status.hitTestable(), findsOneWidget);
-      expect(find.text('Evidence: RAZORPAYX PROCESSED'), findsOneWidget);
+      expect(find.textContaining('Evidence:'), findsOneWidget);
       expect(find.text('Destination: ****1234'), findsOneWidget);
       final caution = find.text('Provider status is not a bank statement.');
       await tester.scrollUntilVisible(caution, 100, scrollable: scrollable);

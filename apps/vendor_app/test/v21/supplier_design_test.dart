@@ -50,7 +50,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Orders'), findsWidgets);
     expect(find.text('Secure workspace'), findsOneWidget);
-    expect(find.textContaining('S02'), findsWidgets);
+    expect(find.textContaining('Sign in with an approved supplier account'),
+        findsWidgets);
     await tester.tap(find.text('Stock').last);
     await tester.pumpAndSettle();
     expect(find.text('Warehouse stock'), findsOneWidget);

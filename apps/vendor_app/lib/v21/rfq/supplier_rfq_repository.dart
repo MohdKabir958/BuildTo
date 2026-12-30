@@ -3,6 +3,7 @@ import '../api/supplier_v21_api.dart';
 import '../catalog/supplier_catalog_models.dart';
 import '../delivery/supplier_delivery_models.dart';
 import 'supplier_rfq_models.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 
 /// Supplier quote requests only. Customer award, checkout and payment are
 /// independent backend transitions and cannot be inferred from SUBMITTED.
@@ -14,10 +15,14 @@ class SupplierRfqRepository {
       '/api/v2/suppliers/${catalogId(supplierId)}/rfqs';
 
   Future<SupplierListPage<SupplierRfq>> invitationsPage(
-      String supplierId) async {
+    String supplierId,
+  ) async {
     final response = await client.get(_scope(supplierId));
     return rfqPageRecords(
-        response.data, SupplierRfq.parse, (SupplierRfq rfq) => rfq.id);
+      response.data,
+      SupplierRfq.parse,
+      (SupplierRfq rfq) => rfq.id,
+    );
   }
 
   Future<List<SupplierRfq>> invitations(String supplierId) async =>
@@ -27,23 +32,30 @@ class SupplierRfqRepository {
     final id = catalogId(rfqId);
     final path = '${_scope(supplierId)}/$id/quotes';
     return supplierAllPages(
-      (cursor) async => (await client.get(path,
-              query: cursor == null ? null : {'cursor': cursor}))
+      (cursor) async => (await client.get(
+        path,
+        query: cursor == null ? null : {'cursor': cursor},
+      ))
           .data,
       (data) => rfqPageRecords(
-          data,
-          (raw) => SupplierQuote.parse(raw, supplierId, id),
-          (SupplierQuote quote) => quote.id,
-          max: 50),
+        data,
+        (raw) => SupplierQuote.parse(raw, supplierId, id),
+        (SupplierQuote quote) => quote.id,
+        max: 50,
+      ),
     );
   }
 
-  Future<List<({String id, String label})>> freightRates(
-      String supplierId) async {
+  Future<List<({String id, String areaName, String? vehicleClass})>>
+      freightRates(
+    String supplierId,
+  ) async {
     final path = '/api/v2/suppliers/${catalogId(supplierId)}/delivery';
     final areas = await supplierAllPages(
-      (cursor) async => (await client.get(path,
-              query: cursor == null ? null : {'cursor': cursor}))
+      (cursor) async => (await client.get(
+        path,
+        query: cursor == null ? null : {'cursor': cursor},
+      ))
           .data,
       (data) {
         final page = supplierPageItems(data);
@@ -63,7 +75,7 @@ class SupplierRfqRepository {
       },
       maxItems: 1000,
     );
-    final rates = <({String id, String label})>[];
+    final rates = <({String id, String areaName, String? vehicleClass})>[];
     for (final area in areas) {
       final rawRates = area['rates'];
       if (rawRates is! List<dynamic> || rawRates.length > 100) {
@@ -74,8 +86,8 @@ class SupplierRfqRepository {
         if (rate['quoteRequired'] == true) {
           rates.add((
             id: catalogId(rate['id']),
-            label: '${area['areaName']} • '
-                '${rate['vehicleClass'] ?? 'Freight tariff'}',
+            areaName: '${area['areaName'] ?? ''}',
+            vehicleClass: rate['vehicleClass']?.toString(),
           ));
         }
       }
@@ -104,15 +116,17 @@ class SupplierRfqRepository {
       throw const FormatException('Invalid quote delivery terms');
     }
     final envelope = (await client.request(
-            'POST', '${_scope(supplierId)}/${catalogId(rfq.id)}/quotes',
-            idempotencyKey: intent,
-            body: {
-          'lines': lines.map((line) => line.toJson()).toList(growable: false),
-          'deliveryPaise': deliveryPaiseValue,
-          'deliveryTerms': deliveryTerms,
-          'validUntil': null,
-          if (freight != null) 'freight': freight,
-        }))
+      'POST',
+      '${_scope(supplierId)}/${catalogId(rfq.id)}/quotes',
+      idempotencyKey: intent,
+      body: {
+        'lines': lines.map((line) => line.toJson()).toList(growable: false),
+        'deliveryPaise': deliveryPaiseValue,
+        'deliveryTerms': deliveryTerms,
+        'validUntil': null,
+        if (freight != null) 'freight': freight,
+      },
+    ))
         .data;
     final data = catalogObject(envelope);
     return SupplierQuote.parse(data, supplierId, rfq.id);

@@ -44,22 +44,25 @@ class SupplierOrderLine {
       dailyDealId:
           json['dailyDealId'] == null ? null : catalogId(json['dailyDealId']),
       returnTerms: SupplierOrderReturnTerms.parse(
-          json['returnPolicyVersionId'], json['returnPolicySnapshot']),
+        json['returnPolicyVersionId'],
+        json['returnPolicySnapshot'],
+      ),
     );
   }
 }
 
 class SupplierOrderReturnTerms {
-  const SupplierOrderReturnTerms(
-      {required this.id,
-      required this.title,
-      required this.version,
-      required this.returnsAllowed,
-      required this.exchangeAllowed,
-      required this.windowDays,
-      required this.conditions,
-      required this.exclusions,
-      required this.supportInstructions});
+  const SupplierOrderReturnTerms({
+    required this.id,
+    required this.title,
+    required this.version,
+    required this.returnsAllowed,
+    required this.exchangeAllowed,
+    required this.windowDays,
+    required this.conditions,
+    required this.exclusions,
+    required this.supportInstructions,
+  });
   final String id, title, conditions, exclusions, supportInstructions;
   final int version;
   final int? windowDays;
@@ -89,26 +92,28 @@ class SupplierOrderReturnTerms {
     }
 
     return SupplierOrderReturnTerms(
-        id: key,
-        title: catalogString(row['title'], max: 160),
-        version: catalogInt(row['version']),
-        returnsAllowed: returns,
-        exchangeAllowed: exchange,
-        windowDays: window,
-        conditions: terms('conditions', 4000),
-        exclusions: terms('exclusions', 4000),
-        supportInstructions: terms('supportInstructions', 1000));
+      id: key,
+      title: catalogString(row['title'], max: 160),
+      version: catalogInt(row['version']),
+      returnsAllowed: returns,
+      exchangeAllowed: exchange,
+      windowDays: window,
+      conditions: terms('conditions', 4000),
+      exclusions: terms('exclusions', 4000),
+      supportInstructions: terms('supportInstructions', 1000),
+    );
   }
 }
 
 class SupplierOrderContact {
-  const SupplierOrderContact(
-      {this.name,
-      this.phone,
-      this.locality,
-      this.city,
-      this.postalCode,
-      this.instructions});
+  const SupplierOrderContact({
+    this.name,
+    this.phone,
+    this.locality,
+    this.city,
+    this.postalCode,
+    this.instructions,
+  });
   final String? name, phone, locality, city, postalCode, instructions;
   static SupplierOrderContact? parse(Object? value) {
     if (value == null) return null;
@@ -193,11 +198,13 @@ class SupplierOrder {
       acceptBy: DateTime.tryParse('${json['acceptBy']}'),
       deliveryFrom: json['deliveryWindow'] is Map
           ? DateTime.tryParse(
-              '${(json['deliveryWindow'] as Map)['deliveryFrom']}')
+              '${(json['deliveryWindow'] as Map)['deliveryFrom']}',
+            )
           : null,
       deliveryUntil: json['deliveryWindow'] is Map
           ? DateTime.tryParse(
-              '${(json['deliveryWindow'] as Map)['deliveryUntil']}')
+              '${(json['deliveryWindow'] as Map)['deliveryUntil']}',
+            )
           : null,
       customerContact: SupplierOrderContact.parse(json['customerContact']),
       siteAccessNotes: json['siteAccessNotes'] as String?,
@@ -244,11 +251,16 @@ class SupplierOrdersRepository {
   /// legacy bare array is still accepted as a single exhausted page.
   Future<({List<SupplierOrder> items, String? nextCursor, bool truncated})>
       ordersPage(String supplierId, {String? cursor}) async {
-    final data = (await client.get(_scope(supplierId),
-            query: {if (cursor != null) 'cursor': cursor}))
+    final data = (await client.get(
+      _scope(supplierId),
+      query: {if (cursor != null) 'cursor': cursor},
+    ))
         .data;
     final page = deliveryPageRows(
-        data, SupplierOrder.parse, (SupplierOrder order) => order.id);
+      data,
+      SupplierOrder.parse,
+      (SupplierOrder order) => order.id,
+    );
     return (
       items: page.items,
       nextCursor: page.nextCursor,
@@ -260,10 +272,15 @@ class SupplierOrdersRepository {
       (await ordersPage(supplierId)).items;
 
   Future<SupplierOrderDecision> accept(
-      String supplierId, String supplierOrderId) async {
+    String supplierId,
+    String supplierOrderId,
+  ) async {
     final id = catalogId(supplierOrderId);
-    final data = (await client
-            .request('POST', '${_scope(supplierId)}/$id/accept', body: {}))
+    final data = (await client.request(
+      'POST',
+      '${_scope(supplierId)}/$id/accept',
+      body: {},
+    ))
         .data;
     final result = SupplierOrderDecision.parse(data, id);
     if (result.status != DashboardOrderStatus.confirmed) {
@@ -284,12 +301,15 @@ class SupplierOrdersRepository {
         cleaned.length > 200 ||
         cleaned.runes.any((code) => code < 32 || code == 127)) {
       throw const FormatException(
-          'Provide an audit reason (12–200 characters)');
+        'Provide an audit reason (12–200 characters)',
+      );
     }
     final id = catalogId(supplierOrderId);
     final data = (await client.request(
-            'POST', '${_scope(supplierId)}/$id/reject',
-            body: {'reason': cleaned}))
+      'POST',
+      '${_scope(supplierId)}/$id/reject',
+      body: {'reason': cleaned},
+    ))
         .data;
     final result = SupplierOrderDecision.parse(data, id);
     if (result.status != DashboardOrderStatus.rejected) {

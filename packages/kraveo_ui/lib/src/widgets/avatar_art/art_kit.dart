@@ -55,26 +55,37 @@ void fill(Canvas c, Path path, Color col) => c.drawPath(path, _fillPaint(col));
 
 void oval(Canvas c, double cx, double cy, double rx, double ry, Color col) =>
     c.drawOval(
-        Rect.fromCenter(center: Offset(cx, cy), width: rx * 2, height: ry * 2),
-        _fillPaint(col));
+      Rect.fromCenter(center: Offset(cx, cy), width: rx * 2, height: ry * 2),
+      _fillPaint(col),
+    );
 
 void dot(Canvas c, double cx, double cy, double r, Color col) =>
     c.drawCircle(Offset(cx, cy), r, _fillPaint(col));
 
-void rrect(Canvas c, double l, double t, double r, double b, double rad,
-        Color col) =>
+void rrect(
+  Canvas c,
+  double l,
+  double t,
+  double r,
+  double b,
+  double rad,
+  Color col,
+) =>
     c.drawRRect(
-        RRect.fromLTRBR(l, t, r, b, Radius.circular(rad)), _fillPaint(col));
+      RRect.fromLTRBR(l, t, r, b, Radius.circular(rad)),
+      _fillPaint(col),
+    );
 
 /// Stroke a path with round caps.
 void line(Canvas c, Path path, Color col, double w) => c.drawPath(
-    path,
-    _p
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = w
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round
-      ..color = col);
+      path,
+      _p
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = w
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..color = col,
+    );
 
 /// Smooth closed blob: the points act as control points of a rounded polygon.
 Path blob(List<double> xy) {
@@ -106,8 +117,14 @@ Path drop(double len, double w) => Path()
   ..close();
 
 /// Draw [art] at (x, y) rotated by [deg] (0 = pointing up) and scaled by [s].
-void at(Canvas c, double x, double y, double deg, void Function(Canvas) art,
-    {double s = 1}) {
+void at(
+  Canvas c,
+  double x,
+  double y,
+  double deg,
+  void Function(Canvas) art, {
+  double s = 1,
+}) {
   c.save();
   c.translate(x, y);
   c.rotate(deg * math.pi / 180);
@@ -136,8 +153,14 @@ void flipped(Canvas c, void Function(Canvas) art) {
 }
 
 /// Cute round eye with highlight.
-void eye(Canvas c, double x, double y, double r,
-    {Color iris = Hue.ink, Color white = Hue.white}) {
+void eye(
+  Canvas c,
+  double x,
+  double y,
+  double r, {
+  Color iris = Hue.ink,
+  Color white = Hue.white,
+}) {
   dot(c, x, y, r, white);
   dot(c, x + r * 0.08, y + r * 0.1, r * 0.66, iris);
   dot(c, x - r * 0.12, y - r * 0.22, r * 0.24, Hue.white);
@@ -150,8 +173,14 @@ void bead(Canvas c, double x, double y, double r) {
 }
 
 /// Happy closed-eye arc (upward bow).
-void happy(Canvas c, double x, double y, double w,
-    {Color col = Hue.ink, double sw = 2.4}) {
+void happy(
+  Canvas c,
+  double x,
+  double y,
+  double w, {
+  Color col = Hue.ink,
+  double sw = 2.4,
+}) {
   final p = Path()
     ..moveTo(x - w / 2, y + w * 0.12)
     ..quadraticBezierTo(x, y - w * 0.5, x + w / 2, y + w * 0.12);
@@ -159,8 +188,14 @@ void happy(Canvas c, double x, double y, double w,
 }
 
 /// Gentle smile arc.
-void smile(Canvas c, double x, double y, double w,
-    {Color col = Hue.ink, double sw = 2.2}) {
+void smile(
+  Canvas c,
+  double x,
+  double y,
+  double w, {
+  Color col = Hue.ink,
+  double sw = 2.2,
+}) {
   final p = Path()
     ..moveTo(x - w / 2, y)
     ..quadraticBezierTo(x, y + w * 0.55, x + w / 2, y);

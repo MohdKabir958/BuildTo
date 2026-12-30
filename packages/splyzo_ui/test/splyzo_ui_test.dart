@@ -520,6 +520,96 @@ void main() {
     await saver.save(SplyzoLanguage.english);
     expect(calls, 2);
   });
+
+  test('allMethodValues Hindi Devanagari, Hinglish differs', () {
+    const en = SplyzoStrings(SplyzoLanguage.english);
+    const hi = SplyzoStrings(SplyzoLanguage.hindi);
+    const hing = SplyzoStrings(SplyzoLanguage.hinglish);
+    final e = en.allMethodValues,
+        h = hi.allMethodValues,
+        g = hing.allMethodValues;
+    expect(h.length, e.length);
+    expect(g.length, e.length);
+    expect(e.length, greaterThan(100));
+    final devanagari = RegExp(r'[\u0900-\u097F]');
+    for (var i = 0; i < e.length; i++) {
+      expect(e[i].trim(), isNotEmpty, reason: 'method $i empty English');
+      expect(devanagari.hasMatch(h[i]), isTrue,
+          reason: 'method $i Hindi has no Devanagari: ${h[i]} (en: ${e[i]})');
+      expect(h[i], isNot(e[i]), reason: 'method $i Hindi equals English');
+      expect(g[i], isNot(e[i]),
+          reason: 'method $i Hinglish equals English: ${e[i]}');
+    }
+  });
+
+  test('humanisers localize raw enum, role and status codes', () {
+    const en = SplyzoStrings(SplyzoLanguage.english);
+    const hi = SplyzoStrings(SplyzoLanguage.hindi);
+    // Roles: never the raw upper-case enum name.
+    for (final role in [
+      'owner',
+      'manager',
+      'catalog',
+      'inventory',
+      'fulfillment',
+      'finance',
+      'viewer',
+      'admin',
+      'customer',
+      'supplier',
+      'unknown-role',
+    ]) {
+      expect(en.roleNameLabel(role), isNot(role.toUpperCase()));
+      expect(hi.roleNameLabel(role), contains(RegExp(r'[\u0900-\u097F]')),
+          reason: 'role $role Hindi');
+    }
+    expect(en.roleNameLabel('owner'), 'Shop owner');
+    // Statuses: known codes humanised, unknown never raw in Hindi.
+    for (final code in [
+      'PLANNED',
+      'REVISED',
+      'WITHDRAWN',
+      'SUSPENDED',
+      'PUBLISHED',
+      'HIDDEN',
+      'IN_TRANSIT',
+      'RECEIVED',
+      'ASSIGNED',
+      'WAITING_SUPPORT',
+      'PARTIALLY_ACCEPTED',
+      'REFUND_PENDING',
+      'REFUNDED',
+      'OUT_FOR_DELIVERY',
+    ]) {
+      expect(en.statusLabel(code), isNot(code), reason: code);
+      expect(hi.statusLabel(code), contains(RegExp(r'[\u0900-\u097F]')),
+          reason: 'status $code Hindi');
+    }
+    expect(hi.statusLabel('SOME_FUTURE_CODE'),
+        contains(RegExp(r'[\u0900-\u097F]')));
+    // Support topics keep the English server value, display localized.
+    expect(en.supportTopicLabel('Order issue'), 'Order issue');
+    expect(hi.supportTopicLabel('Order issue'),
+        contains(RegExp(r'[\u0900-\u097F]')));
+    expect(en.supportTopicLabel('Custom topic'), 'Custom topic');
+    // Enum label methods preserve prior English, localize Hindi.
+    expect(en.shipmentStatusLabel('outForDelivery'), isNotEmpty);
+    expect(hi.shipmentStatusLabel('outForDelivery'),
+        contains(RegExp(r'[\u0900-\u097F]')));
+    expect(en.applicationStatusLabel('underReview'), 'Under review');
+    expect(en.applicationStatusLabel('changesRequested'), 'Changes needed');
+    expect(hi.applicationStatusLabel('approved'),
+        contains(RegExp(r'[\u0900-\u097F]')));
+    expect(en.evidenceStatusLabel(''), 'Not attached');
+    expect(en.stockDirectionLabel('damaged'), isNotEmpty);
+    expect(hi.stockDirectionLabel('correctAdd'),
+        contains(RegExp(r'[\u0900-\u097F]')));
+    expect(en.storeStatusLabel('OPEN'), 'Open now');
+    expect(en.shipmentStageLabel('out-for-delivery'), 'Mark out for delivery');
+    expect(en.paymentMethodLabel('COD'), isNotEmpty);
+    expect(hi.paymentStatusLabel('PENDING', 'PLACED'),
+        contains(RegExp(r'[\u0900-\u097F]')));
+  });
 }
 
 void _noop(int _) {}

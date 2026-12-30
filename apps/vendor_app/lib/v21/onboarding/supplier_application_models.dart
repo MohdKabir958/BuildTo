@@ -1,3 +1,5 @@
+import 'package:splyzo_ui/splyzo_ui.dart';
+
 /// Applicant-owned onboarding types. Unknown server status is never treated
 /// as approved; all required fields must be present and validated.
 enum SupplierApplicationStatus {
@@ -50,11 +52,6 @@ enum SupplierEvidenceType {
   String get apiValue => switch (this) {
         businessRegistration => 'BUSINESS_REGISTRATION',
         gstCertificate => 'GST_CERTIFICATE',
-      };
-
-  String get title => switch (this) {
-        businessRegistration => 'Business registration certificate',
-        gstCertificate => 'GST registration certificate',
       };
 
   static SupplierEvidenceType parse(Object? value) => switch (value) {
@@ -117,7 +114,8 @@ class SupplierApplicationSummary {
     final legalName = source['legalName'];
     final displayName = source['displayName'];
     final createdAt = DateTime.tryParse(
-        source['createdAt'] is String ? source['createdAt'] as String : '');
+      source['createdAt'] is String ? source['createdAt'] as String : '',
+    );
     if (id is! String ||
         !_uuid.hasMatch(id) ||
         slug is! String ||
@@ -137,7 +135,7 @@ class SupplierApplicationSummary {
         throw const FormatException('Malformed review date');
       }
       return DateTime.tryParse(value) ??
-          (throw const FormatException('Invalid review timestamp'));
+          (throw const FormatException('invalid_review_timestamp'));
     }
 
     return SupplierApplicationSummary(
@@ -176,7 +174,8 @@ class SupplierEvidenceReview {
     }
     final id = source['id'];
     final created = DateTime.tryParse(
-        source['createdAt'] is String ? source['createdAt'] as String : '');
+      source['createdAt'] is String ? source['createdAt'] as String : '',
+    );
     if (id is! String ||
         !SupplierApplicationSummary._uuid.hasMatch(id) ||
         created == null ||
@@ -194,13 +193,16 @@ class SupplierEvidenceReview {
 }
 
 class SupplierApplicationDetail {
-  const SupplierApplicationDetail(this.summary, this.documents,
-      {this.supplierFeedback,
-      this.canResubmit = false,
-      this.canEdit = false,
-      this.requiredDocuments = const [],
-      this.contactPhone,
-      this.billingAddress = const {}});
+  const SupplierApplicationDetail(
+    this.summary,
+    this.documents, {
+    this.supplierFeedback,
+    this.canResubmit = false,
+    this.canEdit = false,
+    this.requiredDocuments = const [],
+    this.contactPhone,
+    this.billingAddress = const {},
+  });
   final SupplierApplicationSummary summary;
   final List<SupplierEvidenceReview> documents;
   final String? supplierFeedback;
@@ -227,18 +229,23 @@ class SupplierApplicationDetail {
       canResubmit: source['canResubmit'] == true,
       canEdit: source['canEdit'] == true,
       requiredDocuments: source['requiredDocuments'] is List<dynamic>
-          ? List.unmodifiable((source['requiredDocuments'] as List<dynamic>)
-              .whereType<String>())
+          ? List.unmodifiable(
+              (source['requiredDocuments'] as List<dynamic>)
+                  .whereType<String>(),
+            )
           : const [],
       contactPhone: source['contactPhone'] is String
           ? source['contactPhone'] as String
           : null,
       billingAddress: source['billingAddress'] is Map<String, dynamic>
-          ? Map<String, String>.unmodifiable(Map.fromEntries(
-              (source['billingAddress'] as Map<String, dynamic>)
-                  .entries
-                  .where((e) => e.value is String)
-                  .map((e) => MapEntry(e.key, e.value as String))))
+          ? Map<String, String>.unmodifiable(
+              Map.fromEntries(
+                (source['billingAddress'] as Map<String, dynamic>)
+                    .entries
+                    .where((e) => e.value is String)
+                    .map((e) => MapEntry(e.key, e.value as String)),
+              ),
+            )
           : const {},
     );
   }
@@ -267,12 +274,15 @@ class SupplierRegistrationDraft {
   final SupplierGstRegistration gstRegistration;
   final String line1, city, state, pinCode;
 
-  static String? validateSlug(String? value) {
+  static String? validateSlug(
+    String? value, {
+    SplyzoStrings strings = const SplyzoStrings(SplyzoLanguage.english),
+  }) {
     final slug = (value ?? '').trim().toLowerCase();
     return slug.length < 3 ||
             slug.length > 100 ||
             !RegExp(r'^[a-z0-9]+(?:-[a-z0-9]+)*$').hasMatch(slug)
-        ? 'Use 3–100 lowercase letters, numbers and hyphens.'
+        ? strings.use3100LowercaseLettersNumbers
         : null;
   }
 
@@ -289,13 +299,18 @@ class SupplierRegistrationDraft {
     return validateSlug(slug) == null ? slug : '';
   }
 
-  static String? validateRequired(String? value, String label,
-      {int min = 3, int max = 200}) {
+  static String? validateRequired(
+    String? value,
+    String label, {
+    int min = 3,
+    int max = 200,
+    SplyzoStrings strings = const SplyzoStrings(SplyzoLanguage.english),
+  }) {
     final text = (value ?? '').trim();
     return text.length < min ||
             text.length > max ||
             RegExp(r'[\x00-\x1f\x7f]').hasMatch(text)
-        ? '$label needs $min–$max characters.'
+        ? strings.needsCharactersLine(label, min, max)
         : null;
   }
 
@@ -305,30 +320,41 @@ class SupplierRegistrationDraft {
     return phone;
   }
 
-  static String? validatePhone(String? value) {
+  static String? validatePhone(
+    String? value, {
+    SplyzoStrings strings = const SplyzoStrings(SplyzoLanguage.english),
+  }) {
     final phone = normalizePhone(value);
-    if (phone.isEmpty) return 'Enter your mobile number.';
+    if (phone.isEmpty) return strings.enterMobileNumber;
     return !RegExp(r'^\+[1-9]\d{7,14}$').hasMatch(phone)
-        ? 'Enter a valid mobile number, such as 9876543210.'
+        ? strings.enterValidMobileNumberSuchAs
         : null;
   }
 
-  static String? validatePinCode(String? value) =>
+  static String? validatePinCode(
+    String? value, {
+    SplyzoStrings strings = const SplyzoStrings(SplyzoLanguage.english),
+  }) =>
       RegExp(r'^[1-9]\d{5}$').hasMatch((value ?? '').trim())
           ? null
-          : 'Enter a valid six-digit Indian PIN code.';
+          : strings.enterValid6DigitPinCode;
 
-  static String? validateGstin(String? value, SupplierGstRegistration status) {
+  static String? validateGstin(
+    String? value,
+    SupplierGstRegistration status, {
+    SplyzoStrings strings = const SplyzoStrings(SplyzoLanguage.english),
+  }) {
     final gstin = (value ?? '').trim().toUpperCase();
     if (!status.needsGstin) {
       return gstin.isNotEmpty
-          ? 'GSTIN is not allowed for unregistered or exempt businesses.'
+          ? strings.gstinNotAllowedUnregisteredExemptBusinesse
           : null;
     }
-    return RegExp(r'^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$')
-            .hasMatch(gstin)
+    return RegExp(
+      r'^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$',
+    ).hasMatch(gstin)
         ? null
-        : 'Enter a valid 15-character GSTIN.';
+        : strings.enterValid15CharacterGstin;
   }
 
   Map<String, Object?> toJson() => {

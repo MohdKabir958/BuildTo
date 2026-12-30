@@ -4,16 +4,17 @@ import '../tokens/foundation.dart';
 import 'pressable.dart';
 
 class KCard extends StatelessWidget {
-  const KCard(
-      {super.key,
-      required this.child,
-      this.onTap,
-      this.padding = const EdgeInsets.all(KSpace.x4),
-      this.color,
-      this.elevated = true,
-      this.radius,
-      this.borderColor,
-      this.clip = false});
+  const KCard({
+    super.key,
+    required this.child,
+    this.onTap,
+    this.padding = const EdgeInsets.all(KSpace.x4),
+    this.color,
+    this.elevated = true,
+    this.radius,
+    this.borderColor,
+    this.clip = false,
+  });
   final Widget child;
   final VoidCallback? onTap;
   final EdgeInsetsGeometry padding;
@@ -34,8 +35,9 @@ class KCard extends StatelessWidget {
         color: color ?? k.surface,
         borderRadius: r,
         border: Border.all(
-            color: borderColor ??
-                (k.isDark ? k.line : k.line.withValues(alpha: 0.6))),
+          color: borderColor ??
+              (k.isDark ? k.line : k.line.withValues(alpha: 0.6)),
+        ),
         boxShadow: elevated && !k.isDark ? KShadow.soft(k.shadowTint) : null,
       ),
       child: child,

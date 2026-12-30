@@ -29,25 +29,29 @@ class KShadow {
   /// Soft, green-tinted elevation (never grey/black) - feels warm and premium.
   static List<BoxShadow> soft(Color tint) => [
         BoxShadow(
-            color: tint.withValues(alpha: 0.02),
-            blurRadius: 4,
-            offset: const Offset(0, 1)),
+          color: tint.withValues(alpha: 0.02),
+          blurRadius: 4,
+          offset: const Offset(0, 1),
+        ),
         BoxShadow(
-            color: tint.withValues(alpha: 0.03),
-            blurRadius: 12,
-            offset: const Offset(0, 3)),
+          color: tint.withValues(alpha: 0.03),
+          blurRadius: 12,
+          offset: const Offset(0, 3),
+        ),
       ];
   static List<BoxShadow> lift(Color tint) => [
         BoxShadow(
-            color: tint.withValues(alpha: 0.08),
-            blurRadius: 20,
-            offset: const Offset(0, 6)),
+          color: tint.withValues(alpha: 0.08),
+          blurRadius: 20,
+          offset: const Offset(0, 6),
+        ),
       ];
   static List<BoxShadow> glow(Color c) => [
         BoxShadow(
-            color: c.withValues(alpha: 0.06),
-            blurRadius: 8,
-            offset: const Offset(0, 2)),
+          color: c.withValues(alpha: 0.06),
+          blurRadius: 8,
+          offset: const Offset(0, 2),
+        ),
       ];
 }
 

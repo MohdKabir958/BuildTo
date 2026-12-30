@@ -81,8 +81,9 @@ class SupplierDashboardRepository {
       refreshedAt: DateTime.now().toUtc(),
       awaitingAcceptance: DashboardCount(
         orders
-            .where((order) =>
-                order.status == DashboardOrderStatus.pendingAcceptance)
+            .where(
+              (order) => order.status == DashboardOrderStatus.pendingAcceptance,
+            )
             .length,
         bounded: orderLimit,
       ),

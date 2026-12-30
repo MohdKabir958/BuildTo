@@ -4,13 +4,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:customer_app/v21/customer_api.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 import 'customer_fixture.dart';
 
 void main() {
   test('exact money, unit quantities and empty envelopes', () {
     expect(money('123456789012345'), '₹12,34,56,78,90,123.45');
-    expect(price('390.50'), '₹390.50');
-    expect(price('1.2345'), '₹1.2345');
+    expect(price('390.50', const SplyzoStrings(SplyzoLanguage.english)),
+        '₹390.50');
+    expect(price('1.2345', const SplyzoStrings(SplyzoLanguage.english)),
+        '₹1.2345');
     expect(
       estimatedLinePaise({'unitPrice': '1.2345', 'quantity': '10.125'}),
       BigInt.from(1250),
@@ -22,6 +25,20 @@ void main() {
     expect(rows(null), isEmpty);
     expect(rows({'items': []}), isEmpty);
     expect(() => scaled('1e3', 3), throwsFormatException);
+  });
+  test('zero or invalid price is never a bare rupee zero', () {
+    const en = SplyzoStrings(SplyzoLanguage.english);
+    const hi = SplyzoStrings(SplyzoLanguage.hindi);
+    expect(price('0', en), 'Price unavailable');
+    expect(price(0, en), 'Price unavailable');
+    expect(price(null, en), 'Price unavailable');
+    expect(price('not-a-price', en), 'Price unavailable');
+    expect(price('-5', en), 'Price unavailable');
+    expect(price('0', hi), isNot('Price unavailable'));
+    expect(price('0', hi), contains(RegExp(r'[\u0900-\u097F]')));
+    expect(hasUsablePrice('0'), isFalse);
+    expect(hasUsablePrice('0.01'), isTrue);
+    expect(hasUsablePrice(null), isFalse);
   });
   test('origin and image boundaries reject credential leakage', () {
     for (final s in [

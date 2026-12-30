@@ -265,7 +265,7 @@ class RequiredLabel extends StatelessWidget {
             ),
           ],
         ),
-        semanticsLabel: '$text, required',
+        semanticsLabel: SplyzoLanguageScope.of(context).requiredLine(text),
       );
 }
 
@@ -385,8 +385,10 @@ class _RemotePageState<T> extends State<RemotePage<T>> {
     setState(() {
       future = next;
     });
-    final completion =
-        next.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    final completion = next.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace __) {},
+    );
     _refresh = completion;
     completion.whenComplete(() {
       if (identical(_refresh, completion)) _refresh = null;
@@ -416,7 +418,10 @@ class _RemotePageState<T> extends State<RemotePage<T>> {
                 : '${widget.title} unavailable',
             429 => strings.tooManyRequests,
             >= 500 => strings.serviceTemporarilyUnavailable,
-            _ => 'Could not load ${widget.title?.toLowerCase() ?? 'this page'}',
+            _ => SplyzoLanguageScope.of(context).couldLoadLine(
+                widget.title?.toLowerCase() ??
+                    SplyzoLanguageScope.of(context).page,
+              ),
           };
           return ListView(
             physics: const AlwaysScrollableScrollPhysics(),
@@ -464,7 +469,7 @@ class _RemotePageState<T> extends State<RemotePage<T>> {
                     reload();
                   },
                   icon: const Icon(Icons.refresh),
-                  tooltip: 'Refresh',
+                  tooltip: SplyzoLanguageScope.of(context).refresh,
                 ),
               ],
             ),
@@ -491,11 +496,13 @@ class SignedIn extends StatelessWidget {
         : ListView(
             children: [
               EmptyState(
-                'Your next project starts here',
-                'Sign in to manage your cart, orders and delivery sites.',
+                SplyzoLanguageScope.of(context).nextProjectStartsHere,
+                SplyzoLanguageScope.of(
+                  context,
+                ).signManageCartOrdersDeliverySites,
                 icon: Icons.person_outline_rounded,
                 action: ActionButton(
-                  'Sign in securely',
+                  SplyzoLanguageScope.of(context).signSecurely,
                   () async => push(context, const SplyzoReferenceAuthScreen()),
                   icon: Icons.arrow_forward,
                 ),
@@ -504,9 +511,10 @@ class SignedIn extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.all(20),
                   child: Text(
-                      s.authProblem?.localizedMessage(context.splyzo) ??
-                          s.authNotice!.localized(context.splyzo),
-                      textAlign: TextAlign.center),
+                    s.authProblem?.localizedMessage(context.splyzo) ??
+                        s.authNotice!.localized(context.splyzo),
+                    textAlign: TextAlign.center,
+                  ),
                 ),
             ],
           );
@@ -544,15 +552,21 @@ class AmountRow extends StatelessWidget {
       );
 }
 
-Widget totals(Data d) => Column(
+Widget totals(BuildContext context, Data d) => Column(
       children: [
-        AmountRow('Materials', d['subtotalPaise']),
+        AmountRow(
+            SplyzoLanguageScope.of(context).materials, d['subtotalPaise']),
         if ('${d['discountPaise'] ?? 0}' != '0')
-          AmountRow('Discount', d['discountPaise']),
-        AmountRow('Tax', d['taxPaise']),
-        AmountRow('Delivery', d['deliveryPaise']),
+          AmountRow(
+              SplyzoLanguageScope.of(context).discount, d['discountPaise']),
+        AmountRow(SplyzoLanguageScope.of(context).tax, d['taxPaise']),
+        AmountRow(SplyzoLanguageScope.of(context).delivery, d['deliveryPaise']),
         const Divider(),
-        AmountRow('Total', d['totalPaise'], total: true),
+        AmountRow(
+          SplyzoLanguageScope.of(context).total,
+          d['totalPaise'],
+          total: true,
+        ),
       ],
     );
 

@@ -419,12 +419,12 @@ void main() {
     await tester.tap(find.text('Sign in to my account'));
     await tester.pumpAndSettle();
     expect(find.text('Choose your supplier'), findsOneWidget);
-    expect(find.text('Role: OWNER'), findsOneWidget);
-    expect(find.text('Role: VIEWER'), findsOneWidget);
-    await tester.tap(find.text('Role: VIEWER'));
+    expect(find.text('Role: Shop owner'), findsOneWidget);
+    expect(find.text('Role: Only viewing'), findsOneWidget);
+    await tester.tap(find.text('Role: Only viewing'));
     await tester.pumpAndSettle();
     expect(find.text('Approved'), findsOneWidget);
-    expect(find.textContaining('VIEWER'), findsWidgets);
+    expect(find.textContaining('Only viewing'), findsWidgets);
     await tester.tap(find.byTooltip('Account actions'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Switch supplier'));

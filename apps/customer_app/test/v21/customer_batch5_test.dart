@@ -88,6 +88,40 @@ void main() {
     expect(find.text('पहले डिलीवरी पता चुनें'), findsWidgets);
   });
 
+  testWidgets('zero fromPrice never shows a bare rupee zero', (tester) async {
+    final fixture = CustomerFixture();
+    addTearDown(fixture.dispose);
+    for (final zero in ['0', 0, '0.00']) {
+      final product = <String, dynamic>{
+        ...fixture.products.first,
+        'fromPrice': zero,
+      };
+      await tester.pumpWidget(_wrap(fixture,
+          SizedBox(width: 180, height: 340, child: ProductCard(product)),
+          language: SplyzoLanguage.english));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('₹0'), findsNothing,
+          reason: 'fromPrice $zero must not render as ₹0');
+      expect(
+          find.text(
+              const SplyzoStrings(SplyzoLanguage.english).priceAfterAddress),
+          findsOneWidget);
+    }
+    // Hindi body: same card, Hindi price-after-address text.
+    final product = <String, dynamic>{
+      ...fixture.products.first,
+      'fromPrice': '0',
+    };
+    await tester.pumpWidget(_wrap(
+        fixture, SizedBox(width: 180, height: 340, child: ProductCard(product)),
+        language: SplyzoLanguage.hindi));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('₹0'), findsNothing);
+    expect(
+        find.text(const SplyzoStrings(SplyzoLanguage.hindi).priceAfterAddress),
+        findsOneWidget);
+  });
+
   testWidgets('GPS consent: weak accuracy is not saved', (tester) async {
     final fixture = CustomerFixture();
     addTearDown(fixture.dispose);

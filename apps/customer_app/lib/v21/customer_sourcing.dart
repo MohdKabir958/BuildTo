@@ -1,16 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 import 'customer_api.dart';
 import 'customer_design.dart';
 import 'customer_catalog.dart';
-
-String suggestionStatus(Object? status) => switch (status) {
-      'NEW' => 'Received',
-      'UNDER_REVIEW' => 'Under review',
-      'SOURCED' => 'Product found',
-      'DECLINED' => 'Unable to source',
-      'DUPLICATE' => 'Already reviewed',
-      _ => 'Status unavailable',
-    };
 
 class SuggestProductPage extends StatefulWidget {
   const SuggestProductPage({super.key, this.search = '', this.categoryId});
@@ -43,29 +35,47 @@ class _SuggestProductPageState extends State<SuggestProductPage> {
   Widget build(BuildContext context) {
     final session = CustomerScope.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('Suggest a product')),
+      appBar: AppBar(
+        title: Text(SplyzoLanguageScope.of(context).suggestProduct),
+      ),
       body: SignedIn(
         child: Form(
           key: form,
           child: ListView(
             padding: const EdgeInsets.all(20),
             children: [
-              const Text('Cannot find the material you need? Tell our team.'),
+              Text(
+                SplyzoLanguageScope.of(context).cannotFindMaterialNeedTellTeam,
+              ),
               const SizedBox(height: 16),
               TextFormField(
                 controller: material,
                 enabled: submitted == null,
-                decoration: const InputDecoration(labelText: 'Material name *'),
+                decoration: InputDecoration(
+                  labelText: SplyzoLanguageScope.of(context).materialName,
+                ),
                 maxLength: 240,
                 validator: (value) => (value ?? '').trim().length < 2
-                    ? 'Enter a material name.'
+                    ? SplyzoLanguageScope.of(context).enterMaterialName
                     : null,
               ),
               for (final entry in [
-                ('Brand (optional)', brand, 160),
-                ('Size or specification (optional)', size, 160),
-                ('Quantity needed (optional)', quantity, 100),
-                ('Additional notes (optional)', notes, 2000),
+                (SplyzoLanguageScope.of(context).brandOptional, brand, 160),
+                (
+                  SplyzoLanguageScope.of(context).sizeSpecificationOptional,
+                  size,
+                  160
+                ),
+                (
+                  SplyzoLanguageScope.of(context).quantityNeededOptional,
+                  quantity,
+                  100
+                ),
+                (
+                  SplyzoLanguageScope.of(context).additionalNotesOptional,
+                  notes,
+                  2000
+                ),
               ])
                 Padding(
                   padding: const EdgeInsets.only(bottom: 12),
@@ -76,76 +86,88 @@ class _SuggestProductPageState extends State<SuggestProductPage> {
                     decoration: InputDecoration(labelText: entry.$1),
                   ),
                 ),
-              const Text(
-                  'Do not include phone numbers, addresses or private contact details.'),
+              Text(
+                SplyzoLanguageScope.of(
+                  context,
+                ).includePhoneNumbersAddressesPrivateContact,
+              ),
               const SizedBox(height: 16),
               ActionButton(
-                  submitted == null
-                      ? 'Send suggestion'
-                      : 'Retry same suggestion', () async {
-                if (submitEpoch != null && submitEpoch != session.epoch) {
-                  throw const CustomerProblem.of(
-                      CustomerProblemKind.yourAccountChangedOpenNewSuggestion);
-                }
-                if (submitted == null) {
-                  if (!form.currentState!.validate()) return;
-                  final epoch = session.epoch;
-                  if (!await session.api.supports('sourcing.requests')) {
-                    throw const CustomerProblem.of(CustomerProblemKind
-                        .productSuggestionsAreNotAvailableOnThis);
+                submitted == null
+                    ? SplyzoLanguageScope.of(context).sendSuggestion
+                    : SplyzoLanguageScope.of(context).retrySameSuggestion,
+                () async {
+                  if (submitEpoch != null && submitEpoch != session.epoch) {
+                    throw const CustomerProblem.of(
+                      CustomerProblemKind.yourAccountChangedOpenNewSuggestion,
+                    );
                   }
-                  if (!mounted || session.epoch != epoch) return;
-                  submitEpoch = epoch;
-                  setState(() {
-                    submitted = {
-                      if (widget.categoryId != null)
-                        'categoryId': widget.categoryId,
-                      if (widget.search.trim().isNotEmpty)
-                        'searchContext': widget.search.trim(),
-                      'materialName': material.text.trim(),
-                      if (brand.text.trim().isNotEmpty)
-                        'brandText': brand.text.trim(),
-                      if (size.text.trim().isNotEmpty)
-                        'sizeText': size.text.trim(),
-                      if (quantity.text.trim().isNotEmpty)
-                        'quantityText': quantity.text.trim(),
-                      if (notes.text.trim().isNotEmpty)
-                        'notes': notes.text.trim(),
-                    };
-                  });
-                }
-                final Data result;
-                try {
-                  result = object(await session.api.call(
-                    '/api/v2/me/product-suggestions',
-                    method: 'POST',
-                    body: submitted!,
-                    key: key,
-                  ));
-                } on CustomerProblem catch (problem) {
-                  // Only a definite validation rejection permits a new payload.
-                  // Keep the same key and body for ambiguous network outcomes.
-                  if (mounted &&
-                      submitEpoch == session.epoch &&
-                      [400, 422].contains(problem.status)) {
+                  if (submitted == null) {
+                    if (!form.currentState!.validate()) return;
+                    final epoch = session.epoch;
+                    if (!await session.api.supports('sourcing.requests')) {
+                      throw const CustomerProblem.of(
+                        CustomerProblemKind
+                            .productSuggestionsAreNotAvailableOnThis,
+                      );
+                    }
+                    if (!mounted || session.epoch != epoch) return;
+                    submitEpoch = epoch;
                     setState(() {
-                      submitted = null;
-                      submitEpoch = null;
-                      key = requestKey();
+                      submitted = {
+                        if (widget.categoryId != null)
+                          'categoryId': widget.categoryId,
+                        if (widget.search.trim().isNotEmpty)
+                          'searchContext': widget.search.trim(),
+                        'materialName': material.text.trim(),
+                        if (brand.text.trim().isNotEmpty)
+                          'brandText': brand.text.trim(),
+                        if (size.text.trim().isNotEmpty)
+                          'sizeText': size.text.trim(),
+                        if (quantity.text.trim().isNotEmpty)
+                          'quantityText': quantity.text.trim(),
+                        if (notes.text.trim().isNotEmpty)
+                          'notes': notes.text.trim(),
+                      };
                     });
                   }
-                  rethrow;
-                }
-                if (!context.mounted || submitEpoch != session.epoch) return;
-                final id = field(result, 'id');
-                if (id.isEmpty) {
-                  throw const CustomerProblem.of(CustomerProblemKind
-                      .couldNotVerifySuggestionRetrySameRequest);
-                }
-                Navigator.of(context).pushReplacement(MaterialPageRoute(
-                  builder: (_) => SuggestionDetailPage(id),
-                ));
-              }),
+                  final Data result;
+                  try {
+                    result = object(
+                      await session.api.call(
+                        '/api/v2/me/product-suggestions',
+                        method: 'POST',
+                        body: submitted!,
+                        key: key,
+                      ),
+                    );
+                  } on CustomerProblem catch (problem) {
+                    // Only a definite validation rejection permits a new payload.
+                    // Keep the same key and body for ambiguous network outcomes.
+                    if (mounted &&
+                        submitEpoch == session.epoch &&
+                        [400, 422].contains(problem.status)) {
+                      setState(() {
+                        submitted = null;
+                        submitEpoch = null;
+                        key = requestKey();
+                      });
+                    }
+                    rethrow;
+                  }
+                  if (!context.mounted || submitEpoch != session.epoch) return;
+                  final id = field(result, 'id');
+                  if (id.isEmpty) {
+                    throw const CustomerProblem.of(
+                      CustomerProblemKind
+                          .couldNotVerifySuggestionRetrySameRequest,
+                    );
+                  }
+                  Navigator.of(context).pushReplacement(
+                    MaterialPageRoute(builder: (_) => SuggestionDetailPage(id)),
+                  );
+                },
+              ),
             ],
           ),
         ),
@@ -166,69 +188,94 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
   Widget build(BuildContext context) {
     final s = CustomerScope.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('My product suggestions')),
+      appBar: AppBar(
+        title: Text(SplyzoLanguageScope.of(context).mySuggestions),
+      ),
       body: SignedIn(
         child: RemotePage<CustomerPage>(
           key: ValueKey('${s.epoch}|$cursor'),
           retainDuringRefresh: true,
-          load: () async => page(await s.api.call(
-            '/api/v2/me/product-suggestions',
-            query: {if (cursor != null) 'cursor': cursor!},
-          )),
+          load: () async => page(
+            await s.api.call(
+              '/api/v2/me/product-suggestions',
+              query: {if (cursor != null) 'cursor': cursor!},
+            ),
+          ),
           builder: (data, reload) => ListView(
             padding: const EdgeInsets.all(20),
             physics: const AlwaysScrollableScrollPhysics(),
             children: [
-              ActionButton('Suggest a product', () async {
-                await Navigator.of(context).push(MaterialPageRoute(
-                  builder: (_) => const SuggestProductPage(),
-                ));
-                if (mounted) {
-                  if (cursor != null) {
-                    setState(() => cursor = null);
-                  } else {
-                    await reload();
+              ActionButton(
+                SplyzoLanguageScope.of(context).suggestProduct,
+                () async {
+                  await Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const SuggestProductPage(),
+                    ),
+                  );
+                  if (mounted) {
+                    if (cursor != null) {
+                      setState(() => cursor = null);
+                    } else {
+                      await reload();
+                    }
                   }
-                }
-              }),
+                },
+              ),
               const SizedBox(height: 16),
               if (data.items.isEmpty && !data.capped)
-                const EmptyState('No suggestions yet',
-                    'Can’t find a material in the catalog? Send us a request using Suggest a product above.')
+                EmptyState(
+                  SplyzoLanguageScope.of(context).suggestionsYet,
+                  SplyzoLanguageScope.of(context).tFindMaterialCatalogSendUs,
+                )
               else if (data.items.isNotEmpty)
-                const Section('Your requests'),
+                Section(SplyzoLanguageScope.of(context).requests),
               for (final item in data.items)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
                   child: Panel(
-                      padding: 8,
-                      child: ListTile(
-                        leading: const Icon(Icons.inventory_2_outlined,
-                            color: accent),
-                        title: Text(field(item, 'materialName')),
-                        subtitle: Text(suggestionStatus(item['status'])),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () async {
-                          await Navigator.of(context).push(MaterialPageRoute(
+                    padding: 8,
+                    child: ListTile(
+                      leading: const Icon(
+                        Icons.inventory_2_outlined,
+                        color: accent,
+                      ),
+                      title: Text(field(item, 'materialName')),
+                      subtitle: Text(
+                        SplyzoLanguageScope.of(
+                          context,
+                        ).suggestionStatusLabel('${item['status']}'),
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () async {
+                        await Navigator.of(context).push(
+                          MaterialPageRoute(
                             builder: (_) =>
                                 SuggestionDetailPage(field(item, 'id')),
-                          ));
-                          if (mounted) await reload();
-                        },
-                      )),
+                          ),
+                        );
+                        if (mounted) await reload();
+                      },
+                    ),
+                  ),
                 ),
               MoreItemsDisclosure(
-                  show: data.capped ||
-                      (data.nextCursor != null && data.nextCursor == cursor)),
+                show: data.capped ||
+                    (data.nextCursor != null && data.nextCursor == cursor),
+              ),
               if (data.nextCursor != null && data.nextCursor != cursor)
                 OutlinedButton(
                   onPressed: () => setState(() => cursor = data.nextCursor),
-                  child: const Text('Earlier suggestions'),
+                  child: Text(
+                    SplyzoLanguageScope.of(context).earlierSuggestions,
+                  ),
                 ),
               if (cursor != null)
                 OutlinedButton(
                   onPressed: () => setState(() => cursor = null),
-                  child: const Text('Latest suggestions'),
+                  child: Text(
+                    SplyzoLanguageScope.of(context).latestSuggestions,
+                  ),
                 ),
             ],
           ),
@@ -245,7 +292,9 @@ class SuggestionDetailPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = CustomerScope.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('Product suggestion')),
+      appBar: AppBar(
+        title: Text(SplyzoLanguageScope.of(context).productSuggestion),
+      ),
       body: SignedIn(
         child: RemotePage<Data>(
           key: ValueKey('${s.epoch}|$id'),
@@ -254,32 +303,47 @@ class SuggestionDetailPage extends StatelessWidget {
           builder: (data, reload) => ListView(
             padding: const EdgeInsets.all(20),
             children: [
-              Text(field(data, 'materialName'),
-                  style: Theme.of(context).textTheme.headlineSmall),
-              Text(suggestionStatus(data['status'])),
+              Text(
+                field(data, 'materialName'),
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
+              Text(
+                SplyzoLanguageScope.of(
+                  context,
+                ).suggestionStatusLabel('${data['status']}'),
+              ),
               const SizedBox(height: 12),
               for (final entry in [
-                ('Reference', 'publicNumber'),
-                ('Brand', 'brandText'),
-                ('Size', 'sizeText'),
-                ('Quantity', 'quantityText'),
-                ('Notes', 'notes'),
+                (SplyzoLanguageScope.of(context).reference, 'publicNumber'),
+                (SplyzoLanguageScope.of(context).brand, 'brandText'),
+                (SplyzoLanguageScope.of(context).size, 'sizeText'),
+                (SplyzoLanguageScope.of(context).quantity, 'quantityText'),
+                (SplyzoLanguageScope.of(context).notes, 'notes'),
               ])
                 if (field(data, entry.$2).isNotEmpty)
                   ListTile(
-                      title: Text(entry.$1),
-                      subtitle: Text(field(data, entry.$2))),
+                    title: Text(entry.$1),
+                    subtitle: Text(field(data, entry.$2)),
+                  ),
               if (data['sourcedProductId'] != null)
-                ActionButton('View material', () async {
-                  final product = await s.api
-                      .productDetail(field(data, 'sourcedProductId'));
-                  if (context.mounted) push(context, ProductPage(product));
-                }),
-              const Section('Updates'),
+                ActionButton(
+                  SplyzoLanguageScope.of(context).viewMaterial,
+                  () async {
+                    final product = await s.api.productDetail(
+                      field(data, 'sourcedProductId'),
+                    );
+                    if (context.mounted) push(context, ProductPage(product));
+                  },
+                ),
+              Section(SplyzoLanguageScope.of(context).updates),
               for (final event in rows(data['history']))
                 ListTile(
                   leading: const Icon(Icons.check_circle_outline),
-                  title: Text(suggestionStatus(event['status'])),
+                  title: Text(
+                    SplyzoLanguageScope.of(
+                      context,
+                    ).suggestionStatusLabel('${event['status']}'),
+                  ),
                   subtitle: Text(field(event, 'createdAt').split('T').first),
                 ),
             ],

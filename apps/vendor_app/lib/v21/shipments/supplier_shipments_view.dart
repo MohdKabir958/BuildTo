@@ -92,7 +92,9 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
           SupplierV21Exception(problem: SupplierV21Problem.authentication) =>
             context.splyzo.clerkSessionExpired,
           SupplierV21Exception(problem: SupplierV21Problem.forbidden) ||
-          SupplierV21Exception(problem: SupplierV21Problem.notFound) =>
+          SupplierV21Exception(
+            problem: SupplierV21Problem.notFound,
+          ) =>
             context.splyzo.supplierAccessWasRevokedOrThisOrder,
           _ => context.splyzo.couldNotVerifyLiveShipmentsStaleData,
         };
@@ -110,7 +112,9 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
         SupplierV21Exception(problem: SupplierV21Problem.validation) =>
           context.splyzo.backendRejectedThisHandoverOrQuantityCheck,
         SupplierV21Exception(problem: SupplierV21Problem.forbidden) ||
-        SupplierV21Exception(problem: SupplierV21Problem.notFound) =>
+        SupplierV21Exception(
+          problem: SupplierV21Problem.notFound,
+        ) =>
           context.splyzo.supplierAccessChangedRecheckCurrentPermissions,
         FormatException() =>
           context.splyzo.checkExactQuantityWarehouseAndFormDetails,
@@ -119,9 +123,9 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
 
   void report(Object e) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(actionError(e))),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(actionError(e))));
     unawaited(refresh());
   }
 
@@ -135,7 +139,8 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-              context.splyzo.noActiveWarehouseFoundPleaseActivateWarehouse),
+            context.splyzo.noActiveWarehouseFoundPleaseActivateWarehouse,
+          ),
         ),
       );
       return;
@@ -170,89 +175,130 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                 heightFactor: .92,
                 child: Padding(
                   padding: EdgeInsets.fromLTRB(
-                      20, 8, 20, MediaQuery.viewInsetsOf(sheet).bottom + 12),
+                    20,
+                    8,
+                    20,
+                    MediaQuery.viewInsetsOf(sheet).bottom + 12,
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Plan a delivery',
-                          style: Theme.of(sheet).textTheme.headlineSmall),
+                      Text(
+                        SplyzoLanguageScope.of(context).planDelivery,
+                        style: Theme.of(sheet).textTheme.headlineSmall,
+                      ),
                       const SizedBox(height: 8),
                       Expanded(
                         child: ListView(
                           keyboardDismissBehavior:
                               ScrollViewKeyboardDismissBehavior.onDrag,
                           children: [
-                            const Text(
-                                'Choose a warehouse and enter how much of each product you will send.'),
+                            Text(
+                              SplyzoLanguageScope.of(
+                                context,
+                              ).chooseWarehouseEnterHowMuchProduct,
+                            ),
                             const SizedBox(height: 12),
                             DropdownButtonFormField<String>(
                               initialValue: chosenWarehouse,
                               isExpanded: true,
-                              decoration: const InputDecoration(
-                                  labelText: 'Send from warehouse'),
+                              decoration: InputDecoration(
+                                labelText: SplyzoLanguageScope.of(
+                                  context,
+                                ).sendWarehouse,
+                              ),
                               items: available
-                                  .map((w) => DropdownMenuItem(
-                                        value: w.id,
-                                        child: Text(w.name),
-                                      ))
+                                  .map(
+                                    (w) => DropdownMenuItem(
+                                      value: w.id,
+                                      child: Text(w.name),
+                                    ),
+                                  )
                                   .toList(),
                               onChanged: busy || uncertain
                                   ? null
-                                  : (value) => change(() => chosenWarehouse =
-                                      value ?? chosenWarehouse),
+                                  : (value) => change(
+                                        () => chosenWarehouse =
+                                            value ?? chosenWarehouse,
+                                      ),
                             ),
                             const SizedBox(height: 10),
                             for (final line in widget.order.items)
                               BuildToCard(
-                                  child: Column(children: [
-                                CheckboxListTile(
-                                  contentPadding: EdgeInsets.zero,
-                                  title: Text(line.name ?? 'Material'),
-                                  subtitle: Text(
-                                      'Ordered ${line.quantity} ${line.unitCode}'),
-                                  value: selected.contains(line.id),
-                                  onChanged: busy || uncertain
-                                      ? null
-                                      : (value) => change(() {
-                                            if (value == true) {
-                                              selected.add(line.id);
-                                            } else {
-                                              selected.remove(line.id);
-                                            }
-                                          }),
-                                ),
-                                if (selected.contains(line.id))
-                                  TextField(
-                                    key: ValueKey(
-                                        'shipment-plan-quantity-${line.id}'),
-                                    controller: quantity[line.id],
-                                    enabled: !busy && !uncertain,
-                                    keyboardType:
-                                        const TextInputType.numberWithOptions(
-                                            decimal: true),
-                                    decoration: InputDecoration(
-                                      labelText:
-                                          'Quantity to ship (${line.unitCode})',
-                                      helperText:
-                                          'Enter only the amount you plan to send',
+                                child: Column(
+                                  children: [
+                                    CheckboxListTile(
+                                      contentPadding: EdgeInsets.zero,
+                                      title: Text(
+                                        line.name ??
+                                            SplyzoLanguageScope.of(
+                                              context,
+                                            ).material,
+                                      ),
+                                      subtitle: Text(
+                                        SplyzoLanguageScope.of(
+                                          context,
+                                        ).orderedLine(
+                                          line.quantity,
+                                          line.unitCode,
+                                        ),
+                                      ),
+                                      value: selected.contains(line.id),
+                                      onChanged: busy || uncertain
+                                          ? null
+                                          : (value) => change(() {
+                                                if (value == true) {
+                                                  selected.add(line.id);
+                                                } else {
+                                                  selected.remove(line.id);
+                                                }
+                                              }),
                                     ),
-                                  ),
-                              ])),
+                                    if (selected.contains(line.id))
+                                      TextField(
+                                        key: ValueKey(
+                                          'shipment-plan-quantity-${line.id}',
+                                        ),
+                                        controller: quantity[line.id],
+                                        enabled: !busy && !uncertain,
+                                        keyboardType: const TextInputType
+                                            .numberWithOptions(
+                                          decimal: true,
+                                        ),
+                                        decoration: InputDecoration(
+                                          labelText: SplyzoLanguageScope.of(
+                                            context,
+                                          ).quantityShipLine(line.unitCode),
+                                          helperText: SplyzoLanguageScope.of(
+                                            context,
+                                          ).enterAmountPlanSend,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
                             const SizedBox(height: 9),
                             TextField(
-                                controller: carrier,
-                                enabled: !busy && !uncertain,
-                                maxLength: 160,
-                                decoration: const InputDecoration(
-                                    labelText: 'Carrier name (optional)')),
+                              controller: carrier,
+                              enabled: !busy && !uncertain,
+                              maxLength: 160,
+                              decoration: InputDecoration(
+                                labelText: SplyzoLanguageScope.of(
+                                  context,
+                                ).carrierNameOptional,
+                              ),
+                            ),
                             const SizedBox(height: 9),
                             TextField(
-                                controller: tracking,
-                                enabled: !busy && !uncertain,
-                                maxLength: 100,
-                                decoration: const InputDecoration(
-                                    labelText:
-                                        'Tracking reference (optional)')),
+                              controller: tracking,
+                              enabled: !busy && !uncertain,
+                              maxLength: 100,
+                              decoration: InputDecoration(
+                                labelText: SplyzoLanguageScope.of(
+                                  context,
+                                ).trackingReferenceOptional,
+                              ),
+                            ),
                           ],
                         ),
                       ),
@@ -260,9 +306,12 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                         ConstrainedBox(
                           constraints: const BoxConstraints(maxHeight: 76),
                           child: SingleChildScrollView(
-                            child: Text(notice!,
-                                style: const TextStyle(
-                                    color: BuildToPalette.danger)),
+                            child: Text(
+                              notice!,
+                              style: const TextStyle(
+                                color: BuildToPalette.danger,
+                              ),
+                            ),
                           ),
                         ),
                       const SizedBox(height: 10),
@@ -274,8 +323,10 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                         ),
                       BuildToPrimaryButton(
                         label: uncertain
-                            ? 'Close and check deliveries'
-                            : 'Create delivery',
+                            ? SplyzoLanguageScope.of(
+                                context,
+                              ).closeCheckDeliveries
+                            : SplyzoLanguageScope.of(context).createDelivery,
                         busy: busy,
                         onPressed: busy
                             ? null
@@ -286,23 +337,33 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                                     : () async {
                                         // Validate before sending. Never silently use the full order quantity.
                                         try {
-                                          for (final line in widget.order.items
-                                              .where((line) =>
-                                                  selected.contains(line.id))) {
+                                          for (final line
+                                              in widget.order.items.where(
+                                            (line) =>
+                                                selected.contains(line.id),
+                                          )) {
                                             final amount = catalogScaled(
-                                                quantity[line.id]!.text.trim(),
-                                                whole: 15,
-                                                scale: 3);
+                                              quantity[line.id]!.text.trim(),
+                                              whole: 15,
+                                              scale: 3,
+                                            );
                                             if (amount >
-                                                catalogScaled(line.quantity,
-                                                    whole: 15, scale: 3)) {
-                                              throw const FormatException(
-                                                  'Quantity exceeds the order.');
+                                                catalogScaled(
+                                                  line.quantity,
+                                                  whole: 15,
+                                                  scale: 3,
+                                                )) {
+                                              throw FormatException(
+                                                SplyzoLanguageScope.of(context)
+                                                    .quantityExceedsOrder,
+                                              );
                                             }
                                           }
                                         } on FormatException {
-                                          change(() => notice = context.splyzo
-                                              .enterValidQuantityGreaterThanZeroFor);
+                                          change(
+                                            () => notice = context.splyzo
+                                                .enterValidQuantityGreaterThanZeroFor,
+                                          );
                                           return;
                                         }
                                         change(() {
@@ -316,8 +377,10 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                                             warehouseId: chosenWarehouse!,
                                             lines: [
                                               for (final id in selected)
-                                                SupplierShipmentPlanLine(id,
-                                                    quantity[id]!.text.trim()),
+                                                SupplierShipmentPlanLine(
+                                                  id,
+                                                  quantity[id]!.text.trim(),
+                                                ),
                                             ],
                                             carrierName: carrier.text,
                                             trackingReference: tracking.text,
@@ -344,8 +407,12 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                                                     supplierInventoryIntent();
                                               }
                                               notice = uncertain
-                                                  ? 'We could not confirm this delivery. Close and check the delivery list before trying again.'
-                                                  : 'Check the quantity and available stock, then try again.';
+                                                  ? SplyzoLanguageScope.of(
+                                                          context)
+                                                      .weCouldNotConfirmDeliveryClose
+                                                  : SplyzoLanguageScope.of(
+                                                          context)
+                                                      .checkQuantityAvailableStockThenTry;
                                             });
                                           }
                                         }
@@ -370,32 +437,34 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
 
   Future<void> progress(SupplierShipment shipment, String stage) async {
     if (!widget.canFulfill || shipment.status.nextStep != stage) return;
-    final expected = switch (stage) {
-      'pack' => 'Pack',
-      'dispatch' => 'Dispatch',
-      'out-for-delivery' => 'Mark out for delivery',
-      _ => 'Change shipment',
-    };
+    final expected = context.splyzo.shipmentStageLabel(stage);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
         title: Text(context.splyzo.shipmentConfirmTitle(expected)),
-        content: Text(context.splyzo.onlySplyzoCanConfirmNextShipmentStatus +
-            context.splyzo.shipmentNumberLine(shipment.shipmentNumber)),
+        content: Text(
+          context.splyzo.onlySplyzoCanConfirmNextShipmentStatus +
+              context.splyzo.shipmentNumberLine(shipment.shipmentNumber),
+        ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(dialog, false),
-              child: Text(context.splyzo.cancel)),
+            onPressed: () => Navigator.pop(dialog, false),
+            child: Text(context.splyzo.cancel),
+          ),
           FilledButton(
-              onPressed: () => Navigator.pop(dialog, true),
-              child: Text(expected)),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text(expected),
+          ),
         ],
       ),
     );
     if (confirmed != true) return;
     try {
       await widget.repository.progress(
-          supplierId: widget.supplierId, shipment: shipment, stage: stage);
+        supplierId: widget.supplierId,
+        shipment: shipment,
+        stage: stage,
+      );
       if (mounted) await refresh();
     } catch (e) {
       report(e);
@@ -411,7 +480,7 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
     final recipient = TextEditingController();
     final accepted = {
       for (final item in shipment.items)
-        item.orderItemId: TextEditingController(text: item.quantity)
+        item.orderItemId: TextEditingController(text: item.quantity),
     };
     final rejectionReasons = <String, String>{};
     bool busy = false;
@@ -430,80 +499,127 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
               child: AlertDialog(
                 title: Text(context.splyzo.customerDeliveryOtp),
                 content: SingleChildScrollView(
-                    child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(context.splyzo.askCustomerToIssueFreshOtpFrom),
-                    const SizedBox(height: 14),
-                    TextField(
-                      controller: code,
-                      enabled: !busy && !uncertain,
-                      keyboardType: TextInputType.number,
-                      maxLength: 6,
-                      obscureText: true,
-                      decoration: const InputDecoration(
-                          labelText: 'Customer-issued 6-digit code'),
-                    ),
-                    TextField(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(context.splyzo.askCustomerToIssueFreshOtpFrom),
+                      SizedBox(height: 14),
+                      TextField(
+                        controller: code,
+                        enabled: !busy && !uncertain,
+                        keyboardType: TextInputType.number,
+                        maxLength: 6,
+                        obscureText: true,
+                        decoration: InputDecoration(
+                          labelText: SplyzoLanguageScope.of(
+                            context,
+                          ).customerIssuedDigitCode,
+                        ),
+                      ),
+                      TextField(
                         controller: recipient,
                         enabled: !busy && !uncertain,
                         maxLength: 160,
-                        decoration: const InputDecoration(
-                            labelText: 'Received by (optional)')),
-                    const SizedBox(height: 12),
-                    Text(context
-                        .splyzo.enterQuantityActuallyAcceptedForEachMaterial),
-                    for (final item in shipment.items) ...[
-                      TextField(
+                        decoration: InputDecoration(
+                          labelText: SplyzoLanguageScope.of(
+                            context,
+                          ).receivedOptional,
+                        ),
+                      ),
+                      SizedBox(height: 12),
+                      Text(
+                        context.splyzo
+                            .enterQuantityActuallyAcceptedForEachMaterial,
+                      ),
+                      for (final item in shipment.items) ...[
+                        TextField(
                           controller: accepted[item.orderItemId],
                           enabled: !busy && !uncertain,
-                          keyboardType: const TextInputType.numberWithOptions(
-                              decimal: true),
+                          keyboardType: TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
                           decoration: InputDecoration(
-                              labelText:
-                                  'Accepted: ${widget.order.items.firstWhere((line) => line.id == item.orderItemId).name} (shipped ${item.quantity})')),
-                      DropdownButtonFormField<String>(
-                        initialValue: rejectionReasons[item.orderItemId],
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                            labelText: 'Reason if any quantity rejected'),
-                        items: const [
-                          DropdownMenuItem(
-                              value: 'DAMAGED', child: Text('Damaged')),
-                          DropdownMenuItem(
+                            labelText: SplyzoLanguageScope.of(context)
+                                .acceptedShippedLine(
+                              widget.order.items
+                                  .firstWhere(
+                                    (line) => line.id == item.orderItemId,
+                                  )
+                                  .name,
+                              item.quantity,
+                            ),
+                          ),
+                        ),
+                        DropdownButtonFormField<String>(
+                          initialValue: rejectionReasons[item.orderItemId],
+                          isExpanded: true,
+                          decoration: InputDecoration(
+                            labelText: SplyzoLanguageScope.of(
+                              context,
+                            ).reasonQuantityRejected,
+                          ),
+                          items: [
+                            DropdownMenuItem(
+                              value: 'DAMAGED',
+                              child: Text(
+                                SplyzoLanguageScope.of(context).damaged,
+                              ),
+                            ),
+                            DropdownMenuItem(
                               value: 'WRONG_MATERIAL',
-                              child: Text('Wrong material')),
-                          DropdownMenuItem(
+                              child: Text(
+                                SplyzoLanguageScope.of(context).wrongMaterial,
+                              ),
+                            ),
+                            DropdownMenuItem(
                               value: 'SHORT_DELIVERY',
-                              child: Text('Short delivery')),
-                          DropdownMenuItem(
+                              child: Text(
+                                SplyzoLanguageScope.of(context).shortDelivery,
+                              ),
+                            ),
+                            DropdownMenuItem(
                               value: 'CUSTOMER_REFUSED',
-                              child: Text('Customer refused')),
-                          DropdownMenuItem(
-                              value: 'OTHER', child: Text('Other')),
-                        ],
-                        onChanged: busy || uncertain
-                            ? null
-                            : (value) {
-                                if (value != null) {
-                                  change(() =>
-                                      rejectionReasons[item.orderItemId] =
-                                          value);
-                                }
-                              },
-                      ),
+                              child: Text(
+                                SplyzoLanguageScope.of(context).customerRefused,
+                              ),
+                            ),
+                            DropdownMenuItem(
+                              value: 'OTHER',
+                              child: Text(
+                                SplyzoLanguageScope.of(context).other,
+                              ),
+                            ),
+                          ],
+                          onChanged: busy || uncertain
+                              ? null
+                              : (value) {
+                                  if (value != null) {
+                                    change(
+                                      () => rejectionReasons[item.orderItemId] =
+                                          value,
+                                    );
+                                  }
+                                },
+                        ),
+                      ],
+                      if (notice != null)
+                        Text(
+                          notice!,
+                          style: const TextStyle(color: BuildToPalette.danger),
+                        ),
                     ],
-                    if (notice != null)
-                      Text(notice!,
-                          style: const TextStyle(color: BuildToPalette.danger)),
-                  ],
-                )),
+                  ),
+                ),
                 actions: [
                   TextButton(
-                      onPressed:
-                          busy ? null : () => Navigator.pop(dialog, false),
-                      child: Text(uncertain ? 'Close and check' : 'Cancel')),
+                    onPressed: busy ? null : () => Navigator.pop(dialog, false),
+                    child: Text(
+                      uncertain
+                          ? SplyzoLanguageScope.of(context).closeCheck
+                          : SplyzoLanguageScope.of(context).cancel,
+                    ),
+                  ),
                   FilledButton(
                     onPressed: busy || uncertain
                         ? null
@@ -519,8 +635,9 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                                 otp: code.text.trim(),
                                 receivedBy: recipient.text,
                                 acceptedQuantities: accepted.map(
-                                    (id, controller) =>
-                                        MapEntry(id, controller.text.trim())),
+                                  (id, controller) =>
+                                      MapEntry(id, controller.text.trim()),
+                                ),
                                 rejectionReasons: rejectionReasons,
                               );
                               if (dialog.mounted) Navigator.pop(dialog, true);
@@ -539,7 +656,8 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                                           .outcomeUncertainCloseAndRefreshBeforeAny
                                       : e is FormatException
                                           ? e.message.toString()
-                                          : 'Verification failed, expired or locked. Use a valid customer-issued code. Never guess.';
+                                          : SplyzoLanguageScope.of(context)
+                                              .verificationFailedExpiredLockedUseValid;
                                 });
                               }
                             }
@@ -593,8 +711,10 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                   minLines: 2,
                   maxLines: 4,
                   maxLength: 200,
-                  decoration: const InputDecoration(
-                    labelText: 'Cancellation reason (min 8 characters)',
+                  decoration: InputDecoration(
+                    labelText: SplyzoLanguageScope.of(
+                      context,
+                    ).cancellationReasonMinCharacters,
                   ),
                 ),
               ],
@@ -632,28 +752,29 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
 
   String replacementNextStep(SupplierShipment original) {
     final replacement = shipments
-        .where((s) =>
-            s.id == original.replacementShipmentId &&
-            s.replacementForShipmentId == original.id)
+        .where(
+          (s) =>
+              s.id == original.replacementShipmentId &&
+              s.replacementForShipmentId == original.id,
+        )
         .firstOrNull;
     return switch (replacement?.status) {
       SupplierShipmentStatus.cancelled =>
-        'Replacement cancelled. Contact Support with this case reference for next steps.',
+        context.splyzo.replacementCancelledCaseReference,
       SupplierShipmentStatus.planned =>
-        'Replacement planned. Open the assigned shipment to confirm packing.',
+        context.splyzo.replacementPlannedOpenShipment,
       SupplierShipmentStatus.packed =>
-        'Replacement packed. Open the assigned shipment to confirm dispatch.',
+        context.splyzo.replacementPackedOpenShipment,
       SupplierShipmentStatus.dispatched ||
       SupplierShipmentStatus.outForDelivery =>
-        'Replacement on its way. Follow the current shipment status.',
+        context.splyzo.replacementOnItsWayFollowStatus,
       SupplierShipmentStatus.delivered =>
-        'Replacement delivered. Check the recorded delivery details.',
+        context.splyzo.replacementDeliveredCheckRecorded,
       SupplierShipmentStatus.partiallyDelivered ||
       SupplierShipmentStatus.failed ||
       SupplierShipmentStatus.returned =>
-        'Replacement needs further review. Check its shipment and contact Support.',
-      null =>
-        'Replacement status unavailable. Refresh shipments or contact Support with this case reference.',
+        context.splyzo.replacementNeedsFurtherReview,
+      null => context.splyzo.replacementStatusUnavailableRefresh,
     };
   }
 
@@ -661,21 +782,29 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
   Widget build(BuildContext context) {
     if (loading) {
       return ListView(
-          padding: const EdgeInsets.all(20),
-          children: const [BuildToSkeleton(height: 120), BuildToSkeleton()]);
+        padding: const EdgeInsets.all(20),
+        children: const [BuildToSkeleton(height: 120), BuildToSkeleton()],
+      );
     }
     if (error != null) {
-      return ListView(padding: const EdgeInsets.all(20), children: [
-        BuildToStatePanel(
-            title: 'Shipment data unavailable',
+      return ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          BuildToStatePanel(
+            title: SplyzoLanguageScope.of(context).shipmentDataUnavailable,
             message: error!,
-            actionLabel: 'Retry shipments',
-            onAction: () => unawaited(refresh())),
-        if (widget.onRecheckAccess != null)
-          OutlinedButton(
+            actionLabel: SplyzoLanguageScope.of(context).retryShipments,
+            onAction: () => unawaited(refresh()),
+          ),
+          if (widget.onRecheckAccess != null)
+            OutlinedButton(
               onPressed: widget.onRecheckAccess,
-              child: const Text('Recheck supplier access')),
-      ]);
+              child: Text(
+                SplyzoLanguageScope.of(context).recheckSupplierAccess,
+              ),
+            ),
+        ],
+      );
     }
     final eligible = widget.canFulfill &&
         !rejectionReviewRequired &&
@@ -683,7 +812,7 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
           DashboardOrderStatus.pendingAcceptance,
           DashboardOrderStatus.cancelled,
           DashboardOrderStatus.rejected,
-          DashboardOrderStatus.delivered
+          DashboardOrderStatus.delivered,
         }.contains(widget.order.status) &&
         warehouses.any((w) => w.active);
     return RefreshIndicator(
@@ -693,82 +822,129 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(20, 18, 20, 36),
         children: [
-          Text('Order shipments',
-              style: Theme.of(context).textTheme.headlineMedium),
+          Text(
+            SplyzoLanguageScope.of(context).orderShipments,
+            style: Theme.of(context).textTheme.headlineMedium,
+          ),
           const SizedBox(height: 12),
           BuildToCard(
             padding: const EdgeInsets.all(12),
-            child: Row(children: [
-              const Icon(Icons.local_shipping_outlined,
-                  color: BuildToPalette.navy),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  '${shipments.length >= 100 ? '100+' : shipments.length} deliveries planned',
-                  style: Theme.of(context).textTheme.titleMedium,
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.local_shipping_outlined,
+                  color: BuildToPalette.navy,
                 ),
-              ),
-            ]),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    SplyzoLanguageScope.of(context).deliveriesPlannedLine(
+                      shipments.length >= 100 ? '100+' : shipments.length,
+                    ),
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: 14),
           if (eligible)
             BuildToPrimaryButton(
-              label: 'Plan a delivery',
+              label: SplyzoLanguageScope.of(context).planDelivery,
               icon: Icons.add_road_rounded,
               onPressed: () => unawaited(plan()),
             ),
           if (widget.canFulfill && !warehouses.any((w) => w.active))
-            const Text(
-                'Activate a warehouse in Stock before allocating shipments.'),
+            Text(
+              SplyzoLanguageScope.of(
+                context,
+              ).activateWarehouseStockAllocatingShipments,
+            ),
           const SizedBox(height: 15),
           if (rejectionReviewRequired)
-            const BuildToStatePanel(
-                title: 'Shipment review required',
-                message:
-                    'New shipments are on hold. Contact Support with the case reference below. Existing assigned shipments may continue.'),
+            BuildToStatePanel(
+              title: SplyzoLanguageScope.of(context).shipmentReviewRequired,
+              message: SplyzoLanguageScope.of(
+                context,
+              ).newShipmentsHoldContactSupportCase,
+            ),
           if (shipments.isEmpty)
-            const BuildToStatePanel(
-                title: 'No shipments planned',
-                message:
-                    'Only backend-confirmed warehouse allocations will appear here.',
-                icon: Icons.local_shipping_outlined),
-          ...shipments.map((shipment) => BuildToCard(
-                  child: Column(
+            BuildToStatePanel(
+              title: SplyzoLanguageScope.of(context).shipmentsPlanned,
+              message: SplyzoLanguageScope.of(
+                context,
+              ).backendConfirmedWarehouseAllocationsAppearHere,
+              icon: Icons.local_shipping_outlined,
+            ),
+          ...shipments.map(
+            (shipment) => BuildToCard(
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(children: [
-                    Expanded(
-                        child: Text(shipment.shipmentNumber,
-                            style: Theme.of(context).textTheme.titleMedium)),
-                    BuildToStatusChip(
-                        label: shipment.status.label,
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          shipment.shipmentNumber,
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                      ),
+                      BuildToStatusChip(
+                        label: SplyzoLanguageScope.of(
+                          context,
+                        ).shipmentStatusLabel(shipment.status.name),
                         status: shipment.status ==
                                 SupplierShipmentStatus.delivered
                             ? BuildToStatus.success
                             : shipment.status == SupplierShipmentStatus.failed
                                 ? BuildToStatus.danger
-                                : BuildToStatus.pending),
-                  ]),
+                                : BuildToStatus.pending,
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 9),
                   Text(
-                      'Warehouse: ${warehouses.where((w) => w.id == shipment.warehouseId).map((w) => w.name).firstOrNull ?? 'Unavailable'}'),
+                    SplyzoLanguageScope.of(context).warehouseLine(
+                      warehouses
+                              .where((w) => w.id == shipment.warehouseId)
+                              .map((w) => w.name)
+                              .firstOrNull ??
+                          SplyzoLanguageScope.of(context).unavailable,
+                    ),
+                  ),
                   if (shipment.carrierName != null)
-                    Text('Carrier: ${shipment.carrierName}'),
+                    Text(
+                      SplyzoLanguageScope.of(
+                        context,
+                      ).carrierLine(shipment.carrierName),
+                    ),
                   if (shipment.trackingReference != null)
-                    Text('Tracking: ${shipment.trackingReference}'),
+                    Text(
+                      SplyzoLanguageScope.of(
+                        context,
+                      ).trackingLine(shipment.trackingReference),
+                    ),
                   const Divider(),
-                  ...shipment.items.map((line) => Text(
-                      '${widget.order.items.where((e) => e.id == line.orderItemId).map((e) => e.name).firstOrNull ?? 'Material'} • ${line.quantity} ${widget.order.items.where((e) => e.id == line.orderItemId).map((e) => e.unitCode).firstOrNull ?? ''}')),
+                  ...shipment.items.map(
+                    (line) => Text(
+                      '${widget.order.items.where((e) => e.id == line.orderItemId).map((e) => e.name).firstOrNull ?? SplyzoLanguageScope.of(context).material} • ${line.quantity} ${widget.order.items.where((e) => e.id == line.orderItemId).map((e) => e.unitCode).firstOrNull ?? ''}',
+                    ),
+                  ),
                   if (shipment.events.isNotEmpty) ...[
                     const SizedBox(height: 10),
-                    const Text('Delivery history',
-                        style: TextStyle(fontWeight: FontWeight.w700)),
+                    Text(
+                      SplyzoLanguageScope.of(context).deliveryHistory,
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
                     ...(expandedEventShipments.contains(shipment.id)
                             ? shipment.events
                             : shipment.events.take(5))
-                        .map((event) => Text(
-                            '${event.to.label} · ${event.at.toLocal().toString().split('.').first}',
-                            style: Theme.of(context).textTheme.bodySmall)),
+                        .map(
+                      (event) => Text(
+                        '${SplyzoLanguageScope.of(context).shipmentStatusLabel(event.to.name)} · ${event.at.toLocal().toString().split('.').first}',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
                     if (shipment.events.length > 5)
                       TextButton(
                         key: Key('shipment-events-toggle-${shipment.id}'),
@@ -777,21 +953,32 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                             expandedEventShipments.add(shipment.id);
                           }
                         }),
-                        child: Text(expandedEventShipments.contains(shipment.id)
-                            ? 'Show fewer delivery events'
-                            : 'Show all ${shipment.events.length} delivery events'),
+                        child: Text(
+                          expandedEventShipments.contains(shipment.id)
+                              ? SplyzoLanguageScope.of(
+                                  context,
+                                ).showFewerDeliveryEvents
+                              : SplyzoLanguageScope.of(
+                                  context,
+                                ).showDeliveryEventsLine(
+                                  shipment.events.length,
+                                ),
+                        ),
                       ),
                   ],
                   const SizedBox(height: 9),
                   if (widget.canFulfill && shipment.status.nextStep != null)
                     OutlinedButton.icon(
                       onPressed: () => unawaited(
-                          progress(shipment, shipment.status.nextStep!)),
+                        progress(shipment, shipment.status.nextStep!),
+                      ),
                       icon: const Icon(Icons.check_circle_outline),
                       label: Text(switch (shipment.status.nextStep!) {
-                        'pack' => 'Confirm packed',
-                        'dispatch' => 'Confirm dispatch',
-                        _ => 'Out for delivery',
+                        'pack' => SplyzoLanguageScope.of(context).confirmPacked,
+                        'dispatch' => SplyzoLanguageScope.of(
+                            context,
+                          ).confirmDispatch,
+                        _ => SplyzoLanguageScope.of(context).outDelivery,
                       }),
                     ),
                   if (widget.canFulfill &&
@@ -802,33 +989,56 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                       padding: const EdgeInsets.only(top: 6),
                       child: OutlinedButton.icon(
                         onPressed: () => unawaited(cancel(shipment)),
-                        icon: const Icon(Icons.cancel_outlined,
-                            color: BuildToPalette.danger),
-                        label: const Text('Cancel shipment',
-                            style: TextStyle(color: BuildToPalette.danger)),
+                        icon: const Icon(
+                          Icons.cancel_outlined,
+                          color: BuildToPalette.danger,
+                        ),
+                        label: Text(
+                          SplyzoLanguageScope.of(context).cancelShipment2,
+                          style: TextStyle(color: BuildToPalette.danger),
+                        ),
                       ),
                     ),
                   if (widget.canFulfill &&
                       shipment.status == SupplierShipmentStatus.outForDelivery)
                     BuildToPrimaryButton(
-                      label: 'Confirm delivery with OTP',
+                      label: SplyzoLanguageScope.of(context).confirmDeliveryOTP,
                       icon: Icons.verified_user_outlined,
                       onPressed: () => unawaited(handover(shipment)),
                     ),
                   if (shipment.replacementForShipmentId != null)
-                    Text(shipment.status == SupplierShipmentStatus.cancelled
-                        ? 'Replacement cancelled. Contact Support for next steps.'
-                        : 'Authorized replacement. Follow the current shipment status and available actions.'),
+                    Text(
+                      shipment.status == SupplierShipmentStatus.cancelled
+                          ? SplyzoLanguageScope.of(
+                              context,
+                            ).replacementCancelledContactSupportNextSteps
+                          : SplyzoLanguageScope.of(
+                              context,
+                            ).authorizedReplacementFollowCurrentShipmentStatus,
+                    ),
                   if (shipment.failureCaseNumber != null) ...[
                     Text(
-                        shipment.status == SupplierShipmentStatus.failed
-                            ? 'All materials rejected. No delivery recorded.'
-                            : 'Replacement partially rejected.',
-                        style: const TextStyle(color: BuildToPalette.danger)),
+                      shipment.status == SupplierShipmentStatus.failed
+                          ? SplyzoLanguageScope.of(
+                              context,
+                            ).materialsRejectedDeliveryRecorded
+                          : SplyzoLanguageScope.of(
+                              context,
+                            ).replacementPartiallyRejected,
+                      style: const TextStyle(color: BuildToPalette.danger),
+                    ),
                     for (final line in shipment.items)
                       Text(
-                          'Accepted: ${line.deliveredQty} · Rejected: ${line.rejectedQty}'),
-                    Text('Support case: ${shipment.failureCaseNumber}'),
+                        SplyzoLanguageScope.of(context).acceptedRejectedLine(
+                          line.deliveredQty,
+                          line.rejectedQty,
+                        ),
+                      ),
+                    Text(
+                      SplyzoLanguageScope.of(
+                        context,
+                      ).supportCaseLine(shipment.failureCaseNumber),
+                    ),
                     Text(switch (shipment.rejectionDisposition) {
                       'REPLACE' => replacementNextStep(shipment),
                       'LEAVE_UNDELIVERED' => context.splyzo
@@ -838,15 +1048,24 @@ class _SupplierShipmentsViewState extends State<SupplierShipmentsView> {
                     }),
                   ] else if (shipment.handoverVerified &&
                       shipment.status != SupplierShipmentStatus.failed)
-                    const Text('Delivery confirmed.',
-                        style: TextStyle(color: BuildToPalette.success)),
+                    Text(
+                      SplyzoLanguageScope.of(context).deliveryConfirmed,
+                      style: TextStyle(color: BuildToPalette.success),
+                    ),
                 ],
-              ))),
+              ),
+            ),
+          ),
           const SizedBox(height: 16),
-          const Text(
-              'Delivery exception requires independent admin approval. No supplier bypass is offered.'),
+          Text(
+            SplyzoLanguageScope.of(
+              context,
+            ).deliveryExceptionRequiresIndependentAdminApproval,
+          ),
           if (shipments.length >= 100)
-            const Text('Showing at most 100 shipments for this order.'),
+            Text(
+              SplyzoLanguageScope.of(context).showingMostShipmentsOrder,
+            ),
         ],
       ),
     );

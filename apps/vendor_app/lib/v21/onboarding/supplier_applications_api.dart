@@ -5,13 +5,14 @@ import '../catalog/supplier_catalog_models.dart';
 import 'supplier_application_models.dart';
 
 /// Client for existing owner-only application APIs plus the S03 read-only
-/// applicant detail route. All requests use the S02 native Clerk token.
+/// applicant detail route. All requests use the native Clerk token.
 class SupplierApplicationsApi {
   const SupplierApplicationsApi(this.client);
   final SupplierV21Api client;
 
-  static final RegExp _uuid =
-      RegExp(r'^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$');
+  static final RegExp _uuid = RegExp(
+    r'^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$',
+  );
 
   Future<String> uploadEvidence(Uint8List bytes, String mimeType) async {
     if (bytes.isEmpty ||
@@ -19,11 +20,15 @@ class SupplierApplicationsApi {
         !{'application/pdf', 'image/png', 'image/jpeg'}.contains(mimeType)) {
       throw const FormatException('Choose a PDF, JPEG or PNG up to 10 MB.');
     }
-    final response = await client.request('POST', '/api/v2/media', body: {
-      'purpose': 'EVIDENCE',
-      'mimeType': mimeType,
-      'base64': base64Encode(bytes),
-    });
+    final response = await client.request(
+      'POST',
+      '/api/v2/media',
+      body: {
+        'purpose': 'EVIDENCE',
+        'mimeType': mimeType,
+        'base64': base64Encode(bytes),
+      },
+    );
     final id = response.requireObject()['id'];
     if (id is! String || !_uuid.hasMatch(id)) {
       throw const FormatException('Invalid uploaded document receipt');
@@ -33,12 +38,17 @@ class SupplierApplicationsApi {
 
   Future<List<SupplierApplicationSummary>> list() async {
     final applications = await supplierAllPages(
-      (cursor) async => (await client.get('/api/v2/me/supplier-applications',
-              query: cursor == null ? null : {'cursor': cursor}))
+      (cursor) async => (await client.get(
+        '/api/v2/me/supplier-applications',
+        query: cursor == null ? null : {'cursor': cursor},
+      ))
           .data,
-      (data) => catalogPageList(data, SupplierApplicationSummary.fromJson,
-          (SupplierApplicationSummary item) => item.id,
-          max: 50),
+      (data) => catalogPageList(
+        data,
+        SupplierApplicationSummary.fromJson,
+        (SupplierApplicationSummary item) => item.id,
+        max: 50,
+      ),
     );
     if (applications.map((item) => item.id).toSet().length !=
         applications.length) {
@@ -62,14 +72,16 @@ class SupplierApplicationsApi {
   }
 
   Future<SupplierApplicationSummary> submit(
-      SupplierRegistrationDraft draft) async {
+    SupplierRegistrationDraft draft,
+  ) async {
     final response = await client.request(
       'POST',
       '/api/v2/supplier-applications',
       body: draft.toJson(),
     );
-    final result =
-        SupplierApplicationSummary.fromJson(response.requireObject());
+    final result = SupplierApplicationSummary.fromJson(
+      response.requireObject(),
+    );
     // Never trust a client side success message if the backend did not create
     // the expected pending application.
     if (result.approval != SupplierApplicationStatus.pending) {
@@ -78,8 +90,11 @@ class SupplierApplicationsApi {
     return result;
   }
 
-  Future<void> resubmit(String supplierId, String correctionNote,
-      {Map<String, Object?> edits = const {}}) async {
+  Future<void> resubmit(
+    String supplierId,
+    String correctionNote, {
+    Map<String, Object?> edits = const {},
+  }) async {
     if (!_uuid.hasMatch(supplierId)) {
       throw const FormatException('Invalid supplier application ID');
     }
@@ -88,8 +103,9 @@ class SupplierApplicationsApi {
       '/api/v2/me/supplier-applications/$supplierId',
       body: {'correctionNote': correctionNote, ...edits},
     );
-    final result =
-        SupplierApplicationSummary.fromJson(response.requireObject());
+    final result = SupplierApplicationSummary.fromJson(
+      response.requireObject(),
+    );
     if (result.id != supplierId ||
         result.approval != SupplierApplicationStatus.pending) {
       throw const FormatException('Unexpected supplier application transition');

@@ -421,7 +421,7 @@ void main() {
     addTearDown(f.dispose);
     f.overrides['/api/v2/catalog/products'] =
         (_) => {'items': [], 'nextCursor': null, 'truncated': true};
-    await tester.pumpWidget(_wrap(f, const MaterialPicker()));
+    await tester.pumpWidget(_wrap(f, MaterialPicker()));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('more-items-disclosure')), findsOneWidget);
     expect(find.text('No materials found'), findsNothing);

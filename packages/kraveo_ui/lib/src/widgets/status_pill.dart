@@ -1,11 +1,16 @@
 import 'package:flutter/material.dart';
 import '../tokens/colors.dart';
 import '../tokens/typography.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 
 /// Order status chip. Same colour + wording on customer, vendor, driver and admin.
 class KStatusPill extends StatefulWidget {
-  const KStatusPill(
-      {super.key, required this.status, this.label, this.compact = false});
+  const KStatusPill({
+    super.key,
+    required this.status,
+    this.label,
+    this.compact = false,
+  });
   final KStatus status;
   final String? label;
   final bool compact;
@@ -17,8 +22,9 @@ class KStatusPill extends StatefulWidget {
 class _KStatusPillState extends State<KStatusPill>
     with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 1400))
-    ..repeat(reverse: true);
+    vsync: this,
+    duration: const Duration(milliseconds: 1400),
+  )..repeat(reverse: true);
 
   @override
   void didChangeDependencies() {
@@ -45,40 +51,50 @@ class _KStatusPillState extends State<KStatusPill>
     final dark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       padding: EdgeInsets.symmetric(
-          horizontal: widget.compact ? 10 : 12,
-          vertical: widget.compact ? 5 : 7),
+        horizontal: widget.compact ? 10 : 12,
+        vertical: widget.compact ? 5 : 7,
+      ),
       decoration: BoxDecoration(
         color: col.withValues(alpha: dark ? 0.18 : 0.12),
         borderRadius: BorderRadius.circular(999),
       ),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        AnimatedBuilder(
-          animation: _c,
-          builder: (_, __) => Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(
-              color: col,
-              shape: BoxShape.circle,
-              boxShadow: _live
-                  ? [
-                      BoxShadow(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AnimatedBuilder(
+            animation: _c,
+            builder: (_, __) => Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                color: col,
+                shape: BoxShape.circle,
+                boxShadow: _live
+                    ? [
+                        BoxShadow(
                           color: col.withValues(alpha: 0.5 * _c.value),
                           blurRadius: 8,
-                          spreadRadius: 3 * _c.value)
-                    ]
-                  : null,
+                          spreadRadius: 3 * _c.value,
+                        ),
+                      ]
+                    : null,
+              ),
             ),
           ),
-        ),
-        const SizedBox(width: 7),
-        Text(widget.label ?? widget.status.label,
+          const SizedBox(width: 7),
+          Text(
+            widget.label ??
+                SplyzoLanguageScope.of(
+                  context,
+                ).kStatusLabel(widget.status.name),
             style: KraveoType.label.copyWith(
-                color: dark
-                    ? Color.lerp(col, Colors.white, .25)
-                    : Color.alphaBlend(
-                        Colors.black.withValues(alpha: 0.50), col))),
-      ]),
+              color: dark
+                  ? Color.lerp(col, Colors.white, .25)
+                  : Color.alphaBlend(Colors.black.withValues(alpha: 0.50), col),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

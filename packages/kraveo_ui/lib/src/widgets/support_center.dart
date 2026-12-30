@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 
 typedef SupportCall = Future<Map<String, dynamic>> Function(
   String method,
@@ -48,7 +49,11 @@ class _SupportCenterState extends State<SupportCenter> {
           cursor = response['nextCursor'];
         });
     } catch (e) {
-      if (mounted) setState(() => error = '$e');
+      if (mounted) {
+        setState(
+          () => error = SplyzoLanguageScope.stringsOf(context).couldNotOpen,
+        );
+      }
     }
     if (mounted) setState(() => busy = false);
   }
@@ -56,7 +61,9 @@ class _SupportCenterState extends State<SupportCenter> {
   Future<void> send() async {
     if (busy) return;
     if (message.text.trim().isEmpty) {
-      setState(() => error = 'Describe what you need help with.');
+      setState(
+        () => error = SplyzoLanguageScope.of(context).describeWhatNeedHelp,
+      );
       return;
     }
     setState(() {
@@ -75,7 +82,7 @@ class _SupportCenterState extends State<SupportCenter> {
     } catch (e) {
       if (mounted)
         setState(() {
-          error = '$e';
+          error = SplyzoLanguageScope.of(context).couldNotOpen;
           busy = false;
         });
     }
@@ -83,7 +90,9 @@ class _SupportCenterState extends State<SupportCenter> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Help and requests')),
+        appBar: AppBar(
+          title: Text(SplyzoLanguageScope.of(context).helpRequests),
+        ),
         body: RefreshIndicator(
           onRefresh: load,
           child: ListView(
@@ -91,8 +100,13 @@ class _SupportCenterState extends State<SupportCenter> {
             children: [
               Text(
                 widget.orderId == null
-                    ? 'Send a request to the support team.'
-                    : 'Help with order #${widget.orderId!.substring(0, widget.orderId!.length.clamp(0, 8))}',
+                    ? SplyzoLanguageScope.of(context).sendRequestSupportTeam
+                    : SplyzoLanguageScope.of(context).helpOrderLine(
+                        widget.orderId!.substring(
+                          0,
+                          widget.orderId!.length.clamp(0, 8),
+                        ),
+                      ),
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
@@ -108,13 +122,16 @@ class _SupportCenterState extends State<SupportCenter> {
                   ])
                     DropdownMenuItem(
                       value: t,
-                      child:
-                          Text(t, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      child: Text(
+                        SplyzoLanguageScope.of(context).supportTopicLabel(t),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                 ],
                 onChanged: busy ? null : (v) => setState(() => topic = v!),
-                decoration: const InputDecoration(
-                  labelText: 'What do you need help with?',
+                decoration: InputDecoration(
+                  labelText: SplyzoLanguageScope.of(context).whatNeedHelp,
                 ),
               ),
               TextField(
@@ -123,29 +140,37 @@ class _SupportCenterState extends State<SupportCenter> {
                 minLines: 3,
                 maxLines: 6,
                 maxLength: 2000,
-                decoration: const InputDecoration(
-                  labelText: 'Describe the problem',
+                decoration: InputDecoration(
+                  labelText: SplyzoLanguageScope.of(context).describeProblem,
                 ),
               ),
               if (error != null)
                 Text(error!, style: const TextStyle(color: Colors.red)),
               FilledButton(
                 onPressed: busy ? null : send,
-                child: const Text('Send request'),
+                child: Text(SplyzoLanguageScope.of(context).sendRequest),
               ),
               const SizedBox(height: 24),
-              Text('Your requests',
-                  style: Theme.of(context).textTheme.titleLarge),
+              Text(
+                SplyzoLanguageScope.of(context).requests,
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
               if (!busy && cases.isEmpty)
-                const Padding(
+                Padding(
                   padding: EdgeInsets.all(16),
-                  child: Text('No requests yet.'),
+                  child: Text(SplyzoLanguageScope.of(context).requestsYet),
                 ),
               for (final c in cases)
                 Card(
                   child: ListTile(
-                    title: Text(c['subject']),
-                    subtitle: Text('${c['status']}\n${c['description']}'),
+                    title: Text(
+                      SplyzoLanguageScope.of(
+                        context,
+                      ).supportTopicLabel('${c['subject']}'),
+                    ),
+                    subtitle: Text(
+                      '${SplyzoLanguageScope.of(context).statusLabel('${c['status']}')}\n${c['description']}',
+                    ),
                     isThreeLine: true,
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () async {
@@ -163,7 +188,9 @@ class _SupportCenterState extends State<SupportCenter> {
               if (cursor != null)
                 TextButton(
                   onPressed: busy ? null : () => load(more: true),
-                  child: const Text('Load older requests'),
+                  child: Text(
+                    SplyzoLanguageScope.of(context).loadOlderRequests,
+                  ),
                 ),
             ],
           ),
@@ -212,7 +239,11 @@ class _SupportThreadState extends State<_SupportThread> {
           error = null;
         });
     } catch (e) {
-      if (mounted) setState(() => error = '$e');
+      if (mounted) {
+        setState(
+          () => error = SplyzoLanguageScope.stringsOf(context).couldNotOpen,
+        );
+      }
     }
     if (mounted) setState(() => busy = false);
   }
@@ -230,7 +261,7 @@ class _SupportThreadState extends State<_SupportThread> {
     } catch (e) {
       if (mounted)
         setState(() {
-          error = '$e';
+          error = SplyzoLanguageScope.of(context).couldNotOpen;
           busy = false;
         });
     }
@@ -238,13 +269,20 @@ class _SupportThreadState extends State<_SupportThread> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(request?['subject'] ?? 'Request updates')),
+        appBar: AppBar(
+          title: Text(
+            request?['subject'] ??
+                SplyzoLanguageScope.of(context).requestUpdates,
+          ),
+        ),
         body: ListView(
           padding: const EdgeInsets.all(20),
           children: [
             if (request != null) ...[
               Text(
-                request!['status'],
+                SplyzoLanguageScope.of(
+                  context,
+                ).statusLabel('${request!['status']}'),
                 style: Theme.of(context).textTheme.titleLarge,
               ),
               Text(request!['description']),
@@ -260,7 +298,9 @@ class _SupportThreadState extends State<_SupportThread> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        n['fromSupport'] == true ? 'Support team' : 'You',
+                        n['fromSupport'] == true
+                            ? SplyzoLanguageScope.of(context).supportTeam
+                            : SplyzoLanguageScope.of(context).you,
                         style: Theme.of(context).textTheme.labelLarge,
                       ),
                       Text(n['message']),
@@ -271,7 +311,7 @@ class _SupportThreadState extends State<_SupportThread> {
             if (cursor != null)
               TextButton(
                 onPressed: busy ? null : () => load(more: true),
-                child: const Text('Load older replies'),
+                child: Text(SplyzoLanguageScope.of(context).loadOlderReplies),
               ),
             TextField(
               controller: reply,
@@ -279,11 +319,13 @@ class _SupportThreadState extends State<_SupportThread> {
               minLines: 2,
               maxLines: 5,
               maxLength: 2000,
-              decoration: const InputDecoration(labelText: 'Reply to support'),
+              decoration: InputDecoration(
+                labelText: SplyzoLanguageScope.of(context).replySupport,
+              ),
             ),
             FilledButton(
               onPressed: busy ? null : send,
-              child: const Text('Send reply'),
+              child: Text(SplyzoLanguageScope.of(context).sendReply),
             ),
           ],
         ),

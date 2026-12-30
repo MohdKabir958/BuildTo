@@ -176,7 +176,7 @@ void main() {
             'codStatus': 'NO_CASH_DUE',
             'codCollectionDuePaise': '0',
           }),
-          const CodChildRow({'status': 'PENDING'}),
+          CodChildRow({'status': 'PENDING'}),
         ])));
     await tester.pumpAndSettle();
     expect(find.textContaining('₹9,00,71,99,25,47,40,993'), findsOneWidget);
