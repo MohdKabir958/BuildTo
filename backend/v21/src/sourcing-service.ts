@@ -259,3 +259,13 @@ export async function sourcingChoices(db:PrismaClient,actorId:string,kind:string
   throw new ApiError(400,'INVALID_QUERY','Unknown sourcing choice.');
  });
 }
+
+// Batch 9 missing-product path: a supplier who cannot find a master product
+// submits name/note through the same sourcing queue admins already review.
+// Membership is verified first; the request itself is the shared suggestion
+// record, so admin list/detail/review need no second inbox.
+export async function submitSupplierSuggestion(db:PrismaClient,actorId:string,supplierId:string,key:string,input:unknown){
+ requestId(supplierId);
+ await serializable(db,tx=>supplierScope(tx,actorId,supplierId));
+ return submitSuggestion(db,actorId,key,input);
+}
