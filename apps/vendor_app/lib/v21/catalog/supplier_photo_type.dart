@@ -17,8 +17,9 @@ const supplierProductPhotoTypes = <String>{
   'image/avif',
 };
 
-const supplierPhotoTypeHint =
-    'Use a JPEG, PNG, WebP, GIF, BMP, HEIC, or AVIF photo.';
+/// Internal rejection code; screens show the localized
+/// SplyzoStrings.photoTypeHint instead of this text.
+const supplierPhotoTypeHint = 'unsupported_photo_type';
 
 bool _ascii(Uint8List bytes, int start, String text) {
   if (bytes.length < start + text.length) return false;
@@ -53,8 +54,14 @@ String? supplierDetectPhotoType(Uint8List bytes) {
     // Case-sensitive on purpose: brands are registered lowercase.
     final brand = String.fromCharCodes(bytes.sublist(8, 12));
     if (brand == 'avif' || brand == 'avis') return 'image/avif';
-    if (const {'heic', 'heix', 'hevc', 'hevx', 'heim', 'heis'}
-        .contains(brand)) {
+    if (const {
+      'heic',
+      'heix',
+      'hevc',
+      'hevx',
+      'heim',
+      'heis',
+    }.contains(brand)) {
       return 'image/heic';
     }
     if (const {'heif', 'mif1', 'msf1'}.contains(brand)) return 'image/heif';

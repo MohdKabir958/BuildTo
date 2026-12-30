@@ -10,19 +10,22 @@ class BuildToBrandMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Semantics(
         label: BrandConfig.name,
-        child: Image.asset(BrandConfig.logoAsset,
-            package: 'kraveo_ui',
-            width: compact ? 48 : 64,
-            height: compact ? 48 : 64,
-            fit: BoxFit.contain),
+        child: Image.asset(
+          BrandConfig.logoAsset,
+          package: 'kraveo_ui',
+          width: compact ? 48 : 64,
+          height: compact ? 48 : 64,
+          fit: BoxFit.contain,
+        ),
       );
 }
 
 class BuildToCard extends StatelessWidget {
-  const BuildToCard(
-      {super.key,
-      required this.child,
-      this.padding = const EdgeInsets.all(16)});
+  const BuildToCard({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(16),
+  });
   final Widget child;
   final EdgeInsetsGeometry padding;
   @override
@@ -31,12 +34,13 @@ class BuildToCard extends StatelessWidget {
 }
 
 class BuildToPrimaryButton extends StatelessWidget {
-  const BuildToPrimaryButton(
-      {super.key,
-      required this.label,
-      this.icon,
-      this.onPressed,
-      this.busy = false});
+  const BuildToPrimaryButton({
+    super.key,
+    required this.label,
+    this.icon,
+    this.onPressed,
+    this.busy = false,
+  });
   final String label;
   final IconData? icon;
   final VoidCallback? onPressed;
@@ -56,8 +60,11 @@ class BuildToPrimaryButton extends StatelessWidget {
 enum BuildToStatus { success, pending, warning, danger, neutral }
 
 class BuildToStatusChip extends StatelessWidget {
-  const BuildToStatusChip(
-      {super.key, required this.label, required this.status});
+  const BuildToStatusChip({
+    super.key,
+    required this.label,
+    required this.status,
+  });
   final String label;
   final BuildToStatus status;
   @override
@@ -103,11 +110,12 @@ class BuildToStatePanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => BuildToCard(
         child: SplyzoEmptyState(
-            title: title,
-            message: message,
-            icon: icon,
-            actionLabel: actionLabel,
-            onAction: onAction),
+          title: title,
+          message: message,
+          icon: icon,
+          actionLabel: actionLabel,
+          onAction: onAction,
+        ),
       );
 }
 

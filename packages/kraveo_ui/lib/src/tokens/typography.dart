@@ -7,8 +7,12 @@ class KraveoType {
   KraveoType._();
   static const _pkg = 'kraveo_ui';
 
-  static TextStyle _display(double size, double h, double w,
-          {double ls = -0.5}) =>
+  static TextStyle _display(
+    double size,
+    double h,
+    double w, {
+    double ls = -0.5,
+  }) =>
       TextStyle(
         fontFamily: 'Bricolage',
         package: _pkg,

@@ -5,13 +5,16 @@ import '../api/supplier_v21_api.dart';
 /// being launched as a release. This complements but does NOT replace server
 /// authorization, owned signing, independent security review or real UAT.
 abstract final class SupplierReleasePolicy {
-  static const configuredProductionHost =
-      String.fromEnvironment('BUILDTO_V21_PRODUCTION_API_HOST');
+  static const configuredProductionHost = String.fromEnvironment(
+    'BUILDTO_V21_PRODUCTION_API_HOST',
+  );
 
   static void validate({
     bool release = kReleaseMode,
-    String authMode =
-        const String.fromEnvironment('AUTH_MODE', defaultValue: 'legacy'),
+    String authMode = const String.fromEnvironment(
+      'AUTH_MODE',
+      defaultValue: 'legacy',
+    ),
     String apiOrigin = SupplierV21Config.configuredOrigin,
     String productionHost = configuredProductionHost,
   }) {
@@ -22,8 +25,9 @@ abstract final class SupplierReleasePolicy {
     final origin = SupplierV21Config.parseOrigin(apiOrigin, release: true);
     final expected = productionHost.trim().toLowerCase();
     if (expected.isEmpty ||
-        !RegExp(r'^[a-z0-9](?:[a-z0-9.-]{1,251}[a-z0-9])?$')
-            .hasMatch(expected) ||
+        !RegExp(
+          r'^[a-z0-9](?:[a-z0-9.-]{1,251}[a-z0-9])?$',
+        ).hasMatch(expected) ||
         !expected.contains('.') ||
         expected.contains('..') ||
         origin.host.toLowerCase() != expected ||

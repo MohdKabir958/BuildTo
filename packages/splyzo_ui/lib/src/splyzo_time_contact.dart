@@ -31,8 +31,11 @@ Uri? splyzoPhoneUri(String? raw) {
 Uri? splyzoWhatsAppUri(String? raw, {String? message}) {
   final phone = splyzoCleanPhone(raw);
   if (phone == null || !phone.startsWith('+')) return null;
-  return Uri.https('wa.me', '/${phone.substring(1)}',
-      message == null || message.isEmpty ? null : {'text': message});
+  return Uri.https(
+    'wa.me',
+    '/${phone.substring(1)}',
+    message == null || message.isEmpty ? null : {'text': message},
+  );
 }
 
 typedef SplyzoUriLauncher = Future<bool> Function(Uri uri);
@@ -69,8 +72,9 @@ class SplyzoContactActions extends StatelessWidget {
       }
     }
     if (!ok && context.mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(strings.couldNotOpen)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(strings.couldNotOpen)));
     }
   }
 
@@ -134,7 +138,10 @@ String splyzoDurationText(Duration left, [SplyzoStrings? strings]) {
 }
 
 String splyzoCountdownText(
-    DateTime deadline, SplyzoStrings strings, DateTime now) {
+  DateTime deadline,
+  SplyzoStrings strings,
+  DateTime now,
+) {
   final left = deadline.difference(now);
   if (left.isNegative || left == Duration.zero) return strings.timeOver;
   return splyzoDurationText(left, strings);
@@ -239,18 +246,19 @@ class _SplyzoCountdownState extends State<SplyzoCountdown> {
                 : SplyzoColors.warningTint,
             borderRadius: BorderRadius.circular(20),
             border: Border.all(
-                color: over || urgent
-                    ? SplyzoColors.danger
-                    : SplyzoColors.warning),
+              color:
+                  over || urgent ? SplyzoColors.danger : SplyzoColors.warning,
+            ),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.timer_outlined,
-                  size: 16,
-                  color: over || urgent
-                      ? SplyzoColors.danger
-                      : SplyzoColors.warning),
+              Icon(
+                Icons.timer_outlined,
+                size: 16,
+                color:
+                    over || urgent ? SplyzoColors.danger : SplyzoColors.warning,
+              ),
               const SizedBox(width: 5),
               Flexible(
                 child: Text(

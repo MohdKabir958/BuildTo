@@ -5,10 +5,11 @@ import 'package:http/http.dart' as http;
 
 /// Dedicated V2.1 origin. Never piggyback on Splyzo's legacy /api transport.
 /// Supply --dart-define=BUILDTO_V21_API_BASE_URL=https://your-api-origin.
-/// S01 has NO implicit auth fallback; S02 provides the verified Clerk token.
+/// There is NO implicit auth fallback; the verified Clerk token is provided by the gate.
 abstract final class SupplierV21Config {
-  static const String configuredOrigin =
-      String.fromEnvironment('BUILDTO_V21_API_BASE_URL');
+  static const String configuredOrigin = String.fromEnvironment(
+    'BUILDTO_V21_API_BASE_URL',
+  );
 
   static Uri parseOrigin(String input, {bool release = kReleaseMode}) {
     final uri = Uri.tryParse(input.trim());
@@ -29,7 +30,8 @@ abstract final class SupplierV21Config {
             uri.host == '10.0.2.2');
     if (uri.scheme != 'https' && !localDebug) {
       throw StateError(
-          'Splyzo V2.1 requires HTTPS except the local debug emulator.');
+        'Splyzo V2.1 requires HTTPS except the local debug emulator.',
+      );
     }
     return uri.replace(path: '', query: null, fragment: null);
   }
@@ -54,8 +56,13 @@ enum SupplierV21Problem {
 }
 
 class SupplierV21Exception implements Exception {
-  const SupplierV21Exception(this.problem,
-      {this.code, this.requestId, this.statusCode, this.retryAfter});
+  const SupplierV21Exception(
+    this.problem, {
+    this.code,
+    this.requestId,
+    this.statusCode,
+    this.retryAfter,
+  });
   final SupplierV21Problem problem;
   final String? code;
   final String? requestId;
@@ -74,8 +81,10 @@ class SupplierV21Response {
 
   Map<String, Object?> requireObject() {
     if (data is! Map<String, dynamic>) {
-      throw SupplierV21Exception(SupplierV21Problem.invalidResponse,
-          requestId: requestId);
+      throw SupplierV21Exception(
+        SupplierV21Problem.invalidResponse,
+        requestId: requestId,
+      );
     }
     return Map<String, Object?>.from(data as Map<String, dynamic>);
   }
@@ -83,7 +92,7 @@ class SupplierV21Response {
 
 /// HTTP boundary only. Never computes money or supplier authorization in Dart.
 /// Caller must choose endpoints from S00 contract map and pass the exact
-/// supplier ID obtained via an authenticated /api/v2/me response in S02.
+/// supplier ID obtained via an authenticated /api/v2/me response.
 class SupplierV21Api {
   SupplierV21Api({
     required Uri origin,
@@ -108,33 +117,45 @@ class SupplierV21Api {
     if (_ownsClient) _client.close();
   }
 
-  Future<SupplierV21Response> get(String path,
-          {bool requiresAuth = true, Map<String, String>? query}) =>
+  Future<SupplierV21Response> get(
+    String path, {
+    bool requiresAuth = true,
+    Map<String, String>? query,
+  }) =>
       request('GET', path, requiresAuth: requiresAuth, query: query);
 
   Future<SupplierV21Response> sendBytes(
-      String path, Uint8List bytes, String contentType) async {
+    String path,
+    Uint8List bytes,
+    String contentType,
+  ) async {
     if (_closed) {
-      throw const SupplierV21Exception(SupplierV21Problem.configuration,
-          code: 'CLIENT_CLOSED');
+      throw const SupplierV21Exception(
+        SupplierV21Problem.configuration,
+        code: 'CLIENT_CLOSED',
+      );
     }
     if (!path.startsWith('/api/v2/') || path.contains('..')) {
       throw ArgumentError.value(path, 'path', 'Use a canonical V2.1 path');
     }
     final token = await _token();
     if (token == null || token.trim().isEmpty) {
-      throw const SupplierV21Exception(SupplierV21Problem.authentication,
-          code: 'NO_SESSION');
+      throw const SupplierV21Exception(
+        SupplierV21Problem.authentication,
+        code: 'NO_SESSION',
+      );
     }
     try {
       final response = await _client
-          .send(http.Request('POST', _origin.resolve(path))
-            ..headers.addAll({
-              'Accept': 'application/json',
-              'Content-Type': contentType,
-              'Authorization': 'Bearer ${token.trim()}',
-            })
-            ..bodyBytes = bytes)
+          .send(
+            http.Request('POST', _origin.resolve(path))
+              ..headers.addAll({
+                'Accept': 'application/json',
+                'Content-Type': contentType,
+                'Authorization': 'Bearer ${token.trim()}',
+              })
+              ..bodyBytes = bytes,
+          )
           .timeout(const Duration(seconds: 60));
       final payload = await http.Response.fromStream(response).timeout(timeout);
       final decoded = jsonDecode(payload.body);
@@ -161,11 +182,15 @@ class SupplierV21Api {
     } on SupplierV21Exception {
       rethrow;
     } on TimeoutException {
-      throw const SupplierV21Exception(SupplierV21Problem.network,
-          code: 'TIMEOUT_UNKNOWN_OUTCOME');
+      throw const SupplierV21Exception(
+        SupplierV21Problem.network,
+        code: 'TIMEOUT_UNKNOWN_OUTCOME',
+      );
     } catch (_) {
-      throw const SupplierV21Exception(SupplierV21Problem.network,
-          code: 'NETWORK_UNAVAILABLE');
+      throw const SupplierV21Exception(
+        SupplierV21Problem.network,
+        code: 'NETWORK_UNAVAILABLE',
+      );
     }
   }
 
@@ -179,8 +204,10 @@ class SupplierV21Api {
     String? ifMatch,
   }) async {
     if (_closed) {
-      throw const SupplierV21Exception(SupplierV21Problem.configuration,
-          code: 'CLIENT_CLOSED');
+      throw const SupplierV21Exception(
+        SupplierV21Problem.configuration,
+        code: 'CLIENT_CLOSED',
+      );
     }
     if (!{'GET', 'POST', 'PATCH', 'PUT', 'DELETE'}.contains(method)) {
       throw ArgumentError.value(method, 'method', 'Unsupported HTTP method');
@@ -196,7 +223,10 @@ class SupplierV21Api {
         path.contains('..') ||
         path.contains('//')) {
       throw ArgumentError.value(
-          path, 'path', 'Use a canonical V2.1 path without query');
+        path,
+        'path',
+        'Use a canonical V2.1 path without query',
+      );
     }
     if (body != null && method == 'GET') {
       throw ArgumentError('GET cannot send a business mutation payload');
@@ -204,11 +234,13 @@ class SupplierV21Api {
     if (query != null &&
         (method != 'GET' ||
             query.length > 8 ||
-            query.entries.any((entry) =>
-                !RegExp(r'^[a-zA-Z][a-zA-Z0-9]{0,39}$').hasMatch(entry.key) ||
-                entry.value.isEmpty ||
-                entry.value.length > 240 ||
-                RegExp(r'[\x00-\x1f\x7f]').hasMatch(entry.value)))) {
+            query.entries.any(
+              (entry) =>
+                  !RegExp(r'^[a-zA-Z][a-zA-Z0-9]{0,39}$').hasMatch(entry.key) ||
+                  entry.value.isEmpty ||
+                  entry.value.length > 240 ||
+                  RegExp(r'[\x00-\x1f\x7f]').hasMatch(entry.value),
+            ))) {
       throw ArgumentError.value(query, 'query', 'Invalid V2.1 GET filters');
     }
     if (idempotencyKey != null &&
@@ -216,13 +248,18 @@ class SupplierV21Api {
             idempotencyKey.length > 128 ||
             RegExp(r'[\r\n]').hasMatch(idempotencyKey))) {
       throw ArgumentError.value(
-          idempotencyKey, 'idempotencyKey', 'Invalid idempotency key');
+        idempotencyKey,
+        'idempotencyKey',
+        'Invalid idempotency key',
+      );
     }
 
     final token = requiresAuth ? await _token() : null;
     if (requiresAuth && (token == null || token.trim().isEmpty)) {
-      throw const SupplierV21Exception(SupplierV21Problem.authentication,
-          code: 'NO_SESSION');
+      throw const SupplierV21Exception(
+        SupplierV21Problem.authentication,
+        code: 'NO_SESSION',
+      );
     }
     final headers = <String, String>{'Accept': 'application/json'};
     if (body != null) headers['Content-Type'] = 'application/json';
@@ -236,9 +273,11 @@ class SupplierV21Api {
           ? uri
           : uri.replace(queryParameters: query);
       final response = await _client
-          .send(http.Request(method, resource)
-            ..headers.addAll(headers)
-            ..body = body == null ? '' : jsonEncode(body))
+          .send(
+            http.Request(method, resource)
+              ..headers.addAll(headers)
+              ..body = body == null ? '' : jsonEncode(body),
+          )
           .timeout(timeout);
       final payload = await http.Response.fromStream(response).timeout(timeout);
       Object? decoded;
@@ -252,16 +291,20 @@ class SupplierV21Api {
         );
       }
       if (decoded is! Map<String, dynamic>) {
-        throw SupplierV21Exception(SupplierV21Problem.invalidResponse,
-            statusCode: payload.statusCode);
+        throw SupplierV21Exception(
+          SupplierV21Problem.invalidResponse,
+          statusCode: payload.statusCode,
+        );
       }
       final requestId = decoded['requestId'] is String
           ? decoded['requestId'] as String
           : payload.headers['x-request-id'];
       if (payload.statusCode >= 200 && payload.statusCode < 300) {
         if (!decoded.containsKey('data')) {
-          throw SupplierV21Exception(SupplierV21Problem.invalidResponse,
-              requestId: requestId);
+          throw SupplierV21Exception(
+            SupplierV21Problem.invalidResponse,
+            requestId: requestId,
+          );
         }
         return SupplierV21Response(data: decoded['data'], requestId: requestId);
       }
@@ -292,17 +335,23 @@ class SupplierV21Api {
     } on TimeoutException {
       // A timed-out mutation MAY have committed. UI must re-read and retry
       // with the same intent/idempotency key, never show success or failure blindly.
-      throw const SupplierV21Exception(SupplierV21Problem.network,
-          code: 'TIMEOUT_UNKNOWN_OUTCOME');
+      throw const SupplierV21Exception(
+        SupplierV21Problem.network,
+        code: 'TIMEOUT_UNKNOWN_OUTCOME',
+      );
     } on http.ClientException {
-      throw const SupplierV21Exception(SupplierV21Problem.network,
-          code: 'NETWORK_UNAVAILABLE');
+      throw const SupplierV21Exception(
+        SupplierV21Problem.network,
+        code: 'NETWORK_UNAVAILABLE',
+      );
     } on SupplierV21Exception {
       rethrow;
     } catch (e) {
       if (e is ArgumentError || e is StateError) rethrow;
-      throw const SupplierV21Exception(SupplierV21Problem.network,
-          code: 'NETWORK_UNAVAILABLE');
+      throw const SupplierV21Exception(
+        SupplierV21Problem.network,
+        code: 'NETWORK_UNAVAILABLE',
+      );
     }
   }
 }

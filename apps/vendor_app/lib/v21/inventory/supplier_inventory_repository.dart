@@ -15,8 +15,10 @@ class SupplierInventoryRepository {
   Future<List<SupplierWarehouse>> warehouses(String supplierId) async {
     final path = '${_scope(supplierId)}/warehouses';
     return supplierAllPages(
-      (cursor) async => (await client.get(path,
-              query: cursor == null ? null : {'cursor': cursor}))
+      (cursor) async => (await client.get(
+        path,
+        query: cursor == null ? null : {'cursor': cursor},
+      ))
           .data,
       (data) => inventoryPageRecords(
         data,
@@ -74,7 +76,11 @@ class SupplierInventoryRepository {
     String warehouseId, {
     String? listingId,
   }) async =>
-      (await movementsPage(supplierId, warehouseId, listingId: listingId))
+      (await movementsPage(
+        supplierId,
+        warehouseId,
+        listingId: listingId,
+      ))
           .items;
 
   Future<SupplierWarehouse> createWarehouse(

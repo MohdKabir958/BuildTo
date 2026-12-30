@@ -55,8 +55,11 @@ SupplierListPage<T> inventoryPageRecords<T>(
 }
 
 List<T> inventoryRecords<T>(
-        Object? value, T Function(Object?) parse, String Function(T) identity,
-        {int limit = 200}) =>
+  Object? value,
+  T Function(Object?) parse,
+  String Function(T) identity, {
+  int limit = 200,
+}) =>
     inventoryPageRecords(value, parse, identity, limit: limit).items;
 
 class SupplierWarehouse {
@@ -163,9 +166,8 @@ class SupplierStockMovement {
       warehouseId: catalogId(data['warehouseId']),
       kind: kind,
       delta: delta,
-      reason: data['reason'] == null
-          ? 'System movement'
-          : catalogString(data['reason'], max: 300),
+      reason:
+          data['reason'] == null ? '' : catalogString(data['reason'], max: 300),
       createdAt: date,
     );
   }

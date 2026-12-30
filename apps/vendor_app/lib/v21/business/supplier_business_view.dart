@@ -92,7 +92,9 @@ class _SupplierBusinessViewState extends State<SupplierBusinessView> {
             context,
             icon: Icons.local_shipping_outlined,
             title: context.splyzo.deliveryAreas,
-            subtitle: 'Where you deliver, charges and opening hours',
+            subtitle: SplyzoLanguageScope.of(
+              context,
+            ).whereDeliverChargesOpeningHours,
             onTap: () => setState(() => section = 0),
           ),
           _task(
@@ -106,7 +108,9 @@ class _SupplierBusinessViewState extends State<SupplierBusinessView> {
             context,
             icon: Icons.assignment_return_outlined,
             title: context.splyzo.returnsReviews,
-            subtitle: 'Returned materials and customer feedback',
+            subtitle: SplyzoLanguageScope.of(
+              context,
+            ).returnedMaterialsCustomerFeedback,
             onTap: () => setState(() => section = 2),
           ),
           if (canReadFinance || canManageDelivery)
@@ -114,7 +118,9 @@ class _SupplierBusinessViewState extends State<SupplierBusinessView> {
               context,
               icon: Icons.account_balance_wallet_outlined,
               title: context.splyzo.finance,
-              subtitle: 'Payments, cash collection and invoices',
+              subtitle: SplyzoLanguageScope.of(
+                context,
+              ).paymentsCashCollectionInvoices,
               onTap: () => setState(() => section = 3),
             ),
           if (widget.onOpenApplications != null) ...[
@@ -122,8 +128,10 @@ class _SupplierBusinessViewState extends State<SupplierBusinessView> {
             _task(
               context,
               icon: Icons.fact_check_outlined,
-              title: 'Supplier applications',
-              subtitle: 'Manage business registration and documents',
+              title: SplyzoLanguageScope.of(context).supplierApplications,
+              subtitle: SplyzoLanguageScope.of(
+                context,
+              ).manageBusinessRegistrationDocuments,
               onTap: widget.onOpenApplications!,
             ),
           ],
@@ -132,7 +140,7 @@ class _SupplierBusinessViewState extends State<SupplierBusinessView> {
               context,
               icon: Icons.logout,
               title: context.splyzo.signOut,
-              subtitle: 'Sign out of this account',
+              subtitle: SplyzoLanguageScope.of(context).signOutAccount,
               onTap: () async {
                 final confirmed = await showDialog<bool>(
                   context: context,
@@ -241,10 +249,7 @@ class _SupplierBusinessViewState extends State<SupplierBusinessView> {
               foregroundColor: BuildToPalette.navy,
               child: Icon(icon),
             ),
-            title: Text(
-              title,
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
+            title: Text(title, style: Theme.of(context).textTheme.titleMedium),
             subtitle: Text(subtitle),
             trailing: const Icon(Icons.chevron_right_rounded),
           ),

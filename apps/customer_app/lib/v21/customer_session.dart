@@ -79,9 +79,11 @@ extension CustomerNoticeText on CustomerNotice {
 }
 
 class CustomerSession extends ChangeNotifier {
-  CustomerSession(
-      {required this.api, required this.auth, FlutterSecureStorage? storage})
-      : _storage = storage ??
+  CustomerSession({
+    required this.api,
+    required this.auth,
+    FlutterSecureStorage? storage,
+  }) : _storage = storage ??
             (auth is NativeCustomerIdentity
                 ? const FlutterSecureStorage()
                 : null) {
@@ -111,7 +113,7 @@ class CustomerSession extends ChangeNotifier {
     final value = jsonEncode({
       'addressId': address?['id'],
       'deals': selectedDeals,
-      'pendingCheckout': pendingCheckout
+      'pendingCheckout': pendingCheckout,
     });
     final write = _storageWrites
         .catchError((Object _) {})
@@ -129,19 +131,22 @@ class CustomerSession extends ChangeNotifier {
         ids.any((id) => id is! String || id.trim().isEmpty) ||
         (count != null && (count is! int || count != ids.length))) {
       throw const CustomerProblem.of(
-          CustomerProblemKind.orderRecoveryDetailsCouldNotBeVerified);
+        CustomerProblemKind.orderRecoveryDetailsCouldNotBeVerified,
+      );
     }
     if (pendingCheckout != null &&
         pendingCheckout?['quoteId'] != attempt['quoteId']) {
       throw const CustomerProblem.of(
-          CustomerProblemKind.checkYourPreviousOrderBeforePlacingAnother);
+        CustomerProblemKind.checkYourPreviousOrderBeforePlacingAnother,
+      );
     }
     pendingCheckout = attempt;
     try {
       await persistShopping();
     } catch (_) {
       throw const CustomerProblem.of(
-          CustomerProblemKind.couldNotSaveOrderRecoveryDetailsCheck);
+        CustomerProblemKind.couldNotSaveOrderRecoveryDetailsCheck,
+      );
     }
     _notify();
   }
@@ -305,7 +310,8 @@ class CustomerSession extends ChangeNotifier {
       authProblem = error is CustomerProblem
           ? error
           : const CustomerProblem.of(
-              CustomerProblemKind.signInCouldNotConnectPleaseRetry);
+              CustomerProblemKind.signInCouldNotConnectPleaseRetry,
+            );
     }
     _notify();
   }
@@ -317,7 +323,8 @@ class CustomerSession extends ChangeNotifier {
     try {
       if (!GrozoAuthConfig.usesClerk && auth is NativeCustomerIdentity) {
         throw const CustomerProblem.of(
-            CustomerProblemKind.secureSignInIsNotConfiguredFor);
+          CustomerProblemKind.secureSignInIsNotConfiguredFor,
+        );
       }
       await auth.initialize();
       if (_reauthenticate && auth.identity.value.signedIn) {
@@ -330,7 +337,8 @@ class CustomerSession extends ChangeNotifier {
         if (!revoked) {
           _lostAccess();
           throw const CustomerProblem.of(
-              CustomerProblemKind.signOutCouldNotCompletePleaseRetry);
+            CustomerProblemKind.signOutCouldNotCompletePleaseRetry,
+          );
         }
       }
       if (!auth.identity.value.signedIn &&
@@ -341,7 +349,8 @@ class CustomerSession extends ChangeNotifier {
       if (user == null) {
         throw authProblem ??
             const CustomerProblem.of(
-                CustomerProblemKind.yourAccountIsNotReadyPleaseRetry);
+              CustomerProblemKind.yourAccountIsNotReadyPleaseRetry,
+            );
       }
     } finally {
       busy = false;
@@ -388,12 +397,14 @@ class CustomerSession extends ChangeNotifier {
     } catch (_) {
       _lostAccess();
       throw const CustomerProblem.of(
-          CustomerProblemKind.signedOutOnThisDeviceButRemote);
+        CustomerProblemKind.signedOutOnThisDeviceButRemote,
+      );
     }
     _lostAccess();
     if (!remoteRevoked) {
       throw const CustomerProblem.of(
-          CustomerProblemKind.signedOutOnThisDeviceButRemote);
+        CustomerProblemKind.signedOutOnThisDeviceButRemote,
+      );
     }
   }
 
@@ -405,10 +416,12 @@ class CustomerSession extends ChangeNotifier {
       homeAreaId = null;
     }
     address = value;
-    unawaited(persistShopping().catchError((Object _) {
-      shoppingNotice = CustomerNotice.savedShoppingSelectionsCouldNotBeStored;
-      _notify();
-    }));
+    unawaited(
+      persistShopping().catchError((Object _) {
+        shoppingNotice = CustomerNotice.savedShoppingSelectionsCouldNotBeStored;
+        _notify();
+      }),
+    );
     _notify();
   }
 

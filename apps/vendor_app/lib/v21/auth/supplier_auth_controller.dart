@@ -143,8 +143,9 @@ class SupplierAuthController extends ChangeNotifier {
 
   /// Reuses the token-injecting V2.1 client; applicants do not need active
   /// supplier membership to manage their own pending application.
-  late final SupplierApplicationsApi applications =
-      SupplierApplicationsApi(_api);
+  late final SupplierApplicationsApi applications = SupplierApplicationsApi(
+    _api,
+  );
 
   /// One shared request boundary for the approved supplier's S04 overview.
   late final SupplierDashboardRepository dashboardRepository =
@@ -158,14 +159,18 @@ class SupplierAuthController extends ChangeNotifier {
       SupplierInventoryRepository(_api);
 
   late final SupplierDeliveryRepository deliveryRepository =
-      SupplierDeliveryRepository(_api,
-          pendingStore:
-              AvailabilityPendingStore(const FlutterSecureStorage(), () {
-            final actor = _clerk.identity.value.userId;
-            return _fingerprint == null || actor == null
-                ? null
-                : '${_api.origin.origin}|$actor';
-          }));
+      SupplierDeliveryRepository(
+    _api,
+    pendingStore: AvailabilityPendingStore(
+      const FlutterSecureStorage(),
+      () {
+        final actor = _clerk.identity.value.userId;
+        return _fingerprint == null || actor == null
+            ? null
+            : '${_api.origin.origin}|$actor';
+      },
+    ),
+  );
 
   late final SupplierRfqRepository rfqRepository = SupplierRfqRepository(_api);
 
@@ -175,8 +180,9 @@ class SupplierAuthController extends ChangeNotifier {
   late final SupplierShipmentsRepository shipmentsRepository =
       SupplierShipmentsRepository(_api);
 
-  late final SupplierCareRepository careRepository =
-      SupplierCareRepository(_api);
+  late final SupplierCareRepository careRepository = SupplierCareRepository(
+    _api,
+  );
 
   late final SupplierFinanceRepository financeRepository =
       SupplierFinanceRepository(_api);
@@ -304,7 +310,9 @@ class SupplierAuthController extends ChangeNotifier {
 
   // The signed Clerk webhook can briefly lag behind sign-up.
   Future<SupplierV21Response> _loadAccountAfterClerkSync(
-      int generation, String? fingerprint) async {
+    int generation,
+    String? fingerprint,
+  ) async {
     for (var attempt = 0; attempt < 3; attempt++) {
       if (!_current(generation, fingerprint)) {
         throw StateError('Account changed during verification');
@@ -421,8 +429,9 @@ class SupplierAuthController extends ChangeNotifier {
       if (account.id != accountId) {
         throw const FormatException('Account changed during verification');
       }
-      final matching = account.suppliers
-          .where((member) => member.supplierId == prior?.supplierId);
+      final matching = account.suppliers.where(
+        (member) => member.supplierId == prior?.supplierId,
+      );
       final candidate = matching.isNotEmpty
           ? matching.single
           : prior == null && account.suppliers.length == 1

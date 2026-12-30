@@ -4,8 +4,12 @@ import '../tokens/foundation.dart';
 
 /// Shimmer placeholder - shown while real data loads (no more blank / fake data flashes).
 class KSkeleton extends StatefulWidget {
-  const KSkeleton(
-      {super.key, this.width, this.height = 16, this.radius = KRadius.sm});
+  const KSkeleton({
+    super.key,
+    this.width,
+    this.height = 16,
+    this.radius = KRadius.sm,
+  });
   final double? width;
   final double height;
   final double radius;
@@ -17,8 +21,9 @@ class KSkeleton extends StatefulWidget {
 class _KSkeletonState extends State<KSkeleton>
     with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 1300))
-    ..repeat();
+    vsync: this,
+    duration: const Duration(milliseconds: 1300),
+  )..repeat();
 
   @override
   void didChangeDependencies() {

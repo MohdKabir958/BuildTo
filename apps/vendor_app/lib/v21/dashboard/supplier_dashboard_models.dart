@@ -33,18 +33,6 @@ enum DashboardOrderStatus {
         _ => throw const FormatException('Unknown supplier order status'),
       };
 
-  String get label => switch (this) {
-        pendingAcceptance => 'Awaiting acceptance',
-        confirmed => 'Confirmed',
-        packing => 'Packing',
-        ready => 'Ready to dispatch',
-        dispatched => 'Dispatched',
-        partiallyDelivered => 'Partially delivered',
-        delivered => 'Delivered',
-        cancelled => 'Cancelled',
-        rejected => 'Rejected',
-      };
-
   bool get fulfillmentInProgress => switch (this) {
         confirmed ||
         packing ||
@@ -112,10 +100,7 @@ class DashboardListing {
     if (!statuses.contains(status) || active is! bool) {
       throw const FormatException('Invalid supplier listing status');
     }
-    return DashboardListing(
-      id: id,
-      published: status == 'APPROVED' && active,
-    );
+    return DashboardListing(id: id, published: status == 'APPROVED' && active);
   }
 }
 
@@ -188,8 +173,9 @@ Map<String, dynamic> _object(Object? value, String label) {
   return value;
 }
 
-final _uuidPattern =
-    RegExp(r'^[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$');
+final _uuidPattern = RegExp(
+  r'^[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$',
+);
 
 String _uuid(Object? value, String label) {
   if (value is! String || !_uuidPattern.hasMatch(value)) {

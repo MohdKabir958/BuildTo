@@ -79,8 +79,10 @@ class SupplierNotificationsRepository {
   final SupplierV21Api client;
 
   Future<SupplierNotificationPage> inbox({String? cursor}) async {
-    final data = (await client.get('/api/v2/me/notifications',
-            query: {if (cursor != null) 'cursor': cursor, 'limit': '50'}))
+    final data = (await client.get(
+      '/api/v2/me/notifications',
+      query: {if (cursor != null) 'cursor': cursor, 'limit': '50'},
+    ))
         .data;
     final page = catalogObject(data);
     final parsed = supplierPageItems(data);
@@ -97,14 +99,19 @@ class SupplierNotificationsRepository {
 
   Future<void> markRead(String id) async {
     await client.request(
-        'POST', '/api/v2/me/notifications/${catalogId(id)}/read',
-        body: {});
+      'POST',
+      '/api/v2/me/notifications/${catalogId(id)}/read',
+      body: {},
+    );
   }
 
   /// Public support contact (admin-configured; nulls when not configured).
   Future<({String? phone, String? whatsapp})> supportContact() async {
-    final data =
-        (await client.get('/api/v2/support/contact', requiresAuth: false)).data;
+    final data = (await client.get(
+      '/api/v2/support/contact',
+      requiresAuth: false,
+    ))
+        .data;
     final row = catalogObject(data);
     return (
       phone:
@@ -120,13 +127,15 @@ class SupplierNotificationsRepository {
 enum SupplierDeepLinkTarget { orders, checkoutRequests, applications, none }
 
 final _uuidPattern = RegExp(
-    r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$');
+  r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+);
 
 /// Strict parse: exact known prefix + single UUID segment. Extra segments,
 /// query/fragment, traversal and non-UUID ids open nothing, so a crafted
 /// deepLink can never steer the app to an arbitrary record.
 ({SupplierDeepLinkTarget target, String? id}) supplierDeepLinkParse(
-    String deepLink) {
+  String deepLink,
+) {
   const routes = {
     '/supplier/orders/': SupplierDeepLinkTarget.orders,
     '/supplier/checkout-requests/': SupplierDeepLinkTarget.checkoutRequests,
@@ -156,7 +165,9 @@ String supplierBadgeLabel(int unread) => unread <= 0
 /// dispute events have dedicated do-not-collect / check-finance strings;
 /// unknown events keep server text only for English readers.
 ({String title, String body}) supplierNotificationText(
-    SupplierNotification notice, SplyzoStrings strings) {
+  SupplierNotification notice,
+  SplyzoStrings strings,
+) {
   final event = notice.eventType;
   if (event.contains('APPLICATION')) {
     return (
@@ -171,35 +182,38 @@ String supplierBadgeLabel(int unread) => unread <= 0
   return switch (event) {
     'COD_CHILD_CANCELLATION_OBLIGATION' => (
         title: strings.cashOnDelivery,
-        body: strings.codCancelledDoNotCollect
+        body: strings.codCancelledDoNotCollect,
       ),
     'COD_COLLECTION_DISPUTED' => (
         title: strings.cashOnDelivery,
-        body: strings.codDisputedCheckFinance
+        body: strings.codDisputedCheckFinance,
       ),
     'COD_COLLECTION_INDEPENDENTLY_VERIFIED' ||
     'COD_INDEPENDENTLY_VERIFIED' ||
     'INDEPENDENTLY_VERIFIED' =>
-      (title: strings.cashOnDelivery, body: strings.verified),
+      (
+        title: strings.cashOnDelivery,
+        body: strings.verified,
+      ),
     'SUPPLIER_ORDER_READY_TO_ACCEPT' => (
         title: strings.newOrderAlert,
-        body: strings.ordersHelp
+        body: strings.ordersHelp,
       ),
     'CHECKOUT_DELIVERY_REQUESTED' => (
         title: strings.deliveryTime,
-        body: strings.waitingSupplier
+        body: strings.waitingSupplier,
       ),
     'CHECKOUT_DELIVERY_CONFIRMED' => (
         title: strings.deliveryTime,
-        body: strings.viewRequest
+        body: strings.viewRequest,
       ),
     'CHECKOUT_DELIVERY_REVOKED' => (
         title: strings.deliveryTime,
-        body: strings.timeOver
+        body: strings.timeOver,
       ),
     'SUPPLIER_ORDER_CANCELLED' => (
         title: strings.orders,
-        body: strings.viewOrder
+        body: strings.viewOrder,
       ),
     _ => strings.language == SplyzoLanguage.english
         ? (title: notice.title, body: notice.body)
@@ -288,8 +302,10 @@ class _SupplierNotificationsViewState extends State<SupplierNotificationsView> {
         if (!mounted) return;
         setState(() {
           items = items
-              .map((n) =>
-                  n.id == notice.id ? n.copyWith(readAt: DateTime.now()) : n)
+              .map(
+                (n) =>
+                    n.id == notice.id ? n.copyWith(readAt: DateTime.now()) : n,
+              )
               .toList();
         });
         // Badge is the server unreadCount, not the loaded page's count.
@@ -360,8 +376,9 @@ class _SupplierNotificationsViewState extends State<SupplierNotificationsView> {
                               notice.unread ? FontWeight.w800 : FontWeight.w600,
                         ),
                       ),
-                      subtitle:
-                          Text(supplierNotificationText(notice, strings).body),
+                      subtitle: Text(
+                        supplierNotificationText(notice, strings).body,
+                      ),
                       trailing: supplierDeepLinkTarget(notice.deepLink) ==
                               SupplierDeepLinkTarget.none
                           ? null

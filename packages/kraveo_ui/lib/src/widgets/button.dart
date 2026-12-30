@@ -40,13 +40,13 @@ class KButton extends StatelessWidget {
       KButtonKind.tonal => (
           k.brandSoft,
           k.isDark ? k.brand : k.brand,
-          Colors.transparent
+          Colors.transparent,
         ),
       KButtonKind.ghost => (Colors.transparent, k.ink, k.line),
       KButtonKind.danger => (
           KraveoPalette.danger,
           Colors.white,
-          Colors.transparent
+          Colors.transparent,
         ),
     };
     final h = large
@@ -58,27 +58,36 @@ class KButton extends StatelessWidget {
       children: [
         if (loading)
           SizedBox(
-              width: 20,
-              height: 20,
-              child: CircularProgressIndicator(strokeWidth: 2.5, color: fg))
+            width: 20,
+            height: 20,
+            child: CircularProgressIndicator(strokeWidth: 2.5, color: fg),
+          )
         else ...[
           if (icon != null) ...[
             Icon(icon, size: large ? 24 : 20, color: fg),
-            const SizedBox(width: 10)
+            const SizedBox(width: 10),
           ],
           Flexible(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(label,
-                    maxLines: 3,
-                    style: KraveoType.button
-                        .copyWith(color: fg, fontSize: large ? 18 : 16)),
+                Text(
+                  label,
+                  maxLines: 3,
+                  style: KraveoType.button.copyWith(
+                    color: fg,
+                    fontSize: large ? 18 : 16,
+                  ),
+                ),
                 if (sublabel != null)
-                  Text(sublabel!,
-                      maxLines: 1,
-                      style: KraveoType.caption.copyWith(
-                          color: fg.withValues(alpha: 0.8), fontSize: 12)),
+                  Text(
+                    sublabel!,
+                    maxLines: 1,
+                    style: KraveoType.caption.copyWith(
+                      color: fg.withValues(alpha: 0.8),
+                      fontSize: 12,
+                    ),
+                  ),
               ],
             ),
           ),
@@ -95,19 +104,27 @@ class KButton extends StatelessWidget {
               ? Duration.zero
               : KMotion.base,
           constraints: BoxConstraints(minHeight: h),
-          padding:
-              EdgeInsets.symmetric(horizontal: large ? 20 : 16, vertical: 14),
+          padding: EdgeInsets.symmetric(
+            horizontal: large ? 20 : 16,
+            vertical: 14,
+          ),
           decoration: BoxDecoration(
             color: bg,
-            borderRadius:
-                BorderRadius.circular(large ? KRadius.xl : KRadius.lg),
+            borderRadius: BorderRadius.circular(
+              large ? KRadius.xl : KRadius.lg,
+            ),
             border: Border.all(color: border, width: 1.4),
             boxShadow: kind == KButtonKind.primary || kind == KButtonKind.accent
                 ? KShadow.glow(
-                        (kind == KButtonKind.primary ? k.brand : k.accent))
-                    .map((s) => s.copyWith(
-                        color:
-                            s.color.withValues(alpha: k.isDark ? 0.28 : 0.30)))
+                    (kind == KButtonKind.primary ? k.brand : k.accent),
+                  )
+                    .map(
+                      (s) => s.copyWith(
+                        color: s.color.withValues(
+                          alpha: k.isDark ? 0.28 : 0.30,
+                        ),
+                      ),
+                    )
                     .toList()
                 : null,
           ),

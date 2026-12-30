@@ -17,7 +17,8 @@ typedef LocationLookup = Future<Data> Function();
 Future<Data> lookupCurrentDeliveryLocation() async {
   if (!await Geolocator.isLocationServiceEnabled()) {
     throw const CustomerProblem.of(
-        CustomerProblemKind.turnOnLocationServicesOrSearchManually);
+      CustomerProblemKind.turnOnLocationServicesOrSearchManually,
+    );
   }
   var permission = await Geolocator.checkPermission();
   if (permission == LocationPermission.denied) {
@@ -26,7 +27,8 @@ Future<Data> lookupCurrentDeliveryLocation() async {
   if (permission != LocationPermission.always &&
       permission != LocationPermission.whileInUse) {
     throw const CustomerProblem.of(
-        CustomerProblemKind.locationPermissionIsUnavailableYouCanSearch);
+      CustomerProblemKind.locationPermissionIsUnavailableYouCanSearch,
+    );
   }
   final position = await Geolocator.getCurrentPosition(
     desiredAccuracy: LocationAccuracy.high,
@@ -40,7 +42,8 @@ Future<Data> lookupCurrentDeliveryLocation() async {
   final result = object(value);
   if (result.isEmpty || field(result, 'countryCode').toUpperCase() != 'IN') {
     throw const CustomerProblem.of(
-        CustomerProblemKind.couldNotFindIndianDeliveryAddressSearch);
+      CustomerProblemKind.couldNotFindIndianDeliveryAddressSearch,
+    );
   }
   return {
     ...result,
@@ -113,9 +116,7 @@ class _DeliveryLocationDialogState extends State<DeliveryLocationDialog> {
         field(found, 'district').trim().toLowerCase(),
       }..remove('');
       final matches = available
-          .where(
-            (c) => names.contains(field(c, 'name').trim().toLowerCase()),
-          )
+          .where((c) => names.contains(field(c, 'name').trim().toLowerCase()))
           .toList();
       final accuracy = double.tryParse(field(found, 'gpsAccuracyM'));
       final weak = accuracy == null || accuracy > 500;
@@ -137,15 +138,19 @@ class _DeliveryLocationDialogState extends State<DeliveryLocationDialog> {
         error = weak
             ? SplyzoLanguageScope.of(context).gpsWeak
             : cityId == null
-                ? 'Confirm your delivery city and PIN code.'
-                : 'Location found. Check the details before continuing.';
+                ? SplyzoLanguageScope.of(context).confirmDeliveryCityPINCode
+                : SplyzoLanguageScope.of(
+                    context,
+                  ).locationFoundCheckDetailsContinuing;
       });
     } catch (e) {
       if (!mounted) return;
       manual();
-      setState(() => error = e is CustomerProblem
-          ? e.localizedMessage(context.splyzo)
-          : context.splyzo.couldNotFindYourLocationSearchBy);
+      setState(
+        () => error = e is CustomerProblem
+            ? e.localizedMessage(context.splyzo)
+            : context.splyzo.couldNotFindYourLocationSearchBy,
+      );
     } finally {
       if (mounted) setState(() => locating = false);
     }
@@ -170,8 +175,9 @@ class _DeliveryLocationDialogState extends State<DeliveryLocationDialog> {
   void submit() {
     if (form.currentState?.validate() != true || cityId == null) return;
     Navigator.pop(
-        context,
-        DeliveryLocationChoice(draft: {
+      context,
+      DeliveryLocationChoice(
+        draft: {
           'cityId': cityId,
           'locality': locality.text.trim(),
           'postalCode': pin.text.trim(),
@@ -190,7 +196,9 @@ class _DeliveryLocationDialogState extends State<DeliveryLocationDialog> {
             'gpsAccuracyM': gpsAccuracyM,
             'gpsCapturedAt': gpsCapturedAt,
           },
-        }));
+        },
+      ),
+    );
   }
 
   @override
@@ -204,66 +212,76 @@ class _DeliveryLocationDialogState extends State<DeliveryLocationDialog> {
   Widget build(BuildContext context) => PopScope(
         canPop: !locating,
         child: Dialog(
-          insetPadding:
-              const EdgeInsets.symmetric(horizontal: 22, vertical: 24),
+          insetPadding: EdgeInsets.symmetric(horizontal: 22, vertical: 24),
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
           backgroundColor: Colors.white,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 430),
+            constraints: BoxConstraints(maxWidth: 430),
             child: SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
+              padding: EdgeInsets.all(24),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Align(
+                  Align(
                     child: CircleAvatar(
                       radius: 33,
                       backgroundColor: SplyzoColors.mintSoft,
-                      child: Icon(Icons.location_on_rounded,
-                          size: 38, color: accent),
+                      child: Icon(
+                        Icons.location_on_rounded,
+                        size: 38,
+                        color: accent,
+                      ),
                     ),
                   ),
-                  const SizedBox(height: 18),
+                  SizedBox(height: 18),
                   Text(
-                      searching
-                          ? 'Choose delivery location'
-                          : SplyzoLanguageScope.of(context).gpsTitle,
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.headlineSmall),
-                  const SizedBox(height: 10),
+                    searching
+                        ? SplyzoLanguageScope.of(context).chooseDeliveryLocation
+                        : SplyzoLanguageScope.of(context).gpsTitle,
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.headlineSmall,
+                  ),
+                  SizedBox(height: 10),
                   Text(
-                      searching
-                          ? 'Choose your city and area or enter your PIN code.'
-                          : SplyzoLanguageScope.of(context).gpsBody,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(color: muted)),
+                    searching
+                        ? SplyzoLanguageScope.of(context)
+                            .chooseCityAreaEnterPINCode
+                        : SplyzoLanguageScope.of(context).gpsBody,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: muted),
+                  ),
                   if (error != null) ...[
-                    const SizedBox(height: 12),
-                    Text(error!,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(color: muted)),
+                    SizedBox(height: 12),
+                    Text(
+                      error!,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: muted),
+                    ),
                   ],
-                  const SizedBox(height: 20),
+                  SizedBox(height: 20),
                   if (!searching) ...[
                     FilledButton.icon(
                       style: FilledButton.styleFrom(backgroundColor: ink),
                       onPressed: locating ? null : current,
                       icon: locating
-                          ? const SizedBox(
+                          ? SizedBox(
                               width: 18,
                               height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2))
-                          : const Icon(Icons.my_location_rounded),
-                      label: Text(locating
-                          ? 'Finding your location…'
-                          : SplyzoLanguageScope.of(context).gpsUse),
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Icon(Icons.my_location_rounded),
+                      label: Text(
+                        locating
+                            ? SplyzoLanguageScope.of(context).findingLocation
+                            : SplyzoLanguageScope.of(context).gpsUse,
+                      ),
                     ),
-                    const SizedBox(height: 10),
+                    SizedBox(height: 10),
                     OutlinedButton.icon(
                       onPressed: locating ? null : manual,
-                      icon: const Icon(Icons.search_rounded),
+                      icon: Icon(Icons.search_rounded),
                       label: Text(SplyzoLanguageScope.of(context).gpsNo),
                     ),
                     if (widget.signedIn)
@@ -271,30 +289,37 @@ class _DeliveryLocationDialogState extends State<DeliveryLocationDialog> {
                         onPressed: locating
                             ? null
                             : () => Navigator.pop(
-                                context,
-                                const DeliveryLocationChoice(
-                                    savedAddresses: true)),
-                        child: const Text('Choose a saved address'),
+                                  context,
+                                  DeliveryLocationChoice(savedAddresses: true),
+                                ),
+                        child: Text(
+                          SplyzoLanguageScope.of(context).chooseSavedAddress,
+                        ),
                       ),
                   ] else
                     FutureBuilder<List<Data>>(
                       future: cities,
                       builder: (context, snapshot) {
                         if (snapshot.connectionState != ConnectionState.done) {
-                          return const Center(
-                              child: CircularProgressIndicator());
+                          return Center(child: CircularProgressIndicator());
                         }
                         if (snapshot.hasError) {
                           return OutlinedButton(
                             onPressed: () =>
                                 setState(() => cities = loadCities()),
-                            child: const Text('Could not load cities. Retry'),
+                            child: Text(
+                              SplyzoLanguageScope.of(context)
+                                  .couldLoadCitiesRetry,
+                            ),
                           );
                         }
                         final list = snapshot.data ?? [];
                         if (list.isEmpty) {
-                          return const Text(
-                              'No delivery cities are available yet.');
+                          return Text(
+                            SplyzoLanguageScope.of(
+                              context,
+                            ).deliveryCitiesAvailableYet,
+                          );
                         }
                         return Form(
                           key: form,
@@ -307,42 +332,58 @@ class _DeliveryLocationDialogState extends State<DeliveryLocationDialog> {
                                     ? cityId
                                     : null,
                                 isExpanded: true,
-                                decoration:
-                                    const InputDecoration(labelText: 'City'),
+                                decoration: InputDecoration(
+                                  labelText:
+                                      SplyzoLanguageScope.of(context).city,
+                                ),
                                 items: list
-                                    .map((c) => DropdownMenuItem(
-                                          value: field(c, 'id'),
-                                          child: Text(field(c, 'name'),
-                                              overflow: TextOverflow.ellipsis),
-                                        ))
+                                    .map(
+                                      (c) => DropdownMenuItem(
+                                        value: field(c, 'id'),
+                                        child: Text(
+                                          field(c, 'name'),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    )
                                     .toList(),
                                 onChanged: selectCity,
-                                validator: (value) =>
-                                    value == null ? 'Choose your city' : null,
+                                validator: (value) => value == null
+                                    ? SplyzoLanguageScope.of(context).chooseCity
+                                    : null,
                               ),
-                              const SizedBox(height: 12),
+                              SizedBox(height: 12),
                               TextFormField(
-                                key: const Key('location-locality'),
+                                key: Key('location-locality'),
                                 controller: locality,
-                                decoration: const InputDecoration(
-                                    labelText: 'Search area or enter locality'),
+                                decoration: InputDecoration(
+                                  labelText: SplyzoLanguageScope.of(
+                                    context,
+                                  ).searchAreaEnterLocality,
+                                ),
                                 onChanged: (_) => setState(() {}),
-                                validator: (value) =>
-                                    (value ?? '').trim().isEmpty
-                                        ? 'Enter your area'
-                                        : null,
+                                validator: (value) => (value ?? '')
+                                        .trim()
+                                        .isEmpty
+                                    ? SplyzoLanguageScope.of(context).enterArea
+                                    : null,
                               ),
-                              const SizedBox(height: 12),
+                              SizedBox(height: 12),
                               TextFormField(
-                                key: const Key('location-pin'),
+                                key: Key('location-pin'),
                                 controller: pin,
                                 keyboardType: TextInputType.number,
-                                decoration: const InputDecoration(
-                                    labelText: 'PIN code'),
+                                decoration: InputDecoration(
+                                  labelText: SplyzoLanguageScope.of(
+                                    context,
+                                  ).pinCode,
+                                ),
                                 onChanged: (_) => setState(() {}),
-                                validator: (value) => !RegExp(r'^[1-9]\d{5}$')
-                                        .hasMatch((value ?? '').trim())
-                                    ? 'Enter a valid 6-digit PIN code'
+                                validator: (value) => !RegExp(
+                                  r'^[1-9]\d{5}$',
+                                ).hasMatch((value ?? '').trim())
+                                    ? SplyzoLanguageScope.of(context)
+                                        .enterValid6DigitPinCode
                                     : null,
                               ),
                               if (areas != null)
@@ -351,30 +392,42 @@ class _DeliveryLocationDialogState extends State<DeliveryLocationDialog> {
                                   builder: (context, snapshot) {
                                     if (snapshot.connectionState !=
                                         ConnectionState.done) {
-                                      return const LinearProgressIndicator();
+                                      return LinearProgressIndicator();
                                     }
                                     if (snapshot.hasError) {
                                       return TextButton(
                                         onPressed: () => setState(
-                                            () => areas = loadAreas(cityId!)),
-                                        child: const Text('Retry area search'),
+                                          () => areas = loadAreas(cityId!),
+                                        ),
+                                        child: Text(
+                                          SplyzoLanguageScope.of(
+                                            context,
+                                          ).retryAreaSearch,
+                                        ),
                                       );
                                     }
                                     final query =
                                         locality.text.trim().toLowerCase();
                                     final code = pin.text.trim();
                                     final matches =
-                                        (snapshot.data ?? []).where((area) {
-                                      final name =
-                                          field(area, 'name').toLowerCase();
+                                        (snapshot.data ?? []).where((
+                                      area,
+                                    ) {
+                                      final name = field(
+                                        area,
+                                        'name',
+                                      ).toLowerCase();
                                       final pins = area['postalCodes'];
                                       return (query.isEmpty ||
                                               name.contains(query)) &&
                                           (code.isEmpty ||
                                               (pins is List &&
-                                                  pins.any((p) => p
-                                                      .toString()
-                                                      .startsWith(code))));
+                                                  pins.any(
+                                                    (p) =>
+                                                        p.toString().startsWith(
+                                                              code,
+                                                            ),
+                                                  )));
                                     });
                                     final matchList = matches.toList();
                                     return Column(
@@ -382,8 +435,9 @@ class _DeliveryLocationDialogState extends State<DeliveryLocationDialog> {
                                         for (final area in matchList.take(5))
                                           ListTile(
                                             contentPadding: EdgeInsets.zero,
-                                            leading: const Icon(
-                                                Icons.location_on_outlined),
+                                            leading: Icon(
+                                              Icons.location_on_outlined,
+                                            ),
                                             title: Text(field(area, 'name')),
                                             onTap: () => setState(() {
                                               locality.text =
@@ -397,31 +451,40 @@ class _DeliveryLocationDialogState extends State<DeliveryLocationDialog> {
                                             }),
                                           ),
                                         if (matchList.length > 5)
-                                          const Padding(
+                                          Padding(
                                             padding: EdgeInsets.only(top: 8),
                                             child: Text(
-                                              'Showing the first 5 matching areas. Type more of the area name or PIN code to narrow the list.',
+                                              SplyzoLanguageScope.of(
+                                                context,
+                                              ).showingFirstMatchingAreasTypeMore,
                                               key:
                                                   Key('area-matches-truncated'),
                                               style: TextStyle(
-                                                  color: muted, fontSize: 12),
+                                                color: muted,
+                                                fontSize: 12,
+                                              ),
                                             ),
                                           ),
                                       ],
                                     );
                                   },
                                 ),
-                              const SizedBox(height: 12),
-                              const Text(
-                                'We check delivery availability after you confirm your full address.',
+                              SizedBox(height: 12),
+                              Text(
+                                SplyzoLanguageScope.of(
+                                  context,
+                                ).checkDeliveryAvailabilityConfirmFullAddress,
                                 style: TextStyle(color: muted, fontSize: 12),
                               ),
                               if (latitude != null) ...[
                                 SwitchListTile(
                                   key: const Key('gps-consent-switch'),
                                   contentPadding: EdgeInsets.zero,
-                                  title: Text(SplyzoLanguageScope.of(context)
-                                      .gpsConsentSwitch),
+                                  title: Text(
+                                    SplyzoLanguageScope.of(
+                                      context,
+                                    ).gpsConsentSwitch,
+                                  ),
                                   value: gpsConsent,
                                   onChanged: (v) =>
                                       setState(() => gpsConsent = v),
@@ -436,9 +499,13 @@ class _DeliveryLocationDialogState extends State<DeliveryLocationDialog> {
                               const SizedBox(height: 12),
                               FilledButton(
                                 onPressed: submit,
-                                child: Text(widget.signedIn
-                                    ? context.splyzo.continueLabel
-                                    : 'Sign in to save address'),
+                                child: Text(
+                                  widget.signedIn
+                                      ? context.splyzo.continueLabel
+                                      : SplyzoLanguageScope.of(
+                                          context,
+                                        ).signSaveAddress,
+                                ),
                               ),
                             ],
                           ),
@@ -451,11 +518,13 @@ class _DeliveryLocationDialogState extends State<DeliveryLocationDialog> {
                         searching = false;
                         error = null;
                       }),
-                      child: const Text('Back to location options'),
+                      child: Text(
+                        SplyzoLanguageScope.of(context).backLocationOptions,
+                      ),
                     ),
                   TextButton(
                     onPressed: locating ? null : () => Navigator.pop(context),
-                    child: const Text('Browse for now'),
+                    child: Text(SplyzoLanguageScope.of(context).browseNow),
                   ),
                 ],
               ),

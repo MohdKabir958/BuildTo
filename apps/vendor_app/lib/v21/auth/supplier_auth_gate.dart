@@ -17,8 +17,11 @@ import '../language/supplier_language_saver.dart';
 /// Opt-in staging experience. Android's official native Clerk UI authenticates,
 /// but only /me and /suppliers/:id/access can unlock a supplier workspace.
 class BuildToSupplierV21App extends StatefulWidget {
-  const BuildToSupplierV21App(
-      {super.key, this.controller, this.promptForLanguage});
+  const BuildToSupplierV21App({
+    super.key,
+    this.controller,
+    this.promptForLanguage,
+  });
   final SupplierAuthController? controller;
 
   /// First-launch language picker (customer pattern). Defaults on for the
@@ -236,12 +239,14 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
       return MaterialApp(
         debugShowCheckedModeBanner: false,
         home: Scaffold(
-            body: Center(
-                child: Semantics(
-                    label: SplyzoStrings(_language).loading,
-                    liveRegion: true,
-                    child: const ExcludeSemantics(
-                        child: CircularProgressIndicator())))),
+          body: Center(
+            child: Semantics(
+              label: SplyzoStrings(_language).loading,
+              liveRegion: true,
+              child: const ExcludeSemantics(child: CircularProgressIndicator()),
+            ),
+          ),
+        ),
       );
     }
     return SplyzoLanguageScope(
@@ -280,8 +285,9 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
                                 const BuildToLoadingIndicator(),
                               const SizedBox(height: 16),
                               Text(
-                                controller.resumeFailureKind
-                                        ?.localized(SplyzoStrings(_language)) ??
+                                controller.resumeFailureKind?.localized(
+                                      SplyzoStrings(_language),
+                                    ) ??
                                     SplyzoStrings(_language)
                                         .checkingAccountAccess,
                                 textAlign: TextAlign.center,
@@ -291,7 +297,8 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
                                 FilledButton(
                                   onPressed: controller.revalidateOnResume,
                                   child: Text(
-                                      SplyzoStrings(_language).retryConnection),
+                                    SplyzoStrings(_language).retryConnection,
+                                  ),
                                 ),
                                 TextButton(
                                   onPressed: controller.signOut,
@@ -333,27 +340,33 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
                         borderRadius: BorderRadius.circular(14),
                         child: Padding(
                           padding: const EdgeInsets.all(14),
-                          child: Row(children: [
-                            const Icon(Icons.language_rounded,
-                                color: SplyzoColors.warning),
-                            const SizedBox(width: 10),
-                            Expanded(child: Text(_languageError!)),
-                            if (_languageRetry != null)
-                              TextButton(
-                                onPressed: () =>
-                                    unawaited(_setLanguage(_languageRetry!)),
-                                child: Text(SplyzoStrings(_languageRetry!)
-                                    .retryConnection),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.language_rounded,
+                                color: SplyzoColors.warning,
                               ),
-                            IconButton(
-                              tooltip: SplyzoStrings(_language).close,
-                              onPressed: () => setState(() {
-                                _languageError = null;
-                                _languageRetry = null;
-                              }),
-                              icon: const Icon(Icons.close_rounded),
-                            ),
-                          ]),
+                              const SizedBox(width: 10),
+                              Expanded(child: Text(_languageError!)),
+                              if (_languageRetry != null)
+                                TextButton(
+                                  onPressed: () =>
+                                      unawaited(_setLanguage(_languageRetry!)),
+                                  child: Text(
+                                    SplyzoStrings(_languageRetry!)
+                                        .retryConnection,
+                                  ),
+                                ),
+                              IconButton(
+                                tooltip: SplyzoStrings(_language).close,
+                                onPressed: () => setState(() {
+                                  _languageError = null;
+                                  _languageRetry = null;
+                                }),
+                                icon: const Icon(Icons.close_rounded),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -768,7 +781,8 @@ class _SupplierPicker extends StatelessWidget {
                       '${strings.supplierLabel} • ${member.supplierId.substring(member.supplierId.length - 8)}',
                     ),
                     subtitle: Text(
-                        '${strings.roleLabel}: ${member.role.name.toUpperCase()}'),
+                      '${strings.roleLabel}: ${strings.roleNameLabel(member.role.name)}',
+                    ),
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: controller.busy
                         ? null
@@ -840,7 +854,9 @@ class _SupplierLanguagePicker extends StatelessWidget {
                             style: OutlinedButton.styleFrom(
                               minimumSize: const Size(48, 60),
                               textStyle: const TextStyle(
-                                  fontSize: 18, fontWeight: FontWeight.w700),
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                             child: Text(lang.label),
                           ),

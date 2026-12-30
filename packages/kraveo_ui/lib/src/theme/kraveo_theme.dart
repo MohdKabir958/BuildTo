@@ -78,8 +78,10 @@ class KraveoTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: t.surface,
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 18,
+          vertical: 18,
+        ),
         hintStyle: c(KraveoType.body, t.inkFaint),
         border: border(t.line),
         enabledBorder: border(t.line),
@@ -98,7 +100,8 @@ class KraveoTheme {
         backgroundColor: t.surface,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(KRadius.xxl)),
+          borderRadius: BorderRadius.circular(KRadius.xxl),
+        ),
         titleTextStyle: c(KraveoType.headlineSm),
         contentTextStyle: c(KraveoType.body, t.inkMuted),
       ),
@@ -106,25 +109,34 @@ class KraveoTheme {
         behavior: SnackBarBehavior.floating,
         backgroundColor:
             t.isDark ? KraveoPalette.nightSurface2 : KraveoPalette.g900,
-        contentTextStyle: c(KraveoType.bodySm, Colors.white)
-            .copyWith(fontWeight: FontWeight.w600),
+        contentTextStyle: c(
+          KraveoType.bodySm,
+          Colors.white,
+        ).copyWith(fontWeight: FontWeight.w600),
         shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(KRadius.md)),
+          borderRadius: BorderRadius.circular(KRadius.md),
+        ),
       ),
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith(
-            (s) => s.contains(WidgetState.selected) ? t.onBrand : t.inkFaint),
+          (s) => s.contains(WidgetState.selected) ? t.onBrand : t.inkFaint,
+        ),
         trackColor: WidgetStateProperty.resolveWith(
-            (s) => s.contains(WidgetState.selected) ? t.brand : t.surfaceAlt),
+          (s) => s.contains(WidgetState.selected) ? t.brand : t.surfaceAlt,
+        ),
         trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
       ),
       progressIndicatorTheme: ProgressIndicatorThemeData(
-          color: t.brand, linearTrackColor: t.surfaceAlt),
-      pageTransitionsTheme: const PageTransitionsTheme(builders: {
-        TargetPlatform.android: CupertinoPageTransitionsBuilder(),
-        TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
-        TargetPlatform.linux: CupertinoPageTransitionsBuilder(),
-      }),
+        color: t.brand,
+        linearTrackColor: t.surfaceAlt,
+      ),
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.linux: CupertinoPageTransitionsBuilder(),
+        },
+      ),
     );
   }
 }

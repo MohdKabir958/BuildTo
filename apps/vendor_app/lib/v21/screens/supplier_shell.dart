@@ -23,15 +23,15 @@ import '../finance/supplier_finance_repository.dart';
 import '../notifications/supplier_notifications.dart';
 import '../delivery/supplier_checkout_requests_view.dart';
 
-/// S01 visual shell. It does not activate the legacy restaurant APIs or
+/// Supplier shell. It does not activate the legacy restaurant APIs or
 /// represent unauthenticated fixture values as live supplier data.
-/// S02 will replace this access gate with verified Clerk + V2.1 membership.
+/// Access is gated by verified Clerk + V2.1 membership.
 class BuildToSupplierPreviewApp extends StatelessWidget {
   const BuildToSupplierPreviewApp({super.key});
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-        title: 'Splyzo Supplier',
+        title: SplyzoLanguageScope.of(context).splyzoSupplier,
         debugShowCheckedModeBanner: false,
         theme: SplyzoTheme.light(),
         home: const BuildToSupplierShell(),
@@ -95,32 +95,36 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
   Future<void> _openNotifications() async {
     final repo = widget.notificationsRepository;
     if (repo == null) return;
-    await Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => SupplierNotificationsView(
-        repository: repo,
-        onUnreadChanged: (count) => _bellKey.currentState?.setUnread(count),
-        onOpenTarget: (target, id) {
-          if (!mounted) return;
-          if (target == SupplierDeepLinkTarget.orders) {
-            setState(() {
-              selected = BuildToSupplierTab.orders;
-              _highlightOrderId = id;
-            });
-          } else if (target == SupplierDeepLinkTarget.applications) {
-            widget.onOpenApplications?.call();
-          } else if (target == SupplierDeepLinkTarget.checkoutRequests &&
-              widget.deliveryRepository != null &&
-              widget.verifiedSupplier != null) {
-            Navigator.of(context).push(MaterialPageRoute(
-              builder: (_) => SupplierCheckoutRequestsView(
-                repository: widget.deliveryRepository!,
-                supplierId: widget.verifiedSupplier!.supplierId,
-              ),
-            ));
-          }
-        },
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => SupplierNotificationsView(
+          repository: repo,
+          onUnreadChanged: (count) => _bellKey.currentState?.setUnread(count),
+          onOpenTarget: (target, id) {
+            if (!mounted) return;
+            if (target == SupplierDeepLinkTarget.orders) {
+              setState(() {
+                selected = BuildToSupplierTab.orders;
+                _highlightOrderId = id;
+              });
+            } else if (target == SupplierDeepLinkTarget.applications) {
+              widget.onOpenApplications?.call();
+            } else if (target == SupplierDeepLinkTarget.checkoutRequests &&
+                widget.deliveryRepository != null &&
+                widget.verifiedSupplier != null) {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => SupplierCheckoutRequestsView(
+                    repository: widget.deliveryRepository!,
+                    supplierId: widget.verifiedSupplier!.supplierId,
+                  ),
+                ),
+              );
+            }
+          },
+        ),
       ),
-    ));
+    );
     _bellKey.currentState?.poll();
   }
 
@@ -133,27 +137,35 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
           child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(strings.chooseLanguage,
-                    style: Theme.of(sheet).textTheme.titleLarge),
-                const SizedBox(height: 12),
-                for (final option in SplyzoLanguage.values)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                          minimumSize: const Size.fromHeight(56)),
-                      onPressed: () => Navigator.pop(sheet, option),
-                      icon: Icon(option == language
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                strings.chooseLanguage,
+                style: Theme.of(sheet).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 12),
+              for (final option in SplyzoLanguage.values)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(56),
+                    ),
+                    onPressed: () => Navigator.pop(sheet, option),
+                    icon: Icon(
+                      option == language
                           ? Icons.check_circle_rounded
-                          : Icons.language_rounded),
-                      label: Text(option.label,
-                          style: const TextStyle(fontSize: 18)),
+                          : Icons.language_rounded,
+                    ),
+                    label: Text(
+                      option.label,
+                      style: const TextStyle(fontSize: 18),
                     ),
                   ),
-              ]),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -175,7 +187,8 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
       if (!mounted || generation != _languageGeneration) return;
       setState(() => _localLanguage = _savedLocalLanguage);
       ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(SplyzoStrings(picked).languageSaveFailed)));
+        SnackBar(content: Text(SplyzoStrings(picked).languageSaveFailed)),
+      );
     }
   }
 
@@ -255,7 +268,7 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
                         Flexible(
                           child: BuildToStatusChip(
                             label: widget.verifiedSupplier == null
-                                ? 'Staging'
+                                ? SplyzoLanguageScope.of(context).staging
                                 : strings.verified,
                             status: widget.verifiedSupplier == null
                                 ? BuildToStatus.pending
@@ -293,7 +306,8 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
                               PopupMenuItem(
                                 value: 'language',
                                 child: Text(
-                                    '${strings.languageLabel}: ${language.label}'),
+                                  '${strings.languageLabel}: ${language.label}',
+                                ),
                               ),
                               if (widget.onRefresh != null)
                                 PopupMenuItem(
@@ -302,9 +316,13 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
                                 ),
                               if (widget.canSwitchSupplier &&
                                   widget.onSwitchSupplier != null)
-                                const PopupMenuItem(
+                                PopupMenuItem(
                                   value: 'switch',
-                                  child: Text('Switch supplier'),
+                                  child: Text(
+                                    SplyzoLanguageScope.of(
+                                      context,
+                                    ).switchSupplier,
+                                  ),
                                 ),
                               if (widget.onOpenApplications != null)
                                 PopupMenuItem(
@@ -324,13 +342,18 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
                     if (widget.verifiedSupplier != null) ...[
                       const SizedBox(height: 4),
                       Text(
-                        widget.displayName ?? 'Supplier workspace',
+                        widget.displayName ??
+                            SplyzoLanguageScope.of(context).supplierWorkspace,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
                       Text(
-                        'Supplier • ${widget.verifiedSupplier!.role.name.toUpperCase()}',
+                        SplyzoLanguageScope.of(context).supplierLine(
+                          SplyzoLanguageScope.of(
+                            context,
+                          ).roleNameLabel(widget.verifiedSupplier!.role.name),
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.bodySmall,
@@ -369,7 +392,8 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
                         widget.ordersRepository != null)
                       SupplierOrdersView(
                         key: ValueKey(
-                            'orders-${widget.verifiedSupplier!.supplierId}-${_highlightOrderId ?? ''}'),
+                          'orders-${widget.verifiedSupplier!.supplierId}-${_highlightOrderId ?? ''}',
+                        ),
                         highlightOrderId: _highlightOrderId,
                         supplierId: widget.verifiedSupplier!.supplierId,
                         repository: widget.ordersRepository!,
@@ -393,7 +417,8 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
                         widget.catalogRepository != null)
                       SupplierCatalogView(
                         key: ValueKey(
-                            'catalog-${widget.verifiedSupplier!.supplierId}'),
+                          'catalog-${widget.verifiedSupplier!.supplierId}',
+                        ),
                         supplierId: widget.verifiedSupplier!.supplierId,
                         repository: widget.catalogRepository!,
                         canWrite: const {
@@ -415,7 +440,8 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
                         widget.catalogRepository != null)
                       SupplierInventoryView(
                         key: ValueKey(
-                            'stock-${widget.verifiedSupplier!.supplierId}'),
+                          'stock-${widget.verifiedSupplier!.supplierId}',
+                        ),
                         supplierId: widget.verifiedSupplier!.supplierId,
                         repository: widget.inventoryRepository!,
                         catalog: widget.catalogRepository!,
@@ -429,9 +455,10 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
                     else
                       _RestrictedTab(
                         verifiedSupplier: widget.verifiedSupplier,
-                        title: 'Warehouse stock',
-                        subtitle:
-                            'See warehouse balances, movements and controlled stock changes.',
+                        title: SplyzoLanguageScope.of(context).warehouseStock,
+                        subtitle: SplyzoLanguageScope.of(
+                          context,
+                        ).seeWarehouseBalancesMovementsControlledStock,
                         icon: Icons.warehouse_outlined,
                       ),
                     if (widget.verifiedSupplier != null &&
@@ -443,7 +470,8 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
                         widget.shipmentsRepository != null)
                       SupplierBusinessView(
                         key: ValueKey(
-                            'more-${widget.verifiedSupplier!.supplierId}'),
+                          'more-${widget.verifiedSupplier!.supplierId}',
+                        ),
                         supplierId: widget.verifiedSupplier!.supplierId,
                         role: widget.verifiedSupplier!.role,
                         delivery: widget.deliveryRepository!,
@@ -526,12 +554,13 @@ class _HomeTab extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
         children: [
           Text(
-            'Your supplier workspace',
+            SplyzoLanguageScope.of(context).supplierWorkspace2,
             style: Theme.of(context).textTheme.headlineMedium,
           ),
           const SizedBox(height: 6),
           Text(
-            'Construction materials, managed with confidence.',
+            SplyzoLanguageScope.of(context)
+                .constructionMaterialsManagedConfidence,
             style: Theme.of(context).textTheme.bodyMedium,
           ),
           const SizedBox(height: 20),
@@ -552,7 +581,7 @@ class _HomeTab extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Row(
+                Row(
                   children: [
                     Icon(
                       Icons.verified_outlined,
@@ -562,7 +591,7 @@ class _HomeTab extends StatelessWidget {
                     SizedBox(width: 9),
                     Flexible(
                       child: Text(
-                        'SPLYZO SUPPLIER',
+                        SplyzoLanguageScope.of(context).splyzoSUPPLIER,
                         style: TextStyle(
                           color: BuildToPalette.white,
                           letterSpacing: 1.4,
@@ -574,8 +603,8 @@ class _HomeTab extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 22),
-                const Text(
-                  'A better way to\nrun your material business.',
+                Text(
+                  SplyzoLanguageScope.of(context).betterWayRunMaterialBusiness,
                   style: TextStyle(
                     color: BuildToPalette.white,
                     fontSize: 25,
@@ -584,13 +613,12 @@ class _HomeTab extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 12),
-                const Text(
-                  'Listings • Inventory • Orders • Fulfillment',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 12,
-                    height: 1.5,
-                  ),
+                Text(
+                  SplyzoLanguageScope.of(
+                    context,
+                  ).listingsInventoryOrdersFulfillment,
+                  style:
+                      TextStyle(color: Colors.white, fontSize: 12, height: 1.5),
                 ),
                 const SizedBox(height: 20),
                 Container(
@@ -615,8 +643,12 @@ class _HomeTab extends StatelessWidget {
                       Flexible(
                         child: Text(
                           verifiedSupplier == null
-                              ? 'Secure account access coming in S02'
-                              : 'Supplier identity verified by Splyzo',
+                              ? SplyzoLanguageScope.of(
+                                  context,
+                                ).secureAccountAccessComingS02
+                              : SplyzoLanguageScope.of(
+                                  context,
+                                ).supplierIdentityVerifiedSplyzo,
                           style: const TextStyle(
                             color: BuildToPalette.white,
                             fontSize: 12,
@@ -681,13 +713,14 @@ class _HomeTab extends StatelessWidget {
                 ? Icons.shield_outlined
                 : Icons.verified_user_outlined,
             title: verifiedSupplier == null
-                ? 'Account connection required'
-                : 'Supplier access verified',
+                ? SplyzoLanguageScope.of(context).accountConnectionRequired
+                : SplyzoLanguageScope.of(context).supplierAccessVerified,
             message: verifiedSupplier == null
-                ? 'This is the S01 design foundation. Clerk sign-in and your live supplier dashboard will be enabled in the next PR. No sample business figures are displayed.'
-                : 'Your active supplier membership was checked with the Splyzo backend. '
-                    'Catalog, order, inventory and finance screens activate in their dedicated PRs; '
-                    'no sample business figures are shown.',
+                ? SplyzoLanguageScope.of(context)
+                    .s01DesignFoundationClerkSignLive
+                : SplyzoLanguageScope.of(
+                    context,
+                  ).activeSupplierMembershipWasCheckedSplyzo,
           ),
         ],
       );
@@ -761,7 +794,7 @@ class _RestrictedTab extends StatelessWidget {
           const SizedBox(height: 22),
           if (onOpenApplications != null && verifiedSupplier != null) ...[
             BuildToPrimaryButton(
-              label: 'Supplier applications',
+              label: SplyzoLanguageScope.of(context).supplierApplications,
               icon: Icons.fact_check_outlined,
               onPressed: onOpenApplications,
             ),
@@ -769,11 +802,19 @@ class _RestrictedTab extends StatelessWidget {
           ],
           BuildToStatePanel(
             title: verifiedSupplier == null
-                ? 'Secure workspace'
-                : 'Supplier access verified',
+                ? SplyzoLanguageScope.of(context).secureWorkspace
+                : SplyzoLanguageScope.of(context).supplierAccessVerified,
             message: verifiedSupplier == null
-                ? 'Sign in with an approved supplier account to view real data. Clerk authentication and supplier permissions are scheduled for S02.'
-                : 'You have an active, backend-verified ${verifiedSupplier!.role.name.toUpperCase()} membership. This feature will connect to real data in its dedicated PR.',
+                ? SplyzoLanguageScope.of(
+                    context,
+                  ).signApprovedSupplierAccountViewReal
+                : SplyzoLanguageScope.of(
+                    context,
+                  ).activeBackendVerifiedMembershipFeatureConnectLine(
+                    SplyzoLanguageScope.of(
+                      context,
+                    ).roleNameLabel(verifiedSupplier!.role.name),
+                  ),
             icon: icon,
           ),
         ],

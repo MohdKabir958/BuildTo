@@ -15,12 +15,14 @@ String _careNote(Object? value, {required int max}) {
   if (value is! String ||
       value.trim().isEmpty ||
       value.length > max ||
-      value.runes.any((code) =>
-          code < 9 ||
-          code == 11 ||
-          code == 12 ||
-          (code >= 14 && code < 32) ||
-          code == 127)) {
+      value.runes.any(
+        (code) =>
+            code < 9 ||
+            code == 11 ||
+            code == 12 ||
+            (code >= 14 && code < 32) ||
+            code == 127,
+      )) {
     throw const FormatException('Invalid care note');
   }
   return value;
@@ -49,21 +51,15 @@ enum SupplierReturnStatus {
       };
 
   bool get canReceive => this == approved || this == inTransit;
-  String get label => switch (this) {
-        requested => 'Requested',
-        underReview => 'Under independent review',
-        approved => 'Approved for return',
-        rejected => 'Rejected',
-        inTransit => 'In transit',
-        received => 'Physically received',
-        resolved => 'Resolved',
-        cancelled => 'Cancelled',
-      };
 }
 
 class SupplierReturnLine {
-  const SupplierReturnLine(this.orderItemId, this.quantity,
-      {this.receivedQuantity, this.condition});
+  const SupplierReturnLine(
+    this.orderItemId,
+    this.quantity, {
+    this.receivedQuantity,
+    this.condition,
+  });
   final String orderItemId, quantity;
   final String? receivedQuantity, condition;
   factory SupplierReturnLine.parse(Object? raw) {
@@ -75,9 +71,11 @@ class SupplierReturnLine {
       throw const FormatException('Invalid receipt quantity');
     }
     return SupplierReturnLine(
-        catalogId(row['orderItemId']), catalogQty(row['quantity']),
-        receivedQuantity: received,
-        condition: row['receiptCondition']?.toString());
+      catalogId(row['orderItemId']),
+      catalogQty(row['quantity']),
+      receivedQuantity: received,
+      condition: row['receiptCondition']?.toString(),
+    );
   }
 }
 
@@ -106,9 +104,12 @@ class SupplierReturn {
       throw const FormatException('Invalid or unauthorized return state');
     }
     catalogId(json['customerId']); // Validate but never display customer PII.
-    final lines = deliveryRows(json['items'], SupplierReturnLine.parse,
-        (SupplierReturnLine line) => line.orderItemId,
-        max: 40);
+    final lines = deliveryRows(
+      json['items'],
+      SupplierReturnLine.parse,
+      (SupplierReturnLine line) => line.orderItemId,
+      max: 40,
+    );
     if (lines.isEmpty) throw const FormatException('Return has no goods');
     final evidence = json['evidenceMediaIds'];
     if (evidence is! List<dynamic> || evidence.length > 8) {
@@ -147,12 +148,6 @@ enum SupplierReviewStatus {
         'HIDDEN' => hidden,
         'REJECTED' => rejected,
         _ => throw const FormatException('Unknown moderation status'),
-      };
-  String get label => switch (this) {
-        pending => 'Awaiting moderation',
-        published => 'Published',
-        hidden => 'Hidden',
-        rejected => 'Not published',
       };
 }
 
@@ -199,15 +194,22 @@ class SupplierCareRepository {
       '/api/v2/suppliers/${catalogId(supplierId)}';
 
   Future<List<SupplierReturn>> returns(
-      String supplierId, String supplierOrderId) async {
+    String supplierId,
+    String supplierOrderId,
+  ) async {
     final id = catalogId(supplierOrderId);
     final path = '${_base(supplierId)}/orders/$id/returns';
     return supplierAllPages(
-      (cursor) async => (await client.get(path,
-              query: cursor == null ? null : {'cursor': cursor}))
+      (cursor) async => (await client.get(
+        path,
+        query: cursor == null ? null : {'cursor': cursor},
+      ))
           .data,
-      (data) => deliveryPageRows(data, (raw) => SupplierReturn.parse(raw, id),
-          (SupplierReturn item) => item.id),
+      (data) => deliveryPageRows(
+        data,
+        (raw) => SupplierReturn.parse(raw, id),
+        (SupplierReturn item) => item.id,
+      ),
     );
   }
 
@@ -224,10 +226,18 @@ class SupplierCareRepository {
     final lines = <Map<String, String>>[];
     for (final line in item.items) {
       final quantity = quantities[line.orderItemId] ?? '';
-      final amount =
-          catalogScaled(quantity, whole: 15, scale: 3, positive: false);
-      final previous = catalogScaled(line.receivedQuantity ?? '0',
-          whole: 15, scale: 3, positive: false);
+      final amount = catalogScaled(
+        quantity,
+        whole: 15,
+        scale: 3,
+        positive: false,
+      );
+      final previous = catalogScaled(
+        line.receivedQuantity ?? '0',
+        whole: 15,
+        scale: 3,
+        positive: false,
+      );
       if (amount < previous ||
           amount > catalogScaled(line.quantity, whole: 15, scale: 3)) {
         throw const FormatException('Check the cumulative received quantities');
@@ -238,9 +248,11 @@ class SupplierCareRepository {
         'condition': _careNote(conditions[line.orderItemId], max: 500),
       });
     }
-    final data = (await client.request('POST',
-            '${_base(supplierId)}/returns/${catalogId(item.id)}/receive',
-            body: {'lines': lines}))
+    final data = (await client.request(
+      'POST',
+      '${_base(supplierId)}/returns/${catalogId(item.id)}/receive',
+      body: {'lines': lines},
+    ))
         .data;
     final json = catalogObject(data);
     if (catalogId(json['id']) != item.id ||
@@ -252,12 +264,14 @@ class SupplierCareRepository {
   }
 
   Future<SupplierListPage<SupplierCustomerReview>> reviewsPage(
-      String supplierId) async {
+    String supplierId,
+  ) async {
     final data = (await client.get('${_base(supplierId)}/reviews/manage')).data;
     return deliveryPageRows(
-        data,
-        (raw) => SupplierCustomerReview.parse(raw, supplierId),
-        (SupplierCustomerReview review) => review.id);
+      data,
+      (raw) => SupplierCustomerReview.parse(raw, supplierId),
+      (SupplierCustomerReview review) => review.id,
+    );
   }
 
   Future<List<SupplierCustomerReview>> reviews(String supplierId) async =>

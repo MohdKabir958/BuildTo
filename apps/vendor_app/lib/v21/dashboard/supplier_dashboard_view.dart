@@ -10,7 +10,7 @@ import 'supplier_dashboard_repository.dart';
 
 enum DashboardDestination { orders, catalog, stock, more }
 
-/// Mounted only for an S02 verified supplier. No persisted business cache:
+/// Mounted only for a verified supplier. No persisted business cache:
 /// previous figures disappear before refresh and on every failure/scope change.
 class SupplierDashboardView extends StatefulWidget {
   const SupplierDashboardView({
@@ -131,17 +131,19 @@ class _SupplierDashboardViewState extends State<SupplierDashboardView> {
         key: const Key('supplier-dashboard-error'),
         padding: const EdgeInsets.fromLTRB(20, 30, 20, 36),
         children: [
-          const BuildToSectionHeading(
-            title: 'Supplier overview',
-            subtitle:
-                'Protected business figures require current verification.',
+          BuildToSectionHeading(
+            title: SplyzoLanguageScope.of(context).supplierOverview,
+            subtitle: SplyzoLanguageScope.of(
+              context,
+            ).protectedBusinessFiguresRequireCurrentVerification,
           ),
           const SizedBox(height: 20),
           BuildToStatePanel(
-            title: 'Dashboard unavailable',
-            message: problem ?? 'Could not verify current supplier data.',
+            title: SplyzoLanguageScope.of(context).dashboardUnavailable,
+            message: problem ??
+                SplyzoLanguageScope.of(context).couldVerifyCurrentSupplierData,
             icon: Icons.shield_outlined,
-            actionLabel: 'Retry dashboard',
+            actionLabel: SplyzoLanguageScope.of(context).retryDashboard,
             onAction: () => unawaited(refresh()),
           ),
           if (widget.onRecheckAccess != null) ...[
@@ -149,7 +151,9 @@ class _SupplierDashboardViewState extends State<SupplierDashboardView> {
             OutlinedButton.icon(
               onPressed: widget.onRecheckAccess,
               icon: const Icon(Icons.verified_user_outlined),
-              label: const Text('Recheck supplier permissions'),
+              label: Text(
+                SplyzoLanguageScope.of(context).recheckSupplierPermissions,
+              ),
             ),
           ],
         ],
@@ -159,29 +163,33 @@ class _SupplierDashboardViewState extends State<SupplierDashboardView> {
     final data = snapshot!;
     final metrics = <_OverviewMetric>[
       _OverviewMetric(
-          'New orders',
-          data.awaitingAcceptance,
-          Icons.pending_actions_outlined,
-          BuildToPalette.orange,
-          DashboardDestination.orders),
+        SplyzoLanguageScope.of(context).newOrders2,
+        data.awaitingAcceptance,
+        Icons.pending_actions_outlined,
+        BuildToPalette.orange,
+        DashboardDestination.orders,
+      ),
       _OverviewMetric(
-          'Active orders',
-          data.inFulfillment,
-          Icons.local_shipping_outlined,
-          BuildToPalette.blue,
-          DashboardDestination.orders),
+        SplyzoLanguageScope.of(context).activeOrders,
+        data.inFulfillment,
+        Icons.local_shipping_outlined,
+        BuildToPalette.blue,
+        DashboardDestination.orders,
+      ),
       _OverviewMetric(
-          'Products',
-          data.publishedListings,
-          Icons.inventory_2_outlined,
-          BuildToPalette.success,
-          DashboardDestination.catalog),
+        SplyzoLanguageScope.of(context).products,
+        data.publishedListings,
+        Icons.inventory_2_outlined,
+        BuildToPalette.success,
+        DashboardDestination.catalog,
+      ),
       _OverviewMetric(
-          'Warehouses',
-          data.activeWarehouses,
-          Icons.warehouse_outlined,
-          BuildToPalette.navy,
-          DashboardDestination.stock),
+        SplyzoLanguageScope.of(context).warehouses,
+        data.activeWarehouses,
+        Icons.warehouse_outlined,
+        BuildToPalette.navy,
+        DashboardDestination.stock,
+      ),
     ];
     return RefreshIndicator(
       color: BuildToPalette.navy,
@@ -191,85 +199,105 @@ class _SupplierDashboardViewState extends State<SupplierDashboardView> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(20, 18, 20, 36),
         children: [
-          Row(children: [
-            Expanded(
-              child: Text('Your supplier overview',
-                  style: Theme.of(context).textTheme.titleLarge),
-            ),
-            IconButton(
-              tooltip: context.splyzo.refresh,
-              onPressed: () => unawaited(refresh()),
-              icon: const Icon(Icons.refresh_rounded),
-            ),
-          ]),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  SplyzoLanguageScope.of(context).supplierOverview2,
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+              ),
+              IconButton(
+                tooltip: context.splyzo.refresh,
+                onPressed: () => unawaited(refresh()),
+                icon: const Icon(Icons.refresh_rounded),
+              ),
+            ],
+          ),
           const SizedBox(height: 8),
           _DashboardHero(
             pending: data.awaitingAcceptance,
             onOrders: () => widget.onNavigate(DashboardDestination.orders),
           ),
           const SizedBox(height: 16),
-          const BuildToSectionHeading(title: 'Business at a glance'),
+          BuildToSectionHeading(
+            title: SplyzoLanguageScope.of(context).businessGlance,
+          ),
           const SizedBox(height: 8),
-          LayoutBuilder(builder: (context, constraints) {
-            final width = constraints.maxWidth;
-            final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
-            final columns = width < 260 || scale > 1.5 ? 1 : 2;
-            final tileWidth = columns == 1 ? width : (width - 8) / 2;
-            return Wrap(spacing: 8, runSpacing: 8, children: [
-              for (final metric in metrics)
-                SizedBox(
-                  width: tileWidth,
-                  child: _MetricTile(
-                    metric: metric,
-                    onTap: () => widget.onNavigate(metric.destination),
-                  ),
-                ),
-            ]);
-          }),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final width = constraints.maxWidth;
+              final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+              final columns = width < 260 || scale > 1.5 ? 1 : 2;
+              final tileWidth = columns == 1 ? width : (width - 8) / 2;
+              return Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final metric in metrics)
+                    SizedBox(
+                      width: tileWidth,
+                      child: _MetricTile(
+                        metric: metric,
+                        onTap: () => widget.onNavigate(metric.destination),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
           if (data.openInvitations != null) ...[
             const SizedBox(height: 8),
             BuildToCard(
               padding: EdgeInsets.zero,
               child: ListTile(
                 leading: const Icon(Icons.request_quote_outlined),
-                title: const Text('Price requests'),
-                subtitle: const Text('Open More to view customer requests'),
+                title: Text(SplyzoLanguageScope.of(context).quotes),
+                subtitle: Text(
+                  SplyzoLanguageScope.of(context).openMoreViewCustomerRequests,
+                ),
                 trailing: Text(data.openInvitations!.label),
                 onTap: () => widget.onNavigate(DashboardDestination.more),
               ),
             ),
           ],
           const SizedBox(height: 8),
-          Text('Recent records only. A + means there may be more.',
-              style: Theme.of(context).textTheme.bodySmall),
+          Text(
+            SplyzoLanguageScope.of(context).recentRecordsMeansThereMayMore,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
           const SizedBox(height: 26),
-          const BuildToSectionHeading(
-            title: 'Recent orders',
-            subtitle: 'Your last five orders.',
+          BuildToSectionHeading(
+            title: SplyzoLanguageScope.of(context).recentOrders,
+            subtitle: SplyzoLanguageScope.of(context).lastFiveOrders,
           ),
           const SizedBox(height: 12),
           if (data.recentOrders.isEmpty)
-            const BuildToStatePanel(
-              title: 'No orders yet',
-              message: 'New customer orders will appear here.',
+            BuildToStatePanel(
+              title: SplyzoLanguageScope.of(context).ordersYet,
+              message: SplyzoLanguageScope.of(
+                context,
+              ).newCustomerOrdersAppearHere,
               icon: Icons.receipt_long_outlined,
             )
           else
             BuildToCard(
               padding: EdgeInsets.zero,
-              child: Column(children: [
-                for (var i = 0; i < data.recentOrders.length; i++) ...[
-                  _OrderPreview(order: data.recentOrders[i]),
-                  if (i < data.recentOrders.length - 1)
-                    const Divider(height: 1, indent: 16, endIndent: 16),
+              child: Column(
+                children: [
+                  for (var i = 0; i < data.recentOrders.length; i++) ...[
+                    _OrderPreview(order: data.recentOrders[i]),
+                    if (i < data.recentOrders.length - 1)
+                      const Divider(height: 1, indent: 16, endIndent: 16),
+                  ],
                 ],
-              ]),
+              ),
             ),
           const SizedBox(height: 12),
           OutlinedButton.icon(
             onPressed: () => widget.onNavigate(DashboardDestination.orders),
             icon: const Icon(Icons.arrow_forward_rounded),
-            label: const Text('View all orders'),
+            label: Text(SplyzoLanguageScope.of(context).viewOrders),
           ),
         ],
       ),
@@ -279,7 +307,12 @@ class _SupplierDashboardViewState extends State<SupplierDashboardView> {
 
 class _OverviewMetric {
   const _OverviewMetric(
-      this.label, this.count, this.icon, this.accent, this.destination);
+    this.label,
+    this.count,
+    this.icon,
+    this.accent,
+    this.destination,
+  );
   final String label;
   final DashboardCount count;
   final IconData icon;
@@ -299,26 +332,31 @@ class _DashboardHero extends StatelessWidget {
           color: BuildToPalette.navy,
           borderRadius: BorderRadius.circular(16),
         ),
-        child: Row(children: [
-          const Icon(Icons.receipt_long_outlined, color: Colors.white),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              '${pending.label} orders to review',
-              style: const TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.w700,
+        child: Row(
+          children: [
+            const Icon(Icons.receipt_long_outlined, color: Colors.white),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                SplyzoLanguageScope.of(context).ordersReviewLine(pending.label),
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
-          ),
-          Flexible(
-            child: TextButton(
-              style: TextButton.styleFrom(foregroundColor: Colors.white),
-              onPressed: onOrders,
-              child: const Text('Review orders', textAlign: TextAlign.center),
+            Flexible(
+              child: TextButton(
+                style: TextButton.styleFrom(foregroundColor: Colors.white),
+                onPressed: onOrders,
+                child: Text(
+                  SplyzoLanguageScope.of(context).reviewOrders,
+                  textAlign: TextAlign.center,
+                ),
+              ),
             ),
-          ),
-        ]),
+          ],
+        ),
       );
 }
 
@@ -338,18 +376,20 @@ class _MetricTile extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(children: [
-                  Icon(metric.icon, color: metric.accent, size: 20),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      metric.count.label,
-                      key: Key('dashboard-metric-${metric.label}'),
-                      style: Theme.of(context).textTheme.titleLarge,
+                Row(
+                  children: [
+                    Icon(metric.icon, color: metric.accent, size: 20),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        metric.count.label,
+                        key: Key('dashboard-metric-${metric.label}'),
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
                     ),
-                  ),
-                  const Icon(Icons.chevron_right, size: 16),
-                ]),
+                    const Icon(Icons.chevron_right, size: 16),
+                  ],
+                ),
                 const SizedBox(height: 8),
                 Text(metric.label,
                     style: Theme.of(context).textTheme.bodyMedium),
@@ -387,31 +427,51 @@ class _OrderPreview extends StatelessWidget {
         '${localDate.year}';
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          const Icon(Icons.receipt_long_outlined,
-              color: BuildToPalette.navy, size: 20),
-          const SizedBox(width: 8),
-          Expanded(
-              child: Text('Order • ${order.shortId}',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.receipt_long_outlined,
+                color: BuildToPalette.navy,
+                size: 20,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  SplyzoLanguageScope.of(context).orderLine3(order.shortId),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleMedium)),
-          const SizedBox(width: 8),
-          Text(date, style: Theme.of(context).textTheme.bodySmall),
-        ]),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            BuildToStatusChip(label: order.status.label, status: status),
-            Text('${order.lineCount} material line(s)',
-                style: Theme.of(context).textTheme.bodySmall),
-          ],
-        ),
-      ]),
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(date, style: Theme.of(context).textTheme.bodySmall),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              BuildToStatusChip(
+                label: SplyzoLanguageScope.of(
+                  context,
+                ).dashboardOrderStatusLabel(order.status.name),
+                status: status,
+              ),
+              Text(
+                SplyzoLanguageScope.of(
+                  context,
+                ).materialLineSLine(order.lineCount),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

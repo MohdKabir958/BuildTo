@@ -147,8 +147,10 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
     });
     if (id == null) return;
     try {
-      final slots =
-          await widget.repository.photoCapacity(widget.supplierId, id);
+      final slots = await widget.repository.photoCapacity(
+        widget.supplierId,
+        id,
+      );
       if (mounted && request == capacityGeneration && id == targetProductId) {
         setState(() => remainingSlots = slots);
       }
@@ -186,7 +188,7 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
       catalogQty((text ?? '').trim());
       return null;
     } on FormatException {
-      return 'Use a positive decimal (up to 3 places).';
+      return SplyzoLanguageScope.of(context).usePositiveDecimal3Places;
     }
   }
 
@@ -195,7 +197,7 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
       catalogPrice((text ?? '').trim());
       return null;
     } on FormatException {
-      return 'Enter the price, such as 315 or 315.50.';
+      return SplyzoLanguageScope.of(context).enterPriceSuchAs315315;
     }
   }
 
@@ -222,7 +224,8 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
           decoration: InputDecoration(
             labelText: label,
             alignLabelWithHint: true,
-            helperText: optional ? 'Optional' : null,
+            helperText:
+                optional ? SplyzoLanguageScope.of(context).optional : null,
           ),
           validator: validator,
         ),
@@ -244,9 +247,12 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
       useSafeArea: true,
       isScrollControlled: true,
       builder: (_) => FractionallySizedBox(
-          heightFactor: .9,
-          child: SupplierExactProductPicker(
-              repository: widget.repository, categoryId: categoryId!)),
+        heightFactor: .9,
+        child: SupplierExactProductPicker(
+          repository: widget.repository,
+          categoryId: categoryId!,
+        ),
+      ),
     );
     if (!mounted || result == null) return;
     setState(() {
@@ -268,12 +274,14 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
       isScrollControlled: true,
       showDragHandle: true,
       builder: (_) => CatalogSearchSheet(
-        title: 'Select product category',
+        title: SplyzoLanguageScope.of(context).selectProductCategory,
         selected: categoryId,
         options: [
           for (final category in widget.masters.categories)
-            CatalogSearchOption(category.id,
-                catalogCategoryLabel(category, widget.masters.categories)),
+            CatalogSearchOption(
+              category.id,
+              catalogCategoryLabel(category, widget.masters.categories),
+            ),
         ],
       ),
     );
@@ -298,7 +306,7 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
       isScrollControlled: true,
       showDragHandle: true,
       builder: (_) => CatalogSearchSheet(
-        title: 'How do you sell this product?',
+        title: SplyzoLanguageScope.of(context).howSellProduct,
         selected: unit,
         options: [
           for (final sellingUnit in sellingUnits)
@@ -341,7 +349,16 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
               isExpanded: true,
               items: [
                 for (final choice in choices)
-                  DropdownMenuItem(value: choice, child: Text(choice)),
+                  DropdownMenuItem(
+                    value: choice,
+                    child: Text(
+                      definition.type == 'BOOLEAN'
+                          ? (choice == 'Yes'
+                              ? SplyzoLanguageScope.of(context).yes
+                              : SplyzoLanguageScope.of(context).no)
+                          : choice,
+                    ),
+                  ),
               ],
               onChanged: busy
                   ? null
@@ -358,7 +375,9 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
               keyboardType: definition.type == 'TEXT'
                   ? TextInputType.text
                   : TextInputType.numberWithOptions(
-                      signed: true, decimal: definition.type == 'DECIMAL'),
+                      signed: true,
+                      decimal: definition.type == 'DECIMAL',
+                    ),
               onChanged: (value) {
                 specificationValues[definition.key] = value;
               },
@@ -411,9 +430,6 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
         ),
       );
 
-  static const _photoTooBig = 'Choose a photo of 8 MB or smaller.';
-  static const _photoTypeHint = supplierPhotoTypeHint;
-
   Future<void> pickPhoto() async {
     SupplierPhotoPickerActivity.begin();
     try {
@@ -428,11 +444,11 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
       final bytes = await image.readAsBytes();
       if (!mounted) return;
       if (bytes.length > 8 * 1024 * 1024) {
-        setState(() => error = _photoTooBig);
+        setState(() => error = SplyzoLanguageScope.of(context).photoTooBig);
         return;
       }
       if (supplierDetectPhotoType(bytes) == null) {
-        setState(() => error = _photoTypeHint);
+        setState(() => error = SplyzoLanguageScope.of(context).photoTypeHint);
         return;
       }
       setState(() {
@@ -481,8 +497,10 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
       return;
     }
     if (form.currentState?.validate() != true) {
-      setState(() => error =
-          context.splyzo.checkHighlightedFieldsIncludingProductDetailsAnd);
+      setState(
+        () => error =
+            context.splyzo.checkHighlightedFieldsIncludingProductDetailsAnd,
+      );
       return;
     }
     if (widget.original == null &&
@@ -504,7 +522,7 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
       if (photoBytes != null && uploadedImageUrl == null) {
         final contentType = supplierDetectPhotoType(photoBytes!);
         if (contentType == null) {
-          setState(() => error = _photoTypeHint);
+          setState(() => error = SplyzoLanguageScope.of(context).photoTypeHint);
           return;
         }
         setState(() => busy = true);
@@ -523,16 +541,22 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
       setState(() {
         busy = false;
         error = e.problem == SupplierV21Problem.authentication
-            ? 'Your session needs verification. Check your account and try again.'
+            ? SplyzoLanguageScope.of(
+                context,
+              ).sessionNeedsVerificationCheckAccountTry
             : e.problem == SupplierV21Problem.forbidden
-                ? 'You do not currently have permission to upload product photos.'
+                ? SplyzoLanguageScope.of(
+                    context,
+                  ).currentlyPermissionUploadProductPhotos
                 : e.code == 'PAYLOAD_TOO_LARGE'
-                    ? _photoTooBig
+                    ? SplyzoLanguageScope.of(context).photoTooBig
                     : e.code == 'UNSUPPORTED_IMAGE'
-                        ? _photoTypeHint
+                        ? SplyzoLanguageScope.of(context).photoTypeHint
                         : e.problem == SupplierV21Problem.network
-                            ? 'Could not reach the server to upload your photo. Check your connection.'
-                            : 'The photo could not be saved. Try another photo.';
+                            ? SplyzoLanguageScope.of(context)
+                                .couldReachServerUploadPhotoCheck
+                            : SplyzoLanguageScope.of(context)
+                                .photoCouldSavedTryAnotherPhoto;
       });
       return;
     } catch (_) {
@@ -608,24 +632,28 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
           SupplierV21Problem.invalidResponse ||
           SupplierV21Problem.rateLimited =>
             widget.original == null
-                ? 'We could not confirm the save. Retry the same product or close and check your products.'
-                : 'We could not confirm the save. Close and check your product before editing again.',
+                ? SplyzoLanguageScope.of(
+                    context,
+                  ).couldConfirmSaveRetrySameProduct
+                : SplyzoLanguageScope.of(
+                    context,
+                  ).couldConfirmSaveCloseCheckProduct,
           _ => e.code == 'PAYLOAD_TOO_LARGE'
-              ? _photoTooBig
+              ? SplyzoLanguageScope.of(context).photoTooBig
               : e.code == 'UNSUPPORTED_IMAGE'
-                  ? _photoTypeHint
-                  : 'Could not save. Check all values and retry after review.',
+                  ? SplyzoLanguageScope.of(context).photoTypeHint
+                  : SplyzoLanguageScope.of(
+                      context,
+                    ).couldSaveCheckValuesRetryReview,
         };
       });
     } catch (_) {
       if (mounted) {
-        setState(
-          () {
-            uncertain = true;
-            retryAllowed = false;
-            error = context.splyzo.weCouldNotConfirmSaveCheckYour;
-          },
-        );
+        setState(() {
+          uncertain = true;
+          retryAllowed = false;
+          error = context.splyzo.weCouldNotConfirmSaveCheckYour;
+        });
       }
     } finally {
       if (mounted) setState(() => busy = false);
@@ -644,20 +672,35 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title:
-            Text(uncertain ? 'Close and check products?' : 'Discard changes?'),
-        content: Text(uncertain
-            ? 'The last save may have succeeded. Check your products before adding or editing it again.'
-            : 'Any unsaved product details and selected photo will be lost.'),
+        title: Text(
+          uncertain
+              ? SplyzoLanguageScope.of(context).closeCheckProducts
+              : SplyzoLanguageScope.of(context).discardChanges,
+        ),
+        content: Text(
+          uncertain
+              ? SplyzoLanguageScope.of(
+                  context,
+                ).lastSaveMaySucceededCheckProducts
+              : SplyzoLanguageScope.of(
+                  context,
+                ).unsavedProductDetailsSelectedPhotoLost,
+        ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(dialog, false),
-              child: Text(uncertain
-                  ? context.splyzo.stayHere
-                  : context.splyzo.keepEditing)),
+            onPressed: () => Navigator.pop(dialog, false),
+            child: Text(
+              uncertain ? context.splyzo.stayHere : context.splyzo.keepEditing,
+            ),
+          ),
           FilledButton(
-              onPressed: () => Navigator.pop(dialog, true),
-              child: Text(uncertain ? 'Close' : context.splyzo.discard)),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text(
+              uncertain
+                  ? SplyzoLanguageScope.of(context).close
+                  : context.splyzo.discard,
+            ),
+          ),
         ],
       ),
     );
@@ -687,8 +730,8 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                       Expanded(
                         child: Text(
                           widget.original == null
-                              ? 'Add a product'
-                              : 'Edit product',
+                              ? SplyzoLanguageScope.of(context).addProduct2
+                              : SplyzoLanguageScope.of(context).editProduct,
                           style: Theme.of(context).textTheme.titleLarge,
                         ),
                       ),
@@ -711,11 +754,14 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              const Text(
-                                  'Add a clear photo, product details and your price.'),
+                              Text(
+                                SplyzoLanguageScope.of(
+                                  context,
+                                ).addClearPhotoProductDetailsPrice,
+                              ),
                               const SizedBox(height: 12),
                               Text(
-                                '1. Product photo',
+                                SplyzoLanguageScope.of(context).productPhoto,
                                 style: Theme.of(context).textTheme.labelLarge,
                               ),
                               const SizedBox(height: 8),
@@ -727,8 +773,11 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                                     height: 144,
                                     width: double.infinity,
                                     fit: BoxFit.contain,
-                                    errorBuilder: (_, __, ___) => const Text(
-                                        'This photo cannot be displayed.'),
+                                    errorBuilder: (_, __, ___) => Text(
+                                      SplyzoLanguageScope.of(
+                                        context,
+                                      ).photoCannotDisplayed,
+                                    ),
                                   ),
                                 )
                               else if (widget.original?.imageUrl != null)
@@ -745,7 +794,8 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                                         const SizedBox(
                                       height: 48,
                                       child: Center(
-                                          child: Icon(Icons.image_outlined)),
+                                        child: Icon(Icons.image_outlined),
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -756,26 +806,44 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                                     ? null
                                     : () => unawaited(pickPhoto()),
                                 icon: const Icon(
-                                    Icons.add_photo_alternate_outlined),
+                                  Icons.add_photo_alternate_outlined,
+                                ),
                                 label: Text(
                                   photoBytes == null &&
                                           widget.original?.imageUrl == null
-                                      ? 'Add product photo (optional)'
-                                      : 'Change product photo',
+                                      ? SplyzoLanguageScope.of(
+                                          context,
+                                        ).addProductPhotoOptional
+                                      : SplyzoLanguageScope.of(
+                                          context,
+                                        ).changeProductPhoto,
                                 ),
                               ),
                               if (targetProductId != null)
-                                Text(capacityLoading
-                                    ? 'Checking photo space…'
-                                    : remainingSlots == null
-                                        ? 'Photo space will be checked when saving.'
-                                        : '$remainingSlots of 12 photo spaces available, including photos in review.'),
+                                Text(
+                                  capacityLoading
+                                      ? SplyzoLanguageScope.of(
+                                          context,
+                                        ).checkingPhotoSpace
+                                      : remainingSlots == null
+                                          ? SplyzoLanguageScope.of(
+                                              context,
+                                            ).photoSpaceCheckedSaving
+                                          : SplyzoLanguageScope.of(
+                                              context,
+                                            ).photoSpacesAvailableIncludingPhotosReviewLine(
+                                              remainingSlots,
+                                            ),
+                                ),
                               if (targetProductId != null)
                                 TextButton(
                                   onPressed: busy || capacityLoading
                                       ? null
                                       : () => unawaited(refreshCapacity()),
-                                  child: const Text('Check photo space'),
+                                  child: Text(
+                                    SplyzoLanguageScope.of(context)
+                                        .checkPhotoSpace,
+                                  ),
                                 ),
                               if (photoBytes != null)
                                 TextButton(
@@ -785,78 +853,109 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                                             photoBytes = null;
                                             uploadedImageUrl = null;
                                           }),
-                                  child: const Text('Remove selected photo'),
+                                  child: Text(
+                                    SplyzoLanguageScope.of(
+                                      context,
+                                    ).removeSelectedPhoto,
+                                  ),
                                 ),
                               const SizedBox(height: 4),
                               Text(
-                                'JPEG, PNG, WebP and other supported images, up to 8 MB.',
+                                SplyzoLanguageScope.of(
+                                  context,
+                                ).jpegPNGWebPOtherSupportedImages,
                                 style: Theme.of(context).textTheme.bodySmall,
                               ),
                               const SizedBox(height: 20),
                               if (widget.original == null) ...[
-                                const BuildToSectionHeading(
-                                    title: '2. Product details'),
+                                BuildToSectionHeading(
+                                  title: SplyzoLanguageScope.of(
+                                    context,
+                                  ).productDetails,
+                                ),
                                 const SizedBox(height: 12),
                                 if (selectedProduct == null)
                                   _field(
-                                    'Product name',
+                                    SplyzoLanguageScope.of(context).productName,
                                     productName,
                                     type: TextInputType.text,
                                     validator: (value) {
                                       final text = (value ?? '').trim();
                                       if (text.isEmpty &&
                                           selectedProduct == null) {
-                                        return 'Enter the product name.';
+                                        return SplyzoLanguageScope.of(context)
+                                            .enterProductName;
                                       }
                                       if (text.length > 240) {
-                                        return 'Use a shorter name.';
+                                        return SplyzoLanguageScope.of(context)
+                                            .useShorterName;
                                       }
                                       return null;
                                     },
                                   ),
                                 _selection(
-                                  label: 'Category *',
-                                  placeholder: 'Select category',
+                                  label:
+                                      SplyzoLanguageScope.of(context).category,
+                                  placeholder: SplyzoLanguageScope.of(
+                                    context,
+                                  ).selectCategory,
                                   value: selectedCategory == null
                                       ? null
-                                      : catalogCategoryLabel(selectedCategory!,
-                                          widget.masters.categories),
+                                      : catalogCategoryLabel(
+                                          selectedCategory!,
+                                          widget.masters.categories,
+                                        ),
                                   onTap: () => unawaited(_chooseCategory()),
                                 ),
                                 if (categoryId != null) ...[
                                   _selection(
-                                      label: 'Find an existing product',
-                                      placeholder: 'Search approved products',
-                                      value: selectedProduct?.exactLabel,
-                                      onTap: () => unawaited(_chooseProduct())),
+                                    label: SplyzoLanguageScope.of(
+                                      context,
+                                    ).findExistingProduct,
+                                    placeholder: SplyzoLanguageScope.of(
+                                      context,
+                                    ).searchApprovedProducts,
+                                    value: selectedProduct?.exactLabel,
+                                    onTap: () => unawaited(_chooseProduct()),
+                                  ),
                                   if (newProductDetails) ...[
                                     const SizedBox(height: 8),
-                                    Text('Product details',
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .titleMedium),
+                                    Text(
+                                      SplyzoLanguageScope.of(
+                                        context,
+                                      ).productDetails2,
+                                      style: Theme.of(
+                                        context,
+                                      ).textTheme.titleMedium,
+                                    ),
                                     _field(
-                                      'Description',
+                                      SplyzoLanguageScope.of(context)
+                                          .description,
                                       description,
                                       maxLines: 4,
                                       type: TextInputType.multiline,
                                       optional: true,
                                       validator: (value) =>
                                           (value ?? '').trim().length > 3000
-                                              ? 'Use up to 3000 characters.'
+                                              ? SplyzoLanguageScope.of(context)
+                                                  .use3000Characters
                                               : null,
                                     ),
                                     for (final definition in definitions!)
                                       _specificationField(definition),
-                                    const Text(
-                                      'These details will be reviewed by the catalog team.',
+                                    Text(
+                                      SplyzoLanguageScope.of(
+                                        context,
+                                      ).theseDetailsReviewedCatalogTeam,
                                     ),
                                     const SizedBox(height: 12),
                                   ],
                                   if (selectedProduct == null &&
                                       definitions == null)
-                                    const Text(
-                                      'Descriptions and specifications are not available on this server yet.',
+                                    Text(
+                                      SplyzoLanguageScope.of(
+                                        context,
+                                      ).descriptionsSpecificationsAvailableServerYet,
                                     ),
                                   if (selectedProduct != null) ...[
                                     if (selectedProduct!.description != null)
@@ -864,26 +963,36 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                                     for (final entry in selectedProduct!
                                         .specification.entries)
                                       Text('${entry.key}: ${entry.value}'),
-                                    _field('Your product code', sku,
-                                        type: TextInputType.text,
-                                        validator: (value) {
-                                      try {
-                                        catalogSku(value ?? '');
-                                        return null;
-                                      } on FormatException {
-                                        return 'Use letters, numbers, dots, dashes or underscores.';
-                                      }
-                                    }),
+                                    _field(
+                                      SplyzoLanguageScope.of(context)
+                                          .productCode,
+                                      sku,
+                                      type: TextInputType.text,
+                                      validator: (value) {
+                                        try {
+                                          catalogSku(value ?? '');
+                                          return null;
+                                        } on FormatException {
+                                          return SplyzoLanguageScope.of(context)
+                                              .useLettersNumbersDotsDashesUnderscores;
+                                        }
+                                      },
+                                    ),
                                     TextButton(
-                                        onPressed: busy
-                                            ? null
-                                            : () {
-                                                setState(() =>
-                                                    selectedProduct = null);
-                                                unawaited(refreshCapacity());
-                                              },
-                                        child: const Text(
-                                            'Propose a new product instead')),
+                                      onPressed: busy
+                                          ? null
+                                          : () {
+                                              setState(
+                                                () => selectedProduct = null,
+                                              );
+                                              unawaited(refreshCapacity());
+                                            },
+                                      child: Text(
+                                        SplyzoLanguageScope.of(
+                                          context,
+                                        ).proposeNewProductInstead,
+                                      ),
+                                    ),
                                   ],
                                 ],
                                 FormField<String>(
@@ -896,9 +1005,12 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                                         CrossAxisAlignment.start,
                                     children: [
                                       _selection(
-                                        label: 'How do you sell it? *',
-                                        placeholder:
-                                            'Select unit (bag, kg, tonne, piece...)',
+                                        label: SplyzoLanguageScope.of(
+                                          context,
+                                        ).howSell,
+                                        placeholder: SplyzoLanguageScope.of(
+                                          context,
+                                        ).selectUnitBagKgTonnePiece,
                                         value: sellingUnits
                                             .where((item) => item.code == unit)
                                             .map((item) => item.name)
@@ -907,7 +1019,8 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                                           state.didChange(unit);
                                           unawaited(
                                             _chooseUnit().then(
-                                                (_) => state.didChange(unit)),
+                                              (_) => state.didChange(unit),
+                                            ),
                                           );
                                         },
                                       ),
@@ -915,7 +1028,8 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                                         Text(
                                           state.errorText!,
                                           style: const TextStyle(
-                                              color: BuildToPalette.danger),
+                                            color: BuildToPalette.danger,
+                                          ),
                                         ),
                                     ],
                                   ),
@@ -924,29 +1038,36 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                                 Padding(
                                   padding: const EdgeInsets.only(bottom: 8),
                                   child: Text(
-                                    'Sold as ${widget.original!.unitCode}. '
-                                    'To use another unit, add it as a new product.',
+                                    SplyzoLanguageScope.of(
+                                      context,
+                                    ).soldUseAnotherUnitAddNewLine(
+                                      widget.original!.unitCode,
+                                    ),
                                     style:
                                         Theme.of(context).textTheme.bodyMedium,
                                   ),
                                 ),
                               const SizedBox(height: 12),
-                              const BuildToSectionHeading(
-                                title: '3. Price and selling details',
-                                subtitle:
-                                    'Set your selling price, tax and pack quantity.',
+                              BuildToSectionHeading(
+                                title: SplyzoLanguageScope.of(
+                                  context,
+                                ).priceSellingDetails,
+                                subtitle: SplyzoLanguageScope.of(
+                                  context,
+                                ).setSellingPriceTaxPackQuantity,
                               ),
                               const SizedBox(height: 12),
                               _field(
-                                'Your price (₹)',
+                                SplyzoLanguageScope.of(context).price,
                                 price,
                                 validator: _price,
                                 style:
                                     Theme.of(context).textTheme.headlineSmall,
                               ),
-                              Text('GST rate *',
-                                  style:
-                                      Theme.of(context).textTheme.titleMedium),
+                              Text(
+                                SplyzoLanguageScope.of(context).gstRate,
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
                               const SizedBox(height: 8),
                               Wrap(
                                 spacing: 8,
@@ -957,7 +1078,7 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                                     '5',
                                     '12',
                                     '18',
-                                    '28'
+                                    '28',
                                   ])
                                     ChoiceChip(
                                       label: Text('$rate%'),
@@ -988,14 +1109,18 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                                           (value ?? '').trim());
                                       return null;
                                     } on FormatException {
-                                      return 'Enter a GST rate from 0 to 100.';
+                                      return SplyzoLanguageScope.of(context)
+                                          .enterGstRate0100;
                                     }
                                   },
                                 ),
                               SwitchListTile.adaptive(
                                 contentPadding: EdgeInsets.zero,
-                                title: const Text(
-                                    'This price already includes GST'),
+                                title: Text(
+                                  SplyzoLanguageScope.of(
+                                    context,
+                                  ).priceAlreadyIncludesGST,
+                                ),
                                 value: inclusive,
                                 onChanged: busy
                                     ? null
@@ -1005,20 +1130,37 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                               ExpansionTile(
                                 tilePadding: EdgeInsets.zero,
                                 maintainState: true,
-                                title: const Text(
-                                    'Order limits and printed price'),
-                                subtitle: const Text(
-                                  'Pack size and order limits. Leave these as 1 for most products.',
+                                title: Text(
+                                  SplyzoLanguageScope.of(
+                                    context,
+                                  ).orderLimitsPrintedPrice,
+                                ),
+                                subtitle: Text(
+                                  SplyzoLanguageScope.of(
+                                    context,
+                                  ).packSizeOrderLimitsLeaveThese,
                                 ),
                                 children: [
-                                  _field('Units per pack', pack,
-                                      validator: _quantity),
-                                  _field('Minimum order quantity', minimum,
-                                      validator: _quantity),
-                                  _field('Order quantity step', step,
-                                      validator: _quantity),
                                   _field(
-                                    'Maximum order quantity',
+                                    SplyzoLanguageScope.of(context).unitsPack,
+                                    pack,
+                                    validator: _quantity,
+                                  ),
+                                  _field(
+                                    SplyzoLanguageScope.of(context)
+                                        .minimumOrderQuantity,
+                                    minimum,
+                                    validator: _quantity,
+                                  ),
+                                  _field(
+                                    SplyzoLanguageScope.of(context)
+                                        .orderQuantityStep,
+                                    step,
+                                    validator: _quantity,
+                                  ),
+                                  _field(
+                                    SplyzoLanguageScope.of(context)
+                                        .maximumOrderQuantity,
                                     maximum,
                                     optional: true,
                                     validator: (value) =>
@@ -1027,7 +1169,8 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                                             : _quantity(value),
                                   ),
                                   _field(
-                                    'Printed price / MRP (₹)',
+                                    SplyzoLanguageScope.of(context)
+                                        .printedPriceMrp,
                                     mrp,
                                     optional: true,
                                     validator: (value) {
@@ -1038,7 +1181,8 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                                         catalogPaiseFromRupees(value!.trim());
                                         return null;
                                       } on FormatException {
-                                        return 'Enter rupees, such as 399 or 399.50.';
+                                        return SplyzoLanguageScope.of(context)
+                                            .enterRupeesSuchAs399399;
                                       }
                                     },
                                   ),
@@ -1062,21 +1206,26 @@ class _SupplierListingEditorState extends State<SupplierListingEditor> {
                           ConstrainedBox(
                             constraints: const BoxConstraints(maxHeight: 88),
                             child: SingleChildScrollView(
-                              child: Text(error!,
-                                  key: const Key('catalog-editor-error'),
-                                  style: const TextStyle(
-                                      color: BuildToPalette.danger)),
+                              child: Text(
+                                error!,
+                                key: const Key('catalog-editor-error'),
+                                style: const TextStyle(
+                                  color: BuildToPalette.danger,
+                                ),
+                              ),
                             ),
                           ),
                         BuildToPrimaryButton(
                           key: const Key('catalog-save-product'),
                           label: uncertain
                               ? (canRetry
-                                  ? 'Retry same product'
-                                  : 'Close and check')
+                                  ? SplyzoLanguageScope.of(
+                                      context,
+                                    ).retrySameProduct
+                                  : SplyzoLanguageScope.of(context).closeCheck)
                               : widget.original == null
                                   ? context.splyzo.submitForApproval
-                                  : 'Save changes',
+                                  : SplyzoLanguageScope.of(context).saveChanges,
                           icon: Icons.check_rounded,
                           busy: busy,
                           onPressed: busy
