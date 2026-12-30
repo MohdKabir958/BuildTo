@@ -383,9 +383,9 @@ const PRE_V11={
 
 const LATEST={...PRE_V11,
  tables:PRE_V11.tables.concat(V11_CATALOG.tables,['RefundProviderReference']),
- columns:PRE_V11.columns.concat(V11_CATALOG.columns,['RefundRequest.supplierOrderId','Address.gpsAccuracyM','Address.gpsCapturedAt','Address.gpsConsentAt','ReturnRequest.claimKind','ReturnItem.receivedQuantity','ReturnItem.receiptCondition','RefundProviderReference.providerRef','RefundProviderReference.refundId','RefundProviderReference.supersedesRef','RefundProviderReference.reviewerId','RefundProviderReference.reviewNote','RefundProviderReference.createdAt']),
- constraints:PRE_V11.constraints.concat(V11_CATALOG.constraints,['RefundRequest_supplierOrderId_fkey','refund_exactly_one_source','address_gps_consent_required','ReturnItem_receipt_quantity_check','RefundProviderReference_pkey','RefundProviderReference_refundId_fkey','RefundProviderReference_supersedesRef_fkey','RefundProviderReference_evidence_check']),
- indexes:PRE_V11.indexes.concat(V11_CATALOG.indexes,['RefundRequest_supplierOrderId_key','RefundProviderReference_refundId_idx','RefundProviderReference_supersedesRef_key']),
+ columns:PRE_V11.columns.concat(V11_CATALOG.columns,['RefundRequest.supplierOrderId','Address.gpsAccuracyM','Address.gpsCapturedAt','Address.gpsConsentAt','ReturnRequest.claimKind','ReturnItem.receivedQuantity','ReturnItem.receiptCondition','RefundProviderReference.providerRef','RefundProviderReference.refundId','RefundProviderReference.supersedesRef','RefundProviderReference.reviewerId','RefundProviderReference.reviewNote','RefundProviderReference.createdAt','ProductSourcingRequest.originSupplierId']),
+ constraints:PRE_V11.constraints.concat(V11_CATALOG.constraints,['RefundRequest_supplierOrderId_fkey','refund_exactly_one_source','address_gps_consent_required','ReturnItem_receipt_quantity_check','RefundProviderReference_pkey','RefundProviderReference_refundId_fkey','RefundProviderReference_supersedesRef_fkey','RefundProviderReference_evidence_check','ProductSourcingRequest_originSupplierId_fkey']),
+ indexes:PRE_V11.indexes.concat(V11_CATALOG.indexes,['RefundRequest_supplierOrderId_key','RefundProviderReference_refundId_idx','RefundProviderReference_supersedesRef_key','ProductSourcingRequest_originSupplierId_status_idx','SupplierListing_one_visible_offer_per_product']),
  triggers:PRE_V11.triggers.concat(V11_CATALOG.triggers,['buildto_refund_reference_immutable','buildto_refund_reference_register','buildto_refund_reference_insert'])
 };
 
