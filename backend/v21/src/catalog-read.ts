@@ -97,8 +97,15 @@ async function optionCounts(tx:Tx,rows:ProductRow[],_ids:string[],now:Date){
 }
 function card(row:ProductRow,counts:Map<string,number>,priced=false){
  const {listings,gallery,images:legacy,_count,netWeightKg,...product}=row;
- const allImages=gallery.length?gallery.map(x=>({id:x.imageId,position:x.position})):legacy;
- const images=allImages; // complete, not a 12-image disclosure cap
+ // Both approved sources publish: the admin gallery (Batch 9 master photo)
+ // and admin-linked CATALOG_IMAGE media. Either alone must not suppress the
+ // other; gallery wins position ties so the master cover stays the cover.
+ const seenImages=new Set<string>();
+ const images=[...gallery.map(x=>({id:x.imageId,position:x.position,source:0})),
+  ...legacy.map(x=>({id:x.id,position:x.position,source:1}))]
+  .filter(x=>!seenImages.has(x.id)&&!!seenImages.add(x.id))
+  .sort((a,b)=>a.position-b.position||a.source-b.source||a.id.localeCompare(b.id))
+  .map(({id,position})=>({id,position})); // complete, not a 12-image disclosure cap
  const optionCount=row.familyId?counts.get(row.familyId)??0:row._count.listings>0?1:0;
  const summary=summarize(row,priced);
  return {...product,netWeightKg:netWeightKg?.toString()??null,images,imagesTruncated:false,imageUrl:images.length?'/api/v2/catalog/images/'+images[0].id:null,

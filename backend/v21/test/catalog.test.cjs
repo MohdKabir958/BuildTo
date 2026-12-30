@@ -52,7 +52,13 @@ test('setup signed-user-equivalent fixture and create admin-owned category/brand
   {userId:admin.id,role:'CATALOG',active:true},{userId:auditor.id,role:'AUDITOR',active:true}
  ]});
  const supplier=await db.supplier.create({data:{
-  slug:slug(),legalName:'Catalog Supplier Ltd',displayName:'Catalog Supplier',approval:'APPROVED'
+  slug:slug(),legalName:'Catalog Supplier Ltd',displayName:'Catalog Supplier',approval:'APPROVED',
+  // Taxable (18% GST) offers publish only for a verified REGULAR GST
+  // registration (Batch 9 gate); this fixture is that verified supplier.
+  gstRegistration:'REGULAR',
+  gstin:'09ABCDE'+String(Math.floor(1000+Math.random()*9000))+'F1Z'+
+   String(Math.floor(Math.random()*10)),
+  verifiedAt:new Date()
  }});
  const otherSupplier=await db.supplier.create({data:{
   slug:slug(),legalName:'Other Supplier Ltd',displayName:'Other Supplier',approval:'APPROVED'
