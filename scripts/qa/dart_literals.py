@@ -29,6 +29,10 @@ simple English). The scanner is lexical, not regex-on-lines:
 - computed String getters/methods under any name returning display
   literals count (String displayDate(...) => 'Choose date'), while
   slug/storage-key getters ('home.daily-deals') stay data;
+- raw month/weekday names in any casing/position ('JAN' list, map
+  values, switch returns), list literals rendered through
+  .map((e) => Text(e)), and DateFormat MMM/EEE name patterns count:
+  calendar text belongs in the catalog (monthShort/weekdayName);
 - map values under lowercase keys ({'vehicle': 'Vehicle class'}),
   record group headings (('Shop by category', items, null)), fallback
   arguments, default parameter values, UI assignments (note = '...'),
@@ -223,6 +227,17 @@ ALLOW_WORDS = {
     'PAN', 'IST', 'kg', 'Google', 'Apple',
 }
 WORD = re.compile(r"[A-Za-z][A-Za-z'’]*")
+# Calendar names are display text in every casing: 'JAN'/'jan' in a data
+# position is a raw month, not a code (codes are checked by comparison,
+# which the scanner already treats as data). Same for weekdays.
+CALENDAR_WORDS = {
+    'jan', 'january', 'feb', 'february', 'mar', 'march', 'apr', 'april',
+    'may', 'jun', 'june', 'jul', 'july', 'aug', 'august', 'sep', 'sept',
+    'september', 'oct', 'october', 'nov', 'november', 'dec', 'december',
+    'mon', 'monday', 'tue', 'tues', 'tuesday', 'wed', 'wednesday',
+    'thu', 'thur', 'thurs', 'thursday', 'fri', 'friday', 'sat',
+    'saturday', 'sun', 'sunday',
+}
 
 
 def _words(text):
@@ -239,6 +254,8 @@ def wordy(text):
     if not words or all(w in ALLOW_WORDS for w in words):
         return False
     stripped = text.replace('\x00', ' ').strip()
+    if stripped.rstrip('.').lower() in CALENDAR_WORDS:
+        return True
     if '/' in stripped or '_' in stripped:
         return False
     if ' ' not in stripped and re.search(
@@ -1074,6 +1091,59 @@ def scan_source(s, path='<src>', registry=None):
                         and key in UI_NAMED:
                     note_ui_idents(k, k + 1)
 
+    # List literal rendered through .map((e) => Text(e)) (dropdown items
+    # included): the element strings are display text even though the
+    # list feeds a data method. A map that only transforms data (no
+    # Text/label of the element) stays data.
+    for j, t in enumerate(toks):
+        if t[1] != '[' or bracket_kind.get(j) != 'data-list':
+            continue
+        close = _matching(toks, j)
+        if not (close + 3 < len(toks) and toks[close + 1][1] == '.'
+                and toks[close + 2][1] == 'map'
+                and toks[close + 3][1] == '('):
+            continue
+        map_close = _matching(toks, close + 3)
+        param = None
+        for k in range(close + 4, map_close):
+            if toks[k][1] == '=>' or toks[k][1] == '{':
+                break
+            if toks[k][0] == 'ident':
+                param = toks[k][1]
+        if not param:
+            continue
+        shown = any(
+            toks[k][1] in ('Text', 'SelectableText', 'RequiredLabel')
+            and toks[k + 1][1] == '(' and toks[k + 2][1] == param
+            or toks[k][1] in UI_NAMED and toks[k + 1][1] == ':'
+            and toks[k + 2][1] == param
+            for k in range(close + 4, map_close - 2))
+        if shown:
+            for tok in toks[j + 1:close]:
+                add(tok, 'ui-list-map', ui=True)
+    # DateFormat patterns/named constructors that render month or
+    # weekday names (MMM/MMMM, EEE/EEEE) produce locale text outside
+    # the catalog: hard-coded English (or a hard-coded locale) for a
+    # user-chosen language. Numeric patterns (dd/MM/yyyy) are clean;
+    # use strings.monthShort/weekdayName instead.
+    for j in range(len(toks) - 2):
+        if toks[j][1] != 'DateFormat':
+            continue
+        if toks[j + 1][1] == '(' and toks[j + 2][0] == 'string':
+            if re.search(r'M{3,}|E{3,}', toks[j + 2][1]):
+                tok = toks[j + 2]
+                hits.setdefault(
+                    (path, tok[2], tok[3]),
+                    (path, line_of(tok[2]), tok[1], 'date-format-names',
+                     tok[2], tok[3]))
+        elif toks[j + 1][1] == '.' and toks[j + 2][0] == 'ident' \
+                and re.search(r'M{3,}|E{3,}', toks[j + 2][1]):
+            tok = toks[j + 2]
+            hits.setdefault(
+                (path, tok[2], tok[3]),
+                (path, line_of(tok[2]), tok[1], 'date-format-names',
+                 tok[2], tok[3]))
+
     for j in range(len(toks) - 1):
         if toks[j][1] == 'in' and toks[j + 1][1] == '[' and j > 0:
             var = toks[j - 1][1]
@@ -1325,6 +1395,29 @@ def _self_test():
     assert count("Text(const ['Your business', 'Billing address'][step])") == 2
     assert count("Text(['Version $v', 'Updated $d'].join(' · '))") == 2
     assert count("Text(['Monday', 'Tuesday'][i])") == 2
+    # Raw calendar names count in every casing/position: a month list
+    # is display text, not codes. Comparisons stay data.
+    assert count("final months = ['JAN', 'FEB'];"
+                 " Widget w() => Text(months[m]);") == 2
+    assert count("final months = ['jan', 'feb'];"
+                 " Widget w() => Text(months[m]);") == 2
+    assert count("final months = {1: 'JAN', 2: 'FEB'};"
+                 " Widget w() => Text(months[m]!);") == 2
+    assert count("String f(int m) => switch (m) {"
+                 " 1 => 'JAN', _ => 'FEB' };") == 2
+    assert count("final days = ['MON', 'TUE'];"
+                 " Widget w() => Text(days[m]);") == 2
+    assert count("if (code == 'JAN') return strings.x;") == 0
+    # List literal rendered through .map into Text/dropdown items.
+    assert count("children: ['Jan', 'Feb'].map((e) => Text(e)).toList()") == 2
+    assert count("items: ['Jan', 'Feb'].map((e) =>"
+                 " DropdownMenuItem(value: e, child: Text(e))).toList()") == 2
+    assert count("final codes = ['jan', 'feb'].map((e) => e.toUpperCase());") == 0
+    # DateFormat month/weekday-name patterns render outside the catalog.
+    assert count("Text(DateFormat('dd MMM yyyy').format(d))") == 1
+    assert count("Text(DateFormat('MMMM').format(d))") == 1
+    assert count("Text(DateFormat.yMMMd().format(d))") == 1
+    assert count("Text(DateFormat('dd/MM/yyyy').format(d))") == 0
     assert count("text: ['vehicle', 'base'].contains(key) ? '' : '0'") == 0
     # Computed definitions and computed getters/methods, any name.
     assert count("final msg = ok ? 'Open now' : 'Closed'; Text(msg)") == 2
