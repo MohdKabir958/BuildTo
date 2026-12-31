@@ -24,11 +24,10 @@ test('S3 configuration rejects partial credentials and insecure endpoints',()=>{
  const env={BUILDTO_V21_MEDIA_S3_ENDPOINT:'http://storage.example',BUILDTO_V21_MEDIA_S3_REGION:'us-east-2',BUILDTO_V21_MEDIA_S3_BUCKET:'private',BUILDTO_V21_MEDIA_S3_ACCESS_KEY_ID:'test',BUILDTO_V21_MEDIA_S3_SECRET_ACCESS_KEY:'test'};
  assert.throws(()=>privateS3MediaStore(env),/ENDPOINT_INVALID/);
 });
-test('media route falls through to supplier product photos without exposing private evidence',async()=>{
- const app=express();let query;
- registerPublicImages(app,{$transaction:async work=>work({$queryRaw:async()=>[],mediaAsset:{findFirst:async input=>{query=input;return null;}}})});
+test('media route falls through to gallery photos; legacy media never served',async()=>{
+ const app=express();
+ registerPublicImages(app,{});
  app.get('/api/v2/catalog/images/:imageId',(_req,res)=>res.type('png').send('supplier-photo'));
  const res=await request(app).get('/api/v2/catalog/images/'+randomUUID());
  assert.equal(res.status,200);assert.equal(res.body.toString(),'supplier-photo');
- assert.equal(query.where.purpose,'CATALOG_IMAGE');assert.equal(query.where.catalogReviewStatus,'APPROVED');assert.equal(query.where.product.active,true);
 });

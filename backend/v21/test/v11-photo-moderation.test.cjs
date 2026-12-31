@@ -119,17 +119,12 @@ test('unattached and legacy draft photos are not public even with cover referenc
  await db.productGalleryImage.deleteMany({where:{imageId:legacy.id}});
  await db.product.update({where:{id:state.product.id},data:{imageUrl:null}});
 });
-test('legacy media path only serves explicitly admin-approved catalog assets; detached and evidence remain private',async()=>{
+test('legacy media path never serves legacy assets; gallery only',async()=>{
  const {registerPublicImages}=require('../dist/media');
  const express=require('express');const app=express();
- const id=key();const bytes=Buffer.from('private test');let status='DRAFT';let purpose='CATALOG_IMAGE';let attached=true;
- const sha256=require('node:crypto').createHash('sha256').update(bytes).digest('hex');
- registerPublicImages(app,{$transaction:async work=>work({$queryRaw:async()=>[],mediaAsset:{findFirst:async({where})=>where.catalogReviewStatus===status&&where.purpose===purpose&&attached?{objectKey:id,sha256}:null}})},{get:async()=>bytes});
+ const id=key();
+ registerPublicImages(app,{},{get:async()=>Buffer.from('legacy')});
  assert.equal((await request(app).get('/api/v2/catalog/images/'+id)).status,404);
- status='APPROVED';const ok=await request(app).get('/api/v2/catalog/images/'+id);assert.equal(ok.status,200);assert.match(ok.headers['cache-control'],/no-store/);
- status='REJECTED';assert.equal((await request(app).get('/api/v2/catalog/images/'+id)).status,404);
- status='APPROVED';purpose='EVIDENCE';assert.equal((await request(app).get('/api/v2/catalog/images/'+id)).status,404);
- purpose='CATALOG_IMAGE';attached=false;assert.equal((await request(app).get('/api/v2/catalog/images/'+id)).status,404);
 });
 test('admin gallery: 12-slot cap, revoke frees slot, replacement uploads into it',async()=>{
  const category=await db.category.create({data:{slug:key(),name:'Gallery cap category',active:true}});

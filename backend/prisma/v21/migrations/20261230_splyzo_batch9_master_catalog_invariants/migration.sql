@@ -157,7 +157,7 @@ WITH RECURSIVE visible_categories(id) AS (
     THEN 'CATEGORY_UNIT_REMOVED'
    WHEN l."taxRateBps">0 AND NOT (
      s."gstRegistration"='REGULAR' AND s."verifiedAt" IS NOT NULL
-     AND s.gstin ~ '^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][A-Z0-9]Z[A-Z0-9]$')
+     AND s.gstin IS NOT NULL AND s.gstin ~ '^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][A-Z0-9]Z[A-Z0-9]$')
     THEN 'GST_UNVERIFIED'
    ELSE 'INVALID_PRICE'
   END AS reason
@@ -182,7 +182,7 @@ WITH RECURSIVE visible_categories(id) AS (
         AND a."unitCode"=l."unitCode"))
     OR (l."taxRateBps">0 AND NOT (
      s."gstRegistration"='REGULAR' AND s."verifiedAt" IS NOT NULL
-     AND s.gstin ~ '^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][A-Z0-9]Z[A-Z0-9]$'))
+     AND s.gstin IS NOT NULL AND s.gstin ~ '^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][A-Z0-9]Z[A-Z0-9]$'))
     OR l."unitPrice"<=0
     OR (l."mrpPaise" IS NOT NULL
      AND (l."mrpPaise"<=0 OR l."mrpPaise" < l."unitPrice"*100))

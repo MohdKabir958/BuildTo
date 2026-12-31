@@ -10,6 +10,7 @@ import {executeIdempotently} from './idempotency';
 import {activeCategoryIds,visibleProductWhere,sellableProductWhere} from './catalog-visibility';
 import {forceOffListings} from './catalog-forced-off';
 import {supplierOperatingHours} from './offer-availability';
+import {readMarketplaceSettings} from './marketplace-settings';
 import {parsePageQuery,pageResult,keysetWhere,escapeLike,type PageQuery} from './pagination';
 
 type Tx=Prisma.TransactionClient;
@@ -100,7 +101,7 @@ function assertNoAdminLock(rows:{status:string;unitCode:string}[],unitCode:strin
    :undefined);
  if(locked)throw new ApiError(409,'LISTING_'+locked.status+'_LOCKED',
   'Admin has '+locked.status.toLowerCase()+' this product offer. It cannot be published in any unit without admin review.');
- if(!approvedSameUnit&&rows.some(r=>r.status==='PENDING'))
+ if(rows.some(r=>r.status==='PENDING'))
   throw new ApiError(409,'LISTING_PENDING_REVIEW',
    'This product offer is waiting for admin review and cannot be toggled on in any unit yet.');
 }
@@ -297,6 +298,8 @@ export async function submitListing(db:PrismaClient,actorId:string,supplierId:st
   const row=await findListing(tx,supplierId,id);
   if(row.version!==version)throw new ApiError(409,'LISTING_VERSION_CONFLICT','Refresh listing before submitting.');
   if(!['DRAFT','REJECTED'].includes(row.status))throw new ApiError(409,'INVALID_LISTING_STATE','Only draft or rejected listings can be submitted for review.');
+  const siblings=await tx.supplierListing.findMany({where:{supplierId,productId:row.productId,deletedAt:null,id:{not:id}},select:{status:true,unitCode:true}});
+  assertNoAdminLock(siblings,row.unitCode,false);
   await assertCatalogReady(tx,row.productId,row.unitCode,true);
   if(row.unitPrice.lte(0))throw new ApiError(422,'INVALID_PUBLIC_PRICE','Publishable price must be positive.');
   await assertTaxableSupplier(tx,supplierId,row.taxRateBps);
@@ -528,7 +531,9 @@ async function supplierReadiness(tx:Tx,supplierId:string,now:Date){
   tx.supplier.findUnique({where:{id:supplierId},
    select:{approval:true,suspendedAt:true,gstRegistration:true,gstin:true,verifiedAt:true}}),
   tx.supplierServiceArea.findMany({
-   where:{supplierId,active:true,area:{active:true}},select:{areaId:true}}),
+   where:{supplierId,active:true,area:{active:true,city:{active:true}}},
+   select:{areaId:true,area:{select:{postalCodes:true,centerLat:true,
+    centerLng:true,radiusKm:true}}}}),
   tx.supplierDeliveryRate.findMany({where:{supplierId,active:true,
    effectiveFrom:{lte:now},OR:[{effectiveTo:null},{effectiveTo:{gt:now}}],
    vehicleClass:null,weightCapacityKg:null,volumeCapacityM3:null,
@@ -537,7 +542,16 @@ async function supplierReadiness(tx:Tx,supplierId:string,now:Date){
    select:{areaId:true}}),
   supplierOperatingHours(tx,supplierId,now),
  ]);
- const serviceAreaIds=new Set(areas.map(a=>a.areaId));
+ // City/postal/geo tiers: an area only counts when its city is active,
+ // it has postal codes, and its geo tier is coherent (postal-only, or
+ // centre+radius together). A partial geo tier can never match a
+ // customer address at checkout, so readiness must not claim it.
+ const validAreas=areas.filter(a=>a.area.postalCodes.length>0&&(
+  (a.area.centerLat===null&&a.area.centerLng===null&&a.area.radiusKm===null)||
+  (a.area.centerLat!==null&&a.area.centerLng!==null&&
+   a.area.radiusKm!==null&&a.area.radiusKm.gt(0))));
+ const serviceAreaIds=new Set(validAreas.map(a=>a.areaId));
+ const settings=await readMarketplaceSettings(tx).catch(()=>null);
  return {supplier,serviceAreaCount:serviceAreaIds.size,
   // A rate only counts where it overlaps a configured service area: an
   // area with no rate plus a rate for some other area is not sellable
@@ -546,6 +560,8 @@ async function supplierReadiness(tx:Tx,supplierId:string,now:Date){
    .filter(areaId=>serviceAreaIds.has(areaId))).size,
   storeStatus:hours.status,nextOpening:hours.nextOpening,
   gstVerified:gstVerified(supplier),
+  codEnabled:settings?.codEnabled??false,
+  policyVerified:!!settings&&settings.configured&&!settings.corrupt,
   defaultTaxRateBps:gstVerified(supplier)?1800:0};
 }
 type Readiness= Awaited<ReturnType<typeof supplierReadiness>>;
@@ -565,6 +581,11 @@ async function listingReadiness(tx:Tx,supplierId:string,
  if(!base.deliveryRateCount)blockers.push('NO_DELIVERY_RATE');
  if(base.storeStatus==='CLOSED')blockers.push('STORE_CLOSED');
  if(base.storeStatus==='UNVERIFIED')blockers.push('HOURS_UNVERIFIED');
+ if(!base.policyVerified)blockers.push('POLICY_UNVERIFIED');
+ else if(!base.codEnabled)blockers.push('COD_DISABLED');
+ const taxRate=(row as {taxRateBps?:number}|null)?.taxRateBps;
+ if(taxRate!==undefined&&taxRate>0&&!base.gstVerified)
+  blockers.push('GST_UNVERIFIED');
  return {customerVisibleNow:!supplierLevel&&on&&blockers.length===0,blockers,
   stockStatus:stock?.stockStatus??'UNVERIFIED',
   availableQty:stock?.availableQty??null,
@@ -629,7 +650,17 @@ export async function toggleMasterProduct(db:PrismaClient,actorId:string,supplie
   const existing=reusable.find(isOn)??reusable[0];
   if(expectedVersion!==undefined&&existing&&existing.version!==expectedVersion)
    throw new ApiError(409,'LISTING_VERSION_CONFLICT','Refresh the product and retry with the current version.');
-  if(expectedVersion!==undefined&&!existing&&expectedVersion!==0)
+  if(expectedVersion!==undefined&&!existing){
+   // Unit switch to a unit with no reusable row: the claimed version
+   // belongs to the source row this view held. It must still match a
+   // current row, otherwise a concurrent change is being overwritten.
+   const source=rows.find(isOn)??rows[0];
+   if(source?source.version!==expectedVersion:expectedVersion!==0)
+    throw new ApiError(409,'LISTING_VERSION_CONFLICT','Refresh the product and retry with the current version.');
+  }
+  if(expectedVersion===undefined&&existing&&rows.some(r=>isOn(r)&&r.id!==existing.id))
+   // Switching units onto an existing target row without claiming any
+   // version would CAS-overwrite that row's terms blind.
    throw new ApiError(409,'LISTING_VERSION_CONFLICT','Refresh the product and retry with the current version.');
   const product=await assertCatalogReady(tx,productId,unitCode as string,true);
   const unitPrice=(data.unitPrice as Prisma.Decimal|undefined)??existing?.unitPrice;

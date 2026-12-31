@@ -6,7 +6,6 @@ import type {Express,RequestHandler} from 'express';
 import type {PrismaClient} from '../../generated/buildto-v21';
 import {ApiError} from './errors';
 import {record,uuid,integer} from './catalog-validation';
-import {activeCategoryIds,visibleProductWhere,approvedPhotoProductWhere} from './catalog-visibility';
 import {requireAdminPermission} from './permissions';
 import {serializable} from './transaction';
 
@@ -91,19 +90,13 @@ export function registerMedia(app:Express,db:PrismaClient,auth:RequestHandler,st
  }catch(e){next(e);}});
 }
 export function registerPublicImages(app:Express,db:PrismaClient,store?:MediaStore){
- app.get('/api/v2/catalog/images/:mediaId',async(req,res,next)=>{try{
-  const id=uuid(req.params.mediaId,'mediaId');
-  const asset=await serializable(db,async tx=>{
-   const ids=await activeCategoryIds(tx);
-   // Legacy CATALOG_IMAGE media is no longer customer photo proof (admin
-   // gallery only, see catalog-read card): a direct legacy URL must not
-   // serve a photo for a master that has no approved gallery photo.
-   return tx.mediaAsset.findFirst({where:{id,purpose:'CATALOG_IMAGE',catalogReviewStatus:'APPROVED',product:{...visibleProductWhere(ids),...approvedPhotoProductWhere}}});
-  });
-  if(!asset){next();return;}
-  if(!store)throw new ApiError(404,'NOT_FOUND','Image unavailable.');
-  const bytes=await store.get(asset.objectKey);
-  if(createHash('sha256').update(bytes).digest('hex')!==asset.sha256)throw new ApiError(503,'MEDIA_INTEGRITY_FAILED','Image unavailable.');
-  res.setHeader('Cache-Control','private, no-store');res.setHeader('X-Content-Type-Options','nosniff');res.type('png').send(bytes);
- }catch(e){next(e);}});
+ void db;void store;
+ app.get('/api/v2/catalog/images/:mediaId',async(req,res,next)=>{
+  // Gallery-only customer photos: legacy CATALOG_IMAGE media assets are
+  // never served here, even when the product also has an approved
+  // gallery photo. Fall through to the catalog gallery handler, which
+  // serves only approved gallery/category-cover CatalogImages and 404s
+  // every legacy id.
+  void req;void res;next();
+ });
 }

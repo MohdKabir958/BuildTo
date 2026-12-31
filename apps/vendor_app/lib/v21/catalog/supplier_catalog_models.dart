@@ -438,8 +438,10 @@ class MasterListing {
   bool adminLockBlocks(String? unitCode) {
     if (adminLockStatus == null) return false;
     if (adminLocked) return true;
-    // REJECTED / PENDING: repricing the approved ON row in its own
-    // unit is not a sidestep; every other unit (and OFF -> ON) is.
+    // PENDING always blocks: a duplicate review must finish first.
+    if (adminLockStatus == 'PENDING') return true;
+    // REJECTED: repricing the approved ON row in its own unit is not
+    // a sidestep; every other unit (and OFF -> ON) is.
     return !(on && unitCode != null && unitCode == this.unitCode);
   }
 

@@ -38235,7 +38235,10 @@
                 "STORE_CLOSED",
                 "HOURS_UNVERIFIED",
                 "PRODUCT_INACTIVE",
-                "NO_APPROVED_PHOTO"
+                "NO_APPROVED_PHOTO",
+                "POLICY_UNVERIFIED",
+                "COD_DISABLED",
+                "GST_UNVERIFIED"
               ]
             }
           },

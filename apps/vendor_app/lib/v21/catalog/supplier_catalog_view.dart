@@ -166,6 +166,20 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
     if (!product.hasApprovedPhoto || product.productActive == false) {
       return false;
     }
+    // Unit/GST/price/admin-lock truth: an ON row in a unit the category
+    // no longer allows, a taxable row without verified GST, a
+    // non-positive price, or any admin lock is not Selling.
+    if (listing.unitCode != null &&
+        product.allowedUnitCodes.isNotEmpty &&
+        !product.allowedUnitCodes.contains(listing.unitCode)) {
+      return false;
+    }
+    if ((listing.taxRateBps ?? 0) > 0 && listing.gstVerified != true) {
+      return false;
+    }
+    final price = double.tryParse(listing.unitPrice ?? '');
+    if (price == null || price <= 0) return false;
+    if (listing.adminLockBlocks(listing.unitCode)) return false;
     final readiness = _supplierReadiness;
     if (readiness == null || listing.stockStatus == null) return null;
     if (listing.stockStatus != 'SUFFICIENT') return false;
@@ -178,9 +192,10 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
   /// hold, so sending the old unit's version is a guaranteed 409;
   /// omit it and let the backend resolve that unit's row.
   int? _versionForUnit(MasterProduct product, String unitCode) =>
-      product.myListing?.unitCode == unitCode
-          ? product.myListing?.version
-          : null;
+      // Always claim the version this view holds, even on a unit
+      // switch: backend CAS-checks it against the source/target row
+      // so a concurrent change cannot be silently overwritten.
+      product.myListing?.version;
 
   Future<void> _loadCategories() async {
     final generation = ++_categoryGeneration;

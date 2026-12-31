@@ -22,7 +22,7 @@ const nullableId=(x:unknown,k:string)=>x===undefined||x===null?null:uuid(x,k);
 const optionalText=(x:unknown,k:string,max:number)=>x===undefined||x===null?null:requiredString(x,k,max);
 function requestId(x:string){if(!isUuid(x))throw notFound();return x;}
 const PHOTO_FIELDS=['imageUrl','imageId','photo','photoUrl','photoId','mediaId','galleryImageId','categoryName','productName'];
-function parse(input:unknown){
+function parse(input:unknown,supplierOrigin=false){
  // Master catalog lock: admins create products, categories and photos.
  // A sourcing request is name/note/category-hint only; a supplier (or
  // customer) photo attached here must never become master photo proof.
@@ -30,6 +30,10 @@ function parse(input:unknown){
   PHOTO_FIELDS.some(k=>(input as Record<string,unknown>)[k]!==undefined))
   throw new ApiError(422,'MASTER_CATALOG_ONLY','Photos are managed by catalog admins. Describe the missing product instead.');
  const o=record(input,['categoryId','searchContext','materialName','brandText','sizeText','quantityText','notes','note']);
+ // Supplier must not choose a category (master-catalog lock): a supplier
+ // missing-product request is name/note only; admin assigns category.
+ if(supplierOrigin&&o.categoryId!==undefined&&o.categoryId!==null)
+  throw new ApiError(422,'MASTER_CATALOG_ONLY','Categories are managed by catalog admins. Describe the missing product instead.');
  const materialName=requiredString(o.materialName,'materialName',240);
  if(materialName.length<2)throw new ApiError(400,'INVALID_MATERIAL','Enter a material name.');
  // Vendor missing-product sheet sends its free-text detail as brandText;
@@ -111,7 +115,7 @@ export async function submitSuggestion(db:PrismaClient,actorId:string,key:string
 }
 async function submitSourcing(db:PrismaClient,actorId:string,key:string,
  input:unknown,originSupplierId:string|null){
- const cmd=parse(input);
+ const cmd=parse(input,originSupplierId!==null);
  // Identity is part of the request: the same key/body from a customer, or
  // from the same user acting for two suppliers, is a different request.
  const hash=stableRequestHash({...cmd,originSupplierId});

@@ -75,6 +75,9 @@ async function seedListing(productId,over={},supplier=st.supplier){
 }
 
 test('fixture: verified + unverified suppliers, category, area/rate',async()=>{
+ await db.appSetting.upsert({where:{key:'marketplace.settings.v1'},
+  create:{key:'marketplace.settings.v1',value:{schemaVersion:1,codEnabled:true,codLimitPaise:null,supportPhone:'+919876543210',supportWhatsapp:'+919876543210',acceptDeadlineMinutes:1440}},
+  update:{value:{schemaVersion:1,codEnabled:true,codLimitPaise:null,supportPhone:'+919876543210',supportWhatsapp:'+919876543210',acceptDeadlineMinutes:1440}}});
  for(const role of ['admin','admin2','seller','seller2','customer']){
   const user=await db.user.create({data:{clerkUserId:subject(),displayName:'N145R2 '+role}});
   st[role]=user;tokens[role]=user.clerkUserId;
@@ -396,4 +399,86 @@ test('R2 customer photo: gallery only, legacy image never mixed in',async()=>{
  assert.equal(card.imageUrl,'/api/v2/catalog/images/'+p.coverId);
  const detail=await api.get('/api/v2/catalog/products/'+p.id);
  assert.deepEqual(detail.body.data.images.map(x=>x.id),[p.coverId]);
+});
+
+test('R3 migration GST: REGULAR+verified but gstin NULL forced off',async()=>{
+ const supplier=await db.supplier.create({data:{slug:'n145r3g-'+id(),
+  legalName:'N145R3 GstNull Legal',displayName:'N145R3 GstNull',
+  approval:'APPROVED',gstRegistration:'REGULAR',gstin:null,
+  verifiedAt:new Date()}});
+ const p=await product('N145R3 Mig GstNull');
+ const listing=await seedListing(p.id,{taxRateBps:1800},supplier);
+ const fs=require('node:fs'),path=require('node:path');
+ const sql=fs.readFileSync(path.join(__dirname,
+  '../../prisma/v21/migrations/20261230_splyzo_batch9_master_catalog_invariants/migration.sql'),'utf8');
+ const block=sql.slice(sql.indexOf('-- d. Invalid publish terms'),
+  sql.indexOf('CREATE UNIQUE INDEX "SupplierListing_one_visible_offer_per_product"'));
+ await db.$executeRawUnsafe(block);
+ const row=await db.supplierListing.findUniqueOrThrow({where:{id:listing.id}});
+ assert.equal(row.active,false,'gstin NULL taxable listing forced off');
+ assert.equal(row.publishedAt,null);
+ const audit=await db.auditEvent.findFirst({where:{
+  entityType:'SupplierListing',entityId:listing.id,action:'MASTER_FORCED_OFF'}});
+ assert.equal(audit.afterState.reason,'GST_UNVERIFIED');
+});
+
+test('R3 sourcing: supplier category choice rejected, name-only accepted',async()=>{
+ const bad=await send('post','/api/v2/suppliers/'+st.supplier.id+'/sourcing',
+  'seller',{materialName:'N145R3 Missing Widget',categoryId:st.categoryId},key());
+ assert.equal(bad.status,422,JSON.stringify(bad.body));
+ assert.equal(bad.body.error.code,'MASTER_CATALOG_ONLY');
+ const good=await send('post','/api/v2/suppliers/'+st.supplier.id+'/sourcing',
+  'seller',{materialName:'N145R3 Missing Widget'},key());
+ assert.ok([200,201].includes(good.status),JSON.stringify(good.body));
+});
+
+test('R3 lock: duplicate PENDING cannot be created or submitted',async()=>{
+ const p=await product('N145R3 Dup Pending');
+ const approved=await seedListing(p.id,{});
+ await seedListing(p.id,{unitCode:'KG',status:'PENDING',active:false,
+  publishedAt:null,unitPrice:'30'});
+ const create=await send('post','/api/v2/suppliers/'+st.supplier.id+'/listings',
+  'seller',{productId:p.id,unitCode:'BAG',unitPrice:'300'},key());
+ assert.equal(create.status,409,JSON.stringify(create.body));
+ assert.equal(create.body.error.code,'LISTING_PENDING_REVIEW');
+ const draft=await seedListing(p.id,{unitCode:'KG',status:'DRAFT',
+  active:false,publishedAt:null,unitPrice:'30'});
+ const submit=await send('post','/api/v2/suppliers/'+st.supplier.id+
+  '/listings/'+draft.id+'/submit','seller',{expectedVersion:draft.version});
+ assert.equal(submit.status,409,JSON.stringify(submit.body));
+ assert.equal(submit.body.error.code,'LISTING_PENDING_REVIEW');
+ void approved;
+});
+
+test('R3 unit switch: stale source version and blind target overwrite 409',async()=>{
+ const p=await product('N145R3 Unit Switch');
+ const on=await send('put',toggleUrl(p.id),'seller',
+  {on:true,unitCode:'BAG',unitPrice:'300',expectedVersion:null});
+ assert.equal(on.status,200,JSON.stringify(on.body));
+ const stale=await send('put',toggleUrl(p.id),'seller',
+  {on:true,unitCode:'KG',unitPrice:'30',
+   expectedVersion:on.body.data.version+99});
+ assert.equal(stale.status,409,JSON.stringify(stale.body));
+ assert.equal(stale.body.error.code,'LISTING_VERSION_CONFLICT');
+ const switched=await send('put',toggleUrl(p.id),'seller',
+  {on:true,unitCode:'KG',unitPrice:'30',
+   expectedVersion:on.body.data.version});
+ assert.equal(switched.status,200,JSON.stringify(switched.body));
+ // Back to BAG (existing target row) with no version claim: blind CAS.
+ const blind=await send('put',toggleUrl(p.id),'seller',
+  {on:true,unitCode:'BAG',unitPrice:'310'});
+ assert.equal(blind.status,409,JSON.stringify(blind.body));
+ assert.equal(blind.body.error.code,'LISTING_VERSION_CONFLICT');
+});
+
+test('R3 legacy media: direct legacy id 404 even with gallery photo',async()=>{
+ const p=await product('N145R3 Legacy Direct');
+ const legacy=await db.mediaAsset.create({data:{
+  objectKey:id(),mimeType:'image/png',sizeBytes:10n,ownerUserId:st.admin.id,
+  purpose:'CATALOG_IMAGE',catalogReviewStatus:'APPROVED',productId:p.id,
+  position:0}});
+ const direct=await api.get('/api/v2/catalog/images/'+legacy.id);
+ assert.equal(direct.status,404);
+ const gallery=await api.get('/api/v2/catalog/images/'+p.coverId);
+ assert.equal(gallery.status,200);
 });
