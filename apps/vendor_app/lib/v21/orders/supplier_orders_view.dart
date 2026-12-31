@@ -248,7 +248,7 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
         result = await showDialog<String>(
           context: context,
           builder: (dialog) => AlertDialog(
-            title: Text(context.splyzo.cancel),
+            title: Text(context.splyzo.rejectThisOrderQuestion),
             content: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -270,11 +270,11 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(dialog),
-                child: Text(context.splyzo.cancel),
+                child: Text(context.splyzo.back),
               ),
-              TextButton(
+              FilledButton(
                 onPressed: () => Navigator.pop(dialog, reason.text.trim()),
-                child: Text(context.splyzo.cancel),
+                child: Text(context.splyzo.rejectOrder),
               ),
             ],
           ),
@@ -679,7 +679,7 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
                                           false
                                   ? null
                                   : () => unawaited(reject(order)),
-                              child: Text(context.splyzo.cancel),
+                              child: Text(context.splyzo.rejectOrder),
                             ),
                           ],
                         ),

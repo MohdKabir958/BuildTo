@@ -119,6 +119,12 @@ class SplyzoStrings {
       'Search your products', 'अपना प्रोडक्ट खोजें', 'Apna product khojein');
   String get acceptOrder =>
       _pick('Accept order', 'ऑर्डर स्वीकार करें', 'Order accept karein');
+  // Supplier rejection is not a generic cancel: the label must say the order
+  // will be refused, while Back only closes the dialog without deciding.
+  String get rejectOrder =>
+      _pick('Reject order', 'ऑर्डर अस्वीकार करें', 'Order reject karein');
+  String get rejectThisOrderQuestion => _pick('Reject this order?',
+      'यह ऑर्डर अस्वीकार करें?', 'Ye order reject karein?');
   String get languageSaveFailed => _pick(
         'Language could not be saved. Please try again.',
         'भाषा सेव नहीं हुई। फिर कोशिश करें।',
@@ -6054,6 +6060,8 @@ class SplyzoStrings {
         addProduct,
         searchProducts,
         acceptOrder,
+        rejectOrder,
+        rejectThisOrderQuestion,
         languageSaveFailed,
         languageLoadFailed,
         close,
