@@ -54,6 +54,10 @@ export function CatalogAdminPanel(){
  const [capped,setCapped]=useState<Record<'categories'|'brands'|'products',{truncated:boolean;maybe:boolean}>>({categories:{truncated:false,maybe:false},brands:{truncated:false,maybe:false},products:{truncated:false,maybe:false}});
  const [loading,setLoading]=useState(true);
  const [pendingSections,setPendingSections]=useState<string[]>(['categories','brands','products','listings','units','system']);
+ // Sections that have loaded at least once. A later reload (or a
+ // failed reload) must never replace their panel with a loading /
+ // error placeholder: unmounting it would destroy unsaved typing.
+ const [everLoaded,setEverLoaded]=useState<string[]>([]);
  const [failureDetails,setFailureDetails]=useState<Record<string,string>>({});
  const [failed,setFailed]=useState<string[]>([]);
  const [featureError,setFeatureError]=useState(false);
@@ -71,13 +75,26 @@ export function CatalogAdminPanel(){
  const [createRequest,setCreateRequest]=useState<{name:string;brand?:string|null;nonce:number}|null>(null);
  const [galleryProductId,setGalleryProductId]=useState('');
  const [slugTouched,setSlugTouched]=useState(false);
- function openAdd(kind:'categories'|'brands'){setNewName('');setNewSlug('');setSlugTouched(false);setError('');setAddOpen(kind);}
+ // Typed Add-popup text is kept per kind: closing the popup (Cancel,
+ // X, Escape, backdrop) never discards it; reopening resumes it.
+ const addDrafts=useRef<Record<string,{name:string;slug:string;touched:boolean}>>({});
+ function openAdd(kind:'categories'|'brands'){
+  const kept=addDrafts.current[kind];
+  setNewName(kept?.name??'');setNewSlug(kept?.slug??'');
+  setSlugTouched(kept?.touched??false);setError('');setAddOpen(kind);
+ }
+ function closeAdd(){
+  if(addOpen)addDrafts.current[addOpen]={name:newName,slug:newSlug,touched:slugTouched};
+  setAddOpen(null);
+ }
  const seenCursors=useRef<Record<string,Set<string>>>({});
 
  const load=useCallback(async(signal?:AbortSignal)=>{
   setLoading(true);setPendingSections(['categories','brands','products','listings','units','system']);setFailed([]);setFailureDetails({});setFeatureError(false);setCatalogDenied(false);setError('');
   const run=async(kind:string,work:()=>Promise<void>)=>{
-   try{await work();}catch(e){if(!signal?.aborted){
+   try{await work();
+    if(!signal?.aborted)setEverLoaded(old=>old.includes(kind)?old:[...old,kind]);
+   }catch(e){if(!signal?.aborted){
     setFailed(old=>[...old,kind,...(kind==='products'?['gallery']:[])]);
     setFailureDetails(old=>({...old,[kind]:err(e),...(kind==='products'?{gallery:err(e)}:{})}));
     if(kind==='system')setFeatureError(true);
@@ -131,8 +148,8 @@ export function CatalogAdminPanel(){
  }
  function create(event:FormEvent<HTMLFormElement>){
   event.preventDefault();
-  if(tab==='categories')void write(async()=>{await api.write('POST','/api/v2/admin/catalog/categories',{name:newName.trim(),slug:newSlug.trim(),displayOrder:0});setNewName('');setNewSlug('');setSlugTouched(false);setAddOpen(null);},'Inactive category created; publish it explicitly.');
-  if(tab==='brands')void write(async()=>{await api.write('POST','/api/v2/admin/catalog/brands',{name:newName.trim(),slug:newSlug.trim()});setNewName('');setNewSlug('');setSlugTouched(false);setAddOpen(null);},'Brand created.');
+  if(tab==='categories')void write(async()=>{await api.write('POST','/api/v2/admin/catalog/categories',{name:newName.trim(),slug:newSlug.trim(),displayOrder:0});delete addDrafts.current.categories;setNewName('');setNewSlug('');setSlugTouched(false);setAddOpen(null);},'Inactive category created; publish it explicitly.');
+  if(tab==='brands')void write(async()=>{await api.write('POST','/api/v2/admin/catalog/brands',{name:newName.trim(),slug:newSlug.trim()});delete addDrafts.current.brands;setNewName('');setNewSlug('');setSlugTouched(false);setAddOpen(null);},'Brand created.');
  }
  function conversion(event:FormEvent<HTMLFormElement>){
   event.preventDefault();
@@ -220,9 +237,13 @@ export function CatalogAdminPanel(){
  // unsaved typing in a step is never lost by switching steps.
  function tabContent(t:Tab){
   if(catalogDenied)return <p role="alert" className="mt-5">You do not have catalog approval permission.</p>;
-  if(pendingSections.includes(t==='gallery'?'products':t))
+  const sectionKey=t==='gallery'?'products':t;
+  // First load only: once a section has loaded, keep its panel mounted
+  // through every reload so unsaved drafts are never replaced.
+  if(pendingSections.includes(sectionKey)&&!everLoaded.includes(sectionKey))
    return <p role="status" className="mt-5 text-sm text-slate-500">Loading {LABELS[t]}…</p>;
-  if(failed.includes(t)&&!(t==='listings'&&offerModerationSupported))
+  if(failed.includes(t)&&!everLoaded.includes(sectionKey)
+   &&!(t==='listings'&&offerModerationSupported))
    return <p role="alert" className="mt-5">Could not load {LABELS[t]}. {failureDetails[t]||'Check your connection and retry.'} Other sections above still work. <button type="button" disabled={loading||busy} className="v21-outline-button" onClick={()=>void load()}>Try again</button></p>;
   if(t==='categories'){
    if(setupSupported)return <div className="mt-5 min-w-0">
@@ -351,7 +372,7 @@ export function CatalogAdminPanel(){
   {addOpen&&<Modal title={addOpen==='categories'?'Add category':'Add brand'}
    subtitle={addOpen==='categories'?'Nayi category pehle inactive banti hai. Ready ho tab use activate karo.':'Brand banne ke baad product me chuna ja sakta hai.'}
    help={addOpen==='categories'?'Category matlab material ka group — jaise Cement, Steel, Paint. Product hamesha ek category me rehta hai.':'Brand matlab company ka naam — jaise Birla A1 ya UltraTech. Bina brand ka product Unbranded rehta hai.'}
-   onClose={()=>{if(!busy)setAddOpen(null);}}>
+   onClose={()=>{if(!busy)closeAdd();}}>
    <form onSubmit={create} className="space-y-4">
     {error&&<p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
     <Field label="Name" help={addOpen==='categories'?'Category ka saaf naam likho jo customer ko samajh aaye — jaise Cement.':'Brand ka pura naam likho — jaise Birla A1.'}>
@@ -360,7 +381,8 @@ export function CatalogAdminPanel(){
      hint="Sirf chhote akshar, number aur beech me dash (-) chalega.">
      <input className={fieldClass+' mt-1'} value={newSlug} onChange={e=>{setSlugTouched(true);setNewSlug(e.target.value);}} required maxLength={140} pattern="[a-z0-9]+(-[a-z0-9]+)*"/></Field>
     <ModalFooter>
-     <button type="button" disabled={busy} onClick={()=>setAddOpen(null)} className="v21-outline-button disabled:opacity-50">Cancel</button>
+     <button type="button" disabled={busy} onClick={closeAdd} className="v21-outline-button disabled:opacity-50">Cancel</button>
+     <span className="mr-auto text-xs text-slate-500">Cancel keeps what you typed. Open Add again to continue.</span>
      <button type="submit" disabled={busy} className={primaryBtn}>{busy?'Creating…':'Create '+(addOpen==='categories'?'category':'brand')}</button>
     </ModalFooter>
    </form>

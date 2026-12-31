@@ -1,4 +1,4 @@
-import {useCallback,useEffect,useState} from 'react';
+import {useCallback,useEffect,useRef,useState} from 'react';
 import type {FormEvent} from 'react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
@@ -26,6 +26,24 @@ export function ProductSetupPanel({createRequest=null,photoGateSupported=false,o
  const [saved,setSaved]=useState<Detail|null>(null);
  const specChanged=!!draft&&(!draft.id||!saved||JSON.stringify(draft.specification)!==JSON.stringify(saved.specification));
  function loadDraft(d:Detail){setSaved(d);setDraft(d);}
+ // Unsaved-work guard: loading / starting another product or family,
+ // or reloading, never silently replaces typing. The admin confirms
+ // discarding, or the draft stays exactly as it is. Closing a popup
+ // already preserves the draft (Resume reopens it).
+ const draftDirty=!!draft&&(saved&&saved.id===draft.id
+  ?JSON.stringify(draft)!==JSON.stringify(saved)
+  :JSON.stringify(draft)!==JSON.stringify(blank()));
+ const draftDirtyRef=useRef(false);draftDirtyRef.current=draftDirty;
+ const [savedFamily,setSavedFamily]=useState<Family|null>(null);
+ const familyDirty=!!family&&(savedFamily
+  ?JSON.stringify(family)!==JSON.stringify(savedFamily)
+  :JSON.stringify(family)!==JSON.stringify(blankFamily()));
+ const confirmDiscardProduct=(what:string)=>!draftDirty||window.confirm(
+  'You have unsaved product changes. '+what
+  +' will discard them. Discard and continue?');
+ const confirmDiscardFamily=(what:string)=>!familyDirty||window.confirm(
+  'You have unsaved family changes. '+what
+  +' will discard them. Discard and continue?');
  const [busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState(''),[search,setSearch]=useState('');
  const [confirm,setConfirm]=useState<'family'|'product'|null>(null);
  const [formOpen,setFormOpen]=useState(false),[familyOpen,setFamilyOpen]=useState(false);
@@ -54,7 +72,10 @@ export function ProductSetupPanel({createRequest=null,photoGateSupported=false,o
   });
   if(failedNames.length)setError('Could not load: '+failedNames.join(', ')+'. Other sections loaded; shown rows for the failed section may be old. Reload product setup to retry.');
  },[all]);
- useEffect(()=>{if(createRequest){setSaved(null);setCodeTouched(false);setFormOpen(true);
+ useEffect(()=>{if(createRequest){
+  if(draftDirtyRef.current&&!window.confirm(
+   'You have unsaved product changes. Creating the suggested product will discard them. Discard and continue?'))return;
+  setSaved(null);setCodeTouched(false);setFormOpen(true);
   // Prefill the asked-for brand only on an exact master-brand match;
   // never invent a brand from free text.
   const brand=createRequest.brand?brands.find(b=>b.name.trim().toLowerCase()===createRequest.brand!.trim().toLowerCase()):undefined;
@@ -92,8 +113,12 @@ export function ProductSetupPanel({createRequest=null,photoGateSupported=false,o
    }
   },kind==='brand'?'Brand created and selected.':'Category created, activated and selected.');
  }
- function saveFamily(e:FormEvent){e.preventDefault();if(!family)return;const f=family;void run(async()=>{const r=await api.write<Family>(f.id?'PATCH':'POST',root+'families'+(f.id?'/'+f.id:''),f.id?{name:f.name.trim()}:{name:f.name.trim(),code:f.code.trim(),categoryId:f.categoryId,brandId:f.brandId});setFamily(r.data);},'Family saved.');}
- function openProduct(id:string){void run(async()=>{loadDraft((await api.get<Detail>(root+'products/'+id)).data);setFormOpen(true);},'Product loaded.');}
+ function saveFamily(e:FormEvent){e.preventDefault();if(!family)return;const f=family;void run(async()=>{const r=await api.write<Family>(f.id?'PATCH':'POST',root+'families'+(f.id?'/'+f.id:''),f.id?{name:f.name.trim()}:{name:f.name.trim(),code:f.code.trim(),categoryId:f.categoryId,brandId:f.brandId});setFamily(r.data);setSavedFamily(r.data);},'Family saved.');}
+ function openProduct(id:string){
+  if(draft?.id===id){setFormOpen(true);return;}
+  if(!confirmDiscardProduct('Opening another product'))return;
+  void run(async()=>{loadDraft((await api.get<Detail>(root+'products/'+id)).data);setFormOpen(true);},'Product loaded.');
+ }
  function saveProduct(e:FormEvent){e.preventDefault();if(!draft||!specReady)return;const d=draft;
   const values:Record<string,Value>={};for(const def of defs.filter(x=>x.active)){const v=d.specification[def.key];if(v!==undefined&&v!=='')values[def.key]=v;}
   const metadata={name:d.name.trim(),description:d.description?.trim()||null,hsnCode:d.hsnCode||null};
@@ -140,7 +165,8 @@ export function ProductSetupPanel({createRequest=null,photoGateSupported=false,o
    <span className="flex items-center gap-2"><h3 className="text-lg font-bold">Master product</h3>
     <HelpTip label="Master product" text="Master product woh asal cheez hai jo admin banata hai — jaise ek cement bag. Supplier isko switch-on karke apni price lagata hai, naya product nahi bana sakta."/></span>
    <p className="text-sm text-slate-500">Step 3 of the process. Create the product here, add its photo in step 4, then publish it from this step. Suppliers only switch a published product on and set their own price, stock and delivery terms.</p></div>
-   <button type="button" className={secondary} disabled={busy||loading} onClick={()=>void run(async()=>{if(draft?.id)loadDraft((await api.get<Detail>(root+'products/'+draft.id)).data);},'Product data reloaded.')}>Reload product setup</button></div>
+   <button type="button" className={secondary} disabled={busy||loading} onClick={()=>{if(confirmDiscardProduct('Reloading'))
+    void run(async()=>{if(draft?.id)loadDraft((await api.get<Detail>(root+'products/'+draft.id)).data);},'Product data reloaded.');}}>Reload product setup</button></div>
   {!formOpen&&!familyOpen&&alerts}
   {loading?<p role="status">Loading product setup…</p>:<>
   <ListToolbar searchLabel="Search products" searchHelp="Product naam, code, category ya brand likho, list turant chhanti jayegi."
@@ -159,7 +185,9 @@ export function ProductSetupPanel({createRequest=null,photoGateSupported=false,o
    action={<span className="flex flex-wrap gap-2">
     {draft&&!formOpen&&<button type="button" className={secondary} disabled={busy} onClick={()=>setFormOpen(true)}>
      {draft.id?'Resume editing product':'Resume unsaved product'}</button>}
-    <button type="button" className={primary} disabled={busy} onClick={()=>{setSaved(null);setCodeTouched(false);setDraft(blank());setNotice('');setFormOpen(true);}}>New master product</button>
+    <button type="button" className={primary} disabled={busy} onClick={()=>{if(draft&&!draft.id&&draftDirty){setFormOpen(true);return;}
+     if(!confirmDiscardProduct('Starting a new product'))return;
+     setSaved(null);setCodeTouched(false);setDraft(blank());setNotice('');setFormOpen(true);}}>New master product</button>
    </span>}/>
   {productRows.length?<div className="overflow-x-auto"><table className="w-full min-w-[640px] text-left text-sm">
    <thead><tr className="border-b text-xs uppercase text-slate-500"><th className="pb-2">Product</th><th>Category</th><th>Brand</th><th>Status</th><th className="text-right">Actions</th></tr></thead>
@@ -178,14 +206,18 @@ export function ProductSetupPanel({createRequest=null,photoGateSupported=false,o
    <p className="mt-1 flex items-center gap-2 text-xs text-slate-500">Only for size/weight variants of one product. Most products are standalone and never need a family.
     <HelpTip label="Product family" text="Family matlab ek hi product ke size — jaise 25 kg aur 50 kg wala cement. Aam product ke liye family ki zaroorat nahi hai."/></p>
    <div className="mt-3 flex flex-wrap items-center justify-between gap-2"><h4 className="font-bold">Families</h4>
-    <button type="button" className={secondary} disabled={busy} onClick={()=>{setFamily(blankFamily());setNotice('');setFamilyOpen(true);}}>New family</button></div>
+    <button type="button" className={secondary} disabled={busy} onClick={()=>{if(family&&!family.id&&familyDirty){setFamilyOpen(true);return;}
+     if(!confirmDiscardFamily('Starting a new family'))return;
+     setFamily(blankFamily());setSavedFamily(null);setNotice('');setFamilyOpen(true);}}>New family</button></div>
    {families.length?<div className="mt-2 divide-y divide-slate-100">{families.map(f=>
     <div key={f.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">
      <span className="min-w-0 flex-1"><b>{f.name}</b> <span className="text-xs text-slate-500">{f.code} · {categoryName(f.categoryId)} · {brandName(f.brandId)}</span></span>
      <StatusPill text={f.active?'Active':'Inactive'} tone={f.active?'green':'slate'}/>
      <button type="button" disabled={busy} aria-label={'Edit family '+f.name}
       className="rounded-lg border px-3 py-2 text-xs font-semibold disabled:opacity-50"
-      onClick={()=>{setFamily(f);setFamilyOpen(true);}}>Edit</button></div>)}</div>
+      onClick={()=>{if(family?.id===f.id){setFamilyOpen(true);return;}
+      if(!confirmDiscardFamily('Opening another family'))return;
+      setFamily(f);setSavedFamily(f);setFamilyOpen(true);}}>Edit</button></div>)}</div>
     :<p className="mt-2 text-sm text-slate-500">No families yet.</p>}
   </details>
   </>}
@@ -263,7 +295,7 @@ export function ProductSetupPanel({createRequest=null,photoGateSupported=false,o
     </ModalFooter>
    </form>
   </Modal>}
-  {confirm&&<div role="dialog" aria-modal="true" aria-label="Confirm master change" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4"><div className="w-full max-w-md rounded-xl bg-white p-5"><h4 className="font-bold">Confirm status change</h4><p className="my-3 text-sm">Existing product and supplier links will be retained.</p><div className="flex gap-2"><button type="button" className={primary} onClick={()=>{const target=confirm;setConfirm(null);void run(async()=>{if(target==='family'&&family)setFamily((await api.write<Family>('PATCH',root+'families/'+family.id,{active:!family.active})).data);if(target==='product'&&draft){
+  {confirm&&<div role="dialog" aria-modal="true" aria-label="Confirm master change" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4"><div className="w-full max-w-md rounded-xl bg-white p-5"><h4 className="font-bold">Confirm status change</h4><p className="my-3 text-sm">Existing product and supplier links will be retained.</p><div className="flex gap-2"><button type="button" className={primary} onClick={()=>{const target=confirm;setConfirm(null);void run(async()=>{if(target==='family'&&family){const updated=(await api.write<Family>('PATCH',root+'families/'+family.id,{active:!family.active})).data;setSavedFamily(updated);setFamily(old=>old?{...old,active:updated.active}:old);}if(target==='product'&&draft){
      if(!draft.active){
       if(!eligibleCategories.some(c=>c.id===draft.categoryId))throw new Error('Activate this product’s category first, then publish the product.');
       const family=draft.familyId?families.find(f=>f.id===draft.familyId):undefined;
@@ -276,7 +308,9 @@ export function ProductSetupPanel({createRequest=null,photoGateSupported=false,o
         throw new Error('Add an approved photo in “Gallery and photos” first, then publish this product.');
       }
      }
-     loadDraft((await api.write<Detail>('PATCH',root+'products/'+draft.id,{active:!draft.active})).data);
+     const updated=(await api.write<Detail>('PATCH',root+'products/'+draft.id,{active:!draft.active})).data;
+     // Only the status changed: keep any unsaved typing in the form.
+     setSaved(updated);setDraft(old=>old?{...old,active:updated.active}:old);
     }},'Master status saved.');}}>Confirm status</button><button type="button" className={secondary} onClick={()=>setConfirm(null)}>Cancel</button></div></div></div>}
  </section>;
 }

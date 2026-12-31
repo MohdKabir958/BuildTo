@@ -28,6 +28,11 @@ export function GalleryAdminPanel({products,moreProducts,loadingProducts,initial
  const galleryPath=root+'products/'+encodeURIComponent(productId)+'/gallery';
  const initial=entries.map(x=>x.imageId);
  const dirty=JSON.stringify(initial)!==JSON.stringify(ids);
+ const dirtyRef=useRef(false);dirtyRef.current=dirty;
+ const productIdRef=useRef(productId);productIdRef.current=productId;
+ const confirmDiscardGallery=(what:string)=>!dirty||window.confirm(
+  'You have unsaved photo order changes. '+what
+  +' will discard them. Discard and continue?');
  type GalleryReply={items:Entry[];truncated?:boolean;totalCount?:number;imageIds?:string[];idsTruncated?:boolean;hasApprovedPhoto?:boolean};
  const applyGallery=(data:GalleryReply)=>{
   if(!Array.isArray(data.items))throw new Error('Invalid gallery');
@@ -51,7 +56,17 @@ export function GalleryAdminPanel({products,moreProducts,loadingProducts,initial
   if(!signal?.aborted)applyGallery(r.data);
  },[api,productId]);
  useEffect(()=>{const c=new AbortController();setEntries([]);setIds([]);setGalleryReady(false);setFile(null);if(fileInput.current)fileInput.current.value='';setGalleryLoading(!!productId);readGallery(c.signal).catch(e=>{if(!c.signal.aborted)setError(errorText(e));}).finally(()=>{if(!c.signal.aborted)setGalleryLoading(false);});return()=>c.abort();},[readGallery,productId]);
- useEffect(()=>{if(initialProductId)setProductId(initialProductId);},[initialProductId]);
+ useEffect(()=>{
+  if(!initialProductId)return;
+  // Never switch product over unsaved photo order: keep the edits
+  // and say so, instead of silently replacing them.
+  if(productIdRef.current&&productIdRef.current!==initialProductId
+   &&dirtyRef.current){
+   setNotice('Unsaved photo order kept for the current product. Save or cancel it before opening another product gallery.');
+   return;
+  }
+  setProductId(initialProductId);
+ },[initialProductId]);
  const loadQueue=useCallback(async(cursor?:string,signal?:AbortSignal)=>{
   const r=await api.get<{items:LegacyPhoto[];nextCursor:string|null;hasMore?:boolean;truncated?:boolean}>(root+'photos'+(cursor?'?cursor='+encodeURIComponent(cursor):''),signal);
   if(signal?.aborted)return;
@@ -77,6 +92,7 @@ export function GalleryAdminPanel({products,moreProducts,loadingProducts,initial
  function move(index:number,target:number){setIds(old=>{const next=[...old];const [id]=next.splice(index,1);next.splice(target,0,id);return next;});}
  function save(){if(galleryIdsTruncated){setError('The full photo id list is truncated, so saving could detach photos you cannot see. Reload the gallery first.');return;}void run(async()=>{const r=await api.write<GalleryReply>('PUT',galleryPath,{expectedImageIds:galleryAllIds.length?galleryAllIds:initial,imageIds:ids.slice(0,12)});applyGallery(r.data);setPreviewId('');},'Gallery saved.');}
  function review(id:string,decision:'APPROVED'|'REJECTED',revoke=false){
+  if(dirty){setError('Save or cancel the unsaved photo order first, then decide this photo.');return;}
   void run(async()=>{await api.write('POST',root+'photos/'+encodeURIComponent(id)+'/review',{decision,expectedReviewStatus:revoke?'APPROVED':'DRAFT'});setPreviewId('');await loadQueue();if(productId)await readGallery();},revoke?'Photo approval revoked.':decision==='APPROVED'?'Photo approved.':'Photo rejected.');
  }
  function upload(){
@@ -103,11 +119,12 @@ export function GalleryAdminPanel({products,moreProducts,loadingProducts,initial
     <Field label="Gallery product" help="Kis product ki photo dekhni ya badalni hai, woh chuno.">
      <select className="v21-input mt-1 w-full" value={productId} disabled={busy||dirty||galleryLoading} onChange={e=>{setProductId(e.target.value);setPreviewId('');setNotice('');setError('');}}><option value="">Choose a product</option>{productId&&!products.some(p=>p.id===productId)&&<option value={productId}>Selected product (not in this list)</option>}{visibleProducts.map(p=><option key={p.id} value={p.id}>{p.name} ({p.code}){p.categoryName?' · '+p.categoryName:''}{p.active===false?' · Not published':''}</option>)}</select></Field>
    </div>
-   {dirty&&<p role="status" className="rounded-lg bg-amber-50 p-3 text-sm font-semibold text-amber-900">Photo order me badlav save nahi hua hai. Pehle “Save gallery order” dabao, tabhi dusra product chun sakte ho.</p>}
+   {dirty&&<p role="status" className="rounded-lg bg-amber-50 p-3 text-sm font-semibold text-amber-900">Photo order is not saved yet. Save or cancel it first. Until then, another product and legacy photo decisions stay locked so your changes are not lost.</p>}
    {moreProducts&&<><p role="status" className="text-xs font-semibold text-amber-900">Showing the first {products.length} products. More exist beyond this list — load more to reach them.</p><button type="button" className={button} disabled={loadingProducts||busy} onClick={moreProducts}>Load more gallery products</button></>}
    {galleryLoading?<p role="status">Loading gallery…</p>:productId&&<>
     <div className="flex flex-wrap items-center gap-2">
-     <button type="button" className={button} disabled={busy} onClick={()=>void run(async()=>{await readGallery();setPreviewId('');},'Gallery reloaded.')}>Reload gallery (discard edits)</button>
+     <button type="button" className={button} disabled={busy} onClick={()=>{if(confirmDiscardGallery('Reloading the gallery'))
+       void run(async()=>{await readGallery();setPreviewId('');},'Gallery reloaded.');}}>Reload gallery (discard edits)</button>
      <HelpTip label="Reload gallery" text="Photo ki taaza list server se layega. Bina save kiya order badlav hat jayega."/></div>
     {galleryReady&&<>
      <p className="text-sm font-semibold">{galleryTotal} / 12 photos{galleryTruncated?' — showing the first '+ids.length+'; remove photos and save to clean up to 12':''}{galleryIdsTruncated?' — the full photo id list is truncated; saving is blocked until a complete list loads':''}{hasApprovedPhoto===true?' · Approved photo present':hasApprovedPhoto===false?' · No approved photo yet':''}</p>
@@ -141,7 +158,7 @@ export function GalleryAdminPanel({products,moreProducts,loadingProducts,initial
      {dirty&&<div className="flex flex-wrap items-center gap-2 rounded-xl bg-amber-50 p-3">
       <span className="text-sm font-semibold text-amber-900">Unsaved photo order</span>
       <button type="button" className={primary} disabled={busy} onClick={()=>ids.length<initial.length||galleryTotal>12?setConfirm('save'):save()}>Save gallery order</button>
-      <button type="button" className={button} disabled={busy} onClick={()=>setIds(initial)}>Cancel gallery edits</button></div>}
+      <button type="button" className={button} disabled={busy} onClick={()=>{if(confirmDiscardGallery('Cancelling'))setIds(initial);}}>Cancel gallery edits</button></div>}
      <div className="space-y-3 rounded-xl bg-slate-50 p-4">
       <h4 className="flex items-center gap-2 font-bold">Upload photo
        <HelpTip label="Upload photo" text="Admin ki upload ki photo turant approved ho jati hai, isliye upload se pehle photo achhi tarah dekh lo. Ek product par zyada se zyada 12 photo."/></h4>
@@ -180,8 +197,8 @@ export function GalleryAdminPanel({products,moreProducts,loadingProducts,initial
       <span className="break-all text-[11px] text-slate-400">{photo.id}</span>
       <span className="mt-auto flex flex-wrap gap-2 pt-1">
        <button type="button" className={button} disabled={busy} onClick={()=>setPreviewId(photo.id)}>Preview legacy photo {i+1}</button>
-       <button type="button" className={primary} disabled={busy||!attached||photo.canApprove!==true} onClick={()=>setConfirm({id:photo.id,decision:'APPROVED',legacy:true})}>Approve legacy photo {i+1}</button>
-       <button type="button" className={button} disabled={busy||photo.canReject!==true} onClick={()=>setConfirm({id:photo.id,decision:'REJECTED',legacy:true})}>Reject legacy photo {i+1}</button>
+       <button type="button" className={primary} disabled={busy||dirty||!attached||photo.canApprove!==true} onClick={()=>setConfirm({id:photo.id,decision:'APPROVED',legacy:true})}>Approve legacy photo {i+1}</button>
+       <button type="button" className={button} disabled={busy||dirty||photo.canReject!==true} onClick={()=>setConfirm({id:photo.id,decision:'REJECTED',legacy:true})}>Reject legacy photo {i+1}</button>
       </span>
      </div></li>;})}</ol>
    {queueCursor&&<button type="button" className={button} disabled={busy} onClick={()=>void run(async()=>{await loadQueue(queueCursor);},'More legacy pending photos loaded.')}>Load more legacy photos</button>}</>}

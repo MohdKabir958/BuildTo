@@ -1,15 +1,38 @@
 # Splyzo staging deploy + live smoke gate (operator runbook)
 
-State checked 2026-12-31: live staging is **pre-Batch-9** and does not pass
-the smoke gate. `GET /health` is ok, but `GET /version` is 404,
-`/api/v2/system` has no `catalog.master-catalog-toggle` capability, and
-`staging-smoke.cjs` fails 8/15 public checks. Until the operator steps
-below are done, **no APK delivery may be claimed**: the delivery
-(`workflow_dispatch`) APK workflows refuse to build/upload.
+## Live evidence — exact commit `9ce786c` (checked 2026-12-31)
 
-There is no Render connector/token and no `render.yaml` in this repo, so
-an agent cannot deploy the backend. The steps below are the exact manual
-operator path; nothing here needs a secret pasted into chat or git.
+This section is dated evidence for one exact commit. It does **not**
+carry forward: any newer head supersedes it, and the checks below
+must be re-run and this section re-dated with the new exact SHA
+before that head is claimed live, delivered as APKs, or merged on
+staging proof. Update mechanism: deploy the exact commit (backend +
+admin), migrate + seed, run the live smoke with
+`EXPECTED_COMMIT=<full SHA>`, then replace the SHA, date and counts
+here in the same change that claims the new head.
+
+At `9ce786c`:
+
+- Backend staging is live on the exact commit: `GET /version`
+  reports `9ce786c…`, `/health` and `/ready` pass, and
+  `/api/v2/system` includes the master-catalog capability.
+- Staging database is migrated (Batch 9 migration applied) and
+  seeded (units/categories/brands/products with approved photos,
+  settings, commission policy, Prayagraj/Bamrauli area).
+- Live smoke passes **16/16** public checks against the exact
+  commit (`EXPECTED_COMMIT` set to the full `9ce786c…` SHA).
+- Admin portal stable origin serves the exact same commit
+  `9ce786c` (promoted to the production target, not only a preview).
+- Contract staging check: **skipped, with waiver** — the CI
+  contract/staging job was skipped for this head, so it is not
+  evidence. The waiver is only that the live smoke above (16/16,
+  exact commit) plus the contract/unit suites in CI cover the same
+  routes for staging purposes; it does not waive the contract check
+  for any later head. Name the skip in the PR body; do not claim the
+  contract staging check passed.
+
+The operator steps below remain the path for the next head. Nothing
+here needs a secret pasted into chat or git.
 
 ## Origins (exact, no wildcard, no trailing slash)
 

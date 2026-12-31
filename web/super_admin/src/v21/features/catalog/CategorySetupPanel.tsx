@@ -1,4 +1,4 @@
-import {useCallback,useEffect,useMemo,useState} from 'react';
+import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import type {FormEvent} from 'react';
 import {FolderTree,ImagePlus,Plus,Save} from 'lucide-react';
 import {useV21Api} from '../../lib/ApiProvider';
@@ -31,31 +31,86 @@ export function CategorySetupPanel({units}:{units:Unit[]}){
  const [allowed,setAllowed]=useState<string[]>([]),[spec,setSpec]=useState<Spec>(blank),[choices,setChoices]=useState(''),[editingKey,setEditingKey]=useState<string|null>(null);
  const [preview,setPreview]=useState<string|null>(null),[file,setFile]=useState<File|null>(null),[confirm,setConfirm]=useState(false);
  const [formOpen,setFormOpen]=useState(false);
+ // Unsaved-work guard: a snapshot of the form as last loaded/saved.
+ // Loading another category, starting a new one or reloading must
+ // never silently replace typing — the admin confirms discarding,
+ // or the draft stays exactly as it is.
+ type FormSnap={name:string;slug:string;parent:string;order:string;
+  popular:string;allowed:string[];spec:Spec;choices:string;hasFile:boolean};
+ const snapRef=useRef<FormSnap|null>(null);
+ const formRef=useRef<FormSnap>({name:'',slug:'',parent:'',order:'0',
+  popular:'',allowed:[],spec:blank(),choices:'',hasFile:false});
+ formRef.current={name,slug,parent,order,popular,
+  allowed:[...allowed].sort(),spec,choices,hasFile:!!file};
+ const formDirty=!!snapRef.current
+  &&JSON.stringify(formRef.current)!==JSON.stringify(snapRef.current);
+ const confirmDiscard=(what:string)=>!formDirty||window.confirm(
+  'You have unsaved category changes. '+what
+  +' will discard them. Discard and continue?');
  const loadTree=useCallback(async(signal?:AbortSignal)=>{
   const all:Category[]=[];let cursor:string|null=null;const seen=new Set<string>();
   do{const r:{data:Page;requestId:string}=await api.get<Page>(route+'?limit=50'+(cursor?'&cursor='+encodeURIComponent(cursor):''),signal);if(!Array.isArray(r.data.items))throw new Error('Invalid category page');all.push(...r.data.items);cursor=r.data.nextCursor;if((r.data.truncated||r.data.hasMore)&&!cursor)throw new Error('Category list is truncated and cannot be paged further');if(cursor&&seen.has(cursor))throw new Error('Invalid category pagination');if(cursor)seen.add(cursor);if(all.length>10000)throw new Error('Catalog tree too large');}while(cursor);
   if(!signal?.aborted)setRows(all);
  },[api]);
- const loadDetail=useCallback(async(id:string,signal?:AbortSignal)=>{
+ const loadDetail=useCallback(async(id:string,signal?:AbortSignal,preserve=false,savedSection?:'basic'|'units'|'spec'|'image')=>{
   const r=await api.get<Detail>(route+'/'+encodeURIComponent(id),signal);if(signal?.aborted)return;
-  const d=r.data;setDetail(d);setName(d.name);setSlug(d.slug);setParent(d.parentId??'');setOrder(String(d.displayOrder));setPopular(d.popularOrder==null?'':String(d.popularOrder));
-  setAllowed(d.allowedUnits.filter(x=>x.active&&x.unit.active).map(x=>x.unitCode));setSpec(blank());setEditingKey(null);setChoices('');setPreview(null);setFile(null);
-  if(d.imageId){const image=await api.get<{dataUrl:string|null}>(route+'/'+encodeURIComponent(id)+'/image',signal);if(!signal?.aborted)setPreview(image.data.dataUrl);}
+  const d=r.data;setDetail(d);
+  const serverAllowed=d.allowedUnits.filter(x=>x.active&&x.unit.active).map(x=>x.unitCode);
+  // Baseline always moves to the server truth. With preserve (after
+  // saving one section), fields the admin has typed in other
+  // sections stay untouched and simply remain "unsaved" against the
+  // new baseline — a section save never wipes another section.
+  const keep=preserve&&!!snapRef.current
+   &&JSON.stringify(formRef.current)!==JSON.stringify(snapRef.current);
+  snapRef.current={name:d.name,slug:d.slug,parent:d.parentId??'',
+   order:String(d.displayOrder),
+   popular:d.popularOrder==null?'':String(d.popularOrder),
+   allowed:[...serverAllowed].sort(),spec:blank(),choices:'',hasFile:false};
+  // The section just saved is clean against what was typed; other
+  // sections keep their unsaved state against the new baseline.
+  if(keep&&savedSection==='spec'){
+   snapRef.current.spec=formRef.current.spec;
+   snapRef.current.choices=formRef.current.choices;
+  }
+  if(keep&&savedSection==='image')setFile(null);
+  if(!keep){
+   setName(d.name);setSlug(d.slug);setParent(d.parentId??'');
+   setOrder(String(d.displayOrder));
+   setPopular(d.popularOrder==null?'':String(d.popularOrder));
+   setAllowed(serverAllowed);setSpec(blank());setEditingKey(null);
+   setChoices('');setPreview(null);setFile(null);
+  }
+  if(d.imageId&&(!formRef.current.hasFile||savedSection==='image')){
+   const image=await api.get<{dataUrl:string|null}>(route+'/'+encodeURIComponent(id)+'/image',signal);
+   if(!signal?.aborted)setPreview(image.data.dataUrl);}
  },[api]);
  useEffect(()=>{const c=new AbortController();setLoading(true);loadTree(c.signal).catch(e=>{if(!c.signal.aborted)setError(err(e));}).finally(()=>{if(!c.signal.aborted)setLoading(false);});return()=>c.abort();},[loadTree]);
  useEffect(()=>{if(!selected||creating)return;const c=new AbortController();setDetail(null);setError('');setLoading(true);loadDetail(selected,c.signal).catch(e=>{if(!c.signal.aborted)setError(err(e));}).finally(()=>{if(!c.signal.aborted)setLoading(false);});return()=>c.abort();},[selected,creating,loadDetail]);
  const tree=useMemo(()=>{const sorted=[...rows].sort((a,b)=>a.displayOrder-b.displayOrder||a.name.localeCompare(b.name)||a.id.localeCompare(b.id));const result:{row:Category;depth:number}[]=[];const seen=new Set<string>();const children=new Map<string|null,Category[]>();for(const row of sorted){const a=children.get(row.parentId)??[];a.push(row);children.set(row.parentId,a);}function visit(row:Category,depth:number){if(seen.has(row.id))return;seen.add(row.id);result.push({row,depth});for(const c of children.get(row.id)??[])visit(c,depth+1);}for(const root of children.get(null)??[])visit(root,0);for(const r of sorted)visit(r,0);return result;},[rows]);
  const parents=rows.filter(r=>visibleParent(rows,r.id)&&(!selected||creating||!descendants(rows,selected).has(r.id)));
- function start(){setFormOpen(true);setCreating(true);setSlugTouched(false);setSelected('');setDetail(null);setName('');setSlug('');setParent('');setOrder('0');setPopular('');setError('');setNotice('');}
- async function run(fn:()=>Promise<unknown>,message:string,id=selected){
-  setBusy(true);setError('');setNotice('');try{await fn();await loadTree();if(id)await loadDetail(id);setNotice(message);}catch(e){setError(err(e));}finally{setBusy(false);}
+ function start(){
+  if(creating&&formDirty){setFormOpen(true);return;}
+  if(!confirmDiscard('Starting a new category'))return;
+  snapRef.current={name:'',slug:'',parent:'',order:'0',popular:'',
+   allowed:[],spec:blank(),choices:'',hasFile:false};
+  setFormOpen(true);setCreating(true);setSlugTouched(false);setSelected('');
+  setDetail(null);setName('');setSlug('');setParent('');setOrder('0');
+  setPopular('');setAllowed([]);setSpec(blank());setEditingKey(null);
+  setChoices('');setPreview(null);setFile(null);setError('');setNotice('');
+ }
+ async function run(fn:()=>Promise<unknown>,message:string,id=selected,preserve=true,savedSection?:'basic'|'units'|'spec'|'image'){
+  setBusy(true);setError('');setNotice('');
+  try{await fn();await loadTree();
+   if(id)await loadDetail(id,undefined,preserve,savedSection);
+   setNotice(message);}catch(e){setError(err(e));}finally{setBusy(false);}
  }
  function save(e:FormEvent){e.preventDefault();if(creating){void run(async()=>{const r=await api.write<Category>('POST',route,{name:name.trim(),slug:slug.trim(),parentId:parent||null,displayOrder:Number(order)});setCreating(false);setSelected(r.data.id);},'Inactive category created. Activate it when ready.','');}
-  else void run(()=>api.write('PATCH',route+'/'+selected,{name:name.trim(),...(parent!==(detail?.parentId??'')?{parentId:parent||null}:{}),displayOrder:Number(order),popularOrder:popular===''?null:Number(popular)}),'Category saved.');}
- function specSave(e:FormEvent){e.preventDefault();void run(()=>api.write('PUT',route+'/'+selected+'/specifications/'+encodeURIComponent(spec.key),{label:spec.label,valueType:spec.valueType,unitLabel:spec.unitLabel||null,choices:spec.valueType==='CHOICE'?choices.split('\n').map(x=>x.trim()).filter(Boolean):null,required:spec.required,active:spec.active,displayOrder:spec.displayOrder}),'Specification saved.');}
+  else void run(()=>api.write('PATCH',route+'/'+selected,{name:name.trim(),...(parent!==(detail?.parentId??'')?{parentId:parent||null}:{}),displayOrder:Number(order),popularOrder:popular===''?null:Number(popular)}),'Category saved.',selected,true,'basic');}
+ function specSave(e:FormEvent){e.preventDefault();void run(()=>api.write('PUT',route+'/'+selected+'/specifications/'+encodeURIComponent(spec.key),{label:spec.label,valueType:spec.valueType,unitLabel:spec.unitLabel||null,choices:spec.valueType==='CHOICE'?choices.split('\n').map(x=>x.trim()).filter(Boolean):null,required:spec.required,active:spec.active,displayOrder:spec.displayOrder}),'Specification saved.',selected,true,'spec');}
  function select(row:Category){
+  if(!creating&&selected===row.id&&detail){setFormOpen(true);return;}
+  if(!confirmDiscard('Opening another category'))return;
   setFormOpen(true);
-  if(!creating&&selected===row.id&&detail)return;
   setCreating(false);setSelected(row.id);setNotice('');setError('');
  }
  // --- List-template view: toolbar + record table (hierarchy shown by
@@ -84,7 +139,8 @@ export function CategorySetupPanel({units}:{units:Unit[]}){
     <HelpTip label="Category setup" text="Category matlab material ka group — jaise Cement, uske andar OPC aur PPC. Yahan category ka naam, photo, selling unit aur specification set hote hain."/></span>
    <p className="text-sm text-slate-500">Manage the hierarchy, cover images, selling units and product specification definitions.</p></div>
    <div className="flex min-w-0 flex-wrap gap-2">
-    <button type="button" className={button} disabled={busy||loading} onClick={()=>void run(async()=>{},'Category data reloaded.')}>Reload categories</button>
+    <button type="button" className={button} disabled={busy||loading} onClick={()=>{if(confirmDiscard('Reloading'))
+     void run(async()=>{},'Category data reloaded.',selected,false);}}>Reload categories</button>
     {(creating||detail)&&!formOpen&&<button type="button" className={button} disabled={busy} onClick={()=>setFormOpen(true)}>Resume category form</button>}
     <button type="button" className={primary} disabled={busy||loading} onClick={start}><Plus size={16} className="inline mr-1"/>New category</button>
    </div></div>
@@ -157,7 +213,7 @@ export function CategorySetupPanel({units}:{units:Unit[]}){
       <Field label="Choose image" help="Phone ya computer se photo chuno. 8 MB se chhoti photo chalegi.">
        <input className="mt-1 block w-full text-sm" type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/bmp,image/heic,image/heif,image/avif" onChange={e=>{const f=e.target.files?.[0]??null;if(f&&(!f.size||f.size>8*1024*1024)){setFile(null);setError('Choose an image of 8 MB or smaller.');}else setFile(f);}}/></Field>
       <div className="flex flex-wrap gap-2">
-       <button type="button" disabled={busy||!file} className={primary} onClick={()=>{if(file){if(file.size>8*1024*1024){setError('Choose an image of 8 MB or smaller.');return;}void run(()=>api.write('POST',route+'/'+selected+'/image',file),'Category image saved.');}}}><ImagePlus size={15} className="mr-1 inline"/>Upload image</button>
+       <button type="button" disabled={busy||!file} className={primary} onClick={()=>{if(file){if(file.size>8*1024*1024){setError('Choose an image of 8 MB or smaller.');return;}void run(()=>api.write('POST',route+'/'+selected+'/image',file),'Category image saved.',selected,true,'image');}}}><ImagePlus size={15} className="mr-1 inline"/>Upload image</button>
        {detail.imageId&&<button type="button" disabled={busy} className={button} onClick={()=>void run(()=>api.write('PATCH',route+'/'+selected,{imageId:null}),'Image detached; history retained.')}>Remove cover</button>}
       </div>
      </section>
@@ -167,7 +223,7 @@ export function CategorySetupPanel({units}:{units:Unit[]}){
       <div className="grid gap-2 sm:grid-cols-2">{units.map(u=><label key={u.code} className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={allowed.includes(u.code)} onChange={e=>setAllowed(v=>e.target.checked?[...v,u.code]:v.filter(x=>x!==u.code))}/>{u.name} ({u.code})</label>)}</div>
       {!units.length&&<p className="text-sm text-slate-500">No active selling units configured.</p>}
       {detail.allowedUnits.filter(u=>!u.active||!u.unit.active).map(u=><p key={u.unitCode} className="text-xs text-slate-500">{u.unitCode} — {u.active?'Master unit inactive':'Archived rule'}</p>)}
-      <button type="button" disabled={busy} className={primary} onClick={()=>void run(()=>api.write('PUT',route+'/'+selected+'/units',{unitCodes:allowed}),'Selling units saved.')}>Save selling units</button>
+      <button type="button" disabled={busy} className={primary} onClick={()=>void run(()=>api.write('PUT',route+'/'+selected+'/units',{unitCodes:allowed}),'Selling units saved.',selected,true,'units')}>Save selling units</button>
      </section>
      <details className="space-y-3 border-t border-slate-100 pt-4">
       <summary className="cursor-pointer font-bold">Advanced: product specification definitions</summary>
@@ -175,7 +231,9 @@ export function CategorySetupPanel({units}:{units:Unit[]}){
        <HelpTip label="Specification definitions" text="Specification matlab product ki extra jaankari ke khane — jaise Grade, Bag weight. Yahan woh khane bante hain, product form me woh bharte hain."/></p>
       {detail.attributeDefinitions.map(d=><div key={d.key} className="flex flex-wrap items-center gap-2 border-b pb-2 text-sm">
        <div className="flex-1"><b>{d.label}</b><div className="text-xs text-slate-500">{d.key} · {humanEnumLabel(d.valueType)}{d.unitLabel?' · '+d.unitLabel:''} · {d.active?'Active':'Archived'}{d.required?' · Required':''}</div></div>
-       <button type="button" className={button} disabled={busy} onClick={()=>{setSpec({key:d.key,label:d.label,valueType:d.valueType,unitLabel:d.unitLabel,choices:d.choices,required:d.required,active:d.active,displayOrder:d.displayOrder});setEditingKey(d.key);setChoices(d.choices?.join('\n')??'');}}>Edit {d.label}</button></div>)}
+       <button type="button" className={button} disabled={busy} onClick={()=>{const specDirty=JSON.stringify(spec)!==JSON.stringify(blank())||choices!=='';
+       if(specDirty&&editingKey!==d.key&&!window.confirm('You have unsaved specification changes. Open this definition and discard them?'))return;
+       setSpec({key:d.key,label:d.label,valueType:d.valueType,unitLabel:d.unitLabel,choices:d.choices,required:d.required,active:d.active,displayOrder:d.displayOrder});setEditingKey(d.key);setChoices(d.choices?.join('\n')??'');}}>Edit {d.label}</button></div>)}
       <form onSubmit={specSave} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2">
        <Field label="Specification code (e.g. bag_weight)" help="Chhota English code, chhote akshar aur underscore (_) ke saath — jaise bag_weight. Banne ke baad badla nahi ja sakta.">
         <input placeholder="bag_weight" required pattern="[a-z][a-z0-9_]{0,39}" maxLength={40} className={input} disabled={editingKey!==null} value={spec.key} onChange={e=>setSpec({...spec,key:e.target.value})}/></Field>
@@ -195,7 +253,9 @@ export function CategorySetupPanel({units}:{units:Unit[]}){
         <HelpTip label="Active definition" text="Tick hatao to ye khana naye product me nahi dikhega. Purani value bani rahegi."/></label>
        <div className="flex flex-wrap gap-2 sm:col-span-2">
         <button type="submit" className={primary} disabled={busy}>Save specification</button>
-        <button type="button" className={button} disabled={busy} onClick={()=>{setSpec(blank());setEditingKey(null);setChoices('');}}>New definition</button>
+        <button type="button" className={button} disabled={busy} onClick={()=>{const specDirty=JSON.stringify(spec)!==JSON.stringify(blank())||choices!=='';
+         if(specDirty&&!window.confirm('You have unsaved specification changes. Start a new definition and discard them?'))return;
+         setSpec(blank());setEditingKey(null);setChoices('');}}>New definition</button>
        </div>
       </form>
      </details>

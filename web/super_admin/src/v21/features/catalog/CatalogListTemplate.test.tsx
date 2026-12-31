@@ -3,7 +3,7 @@ import React from 'react';
 import {afterEach,describe,expect,it,vi} from 'vitest';
 import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {CatalogAdminPanel} from './CatalogAdminPanel';
-import {HelpTip} from '../../lib/listTemplate';
+import {HelpTip,Modal,MoreMenu} from '../../lib/listTemplate';
 import {V21ApiProvider} from '../../lib/ApiProvider';
 import type {V21ApiClient} from '../../lib/apiClient';
 
@@ -84,5 +84,72 @@ describe('admin list template + help tips',()=>{
   fireEvent.click(await screen.findByRole('button',{name:'Resume unsaved product'}));
   expect((screen.getByLabelText('Product name') as HTMLInputElement).value)
    .toBe('White cement bag');
+ });
+ it('catalog reload after a write never replaces an unsaved product draft',async()=>{
+  setup(['catalog.product-setup']);
+  fireEvent.click(await screen.findByRole('tab',{name:/Master product/}));
+  fireEvent.click(await screen.findByRole('button',{name:'New master product'}));
+  fireEvent.change(screen.getByLabelText('Product name'),
+   {target:{value:'Draft kept through reload'}});
+  fireEvent.click(screen.getByRole('button',{name:'Cancel'}));
+  // Creating a brand reloads every catalog section; the loading state
+  // must not unmount the product step and destroy the draft.
+  fireEvent.click(screen.getByRole('tab',{name:/Brands/}));
+  fireEvent.click(await screen.findByRole('button',{name:'+ Add brand'}));
+  fireEvent.change(screen.getByLabelText('Name'),{target:{value:'Reload Brand'}});
+  fireEvent.click(screen.getByRole('button',{name:'Create brand'}));
+  expect(await screen.findByText('Brand created.')).toBeTruthy();
+  fireEvent.click(screen.getByRole('tab',{name:/Master product/}));
+  fireEvent.click(await screen.findByRole('button',{name:'Resume unsaved product'}));
+  expect((screen.getByLabelText('Product name') as HTMLInputElement).value)
+   .toBe('Draft kept through reload');
+ },20000);
+ it('add-brand popup keeps typed text when closed and reopened',async()=>{
+  setup([]);
+  fireEvent.click(await screen.findByRole('tab',{name:/Brands/}));
+  fireEvent.click(await screen.findByRole('button',{name:'+ Add brand'}));
+  fireEvent.change(screen.getByLabelText('Name'),{target:{value:'Kept Brand'}});
+  fireEvent.click(screen.getByRole('button',{name:'Cancel'}));
+  fireEvent.click(screen.getByRole('button',{name:'+ Add brand'}));
+  expect((screen.getByLabelText('Name') as HTMLInputElement).value)
+   .toBe('Kept Brand');
+ });
+ it('help tip Escape closes only the tip, not the popup, and stays clamped',()=>{
+  const onClose=vi.fn();
+  render(<Modal title="Edit thing" help="Simple help text." onClose={onClose}>
+   <button type="button">Inside</button></Modal>);
+  const tip=screen.getByRole('button',{name:/Help: Edit thing/});
+  fireEvent.click(tip);
+  const tooltip=screen.getByRole('tooltip');
+  expect(tooltip.className).toContain('visible');
+  // Portalled + fixed + clamped width, never a w-60 absolute overflow.
+  expect(tooltip.parentElement).toBe(document.body);
+  expect(parseFloat(tooltip.style.width)).toBeLessThanOrEqual(240);
+  expect(parseFloat(tooltip.style.left)).toBeGreaterThanOrEqual(8);
+  fireEvent.keyDown(tip,{key:'Escape'});
+  expect(tooltip.className).toContain('invisible');
+  expect(onClose).not.toHaveBeenCalled();
+  expect(screen.getByRole('dialog',{name:'Edit thing'})).toBeTruthy();
+ });
+ it('modal Tab focus trap cycles inside the popup',()=>{
+  render(<Modal title="Trap" onClose={vi.fn()}>
+   <button type="button">First action</button>
+   <button type="button">Last action</button></Modal>);
+  const last=screen.getByRole('button',{name:'Last action'});
+  last.focus();
+  fireEvent.keyDown(document,{key:'Tab'});
+  expect(document.activeElement)
+   .toBe(screen.getByRole('button',{name:'Close popup'}));
+ });
+ it('more menu is portalled out of overflow-hidden cards and Escape closes it',()=>{
+  render(<div className="overflow-hidden"><MoreMenu label="photo 1">
+   <button type="button">Move photo 1 up</button>
+   <button type="button">Remove photo 1</button></MoreMenu></div>);
+  fireEvent.click(screen.getByRole('button',{name:'More actions for photo 1'}));
+  const menu=screen.getByRole('menu',{name:'More actions for photo 1'});
+  expect(menu.parentElement).toBe(document.body);
+  expect(menu.className).toContain('fixed');
+  fireEvent.keyDown(document,{key:'Escape'});
+  expect(screen.queryByRole('menu')).toBeNull();
  });
 });
