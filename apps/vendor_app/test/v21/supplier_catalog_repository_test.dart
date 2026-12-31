@@ -16,9 +16,10 @@ Map<String, Object?> row({
   String status = 'DRAFT',
   int version = 0,
   String owner = supplier,
+  String id = listingId,
 }) =>
     {
-      'id': listingId,
+      'id': id,
       'supplierId': owner,
       'productId': product,
       'sku': 'CEMENT-43',
@@ -598,9 +599,20 @@ void main() {
       expect(request.headers['Idempotency-Key'], 'supplier-picker-1');
       final body = jsonDecode(request.body) as Map<String, dynamic>;
       expect(body['materialName'], 'White cement');
-      expect(body['brandText'], 'Any brand, 25 kg');
+      // Free-text note is notes, never an invented brand.
+      expect(body['notes'], 'Any brand, 25 kg');
+      expect(body.containsKey('brandText'), isFalse);
       expect(body.containsKey('categoryId'), isFalse);
-      return ok({'id': listingId}, code: 201);
+      return ok({
+        'id': listingId,
+        'materialName': 'White cement',
+        'status': 'NEW',
+        'originType': 'SUPPLIER',
+        'originSupplierId': supplier,
+        'originSupplierName': 'Cement House',
+        'customerId': null,
+        'customerName': null,
+      }, code: 201);
     }));
     await service.requestMissingProduct(
       supplierId: supplier,
@@ -658,7 +670,11 @@ void main() {
     var calls = 0;
     final service = repository(MockClient((request) async {
       calls++;
-      return ok(paged([row(status: 'APPROVED')],
+      return ok(paged([
+        row(
+            status: 'APPROVED',
+            id: '123e4567-e89b-12d3-a456-4266141741${calls.toString().padLeft(2, '0')}')
+      ],
           nextCursor:
               '123e4567-e89b-42d3-a456-4266141740${calls.toString().padLeft(2, '0')}',
           truncated: true));
@@ -666,6 +682,22 @@ void main() {
     await expectLater(
         service.approvedListings(supplier), throwsFormatException);
     expect(calls, 20);
+  });
+  test('listings follow cursors; duplicate id across pages fails', () async {
+    var calls = 0;
+    final service = repository(MockClient((request) async {
+      calls++;
+      return ok(calls == 1
+          ? paged([row()], nextCursor: listingId, truncated: true)
+          : paged([row(id: '123e4567-e89b-12d3-a456-426614174099')]));
+    }));
+    expect(await service.listings(supplier), hasLength(2));
+    final dup = repository(MockClient((request) async {
+      return ok(request.url.queryParameters.containsKey('cursor')
+          ? paged([row()])
+          : paged([row()], nextCursor: listingId, truncated: true));
+    }));
+    await expectLater(dup.listings(supplier), throwsFormatException);
   });
   test('myListings parse per unit; listingForUnit picks that unit row', () {
     const kgId = '123e4567-e89b-12d3-a456-426614174021';

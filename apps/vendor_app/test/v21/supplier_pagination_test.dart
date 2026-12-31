@@ -127,6 +127,29 @@ void main() {
       );
     });
 
+    test('allPages duplicate identity across pages fails', () async {
+      await expectLater(
+        supplierAllPages<String>(
+          (cursor) async => cursor == null
+              ? {
+                  'items': ['same'],
+                  'nextCursor': 'cursor-1',
+                  'hasMore': true,
+                  'truncated': true,
+                }
+              : {
+                  'items': ['same'],
+                  'nextCursor': null,
+                  'hasMore': false,
+                  'truncated': false,
+                },
+          (data) => catalogPageList(data, (raw) => raw as String, (id) => id),
+          idOf: (id) => id,
+        ),
+        throwsFormatException,
+      );
+    });
+
     test('catalogList never silently drops truncation', () {
       String id(Object? raw) => raw as String;
       expect(catalogList(['a', 'b'], id, id), ['a', 'b']);

@@ -1,9 +1,9 @@
-import {useCallback,useEffect,useState} from 'react';
+import {useCallback,useEffect,useRef,useState} from 'react';
 import type {FormEvent} from 'react';
 import {Layers3,PackageCheck,RefreshCw} from 'lucide-react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
-import {asPage,assertNotRepeatedCursor,cappedPage,mergePage,TruncationBanner} from '../../lib/pagination';
+import {asPage,assertFreshCursor,cappedPage,mergePage,TruncationBanner} from '../../lib/pagination';
 import {CategorySetupPanel} from './CategorySetupPanel';
 import {ProductSetupPanel} from './ProductSetupPanel';
 import {GalleryAdminPanel} from './GalleryAdminPanel';
@@ -17,7 +17,12 @@ type Product={id:string;code:string;name:string;categoryId:string;categoryName:s
 type Listing={id:string;supplierId:string;productId:string;sku:string;unitCode:string;unitPrice:string;taxRateBps:number;status:string;active:boolean;version:number;minOrderQty:string};
 type Unit={code:string;name:string};
 type Tab='categories'|'brands'|'products'|'listings'|'gallery'|'sourcing';
-const LABELS:Record<Tab,string>={categories:'Categories',brands:'Brands',products:'Products',listings:'Pending listings',gallery:'Gallery and photos',sourcing:'Product suggestions'};
+// One process, one nav row: Category -> Brand -> Master product ->
+// Photo -> Publish. Publish is the action on the Master product step
+// (after photo approval), not a second list. Listings/suggestions are
+// separate work queues after the process steps.
+const LABELS:Record<Tab,string>={categories:'1 · Categories',brands:'2 · Brands',products:'3 · Master product',gallery:'4 · Gallery and photos',listings:'Pending listings',sourcing:'Product suggestions'};
+const TAB_ORDER:Tab[]=['categories','brands','products','gallery','listings','sourcing'];
 const err=(e:unknown)=>e instanceof V21ApiError?
  e.status===409?e.message:
  e.status===403?'You do not have catalog approval permission.':e.message:
@@ -59,10 +64,10 @@ export function CatalogAdminPanel(){
  const [createRequest,setCreateRequest]=useState<{name:string;brand?:string|null;nonce:number}|null>(null);
  const [galleryProductId,setGalleryProductId]=useState('');
  const [slugTouched,setSlugTouched]=useState(false);
+ const seenCursors=useRef<Record<string,Set<string>>>({});
 
  const load=useCallback(async(signal?:AbortSignal)=>{
   setLoading(true);setPendingSections(['categories','brands','products','listings','units','system']);setFailed([]);setFailureDetails({});setFeatureError(false);setCatalogDenied(false);setError('');
-  setSetupSupported(false);setProductSetupSupported(false);setGallerySupported(false);setOfferModerationSupported(false);setSourcingSupported(false);
   const run=async(kind:string,work:()=>Promise<void>)=>{
    try{await work();}catch(e){if(!signal?.aborted){
     setFailed(old=>[...old,kind,...(kind==='products'?['gallery']:[])]);
@@ -74,7 +79,7 @@ export function CatalogAdminPanel(){
   const pageRead=async<T,>(kind:'categories'|'brands'|'products',apply:(items:T[])=>void)=>{
    const r=await api.get<unknown>('/api/v2/admin/catalog/'+kind+'?limit=50',signal);
    const page=cappedPage<T>(r.data,50);
-   if(!signal?.aborted){apply(page.items);setPage(old=>({...old,[kind]:page.nextCursor}));
+   if(!signal?.aborted){seenCursors.current[kind]=new Set();apply(page.items);setPage(old=>({...old,[kind]:page.nextCursor}));
     setCapped(old=>({...old,[kind]:page.nextCursor?{truncated:false,maybe:false}:page}));}
   };
   await Promise.all([
@@ -100,7 +105,7 @@ export function CatalogAdminPanel(){
    const nextRaw=await api.get<unknown>('/api/v2/admin/catalog/'+kind+'?limit=50&cursor='+encodeURIComponent(page[kind]!));
    const next={data:cappedPage<Category|Brand|Product>(nextRaw.data,50)};
    const requested=page[kind]!;
-   assertNotRepeatedCursor(next.data.nextCursor,requested);
+   assertFreshCursor(next.data.nextCursor,seenCursors.current[kind]??=new Set(),requested);
    const apply=<T extends {id:string}>(setter:(fn:(prev:T[])=>T[])=>void)=>{
     setter(prev=>{const merged=mergePage(prev,next.data as unknown as Page<T>,requested);
      setPage(p=>({...p,[kind]:merged.nextCursor}));
@@ -152,8 +157,13 @@ export function CatalogAdminPanel(){
      if(!product.categoryActive)throw new Error('Activate the category “'+product.categoryName+'” first, then publish this product.');
     }
     if(gallerySupported){
-     const gallery=await api.get<{items:{image:{reviewStatus:string}}[]}>('/api/v2/admin/catalog/products/'+encodeURIComponent(pending.id)+'/gallery');
-     if(!gallery.data.items.some(x=>x.image.reviewStatus==='APPROVED'))
+     // Existence truth from the backend flag, never the first page of
+     // gallery items (an approved photo beyond it still counts, and a
+     // truncated page without one proves nothing).
+     const gallery=await api.get<{hasApprovedPhoto?:unknown}>('/api/v2/admin/catalog/products/'+encodeURIComponent(pending.id)+'/gallery');
+     if(typeof gallery.data.hasApprovedPhoto!=='boolean')
+      throw new Error('Could not verify the approved photo. Reload and retry.');
+     if(!gallery.data.hasApprovedPhoto)
       throw new Error('Add an approved photo in “Gallery and photos” first, then publish this product.');
     }
     await api.write('PATCH','/api/v2/admin/catalog/products/'+encodeURIComponent(pending.id),{active:true});
@@ -170,46 +180,47 @@ export function CatalogAdminPanel(){
     <Layers3 className="text-[#174C86]"/><div><h2 className="text-xl font-extrabold tracking-tight text-[#173251]">Construction materials catalog</h2>
      <p className="text-sm text-slate-500">Admin creates the master catalog. Suppliers only switch a product on and set their own price, stock and delivery terms.</p></div>
    </div><button type="button" disabled={loading||busy} onClick={()=>void load()} className="v21-outline-button disabled:opacity-50"><RefreshCw size={16} className="mr-2 inline"/>Refresh</button></div>
-   <ol aria-label="Catalog setup steps" className="mt-5 flex flex-wrap gap-2 text-xs font-semibold text-slate-600">
-    {([['categories','1. Category'],['brands','2. Brand'],['products','3. Master product'],['gallery','4. Gallery photo'],['products','5. Publish']] as [Tab,string][]).filter(([t])=>t!=='gallery'||gallerySupported).map(([t,label],i)=><li key={label}><button type="button" className="rounded-full border border-slate-200 px-3 py-1.5 hover:bg-slate-50" onClick={()=>{setTab(t);setConfirm(null);}}>{label}</button>{i<4&&<span aria-hidden="true" className="ml-2 text-slate-400">→</span>}</li>)}
-   </ol>
-   <p className="mt-2 text-xs text-slate-500">A product can be published only when its category is active and it has an approved gallery photo.</p>
-   <div className="mt-5 flex flex-wrap gap-2" role="tablist" aria-label="Catalog modules">
-    {(Object.keys(LABELS) as Tab[]).filter(t=>(t!=='gallery'||gallerySupported&&!catalogDenied)&&(t!=='sourcing'||sourcingSupported&&!catalogDenied)).map(t=><button type="button" key={t} role="tab" aria-selected={tab===t}
+   <p className="mt-4 text-xs font-semibold text-slate-600">Process: Category → Brand → Master product → Photo → Publish. Publish happens on the Master product step, only when its category is active and it has an approved gallery photo.</p>
+   <div className="mt-3 flex flex-wrap gap-2" role="tablist" aria-label="Catalog process: Category, Brand, Master product, Photo, Publish">
+    {TAB_ORDER.map(t=><button type="button" key={t} role="tab" aria-selected={tab===t}
      className={'rounded-lg px-4 py-2 text-sm font-bold '+(tab===t?'bg-[#174C86] text-white':'border border-slate-200 text-slate-700')}
      onClick={()=>{setTab(t);setConfirm(null);}}>{t==='listings'&&offerModerationSupported?'Supplier offers':LABELS[t]}{t==='listings'&&!offerModerationSupported?' ('+listings.length+')':''}</button>)}
    </div>
    {error&&<p role="alert" className="mt-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
    {notice&&<p role="status" className="mt-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</p>}
    {featureError&&<p role="alert">Could not verify advanced catalog features. Refresh to try again.</p>}
-   {catalogDenied?<p role="alert">You do not have catalog approval permission.</p>:(pendingSections.includes(tab==='gallery'?'products':tab)||tab!=='brands'&&pendingSections.includes('system')||tab==='categories'&&setupSupported&&pendingSections.includes('units'))?<p role="status" className="mt-5 text-sm text-slate-500">Loading selected catalog section…</p>:failed.includes(tab)&&!(tab==='listings'&&offerModerationSupported)||tab==='categories'&&setupSupported&&failed.includes('units')?<p role="alert">Could not load this section. {failureDetails[tab]||failureDetails.units||'Check your connection and retry.'} <button type="button" disabled={loading||busy} className="v21-outline-button" onClick={()=>void load()}>Try again</button></p>:
+   {catalogDenied?<p role="alert">You do not have catalog approval permission.</p>:pendingSections.includes(tab==='gallery'?'products':tab)?<p role="status" className="mt-5 text-sm text-slate-500">Loading {LABELS[tab]}…</p>:failed.includes(tab)&&!(tab==='listings'&&offerModerationSupported)?<p role="alert" className="mt-5">Could not load {LABELS[tab]}. {failureDetails[tab]||'Check your connection and retry.'} Other sections above still work. <button type="button" disabled={loading||busy} className="v21-outline-button" onClick={()=>void load()}>Try again</button></p>:
    <>
     {(tab==='brands'||(tab==='categories'&&!setupSupported))&&<form onSubmit={create} className="mt-5 grid min-w-0 grid-cols-[minmax(0,1fr)] items-end gap-3 rounded-xl bg-slate-50 p-[12px] sm:grid-cols-2 sm:p-4">
      <label className="block min-w-0 text-xs font-bold">Name<input className={fieldClass+' mt-1'} value={newName} onChange={e=>{setNewName(e.target.value);if(!slugTouched)setNewSlug(e.target.value.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,''));}} required maxLength={240}/></label>
      <label className="block min-w-0 text-xs font-bold">Code (URL slug, auto-filled)<input className={fieldClass+' mt-1'} value={newSlug} onChange={e=>{setSlugTouched(true);setNewSlug(e.target.value);}} required maxLength={140} pattern="[a-z0-9]+(-[a-z0-9]+)*"/></label>
      <button type="submit" disabled={busy} className="rounded-lg bg-[#174C86] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Create {tab==='categories'?'category':'brand'}</button>
     </form>}
-    {tab==='products'&&<p className="mt-5 rounded-xl bg-slate-50 p-4 text-sm text-slate-600">{productSetupSupported?'Manage master product options separately from supplier offers. Existing product review remains below.':'Advanced product setup is not enabled by the connected API. Existing product review remains available.'}</p>}
+    {tab==='products'&&!productSetupSupported&&<p className="mt-5 rounded-xl bg-slate-50 p-4 text-sm text-slate-600">{pendingSections.includes('system')?'Checking whether master product setup is enabled on this API… The product list below is read from the API as-is.':featureError?'Could not verify master product setup on this API. The product list and publish controls below still work; Refresh to recheck setup.':'Advanced product setup is not enabled by the connected API. The product list and publish controls below still work.'}</p>}
     {tab==='products'&&productSetupSupported&&<ProductSetupPanel createRequest={createRequest} photoGateSupported={gallerySupported} onOpenGallery={productId=>{if(productId)setGalleryProductId(productId);setTab('gallery');}}/>}
+    {tab==='sourcing'&&!sourcingSupported&&<p role="status" className="mt-5 rounded-xl bg-slate-50 p-4 text-sm text-slate-600">{pendingSections.includes('system')?'Checking whether product suggestions are enabled on this API…':featureError?'Could not verify product suggestions on this API. Refresh to try again — this tab stays visible so the state is never hidden.':'Product suggestions are not enabled by the connected API (staging may still be on an older build). Refresh after the API updates.'} <button type="button" disabled={loading||busy} className="v21-outline-button" onClick={()=>void load()}>Refresh</button></p>}
     {tab==='sourcing'&&sourcingSupported&&<SourcingPanel onCreateProduct={productSetupSupported?(name,brand)=>{setCreateRequest({name,brand,nonce:Date.now()});setTab('products');setNotice('Create the master product for “'+name+'”'+(brand?' (brand asked: '+brand+')':'')+', add its gallery photo, publish it, then link it back in Product suggestions.');}:undefined}/>}
+    {tab==='gallery'&&!gallerySupported&&<p role="status" className="mt-5 rounded-xl bg-slate-50 p-4 text-sm text-slate-600">{pendingSections.includes('system')?'Checking whether the photo gallery is enabled on this API…':featureError?'Could not verify the photo gallery on this API. Refresh to try again — this tab stays visible so the state is never hidden.':'The photo gallery is not enabled by the connected API (staging may still be on an older build), so photos cannot be added or approved here yet. Refresh after the API updates.'} <button type="button" disabled={loading||busy} className="v21-outline-button" onClick={()=>void load()}>Refresh</button></p>}
     {tab==='gallery'&&gallerySupported&&<GalleryAdminPanel products={products} moreProducts={page.products?()=>void more('products'):undefined} loadingProducts={busy} initialProductId={galleryProductId}/>}
     <div className={'mt-5 min-w-0 '+(tab==='categories'?'':'overflow-x-auto')}>
+     {tab==='categories'&&setupSupported&&failed.includes('units')&&<p role="alert" className="mb-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">Selling units could not load ({failureDetails.units||'check your connection'}), so unit choices below may be empty. Categories themselves still work. <button type="button" disabled={loading||busy} className="v21-outline-button" onClick={()=>void load()}>Try again</button></p>}
      {tab==='categories'&&setupSupported&&<CategorySetupPanel units={units}/>}
      {tab==='categories'&&!setupSupported&&<><p role="status" className="mb-3 rounded-lg bg-slate-50 p-3 text-sm text-slate-600">Advanced category setup is not enabled by the connected API. Existing category controls remain available.</p><div className="overflow-x-auto"><table className={table}><thead><tr className="border-b text-xs uppercase text-slate-500"><th className="pb-2">Category</th><th>Slug</th><th>Status</th><th className="text-right">Action</th></tr></thead><tbody>{categories.map(c=><tr key={c.id} className="border-b border-slate-100"><td className="py-3 font-semibold">{c.name}</td><td>{c.slug}</td><td>{c.active?'Active':'Inactive'}</td><td className="text-right"><button type="button" disabled={busy} onClick={()=>setConfirm({kind:'category',id:c.id,name:c.name,active:c.active})} className="rounded-lg border px-3 py-2 text-xs font-semibold">{c.active?'Deactivate':'Activate'}</button></td></tr>)}</tbody></table></div>{!categories.length&&<p className="py-6 text-sm text-slate-500">No entries in this section.</p>}</>}
      {tab==='brands'&&<table className={table}><thead><tr className="border-b text-xs uppercase text-slate-500"><th className="pb-2">Brand</th><th>Slug</th></tr></thead><tbody>
       {brands.map(b=><tr key={b.id} className="border-b border-slate-100"><td className="py-3 font-semibold">{b.name}</td><td>{b.slug}</td></tr>)}</tbody></table>}
-     {tab==='products'&&<table className={table}><thead><tr className="border-b text-xs uppercase text-slate-500"><th className="pb-2">Product</th><th>Category / brand</th><th>Status</th><th className="text-right">Action</th></tr></thead><tbody>
+     {tab==='products'&&!productSetupSupported&&<table className={table}><thead><tr className="border-b text-xs uppercase text-slate-500"><th className="pb-2">Product</th><th>Category / brand</th><th>Status</th><th className="text-right">Action</th></tr></thead><tbody>
       {products.map(p=><tr key={p.id} className="border-b border-slate-100"><td className="py-3"><b>{p.name}</b><span className="block text-xs text-slate-500">{p.code} · HSN {p.hsnCode||'not set'}</span></td><td>{p.categoryName}{p.categoryActive?'':' (category inactive)'} / {p.brandName||'Unbranded'}</td><td>{p.active?'Published':'Not published'}</td><td className="space-x-2 text-right">{!p.active&&gallerySupported&&<button type="button" onClick={()=>{setGalleryProductId(p.id);setTab('gallery');}} className="rounded-lg border px-3 py-2 text-xs font-semibold">Add photo</button>}<button type="button" onClick={()=>setConfirm({kind:'product',id:p.id,name:p.name,active:p.active})} className="rounded-lg border px-3 py-2 text-xs font-semibold">{p.active?'Deactivate':'Publish'}</button></td></tr>)}</tbody></table>}
      {tab==='listings'&&offerModerationSupported&&<OfferModerationPanel/>}
      {tab==='listings'&&!offerModerationSupported&&listingsTruncated.truncated&&<TruncationBanner maybe={listingsTruncated.maybe} shown={listings.length} label="pending listings"/>}
      {tab==='listings'&&!offerModerationSupported&&<table className={table}><thead><tr className="border-b text-xs uppercase text-slate-500"><th className="pb-2">Listing</th><th>Exact unit price</th><th>Version</th><th className="text-right">Moderation</th></tr></thead><tbody>
       {listings.map(l=><tr key={l.id} className="border-b border-slate-100"><td className="py-3"><b>{l.sku}</b><span className="block text-xs text-slate-500">Supplier {l.supplierId.slice(0,8)}… · {l.unitCode}</span></td><td>INR {l.unitPrice} / {l.unitCode}</td><td>{l.version}</td><td className="space-x-2 text-right">{(['APPROVE','REJECT'] as const).map(decision=><button type="button" key={decision} className="rounded-lg border px-3 py-2 text-xs font-bold" onClick={()=>setConfirm({kind:'listing',id:l.id,name:l.sku,version:l.version,decision})}>{decision==='APPROVE'?'Approve':'Reject'}</button>)}</td></tr>)}</tbody></table>}
-     {((tab==='brands'&&brands.length===0)||(tab==='products'&&products.length===0)||(tab==='listings'&&!offerModerationSupported&&listings.length===0))&&
+     {((tab==='brands'&&brands.length===0)||(tab==='products'&&!productSetupSupported&&products.length===0)||(tab==='listings'&&!offerModerationSupported&&listings.length===0))&&
       <p className="py-6 text-sm text-slate-500">No entries in this section.</p>}
     </div>
-    {(tab==='categories'||tab==='brands'||tab==='products')&&capped[tab].truncated&&!page[tab]&&<TruncationBanner maybe={capped[tab].maybe} shown={tab==='categories'?categories.length:tab==='brands'?brands.length:products.length} label={tab}/>}{tab!=='sourcing'&&tab!=='gallery'&&tab!=='listings'&&(tab!=='categories'||!setupSupported)&&page[tab]&&<button type="button" onClick={()=>void more(tab)} disabled={busy} className="mt-3 rounded-lg border px-4 py-2 text-sm font-semibold disabled:opacity-50">Load more {tab}</button>}
+    {(tab==='categories'||tab==='brands'||tab==='products')&&capped[tab].truncated&&!page[tab]&&<TruncationBanner maybe={capped[tab].maybe} shown={tab==='categories'?categories.length:tab==='brands'?brands.length:products.length} label={tab}/>}{tab!=='sourcing'&&tab!=='gallery'&&tab!=='listings'&&(tab!=='categories'||!setupSupported)&&(tab!=='products'||!productSetupSupported)&&page[tab]&&<button type="button" onClick={()=>void more(tab)} disabled={busy} className="mt-3 rounded-lg border px-4 py-2 text-sm font-semibold disabled:opacity-50">Load more {tab}</button>}
    </>}
   </section>
+  {tab==='products'&&!catalogDenied&&(failed.includes('units')||failed.includes('products'))&&<p role="alert" className="rounded-[24px] border border-rose-200 bg-rose-50 p-5 text-sm text-rose-700">Exact product unit conversion is unavailable because {failed.includes('units')?'selling units':'products'} could not load. The master product step above is unaffected. <button type="button" disabled={loading||busy} className="v21-outline-button" onClick={()=>void load()}>Try again</button></p>}
   {tab==='products'&&!catalogDenied&&!pendingSections.includes('products')&&!pendingSections.includes('units')&&!failed.includes('products')&&!failed.includes('units')&&<form onSubmit={conversion} className="v21-surface rounded-[24px] border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
    <div className="flex items-center gap-2"><PackageCheck size={18}/><h3 className="font-bold">Exact product unit conversion</h3></div>
    <p className="mt-2 text-xs text-slate-500">This only converts units for a product that already exists, such as bag to kg.</p>

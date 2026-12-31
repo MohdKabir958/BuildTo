@@ -210,7 +210,9 @@ class SupplierCatalogRepository {
       // Readiness rides beside myListing in the toggle reply; keep it
       // so "saved" never claims customers can see a blocked offer.
       final readiness = MasterReadiness.fromJson(data['readiness']);
-      if (readiness != null && parsed.readiness == null) {
+      if (readiness != null &&
+          parsed.readiness == null &&
+          (readiness.listingId == null || readiness.listingId == parsed.id)) {
         parsed = parsed.copyWith(readiness: readiness);
       }
       final rows = perUnit();
@@ -263,6 +265,7 @@ class SupplierCatalogRepository {
           (CatalogCategory category) => category.id,
         ),
         maxItems: 1000,
+        idOf: (CatalogCategory category) => category.id,
       );
 
   /// Missing product: reuse the existing sourcing suggestion flow. The
@@ -279,22 +282,45 @@ class SupplierCatalogRepository {
       throw const FormatException('Enter a material name.');
     }
     final detail = note?.trim();
-    await client.request(
+    if (detail != null && detail.length > 2000) {
+      throw const FormatException('Note is too long.');
+    }
+    final result = await client.request(
       'POST',
       '/api/v2/suppliers/${catalogId(supplierId)}/sourcing',
       body: {
         'materialName': material,
         'searchContext': 'supplier-picker',
-        if (detail != null && detail.isNotEmpty) 'brandText': detail,
+        // The picker's free-text note is notes, never brandText:
+        // sending it as a brand invents a brand the supplier
+        // never named.
+        if (detail != null && detail.isNotEmpty) 'notes': detail,
       },
       idempotencyKey: idempotencyKey,
     );
+    // Exact DTO: this supplier's own request, in a known status.
+    // Anything else is a contract break, not a saved request.
+    final data = result.data;
+    if (data is! Map<String, dynamic> ||
+        data['originType'] != 'SUPPLIER' ||
+        catalogId(data['originSupplierId']) != supplierId ||
+        data['customerId'] != null ||
+        !const {'NEW', 'UNDER_REVIEW', 'SOURCED', 'DECLINED', 'DUPLICATE'}
+            .contains(data['status']) ||
+        data['materialName'] != material) {
+      throw const FormatException('Invalid sourcing response');
+    }
+    catalogId(data['id']);
   }
 
   Future<SupplierListPage<CatalogListing>> listingsPage(
-    String supplierId,
-  ) async {
-    final result = await client.get(_listings(supplierId));
+    String supplierId, {
+    String? cursor,
+  }) async {
+    final result = await client.get(
+      _listings(supplierId),
+      query: cursor == null ? null : {'cursor': catalogId(cursor)},
+    );
     return catalogPageList(
       result.data,
       (value) => CatalogListing.fromJson(value, supplierId),
@@ -302,14 +328,33 @@ class SupplierCatalogRepository {
     );
   }
 
-  Future<List<CatalogListing>> listings(String supplierId) async =>
-      (await listingsPage(supplierId)).items;
+  /// Every listing, following nextCursor to the end. Inventory
+  /// labels stock rows from this list, so a silently truncated
+  /// first page would mislabel rows; a capped/repeated/duplicate
+  /// page fails loudly instead (supplierAllPages).
+  Future<List<CatalogListing>> listings(String supplierId) =>
+      supplierAllPages(
+        (cursor) async =>
+            (await client.get(
+              _listings(supplierId),
+              query: cursor == null ? null : {'cursor': catalogId(cursor)},
+            ))
+                .data,
+        (data) => catalogPageList(
+          data,
+          (value) => CatalogListing.fromJson(value, supplierId),
+          (CatalogListing listing) => listing.id,
+        ),
+        maxItems: 2000,
+        idOf: (CatalogListing listing) => listing.id,
+      );
 
   /// Approved own offers for stock / availability / RFQ screens, which
   /// keep working on listings exactly as before.
   Future<List<CatalogListing>> approvedListings(String supplierId) async {
     final items = <CatalogListing>[];
     final seen = <String>{};
+    final seenIds = <String>{};
     String? cursor;
     try {
       for (var pageNo = 0; pageNo < 20; pageNo++) {
@@ -323,6 +368,11 @@ class SupplierCatalogRepository {
           (CatalogListing listing) => listing.id,
           max: 50,
         );
+        for (final item in page.items) {
+          if (!seenIds.add(item.id)) {
+            throw const FormatException('Duplicate offer identity');
+          }
+        }
         items.addAll(
           page.items.where(
             (x) => x.active && x.status == CatalogListingStatus.approved,

@@ -467,6 +467,7 @@ class SupplierFinanceRepository {
         (SupplierBeneficiary x) => x.id,
         max: 20,
       ),
+      idOf: (SupplierBeneficiary x) => x.id,
     );
   }
 
@@ -502,6 +503,7 @@ class SupplierFinanceRepository {
         (SupplierInvoice x) => x.id,
         max: 20,
       ),
+      idOf: (SupplierInvoice x) => x.id,
     );
   }
 

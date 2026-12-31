@@ -851,6 +851,50 @@ void main() {
         isTrue);
   });
 
+  testWidgets('home products still load when categories fail', (tester) async {
+    // Per-section honesty: a categories failure shows its own retry and
+    // must not blank or delay the products section.
+    final fixture = CustomerFixture()..failCategories = true;
+    fixture.session.chooseAddress(fixture.address);
+    addTearDown(fixture.dispose);
+    await pumpCustomer(tester, fixture, const SplyzoReferenceHome());
+    expect(find.text('Could not load categories.'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('UltraTech Cement 50 kg'),
+      300,
+      scrollable: find.descendant(
+        of: find.byKey(const Key('reference-home-scroll')),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    expect(find.text('UltraTech Cement 50 kg'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('home categories still load when products fail', (tester) async {
+    // The reverse: products failure is named in its section, categories
+    // remain usable, and empty is never faked for a failure.
+    final fixture = CustomerFixture()..failProducts = true;
+    fixture.session.chooseAddress(fixture.address);
+    addTearDown(fixture.dispose);
+    await pumpCustomer(tester, fixture, const SplyzoReferenceHome());
+    expect(find.byKey(Key('reference-category-${id(3)}')), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Could not load materials.'),
+      300,
+      scrollable: find.descendant(
+        of: find.byKey(const Key('reference-home-scroll')),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    expect(find.text('Could not load materials.'), findsOneWidget);
+    expect(
+      find.text('Products and live prices will appear here.'),
+      findsNothing,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('auth entry switches to signup and requires accepted terms', (
     tester,
   ) async {

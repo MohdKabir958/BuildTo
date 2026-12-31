@@ -326,6 +326,7 @@ class MasterReadiness {
     this.stockStatus,
     this.serviceAreaCount,
     this.deliveryRateCount,
+    this.listingId,
   });
   final bool customerVisibleNow;
   final List<String> blockers;
@@ -333,6 +334,11 @@ class MasterReadiness {
   final int? defaultTaxRateBps;
   final String? storeStatus, stockStatus;
   final int? serviceAreaCount, deliveryRateCount;
+
+  /// Exact listing row this readiness describes, when the backend
+  /// sends it. Readiness for another row must never support a
+  /// Selling claim for this one.
+  final String? listingId;
 
   static MasterReadiness? fromJson(Object? input) {
     if (input == null) return null;
@@ -370,6 +376,9 @@ class MasterReadiness {
       stockStatus: text('stockStatus'),
       serviceAreaCount: count('serviceAreaCount'),
       deliveryRateCount: count('deliveryRateCount'),
+      listingId: data['listingId'] == null
+          ? null
+          : catalogId(data['listingId']),
     );
   }
 
@@ -898,7 +907,11 @@ class MasterProduct {
     final listing = MasterListing.fromJson(row);
     if (listing.readiness != null) return listing;
     final readiness = MasterReadiness.fromJson(data['readiness']);
-    return readiness == null ? listing : listing.copyWith(readiness: readiness);
+    if (readiness == null ||
+        (readiness.listingId != null && readiness.listingId != listing.id)) {
+      return listing;
+    }
+    return listing.copyWith(readiness: readiness);
   }
 
   /// Preferred row: the backend's `myListing` (matched into
@@ -1063,12 +1076,23 @@ Future<List<T>> supplierAllPages<T>(
   Future<Object?> Function(String? cursor) fetch,
   SupplierListPage<T> Function(Object? data) parse, {
   int maxItems = 2000,
+  String Function(T item)? idOf,
 }) async {
   final items = <T>[];
   final seen = <String>{};
+  final seenIds = <String>{};
   String? cursor;
   for (var pageNo = 0; pageNo < 20; pageNo++) {
     final page = parse(await fetch(cursor));
+    // Duplicate identity across pages is a contract break: the
+    // complete list cannot be trusted (never silently deduped).
+    if (idOf != null) {
+      for (final item in page.items) {
+        if (!seenIds.add(idOf(item))) {
+          throw const FormatException('Duplicate identity across pages');
+        }
+      }
+    }
     items.addAll(page.items);
     if (items.length > maxItems) {
       throw const FormatException('List too large to load completely');

@@ -197,6 +197,7 @@ class SupplierDeliveryRepository {
           (SupplierCity city) => city.id,
         ),
         maxItems: 1000,
+        idOf: (SupplierCity city) => city.id,
       );
 
   Future<List<SupplierArea>> areas(String cityId) async {
@@ -213,6 +214,7 @@ class SupplierDeliveryRepository {
         (SupplierArea area) => area.id,
       ),
       maxItems: 1000,
+      idOf: (SupplierArea area) => area.id,
     );
   }
 
@@ -229,6 +231,7 @@ class SupplierDeliveryRepository {
           (SupplierCoverage coverage) => coverage.areaId,
         ),
         maxItems: 1000,
+        idOf: (SupplierCoverage coverage) => coverage.areaId,
       );
 
   Future<void> setCoverage({

@@ -197,8 +197,18 @@ class PickerServer {
         });
       }
       if (path.endsWith('/sourcing')) {
-        suggestions.add(jsonDecode(req.body) as Map<String, dynamic>);
-        return data({'id': listingId}, code: 201);
+        final body = jsonDecode(req.body) as Map<String, dynamic>;
+        suggestions.add(body);
+        return data({
+          'id': listingId,
+          'materialName': body['materialName'],
+          'status': 'NEW',
+          'originType': 'SUPPLIER',
+          'originSupplierId': supplier,
+          'originSupplierName': 'Cement House',
+          'customerId': null,
+          'customerName': null,
+        }, code: 201);
       }
       if (path.contains('/toggle')) {
         final body = jsonDecode(req.body) as Map<String, dynamic>;
@@ -443,6 +453,40 @@ Future<void> pumpPicker(
 }
 
 void main() {
+  test('every readiness blocker code is localized, unknown included', () {
+    for (final language in SplyzoLanguage.values) {
+      final strings = SplyzoStrings(language);
+      for (final code in [
+        'LISTING_NOT_APPROVED',
+        'POLICY_UNVERIFIED',
+        'COD_DISABLED',
+        'OUT_OF_STOCK',
+        'STOCK_UNVERIFIED',
+        'NO_SERVICE_AREA',
+        'NO_DELIVERY_RATE',
+        'STORE_CLOSED',
+        'HOURS_UNVERIFIED',
+        'GST_UNVERIFIED',
+        'NO_APPROVED_PHOTO',
+        'UNIT_NOT_ALLOWED',
+        'ADMIN_LOCKED',
+        'LISTING_PENDING_REVIEW',
+        'LISTING_REJECTED_LOCKED',
+        'SUPPLIER_NOT_APPROVED',
+        'PRODUCT_INACTIVE',
+        'INVALID_PRICE',
+        'LISTING_OFF',
+        'SOME_FUTURE_CODE',
+      ]) {
+        final message = readinessBlockerMessage(strings, [code]);
+        expect(message, isNotNull, reason: '$language $code');
+        expect(message, isNotEmpty, reason: '$language $code');
+        expect(message, isNot(contains(code)), reason: '$language $code');
+      }
+      expect(readinessBlockerMessage(strings, const []), isNull);
+    }
+  });
+
   testWidgets('My products first, stock/delivery links, no create or photo',
       (tester) async {
     final server = PickerServer();
@@ -599,6 +643,8 @@ void main() {
     await tester.tap(find.byKey(const Key('picker-missing-send')));
     await tester.pumpAndSettle();
     expect(server.suggestions.single['materialName'], 'White cement');
+    expect(server.suggestions.single['notes'], '25 kg bag');
+    expect(server.suggestions.single.containsKey('brandText'), isFalse);
     expect(server.suggestions.single.containsKey('categoryId'), isFalse);
     expect(find.text('Request sent. Our team will check.'), findsOneWidget);
   });
