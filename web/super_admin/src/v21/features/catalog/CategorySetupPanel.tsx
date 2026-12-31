@@ -4,7 +4,7 @@ import {FolderTree,ImagePlus,Plus,Save} from 'lucide-react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
 import {humanEnumLabel} from '../../lib/labels';
-import {EmptyState,Field,HelpTip,ListToolbar,Modal,PaginationBar,StatusPill,usePaged} from '../../lib/listTemplate';
+import {EmptyState,Field,HelpTip,ListToolbar,Modal,ModalFooter,PaginationBar,StatusPill,usePaged} from '../../lib/listTemplate';
 type Unit={code:string;name:string};
 type Category={id:string;name:string;slug:string;parentId:string|null;active:boolean;displayOrder:number;popularOrder:number|null;imageId:string|null};
 type Spec={key:string;label:string;valueType:string;unitLabel:string|null;choices:string[]|null;required:boolean;active:boolean;displayOrder:number};
@@ -47,6 +47,15 @@ export function CategorySetupPanel({units}:{units:Unit[]}){
  const confirmDiscard=(what:string)=>!formDirty||window.confirm(
   'You have unsaved category changes. '+what
   +' will discard them. Discard and continue?');
+ // Specification-editor dirty means typed since the loaded baseline,
+ // not merely "a definition is open" — opening Edit is never unsaved
+ // work, but re-opening Edit (even for the same definition) must
+ // never silently throw typed changes away.
+ const specDirty=JSON.stringify(spec)
+   !==JSON.stringify(snapRef.current?.spec??blank())
+  ||choices!==(snapRef.current?.choices??'');
+ const confirmDiscardSpec=(what:string)=>!specDirty||window.confirm(
+  'You have unsaved specification changes. '+what+' and discard them?');
  const loadTree=useCallback(async(signal?:AbortSignal)=>{
   const all:Category[]=[];let cursor:string|null=null;const seen=new Set<string>();
   do{const r:{data:Page;requestId:string}=await api.get<Page>(route+'?limit=50'+(cursor?'&cursor='+encodeURIComponent(cursor):''),signal);if(!Array.isArray(r.data.items))throw new Error('Invalid category page');all.push(...r.data.items);cursor=r.data.nextCursor;if((r.data.truncated||r.data.hasMore)&&!cursor)throw new Error('Category list is truncated and cannot be paged further');if(cursor&&seen.has(cursor))throw new Error('Invalid category pagination');if(cursor)seen.add(cursor);if(all.length>10000)throw new Error('Catalog tree too large');}while(cursor);
@@ -232,10 +241,9 @@ export function CategorySetupPanel({units}:{units:Unit[]}){
       {detail.attributeDefinitions.map(d=><div key={d.key} className="flex flex-wrap items-center gap-2 border-b pb-2 text-sm">
        <div className="flex-1"><b>{d.label}</b><div className="text-xs text-slate-500">{d.key} · {humanEnumLabel(d.valueType)}{d.unitLabel?' · '+d.unitLabel:''} · {d.active?'Active':'Archived'}{d.required?' · Required':''}</div></div>
        <button type="button" className={button} disabled={busy} onClick={()=>{const loaded={key:d.key,label:d.label,valueType:d.valueType,unitLabel:d.unitLabel,choices:d.choices,required:d.required,active:d.active,displayOrder:d.displayOrder};
-       // Dirty means typed since the loaded baseline, not merely
-       // "a definition is open" — opening Edit is never unsaved work.
-       const specDirty=JSON.stringify(spec)!==JSON.stringify(snapRef.current?.spec??blank())||choices!==(snapRef.current?.choices??'');
-       if(specDirty&&editingKey!==d.key&&!window.confirm('You have unsaved specification changes. Open this definition and discard them?'))return;
+       // Same definition or another: dirty typed work is confirmed
+       // before it is replaced, and cancelling keeps it exactly.
+       if(!confirmDiscardSpec('Open this definition'))return;
        if(snapRef.current){snapRef.current.spec=loaded;snapRef.current.choices=d.choices?.join('\n')??'';}
        setSpec(loaded);setEditingKey(d.key);setChoices(d.choices?.join('\n')??'');}}>Edit {d.label}</button></div>)}
       <form onSubmit={specSave} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2">
@@ -257,8 +265,8 @@ export function CategorySetupPanel({units}:{units:Unit[]}){
         <HelpTip label="Active definition" text="Tick hatao to ye khana naye product me nahi dikhega. Purani value bani rahegi."/></label>
        <div className="flex flex-wrap gap-2 sm:col-span-2">
         <button type="submit" className={primary} disabled={busy}>Save specification</button>
-        <button type="button" className={button} disabled={busy} onClick={()=>{const specDirty=JSON.stringify(spec)!==JSON.stringify(snapRef.current?.spec??blank())||choices!==(snapRef.current?.choices??'');
-         if(specDirty&&!window.confirm('You have unsaved specification changes. Start a new definition and discard them?'))return;
+        <button type="button" className={button} disabled={busy} onClick={()=>{
+         if(!confirmDiscardSpec('Start a new definition'))return;
          if(snapRef.current){snapRef.current.spec=blank();snapRef.current.choices='';}
          setSpec(blank());setEditingKey(null);setChoices('');}}>New definition</button>
        </div>
@@ -268,6 +276,11 @@ export function CategorySetupPanel({units}:{units:Unit[]}){
     </>}
    </div>
   </Modal>}
-  {confirm&&detail&&<div role="dialog" aria-modal="true" aria-label="Confirm catalog change" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4"><div className="w-full max-w-md rounded-2xl bg-white p-6"><h4 className="font-bold">{detail.active?'Archive':'Activate'} {detail.name}?</h4><p className="my-3 text-sm">Existing links and history are retained. Active dependent products or child categories prevent archiving.</p><div className="flex gap-2"><button type="button" className={primary} onClick={()=>{setConfirm(false);void run(()=>api.write('PATCH',route+'/'+selected,{active:!detail.active}),'Category status updated.');}}>Confirm</button><button type="button" className={button} onClick={()=>setConfirm(false)}>Cancel</button></div></div></div>}
+  {confirm&&detail&&<Modal narrow title="Confirm catalog change" onClose={()=>setConfirm(false)}>
+   <p className="font-bold">{detail.active?'Archive':'Activate'} {detail.name}?</p>
+   <p className="my-3 text-sm">Existing links and history are retained. Active dependent products or child categories prevent archiving.</p>
+   <ModalFooter><button type="button" className={button} onClick={()=>setConfirm(false)}>Cancel</button>
+    <button type="button" className={primary} onClick={()=>{setConfirm(false);void run(()=>api.write('PATCH',route+'/'+selected,{active:!detail.active}),'Category status updated.');}}>Confirm</button></ModalFooter>
+  </Modal>}
  </div>;
 }

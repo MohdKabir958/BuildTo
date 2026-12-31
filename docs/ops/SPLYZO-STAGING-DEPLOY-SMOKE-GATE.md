@@ -1,6 +1,6 @@
 # Splyzo staging deploy + live smoke gate (operator runbook)
 
-## Live evidence — exact commit `9ce786c` (checked 2026-12-31)
+## Live evidence — exact commit `124bdaf` (checked 2026-12-31 19:23 IST)
 
 This section is dated evidence for one exact commit. It does **not**
 carry forward: any newer head supersedes it, and the checks below
@@ -9,27 +9,34 @@ before that head is claimed live, delivered as APKs, or merged on
 staging proof. Update mechanism: deploy the exact commit (backend +
 admin), migrate + seed, run the live smoke with
 `EXPECTED_COMMIT=<full SHA>`, then replace the SHA, date and counts
-here in the same change that claims the new head.
+here in the same change that claims the new head. When a fix commit
+lands after this evidence, the PR body must carry the new head's
+deploy/smoke/admin evidence with its own timestamp; this section
+then remains history for `124bdaf` only, never proof for the new head.
 
-At `9ce786c`:
+At `124bdaf7fd314d256d34cfb707b935c98b5c0fc5`:
 
 - Backend staging is live on the exact commit: `GET /version`
-  reports `9ce786c…`, `/health` and `/ready` pass, and
-  `/api/v2/system` includes the master-catalog capability.
+  reports `124bdaf7fd314d256d34cfb707b935c98b5c0fc5`, environment
+  `staging`; `/health` and `/ready` pass, and `/api/v2/system`
+  includes the master-catalog capability.
 - Staging database is migrated (Batch 9 migration applied) and
   seeded (units/categories/brands/products with approved photos,
   settings, commission policy, Prayagraj/Bamrauli area).
 - Live smoke passes **16/16** public checks against the exact
-  commit (`EXPECTED_COMMIT` set to the full `9ce786c…` SHA).
-- Admin portal stable origin serves the exact same commit
-  `9ce786c` (promoted to the production target, not only a preview).
-- Contract staging check: **skipped, with waiver** — the CI
-  contract/staging job was skipped for this head, so it is not
-  evidence. The waiver is only that the live smoke above (16/16,
-  exact commit) plus the contract/unit suites in CI cover the same
-  routes for staging purposes; it does not waive the contract check
-  for any later head. Name the skip in the PR body; do not claim the
-  contract staging check passed.
+  commit (`EXPECTED_COMMIT` set to the full `124bdaf…` SHA),
+  re-run 2026-12-31 19:23 IST.
+- Admin portal stable origin
+  `https://buildto-v21-admin-staging.vercel.app` serves the exact
+  same commit `124bdaf` (promoted to the production target, not
+  only a preview), HTTP 200 at the same check.
+- CI on this head: 50 checks, 48 success, 2 skipped, 0 failure.
+  Skipped, named honestly: `public-staging-smoke` and
+  `validate-v2-1-contract`. Neither skip is evidence; the waiver
+  is only that the live smoke above (16/16, exact commit) plus the
+  contract/unit suites in CI cover the same routes for staging
+  purposes. It does not waive either check for any later head.
+  Name both skips in the PR body; do not claim either passed.
 
 The operator steps below remain the path for the next head. Nothing
 here needs a secret pasted into chat or git.

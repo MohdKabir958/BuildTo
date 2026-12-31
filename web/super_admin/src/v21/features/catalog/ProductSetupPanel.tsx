@@ -44,6 +44,17 @@ export function ProductSetupPanel({createRequest=null,photoGateSupported=false,o
  const confirmDiscardFamily=(what:string)=>!familyDirty||window.confirm(
   'You have unsaved family changes. '+what
   +' will discard them. Discard and continue?');
+ // Changing category/family (or inline-creating a category) clears
+ // the typed specification values, because they belong to the old
+ // category's definitions. That clear is never silent: with values
+ // typed, the admin confirms first and cancelling keeps the draft,
+ // the specification and the current selection exactly as they are.
+ const confirmClearSpec=(what:string)=>{
+  const values=draft?Object.values(draft.specification):[];
+  if(!values.some(v=>v!==undefined&&v!==''))return true;
+  return window.confirm('You have unsaved specification values. '
+   +what+' will clear them. Clear and continue?');
+ };
  const [busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState(''),[search,setSearch]=useState('');
  const [confirm,setConfirm]=useState<'family'|'product'|null>(null);
  const [formOpen,setFormOpen]=useState(false),[familyOpen,setFamilyOpen]=useState(false);
@@ -98,6 +109,10 @@ export function ProductSetupPanel({createRequest=null,photoGateSupported=false,o
  // activation fails the error says it exists but is inactive.
  function createInline(){
   const name=inlineName.trim();if(!name||!inlineKind||busy)return;
+  // Confirm before creating: cancelling must not create the category
+  // either, and the typed specification + inline name stay put.
+  if(inlineKind==='category'
+   &&!confirmClearSpec('Creating and selecting the new category'))return;
   const slug=name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,140);
   if(!slug){setError('Use letters or numbers in the name so a code can be made.');return;}
   const kind=inlineKind;
@@ -136,7 +151,30 @@ export function ProductSetupPanel({createRequest=null,photoGateSupported=false,o
   void run(async()=>{loadDraft((await api.write<Detail>(d.id?'PATCH':'POST',root+'products'+(d.id?'/'+d.id:''),body)).data);},'Product saved.');
  }
  const edit=(part:Partial<Detail>)=>setDraft(d=>d?{...d,...part}:d);
- function changeFamily(id:string){const f=families.find(x=>x.id===id);edit(f?{familyId:f.id,categoryId:f.categoryId,brandId:f.brandId,specification:{}}:{familyId:null,optionKey:null,optionLabel:null,specification:{}});}
+ function changeFamily(id:string,select?:HTMLSelectElement){
+  if(id===(draft?.familyId??''))return;
+  const f=families.find(x=>x.id===id);
+  // Specification definitions belong to the category, so a family
+  // in the same category (or removing the family, which keeps the
+  // category) keeps typed values without a clear/confirm. Only a
+  // family that moves the product to another category clears them.
+  const keepsCategory=!f||f.categoryId===draft?.categoryId;
+  if(!keepsCategory&&!confirmClearSpec('Changing the family')){
+   if(select)select.value=draft?.familyId??'';
+   return;
+  }
+  edit(f?{familyId:f.id,categoryId:f.categoryId,brandId:f.brandId,
+    ...(keepsCategory?{}:{specification:{}})}
+   :{familyId:null,optionKey:null,optionLabel:null});
+ }
+ function changeCategory(id:string,select:HTMLSelectElement){
+  if(id===draft?.categoryId)return;
+  if(!confirmClearSpec('Changing the category')){
+   select.value=draft?.categoryId??'';
+   return;
+  }
+  edit({categoryId:id,specification:{}});
+ }
  function specChange(key:string,value:Value|undefined){setDraft(d=>{if(!d)return d;const spec={...d.specification};if(value===undefined)delete spec[key];else spec[key]=value;return {...d,specification:spec};});}
  const categoryOptions=(id:string)=>[...eligibleCategories,...categories.filter(c=>c.id===id&&!eligibleCategories.some(x=>x.id===id))];
  // --- List-template view: toolbar + record table; Add/Edit in a popup.
@@ -262,8 +300,8 @@ export function ProductSetupPanel({createRequest=null,photoGateSupported=false,o
     </div>
     {sectionTitle('Category and brand','Product kis category me hai aur kis brand ka hai. Banne ke baad category/brand badla nahi ja sakta.')}
     <div className="grid gap-3 sm:grid-cols-2">
-     {(families.length>0||draft.familyId)&&<Field label="Product family (optional)" help="Agar ye product kisi family ka size hai to family chuno, warna Standalone rakho."><select disabled={!!draft.id} className={field} value={draft.familyId??''} onChange={e=>changeFamily(e.target.value)}><option value="">Standalone product</option>{families.filter(f=>f.active||f.id===draft.familyId).map(f=><option key={f.id} value={f.id}>{f.name} ({f.code}){f.active?'':' · Inactive family'}</option>)}</select></Field>}
-     <Field label="Product category" help="Product kis group me hai — jaise Cement. Sirf active category chun sakte ho."><select required disabled={!!draft.id||!!draft.familyId} className={field} value={draft.categoryId} onChange={e=>edit({categoryId:e.target.value,specification:{}})}><option value="">Select category</option>{categoryOptions(draft.categoryId).map(c=><option value={c.id} key={c.id}>{c.name}{c.slug?' ('+c.slug+')':''}{c.active?'':' · Inactive'}</option>)}</select></Field>
+     {(families.length>0||draft.familyId)&&<Field label="Product family (optional)" help="Agar ye product kisi family ka size hai to family chuno, warna Standalone rakho."><select disabled={!!draft.id} className={field} value={draft.familyId??''} onChange={e=>changeFamily(e.target.value,e.target)}><option value="">Standalone product</option>{families.filter(f=>f.active||f.id===draft.familyId).map(f=><option key={f.id} value={f.id}>{f.name} ({f.code}){f.active?'':' · Inactive family'}</option>)}</select></Field>}
+     <Field label="Product category" help="Product kis group me hai — jaise Cement. Sirf active category chun sakte ho."><select required disabled={!!draft.id||!!draft.familyId} className={field} value={draft.categoryId} onChange={e=>changeCategory(e.target.value,e.target)}><option value="">Select category</option>{categoryOptions(draft.categoryId).map(c=><option value={c.id} key={c.id}>{c.name}{c.slug?' ('+c.slug+')':''}{c.active?'':' · Inactive'}</option>)}</select></Field>
      <Field label="Product brand" help="Product kis company ka hai, ya Unbranded agar koi brand nahi hai."><select disabled={!!draft.id||!!draft.familyId} className={field} value={draft.brandId??''} onChange={e=>edit({brandId:e.target.value||null})}><option value="">Unbranded</option>{brands.map(b=><option key={b.id} value={b.id}>{b.name}{b.slug?' ('+b.slug+')':''}</option>)}</select></Field>
      {!draft.id&&!draft.familyId&&<div className="flex flex-wrap items-center gap-2 sm:col-span-2">
       <button type="button" className={secondary} disabled={busy} onClick={()=>{setInlineKind(inlineKind==='category'?null:'category');setInlineName('');}}>+ New category here</button>
@@ -295,7 +333,11 @@ export function ProductSetupPanel({createRequest=null,photoGateSupported=false,o
     </ModalFooter>
    </form>
   </Modal>}
-  {confirm&&<div role="dialog" aria-modal="true" aria-label="Confirm master change" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4"><div className="w-full max-w-md rounded-xl bg-white p-5"><h4 className="font-bold">Confirm status change</h4><p className="my-3 text-sm">Existing product and supplier links will be retained.</p><div className="flex gap-2"><button type="button" className={primary} onClick={()=>{const target=confirm;setConfirm(null);void run(async()=>{if(target==='family'&&family){const updated=(await api.write<Family>('PATCH',root+'families/'+family.id,{active:!family.active})).data;setSavedFamily(updated);setFamily(old=>old?{...old,active:updated.active}:old);}if(target==='product'&&draft){
+  {confirm&&<Modal narrow title="Confirm master change" onClose={()=>setConfirm(null)}>
+   <p className="font-bold">Confirm status change</p>
+   <p className="my-3 text-sm">Existing product and supplier links will be retained.</p>
+   <ModalFooter><button type="button" className={secondary} onClick={()=>setConfirm(null)}>Cancel</button>
+    <button type="button" className={primary} onClick={()=>{const target=confirm;setConfirm(null);void run(async()=>{if(target==='family'&&family){const updated=(await api.write<Family>('PATCH',root+'families/'+family.id,{active:!family.active})).data;setSavedFamily(updated);setFamily(old=>old?{...old,active:updated.active}:old);}if(target==='product'&&draft){
      if(!draft.active){
       if(!eligibleCategories.some(c=>c.id===draft.categoryId))throw new Error('Activate this product’s category first, then publish the product.');
       const family=draft.familyId?families.find(f=>f.id===draft.familyId):undefined;
@@ -311,6 +353,7 @@ export function ProductSetupPanel({createRequest=null,photoGateSupported=false,o
      const updated=(await api.write<Detail>('PATCH',root+'products/'+draft.id,{active:!draft.active})).data;
      // Only the status changed: keep any unsaved typing in the form.
      setSaved(updated);setDraft(old=>old?{...old,active:updated.active}:old);
-    }},'Master status saved.');}}>Confirm status</button><button type="button" className={secondary} onClick={()=>setConfirm(null)}>Cancel</button></div></div></div>}
+    }},'Master status saved.');}}>Confirm status</button></ModalFooter>
+  </Modal>}
  </section>;
 }

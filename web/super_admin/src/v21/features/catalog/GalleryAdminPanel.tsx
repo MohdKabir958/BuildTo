@@ -214,7 +214,11 @@ export function GalleryAdminPanel({products,moreProducts,loadingProducts,initial
     <ModalFooter><button type="button" className={button} onClick={()=>setPreviewId('')}>Close photo preview</button></ModalFooter>
    </section>
   </Modal>}
-  {confirm&&<div role="dialog" aria-modal="true" aria-label="Confirm gallery change" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4"><div className="w-full max-w-md rounded-xl bg-white p-5"><h3 className="font-bold">Confirm gallery change</h3><p className="my-3 text-sm">{confirm==='save'?'Removed photos will be detached from this product, not deleted from storage.':confirm.legacy&&confirm.decision==='APPROVED'?'Approve this legacy photo? It will join the named product gallery and can become the cover customers see.':confirm.revoke?'Revoke approval everywhere? The photo will become private and be removed from every product gallery and category cover.':'Reject this pending photo and release its gallery slot?'}</p><div className="flex flex-wrap gap-2"><button type="button" className={primary} disabled={busy} onClick={()=>{const target=confirm;setConfirm(null);if(target==='save')save();else review(target.id,target.decision,target.revoke);}}>{confirm==='save'?'Confirm gallery save':'Confirm photo decision'}</button><button type="button" className={button} onClick={()=>setConfirm(null)}>Cancel</button></div></div></div>}
+  {confirm&&<Modal narrow title="Confirm gallery change" onClose={()=>setConfirm(null)}>
+   <p className="text-sm">{confirm==='save'?'Removed photos will be detached from this product, not deleted from storage.':confirm.legacy&&confirm.decision==='APPROVED'?'Approve this legacy photo? It will join the named product gallery and can become the cover customers see.':confirm.revoke?'Revoke approval everywhere? The photo will become private and be removed from every product gallery and category cover.':'Reject this pending photo and release its gallery slot?'}</p>
+   <ModalFooter><button type="button" className={button} onClick={()=>setConfirm(null)}>Cancel</button>
+    <button type="button" className={primary} disabled={busy} onClick={()=>{const target=confirm;setConfirm(null);if(target==='save')save();else review(target.id,target.decision,target.revoke);}}>{confirm==='save'?'Confirm gallery save':'Confirm photo decision'}</button></ModalFooter>
+  </Modal>}
  </div>;
 }
 

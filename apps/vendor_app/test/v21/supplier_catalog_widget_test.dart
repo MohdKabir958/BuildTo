@@ -657,6 +657,43 @@ void main() {
     expect(find.text('Request sent. Our team will check.'), findsOneWidget);
   });
 
+  testWidgets('refresh and missing are labelled buttons, small large-text',
+      (tester) async {
+    final handle = tester.ensureSemantics();
+    final server = PickerServer();
+    await pumpPicker(tester, server,
+        language: SplyzoLanguage.hinglish,
+        size: const Size(320, 800),
+        scale: 2);
+    // Visible words on the button itself, never icon-only with the
+    // meaning hidden in a tooltip, and the same words are the
+    // button's semantics label.
+    for (final (key, label) in [
+      ('picker-refresh', 'Phir dekhein'),
+      ('picker-missing', 'Product nahi mila? Humein batayein'),
+    ]) {
+      final button = find.byKey(Key(key));
+      expect(button, findsOneWidget);
+      expect(tester.widget(button), isA<OutlinedButton>());
+      expect(find.descendant(of: button, matching: find.text(label)),
+          findsOneWidget);
+      expect(find.bySemanticsLabel(label), findsOneWidget);
+      // Reachable in the scrolling chrome, fully inside its
+      // viewport (45% of 800) once scrolled to, never clipped
+      // sideways or squeezed below a 48px tap target.
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      final rect = tester.getRect(button);
+      expect(rect.left, greaterThanOrEqualTo(0));
+      expect(rect.right, lessThanOrEqualTo(320));
+      expect(rect.top, greaterThanOrEqualTo(0));
+      expect(rect.bottom, lessThanOrEqualTo(360));
+      expect(rect.height, greaterThanOrEqualTo(48));
+    }
+    expect(tester.takeException(), isNull);
+    handle.dispose();
+  });
+
   testWidgets('Hindi picker and price sheet on a small phone', (tester) async {
     final server = PickerServer();
     await pumpPicker(tester, server,
@@ -1330,15 +1367,27 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('one chrome row: no duplicate title, missing beside search',
+  testWidgets('no duplicate title, labelled refresh/missing below tabs',
       (tester) async {
     final server = PickerServer();
     await pumpPicker(tester, server);
     expect(find.text('Your products'), findsNothing);
+    expect(
+        find.descendant(
+            of: find.byKey(const Key('picker-refresh')),
+            matching: find.text('Refresh')),
+        findsOneWidget);
+    expect(
+        find.descendant(
+            of: find.byKey(const Key('picker-missing')),
+            matching: find.text('Product not found? Tell us')),
+        findsOneWidget);
+    // Tabs first, so they stay reachable at large text; the
+    // labelled actions wrap below them.
     final missingDy =
         tester.getTopLeft(find.byKey(const Key('picker-missing'))).dy;
     final tabDy = tester.getTopLeft(find.byKey(const Key('picker-tab-my'))).dy;
-    expect(missingDy, lessThan(tabDy));
+    expect(missingDy, greaterThan(tabDy));
     expect(find.byKey(const Key('picker-grid')), findsOneWidget);
   });
 

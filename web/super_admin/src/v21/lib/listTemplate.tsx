@@ -4,7 +4,7 @@
 // status pills, row actions and pagination, and Add / Edit / Details
 // open in a clean popup instead of an overloaded inline form. No
 // backend or API shape is defined here — panels keep their own calls.
-import {useCallback,useEffect,useId,useRef,useState} from 'react';
+import {useCallback,useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import type {ReactElement,ReactNode} from 'react';
 import {ChevronLeft,ChevronRight,Search,X} from 'lucide-react';
@@ -101,27 +101,104 @@ export function Field({label,help,hint,className='',controlId,children}:
 }
 
 /**
+ * True when an ancestor hides this element: the catalog keeps visited
+ * tabs mounted under a `hidden` wrapper so unsaved typing survives a
+ * step switch, and anything inside such a wrapper is off screen even
+ * though it is still mounted. Checked live (not cached) so a tab
+ * switch is honoured by the very next key press.
+ */
+function ancestorHidden(el:Element|null):boolean{
+ let node=el?.parentElement??null;
+ while(node){
+  if(node.hasAttribute('hidden')
+   ||node.getAttribute('aria-hidden')==='true')return true;
+  const style=getComputedStyle(node);
+  if(style.display==='none'||style.visibility==='hidden')return true;
+  node=node.parentElement;
+ }
+ return false;
+}
+
+// Every mounted Modal registers here in mount order. Only the topmost
+// *visible* one may answer Escape / Tab or take focus: a confirm
+// dialog over a form popup closes alone, and a popup left open in a
+// hidden catalog tab never fights the visible tab's popup.
+type ModalEntry={hidden:()=>boolean};
+const modalStack:ModalEntry[]=[];
+function isTopVisibleModal(entry:ModalEntry){
+ for(let i=modalStack.length-1;i>=0;i--)
+  if(!modalStack[i].hidden())return modalStack[i]===entry;
+ return false;
+}
+
+/**
  * Clean Add / Edit / Details popup: title + plain subtitle + optional
  * "?" help in the header, scrollable body, close on backdrop click,
  * the X button or Escape. Closing never saves anything by itself.
+ *
+ * A popup mounted inside a hidden ancestor (a visited-but-inactive
+ * catalog tab) is inert: it does not take focus, does not answer
+ * Escape or Tab, and stays mounted so its draft survives. Switching
+ * back to its tab makes it the live popup again and refocuses it.
  */
-export function Modal({title,subtitle,help,onClose,wide=false,children}:
- {title:string;subtitle?:string;help?:string;onClose:()=>void;wide?:boolean;children:ReactNode}){
+export function Modal({title,subtitle,help,onClose,wide=false,narrow=false,children}:
+ {title:string;subtitle?:string;help?:string;onClose:()=>void;wide?:boolean;narrow?:boolean;children:ReactNode}){
+ const root=useRef<HTMLDivElement>(null);
  const box=useRef<HTMLDivElement>(null);
+ const [hidden,setHidden]=useState(false);
+ const hiddenRef=useRef(false);
  // Latest onClose in a ref: focusing must happen once on open, never
  // on re-render, or typing in the popup would lose focus each key.
  const closeRef=useRef(onClose);closeRef.current=onClose;
+ const entryRef=useRef<ModalEntry|null>(null);
+ if(!entryRef.current)entryRef.current={hidden:()=>ancestorHidden(root.current)};
+ // Sync inert/aria-hidden + focus with the ancestor's visibility.
+ // Runs on mount, on every render (a tab switch re-renders this
+ // popup) and from a MutationObserver (a hidden toggle that does
+ // not re-render it), so no path leaves a hidden popup live.
+ const syncVisibility=useCallback((initial=false)=>{
+  const entry=entryRef.current!;
+  const nowHidden=ancestorHidden(root.current);
+  if(nowHidden===hiddenRef.current&&!initial)return;
+  hiddenRef.current=nowHidden;
+  setHidden(nowHidden);
+  if(nowHidden){
+   // Focus must not stay inside an off-screen popup.
+   const active=document.activeElement;
+   if(active instanceof HTMLElement&&box.current?.contains(active))
+    active.blur();
+  }else if(isTopVisibleModal(entry)){
+   box.current?.focus();
+  }
+ },[]);
+ useLayoutEffect(()=>{syncVisibility();});
+ useLayoutEffect(()=>{
+  if(root.current)
+   (root.current as HTMLElement&{inert:boolean}).inert=hidden;
+ },[hidden]);
  useEffect(()=>{
+  const entry=entryRef.current!;
+  modalStack.push(entry);
   const before=document.activeElement instanceof HTMLElement
    ?document.activeElement:null;
-  box.current?.focus();
+  syncVisibility(true);
+  const observer=new MutationObserver(()=>syncVisibility());
+  let node=root.current?.parentElement??null;
+  while(node){
+   observer.observe(node,{attributes:true,
+    attributeFilter:['hidden','class','style','aria-hidden']});
+   node=node.parentElement;
+  }
   const onKey=(e:KeyboardEvent)=>{
+   // Hidden-tab popups and popups under a visible confirm dialog
+   // never answer keys; the topmost visible popup alone does.
+   if(ancestorHidden(root.current)||!isTopVisibleModal(entry))return;
    // A HelpTip / More menu that handled Escape stops it reaching here;
    // defaultPrevented is the second guard so one Escape closes one layer.
    if(e.key==='Escape'&&!e.defaultPrevented){closeRef.current();return;}
    if(e.key!=='Tab'||!box.current)return;
    // Focus trap: Tab cycles inside the popup, never into the page
-   // behind it.
+   // behind it — including when focus somehow sits outside it.
    const items=[...box.current.querySelectorAll<HTMLElement>(
     'button:not([disabled]),input:not([disabled]),select:not([disabled]),'
     +'textarea:not([disabled]),a[href],[tabindex]:not([tabindex="-1"])')]
@@ -131,21 +208,37 @@ export function Modal({title,subtitle,help,onClose,wide=false,children}:
    if(!items.length){e.preventDefault();box.current.focus();return;}
    const first=items[0],last=items[items.length-1];
    const active=document.activeElement;
-   if(e.shiftKey&&(active===first||active===box.current)){
+   if(!box.current.contains(active)){
+    e.preventDefault();(e.shiftKey?last:first).focus();
+   }else if(e.shiftKey&&(active===first||active===box.current)){
     e.preventDefault();last.focus();
    }else if(!e.shiftKey&&active===last){
     e.preventDefault();first.focus();
    }
   };
   document.addEventListener('keydown',onKey);
-  return ()=>{document.removeEventListener('keydown',onKey);
-   before?.focus?.();};
- },[]);
- return <div role="dialog" aria-modal="true" aria-label={title}
+  return ()=>{
+   document.removeEventListener('keydown',onKey);
+   observer.disconnect();
+   const at=modalStack.indexOf(entry);
+   if(at>=0)modalStack.splice(at,1);
+   // Restore focus only when this popup held it and the element to
+   // return to is still on screen. A hidden popup unmounting, or a
+   // popup closing while focus already moved elsewhere, must never
+   // steal focus from the visible tab.
+   const active=document.activeElement;
+   const heldFocus=!active||active===document.body
+    ||!!box.current?.contains(active);
+   if(heldFocus&&before?.isConnected&&!ancestorHidden(before)
+    &&!before.hasAttribute('hidden'))before.focus();
+  };
+ },[syncVisibility]);
+ return <div ref={root} role="dialog" aria-modal="true" aria-label={title}
+  aria-hidden={hidden||undefined}
   className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/60 p-3 sm:items-center sm:p-4"
-  onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}>
+  onMouseDown={e=>{if(e.target===e.currentTarget&&!ancestorHidden(root.current))onClose();}}>
   <div ref={box} tabIndex={-1}
-   className={'my-auto w-full rounded-2xl bg-white shadow-xl outline-none '+(wide?'max-w-4xl':'max-w-2xl')}>
+   className={'my-auto w-full rounded-2xl bg-white shadow-xl outline-none '+(wide?'max-w-4xl':narrow?'max-w-md':'max-w-2xl')}>
    <div className="sticky top-0 z-10 flex items-start justify-between gap-3 rounded-t-2xl border-b border-slate-100 bg-white px-5 py-4">
     <div className="min-w-0">
      <span className="flex items-center gap-2"><h3 className="text-lg font-extrabold text-[#173251]">{title}</h3>
@@ -292,14 +385,28 @@ export function MoreMenu({label,children}:{label:string;children:ReactNode}){
  },[open,pos]);
  useEffect(()=>{
   if(!open)return;
+  // The menu is portalled to <body>, so a tab switch hiding its
+  // button would otherwise leave it floating over the visible tab
+  // and answering Escape first. Close it as soon as that happens.
+  if(ancestorHidden(btn.current)){close();return;}
   menu.current?.querySelector<HTMLElement>('button:not([disabled])')?.focus();
+  const observer=new MutationObserver(()=>{
+   if(ancestorHidden(btn.current))close();});
+  let node=btn.current?.parentElement??null;
+  while(node){
+   observer.observe(node,{attributes:true,
+    attributeFilter:['hidden','class','style','aria-hidden']});
+   node=node.parentElement;
+  }
   const onDown=(e:MouseEvent)=>{
    if(menu.current?.contains(e.target as Node)
     ||btn.current?.contains(e.target as Node))return;
    close();
   };
   const onKey=(e:KeyboardEvent)=>{
-   if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close(true);}
+   if(e.key!=='Escape')return;
+   if(ancestorHidden(btn.current)){close();return;}
+   e.preventDefault();e.stopPropagation();close(true);
   };
   const onScroll=(e:Event)=>{
    if(menu.current?.contains(e.target as Node))return;
@@ -310,7 +417,8 @@ export function MoreMenu({label,children}:{label:string;children:ReactNode}){
   const onResize=()=>close();
   window.addEventListener('resize',onResize);
   window.addEventListener('scroll',onScroll,true);
-  return ()=>{document.removeEventListener('mousedown',onDown);
+  return ()=>{observer.disconnect();
+   document.removeEventListener('mousedown',onDown);
    document.removeEventListener('keydown',onKey,true);
    window.removeEventListener('resize',onResize);
    window.removeEventListener('scroll',onScroll,true);};

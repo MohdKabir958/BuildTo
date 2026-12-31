@@ -394,12 +394,10 @@ export function CatalogAdminPanel(){
    </dl>
    <ModalFooter><button type="button" onClick={()=>setDetails(null)} className={primaryBtn}>Close</button></ModalFooter>
   </Modal>}
-  {confirm&&<div role="dialog" aria-modal="true" aria-label="Confirm catalog change" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
-   <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-lg"><h3 className="text-lg font-bold">Confirm catalog change</h3>
-    <p className="mt-3 text-sm text-slate-600">Change {confirm.name}? This action affects marketplace catalog visibility and may be rejected if dependent records exist.</p>
-    <div className="mt-5 flex gap-3"><button type="button" disabled={busy} onClick={commitConfirm} className="rounded-lg bg-[#174C86] px-4 py-2 text-sm font-bold text-white">Confirm</button>
-     <button type="button" onClick={()=>setConfirm(null)} className="rounded-lg border px-4 py-2 text-sm font-semibold">Cancel</button></div>
-   </div>
-  </div>}
+  {confirm&&<Modal narrow title="Confirm catalog change" onClose={()=>setConfirm(null)}>
+    <p className="text-sm text-slate-600">Change {confirm.name}? This action affects marketplace catalog visibility and may be rejected if dependent records exist.</p>
+    <ModalFooter><button type="button" onClick={()=>setConfirm(null)} className="rounded-lg border px-4 py-2 text-sm font-semibold">Cancel</button>
+     <button type="button" disabled={busy} onClick={commitConfirm} className="rounded-lg bg-[#174C86] px-4 py-2 text-sm font-bold text-white">Confirm</button></ModalFooter>
+  </Modal>}
  </div>;
 }

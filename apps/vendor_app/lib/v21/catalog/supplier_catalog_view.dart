@@ -1062,53 +1062,37 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // One chrome row only: the Products tab already titles
-                  // this screen, so no duplicate heading and no pinned
-                  // missing-product bar eating grid height.
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          key: const Key('picker-search'),
-                          controller: _search,
-                          textInputAction: TextInputAction.search,
-                          decoration: InputDecoration(
-                            prefixIcon: const Icon(Icons.search_rounded),
-                            labelText: strings.pickerSearch,
-                            hintText: strings.eGCementSteelSand,
-                            errorText: _searchTooLong
-                                ? strings.pickerSearchTooLong
-                                : null,
-                            suffixIcon: _search.text.isEmpty
-                                ? null
-                                : IconButton(
-                                    key: const Key('picker-search-clear'),
-                                    tooltip: strings.clearSearch,
-                                    icon: const Icon(Icons.close_rounded),
-                                    onPressed: () {
-                                      _search.clear();
-                                      _onSearchChanged('');
-                                    },
-                                  ),
-                          ),
-                          onChanged: _onSearchChanged,
-                        ),
-                      ),
-                      IconButton(
-                        key: const Key('picker-refresh'),
-                        tooltip: strings.refresh,
-                        onPressed: _loading && _items.isEmpty
-                            ? null
-                            : () => unawaited(_refresh()),
-                        icon: const Icon(Icons.refresh_rounded),
-                      ),
-                      IconButton(
-                        key: const Key('picker-missing'),
-                        tooltip: strings.pickerMissingButton,
-                        onPressed: () => unawaited(_missing()),
-                        icon: const Icon(Icons.help_outline_rounded),
-                      ),
-                    ],
+                  // No duplicate heading: the Products tab already
+                  // titles this screen. Refresh and missing-product
+                  // are labelled buttons below the tabs, never
+                  // icon-only with the meaning hidden in a tooltip
+                  // a low-literacy supplier cannot discover. They
+                  // wrap (labels wrap too) instead of squeezing
+                  // the search or overflowing a small screen /
+                  // large text, and the tabs stay reachable first.
+                  TextField(
+                    key: const Key('picker-search'),
+                    controller: _search,
+                    textInputAction: TextInputAction.search,
+                    decoration: InputDecoration(
+                      prefixIcon: const Icon(Icons.search_rounded),
+                      labelText: strings.pickerSearch,
+                      hintText: strings.eGCementSteelSand,
+                      errorText:
+                          _searchTooLong ? strings.pickerSearchTooLong : null,
+                      suffixIcon: _search.text.isEmpty
+                          ? null
+                          : IconButton(
+                              key: const Key('picker-search-clear'),
+                              tooltip: strings.clearSearch,
+                              icon: const Icon(Icons.close_rounded),
+                              onPressed: () {
+                                _search.clear();
+                                _onSearchChanged('');
+                              },
+                            ),
+                    ),
+                    onChanged: _onSearchChanged,
                   ),
                   const SizedBox(height: 10),
                   Row(
@@ -1131,6 +1115,37 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
                           selected: _tab == _PickerTab.all,
                           onPressed: () => _switchTab(_PickerTab.all),
                         ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        key: const Key('picker-refresh'),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 8),
+                          minimumSize: const Size(0, 48),
+                        ),
+                        onPressed: _loading && _items.isEmpty
+                            ? null
+                            : () => unawaited(_refresh()),
+                        icon: const Icon(Icons.refresh_rounded),
+                        label: Text(strings.refresh),
+                      ),
+                      OutlinedButton.icon(
+                        key: const Key('picker-missing'),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 8),
+                          minimumSize: const Size(0, 48),
+                        ),
+                        onPressed: () => unawaited(_missing()),
+                        icon: const Icon(Icons.help_outline_rounded),
+                        label: Text(strings.pickerMissingButton),
                       ),
                     ],
                   ),
