@@ -180,21 +180,32 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
     final price = double.tryParse(listing.unitPrice ?? '');
     if (price != null && price <= 0) return false;
     if (listing.adminLockBlocks(listing.unitCode)) return false;
-    final readiness = _supplierReadiness;
-    if (readiness == null || listing.stockStatus == null) return null;
+    // Fallback truth: unknown is not ready. Legacy rows missing photo
+    // proof, product-active, allowed units, GST verification, price,
+    // stock cannot support a "Selling" claim;
+    // they read as turned ON until backend readiness proves it.
+    if (!product.hasApprovedPhotoKnown ||
+        product.productActive != true ||
+        listing.unitCode == null ||
+        product.allowedUnitCodes.isEmpty ||
+        listing.taxRateBps == null ||
+        (listing.taxRateBps! > 0 && listing.gstVerified != true) ||
+        price == null ||
+        listing.stockStatus == null) {
+      return null;
+    }
     if (listing.stockStatus != 'SUFFICIENT') return false;
+    final readiness = _supplierReadiness;
+    if (readiness == null) return null;
     return readiness.supplierBlockers.isEmpty;
   }
 
-  /// The version a save may claim: only the version of the listing
-  /// row for the unit being saved. Switching unit targets a different
-  /// backend row (or a new one) whose version this view does not
-  /// hold, so sending the old unit's version is a guaranteed 409;
-  /// omit it and let the backend resolve that unit's row.
+  /// The version a save claims: the version of the listing row this
+  /// view holds. On a unit switch that is the ON source row; backend
+  /// CAS accepts the source-or-target claim and conflicts on a stale
+  /// source, so a concurrent change is never silently overwritten and
+  /// switch-back onto an existing unit row is not a dead end.
   int? _versionForUnit(MasterProduct product, String unitCode) =>
-      // Always claim the version this view holds, even on a unit
-      // switch: backend CAS-checks it against the source/target row
-      // so a concurrent change cannot be silently overwritten.
       product.myListing?.version;
 
   Future<void> _loadCategories() async {
@@ -272,9 +283,10 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
         if (next != null) _seenCursors.add(next);
         _cursor = next;
         _truncatedNoCursor = page.truncated && page.nextCursor == null;
-        if (page.supplierReadiness != null) {
-          _supplierReadiness = page.supplierReadiness;
-        }
+        // Assign unconditionally: a page without readiness (legacy /
+        // rollback) clears stale readiness instead of letting an old
+        // page keep claiming products are Selling.
+        _supplierReadiness = page.supplierReadiness;
         _loading = false;
       });
     } catch (_) {
@@ -316,9 +328,10 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
         _truncatedNoCursor =
             repeated || (page.truncated && page.nextCursor == null);
         _cursor = repeated ? null : next;
-        if (page.supplierReadiness != null) {
-          _supplierReadiness = page.supplierReadiness;
-        }
+        // Assign unconditionally: a page without readiness (legacy /
+        // rollback) clears stale readiness instead of letting an old
+        // page keep claiming products are Selling.
+        _supplierReadiness = page.supplierReadiness;
         _loadingMore = false;
       });
     } catch (_) {
@@ -603,7 +616,7 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
           selectedOnly: selectedOnly,
         );
         if (!_sameScope(supplierId, repo)) return null;
-        if (page.supplierReadiness != null && mounted) {
+        if (mounted) {
           setState(() => _supplierReadiness = page.supplierReadiness);
         }
         for (final item in page.items) {
@@ -767,9 +780,8 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
       _showMessage(strings.pickerPhotoComingHelp);
       return;
     }
-    // Fresh version for the unit being saved only: a unit switch
-    // targets another backend row, so its version is omitted, never
-    // borrowed from the old unit's listing.
+    // Fresh held-row version as the CAS claim (source row on a unit
+    // switch, target row same-unit): never resend the stale version.
     await _save(
       current,
       entry.input
@@ -1629,10 +1641,11 @@ class _ToggleSheetState extends State<_ToggleSheet> {
         return;
       }
       final listing = widget.product.myListing;
-      // Same unit: keep that row's pack/step and claim its version.
-      // Switched unit: another backend row (or a new one) is the
-      // target, so pack/step restart at 1 and no version is claimed;
-      // borrowing the old unit's version was a guaranteed 409.
+      // Same unit: keep that row's pack/step. Switched unit: pack/step
+      // restart at 1 for the new unit, but the held listing version is
+      // still claimed -- it is the CAS source claim backend checks, so
+      // omitting it made switch-back a blind-overwrite 409 and retry
+      // could never succeed.
       final sameUnit = listing?.unitCode == _unit;
       final input = MasterToggleInput(
         on: true,
@@ -1643,7 +1656,7 @@ class _ToggleSheetState extends State<_ToggleSheet> {
         unitPrice: _price.text.trim(),
         taxRateBps: taxRateBps,
         taxInclusive: _gstIncluded,
-        expectedVersion: sameUnit ? listing?.version : null,
+        expectedVersion: listing?.version,
       );
       input.validate();
       Navigator.pop(context, input);

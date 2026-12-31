@@ -16371,7 +16371,7 @@
     "/api/v2/media": {
       "post": {
         "operationId": "postV21Media",
-        "summary": "Upload private evidence or an administrator catalog image; validated/reencoded JPEG/PNG or attachment-only PDF up to 10 MiB",
+        "summary": "Upload private evidence; legacy CATALOG_IMAGE purpose is 410 (gallery-only catalog photos)",
         "security": [
           {
             "clerkBearer": []
@@ -16419,6 +16419,9 @@
           },
           "503": {
             "description": "Dependency unavailable"
+          },
+          "410": {
+            "description": "Legacy catalog media gone; use the product gallery"
           }
         },
         "requestBody": {
@@ -16614,44 +16617,20 @@
             "description": "Catalog image media id."
           }
         ],
-        "description": "Returns the approved catalog image bytes (PNG from the media store, or the stored product-photo mime type). Public; no authentication.",
+        "description": "Returns approved gallery photo bytes, or an admin-created category cover. Legacy MediaAsset ids and legacy supplier category covers 404. Public; no authentication.",
         "x-required-permissions": []
       }
     },
     "/api/v2/admin/catalog/products/{productId}/images/{mediaId}": {
       "put": {
         "operationId": "putV21AdminCatalogProductsProductIdImagesMediaId",
-        "summary": "Link an administrator-owned catalog image to a product",
+        "summary": "Legacy catalog-media link removed (gallery-only); always 410",
         "security": [
           {
             "clerkBearer": []
           }
         ],
         "responses": {
-          "200": {
-            "description": "Link an administrator-owned catalog image to a product (payload in data envelope)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data",
-                    "requestId"
-                  ],
-                  "description": "Standard success envelope: handler payload in data, correlation id in requestId; replayed is present only on idempotent-replay responses that return it at top level.",
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/ProductImageLinkData"
-                    },
-                    "requestId": {
-                      "type": "string"
-                    }
-                  },
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
           "400": {
             "description": "Invalid input"
           },
@@ -16661,11 +16640,8 @@
           "403": {
             "description": "Permission denied"
           },
-          "404": {
-            "description": "Unavailable or not owned"
-          },
-          "409": {
-            "description": "State or version conflict"
+          "410": {
+            "description": "Legacy catalog media gone; use the product gallery"
           },
           "503": {
             "description": "Dependency unavailable"
@@ -16714,7 +16690,8 @@
         },
         "x-required-permissions": [
           "CATALOG_APPROVE"
-        ]
+        ],
+        "description": "Historical MediaAsset catalog images are never customer-served. Upload the photo through the admin product gallery instead. DELETE on this path remains only as cleanup for historical rows."
       },
       "delete": {
         "operationId": "deleteV21AdminCatalogProductsProductIdImagesMediaId",
@@ -35582,20 +35559,53 @@
                         "APPROVED",
                         "REJECTED"
                       ]
+                    },
+                    "uploadedByUserId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "uploadedBySupplier": {
+                      "type": "object",
+                      "properties": {
+                        "displayName": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "displayName"
+                      ],
+                      "additionalProperties": false,
+                      "nullable": true
                     }
                   },
                   "required": [
                     "uploadedBySupplierId",
-                    "reviewStatus"
+                    "reviewStatus",
+                    "uploadedByUserId",
+                    "uploadedBySupplier"
                   ],
                   "additionalProperties": false
+                },
+                "source": {
+                  "type": "string",
+                  "enum": [
+                    "LEGACY_SUPPLIER",
+                    "ADMIN",
+                    "UNKNOWN"
+                  ]
+                },
+                "legacySupplierPhoto": {
+                  "type": "boolean"
                 }
               },
               "required": [
                 "imageId",
                 "position",
                 "createdAt",
-                "image"
+                "image",
+                "source",
+                "legacySupplierPhoto"
               ],
               "additionalProperties": false
             }
@@ -40075,27 +40085,6 @@
         ],
         "additionalProperties": false
       },
-      "ProductImageLinkData": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "position": {
-            "type": "integer"
-          },
-          "url": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "position",
-          "url"
-        ],
-        "additionalProperties": false
-      },
       "RemovedData": {
         "type": "object",
         "properties": {
@@ -40563,6 +40552,9 @@
           "imageUrl": {
             "type": "string"
           },
+          "hasApprovedPhoto": {
+            "type": "boolean"
+          },
           "minOrderQty": {
             "type": "string"
           },
@@ -40587,6 +40579,7 @@
           "supplierName",
           "unitPrice",
           "imageUrl",
+          "hasApprovedPhoto",
           "minOrderQty",
           "stepQty",
           "maxOrderQty",

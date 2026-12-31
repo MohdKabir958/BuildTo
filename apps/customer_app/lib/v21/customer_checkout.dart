@@ -558,9 +558,11 @@ class _CartItem extends StatelessWidget {
     }
 
     final less = next(-1), more = next(1);
-    final uri = CustomerScope.of(
-      context,
-    ).api.imageUri(item['imageUrl']?.toString());
+    // Gallery-only: a revoked/no-photo line never shows its legacy
+    // imageUrl, even though the line itself stays visible to remove.
+    final uri = item['hasApprovedPhoto'] == false
+        ? null
+        : CustomerScope.of(context).api.imageUri(item['imageUrl']?.toString());
     const fallback = Icon(Icons.inventory_2_outlined, color: muted);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

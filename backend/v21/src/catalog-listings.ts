@@ -22,8 +22,8 @@ const select={
  priceTiers:{where:{effectiveUntil:null},select:{
    minQty:true,pricePerUnit:true,effectiveFrom:true,effectiveUntil:true,active:true
  },orderBy:[{minQty:'asc' as const},{effectiveFrom:'desc' as const},{id:'asc' as const}]}, // complete tiers
- product:{select:{name:true,imageUrl:true,
-  gallery:{where:{image:{reviewStatus:'APPROVED'}},select:{imageId:true},
+ product:{select:{name:true,
+  gallery:{where:{image:{reviewStatus:'APPROVED'}},select:{imageId:true,position:true},
    orderBy:{position:'asc' as const},take:1}}},
 } satisfies Prisma.SupplierListingSelect;
 function autoSku(name:string,unitCode:string){
@@ -485,7 +485,7 @@ export async function adminListingPage(db:PrismaClient,actor:string,status?:stri
  return serial(db,async tx=>{
   const access=await reviewer(tx,actor);
   const ids=await activeCategoryIds(tx);
-  const rows=await tx.supplierListing.findMany({where:{deletedAt:null,...(status?{status:status as typeof allowed[number]}:{}),...(cursor?{id:{gt:cursor}}:{})},select:{...select,supplier:{select:{displayName:true,approval:true,suspendedAt:true,gstRegistration:true,gstin:true,verifiedAt:true,members:{where:{userId:actor},select:{userId:true}}}},unit:{select:{active:true}},product:{select:{name:true,code:true,imageUrl:true,active:true,categoryId:true,familyId:true,family:{select:{active:true}},gallery:{where:{image:{reviewStatus:'APPROVED'}},select:{imageId:true},take:1}}}},orderBy:{id:'asc'},take:51});
+  const rows=await tx.supplierListing.findMany({where:{deletedAt:null,...(status?{status:status as typeof allowed[number]}:{}),...(cursor?{id:{gt:cursor}}:{})},select:{...select,supplier:{select:{displayName:true,approval:true,suspendedAt:true,gstRegistration:true,gstin:true,verifiedAt:true,members:{where:{userId:actor},select:{userId:true}}}},unit:{select:{active:true}},product:{select:{name:true,code:true,active:true,categoryId:true,familyId:true,family:{select:{active:true}},gallery:{where:{image:{reviewStatus:'APPROVED'}},select:{imageId:true,position:true},orderBy:{position:'asc'},take:1}}}},orderBy:{id:'asc'},take:51});
   return {items:await Promise.all(rows.slice(0,50).map(async row=>{
    const productActive=row.product.active&&ids.includes(row.product.categoryId)&&(!row.product.familyId||row.product.family?.active===true);
    const hasApprovedPhoto=row.product.gallery.length>0;
@@ -957,7 +957,7 @@ export async function supplierMasterProducts(db:PrismaClient,actorId:string,supp
   if(cursor&&!anchor)throw new ApiError(404,'NOT_FOUND','Master product cursor not found.');
   const rows=await tx.product.findMany({
    where:{AND:[where,keysetWhere('name','asc',anchor)]},
-   select:{id:true,code:true,name:true,description:true,imageUrl:true,active:true,
+   select:{id:true,code:true,name:true,description:true,active:true,
     category:{select:{id:true,name:true,slug:true,active:true,
      allowedUnits:{where:{active:true,unit:{active:true}},select:{unitCode:true},
       orderBy:{unitCode:'asc'}}}},
@@ -981,7 +981,7 @@ export async function supplierMasterProducts(db:PrismaClient,actorId:string,supp
   const allUnits=(await tx.unitOfMeasure.findMany({
    where:{active:true},select:{code:true},orderBy:{code:'asc'}})).map(u=>u.code);
   const page=pageResult(rows,limit,row=>{
-   const {gallery,listings,category,brand,family,imageUrl,...product}=row;
+   const {gallery,listings,category,brand,family,...product}=row;
    const cover=gallery[0]?.imageId??null;
    const coverUrl=cover?'/api/v2/catalog/images/'+cover:null;
    // Prefer the toggled-on listing, then the most recently touched one.

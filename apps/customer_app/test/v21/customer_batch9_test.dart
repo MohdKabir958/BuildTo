@@ -244,6 +244,42 @@ void main() {
         findsOneWidget);
   });
 
+  test('legacy any-image is not photo proof; gallery only', () {
+    // Legacy imageUrl + empty gallery: not sellable, no cover.
+    final legacy = <String, dynamic>{
+      'images': <Data>[],
+      'imageUrl': '/api/v2/catalog/images/${id(99)}',
+      'eligibleOffers': [_offer(21, 'Legacy Supplier', '390.00')],
+    };
+    expect(productHasApprovedPhoto(legacy), isFalse);
+    expect(productIsSellable(legacy), isFalse);
+    expect(galleryCoverPath(legacy), isNull);
+    // No gallery list and no explicit flag: imageUrl alone still no.
+    expect(productHasApprovedPhoto({'imageUrl': '/api/v2/catalog/images/x'}),
+        isFalse);
+    expect(galleryCoverPath({'imageUrl': '/api/v2/catalog/images/x'}), isNull);
+    // Gallery image is proof and wins over a legacy imageUrl.
+    final gallery = <String, dynamic>{
+      'images': [
+        {'id': id(30), 'position': 0}
+      ],
+      'imageUrl': '/api/v2/catalog/images/${id(99)}',
+    };
+    expect(productHasApprovedPhoto(gallery), isTrue);
+    expect(galleryCoverPath(gallery), '/api/v2/catalog/images/${id(30)}');
+  });
+
+  test('dedupe offers: one per supplier across units, first wins', () {
+    final bag = _offer(21, 'Nearby Supplier', '390.00');
+    final kg = _offer(22, 'Nearby Supplier', '8.00')
+      ..['supplierId'] = bag['supplierId']
+      ..['unitCode'] = 'KG';
+    final other = _offer(23, 'Other Supplier', '395.00');
+    final deduped = dedupeOffers([bag, kg, other]);
+    expect(deduped.map((o) => o['id']), [bag['id'], other['id']]);
+    expect(sellableOffers([kg, bag]).single['unitCode'], 'KG');
+  });
+
   test('cart line truth: explicit archived/no-photo flags win', () {
     expect(cartLineAvailable({'available': true}), isTrue);
     expect(

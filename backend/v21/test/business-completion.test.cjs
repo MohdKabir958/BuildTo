@@ -47,15 +47,25 @@ test('private uploads validate actual bytes; only owner or independent linked re
  assert(!JSON.stringify(uploaded.body).includes('objectKey'));
  const pdf=await call('post','/api/v2/media','owner',{purpose:'EVIDENCE',mimeType:'application/pdf',base64:Buffer.from('not a pdf').toString('base64')});assert.equal(pdf.status,400);
 });
-test('catalog image publication requires catalog authority and cannot publish private KYC assets',async()=>{
+test('legacy catalog media is 410 gallery-only, never APPROVED-then-404',async()=>{
  const path='/api/v2/admin/catalog/products/'+state.product.id+'/images/';
- assert.equal((await call('put',path+state.mediaId,'admin',{position:0})).status,404);
+ assert.equal((await call('put',path+state.mediaId,'owner',{position:0})).status,403);
  assert.equal((await call('post','/api/v2/media','owner',{purpose:'CATALOG_IMAGE',mimeType:'image/png',base64:'eA=='})).status,403);
  const png=await sharp({create:{width:2,height:2,channels:3,background:'red'}}).png().toBuffer();
  const uploaded=await call('post','/api/v2/media','admin',{purpose:'CATALOG_IMAGE',mimeType:'image/png',base64:png.toString('base64')});
- assert.equal(uploaded.status,201,JSON.stringify(uploaded.body));const id=uploaded.body.data.id;
+ assert.equal(uploaded.status,410,JSON.stringify(uploaded.body));
+ assert.equal(uploaded.body.error.code,'LEGACY_CATALOG_MEDIA_GONE');
+ // Historical APPROVED legacy row: customer direct URL still 404 and
+ // the admin link refuses instead of re-claiming APPROVED + dead URL.
+ const legacy=await db.mediaAsset.create({data:{objectKey:randomUUID(),
+  mimeType:'image/png',sizeBytes:10n,ownerUserId:state.admin.id,
+  purpose:'CATALOG_IMAGE',catalogReviewStatus:'APPROVED',
+  productId:state.product.id,position:0}});
+ const id=legacy.id;
  assert.equal((await api.get('/api/v2/catalog/images/'+id)).status,404);
- assert.equal((await call('put',path+id,'admin',{position:0})).status,200);
+ const put=await call('put',path+id,'admin',{position:0});
+ assert.equal(put.status,410,JSON.stringify(put.body));
+ assert.equal(put.body.error.code,'LEGACY_CATALOG_MEDIA_GONE');
  assert.equal((await api.get('/api/v2/catalog/images/'+id)).status,404,'legacy media never customer-served, gallery only');
  const products=await api.get('/api/v2/catalog/products?search=Cement');
  // Customer card photo proof is the admin gallery only: legacy

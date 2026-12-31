@@ -3,8 +3,8 @@ import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
 import {humanEnumLabel} from '../../lib/labels';
 type Product={id:string;name:string;code:string;categoryName?:string;active?:boolean};
-type Entry={imageId:string;position:number;image:{reviewStatus:string;uploadedBySupplierId:string|null}};
-type LegacyPhoto={id:string;reviewStatus:string;proposedProductId:string|null;uploadedBySupplierId:string|null;createdAt:string;proposedProduct?:{name:string;code:string}|null;uploadedBySupplier?:{displayName:string}|null;galleryEntries?:{productId:string;product:{name:string;code:string}}[]};
+type Entry={imageId:string;position:number;source?:string;legacySupplierPhoto?:boolean;image:{reviewStatus:string;uploadedBySupplierId:string|null;uploadedByUserId?:string|null;uploadedBySupplier?:{displayName:string}|null}};
+type LegacyPhoto={id:string;reviewStatus:string;proposedProductId:string|null;uploadedBySupplierId:string|null;createdAt:string;source?:string;attached?:boolean;canApprove?:boolean;canReject?:boolean;proposedProduct?:{name:string;code:string}|null;uploadedBySupplier?:{displayName:string}|null;galleryEntries?:{productId:string;product:{name:string;code:string}}[]};
 const root='/api/v2/admin/catalog/';
 const button='rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold disabled:opacity-50';
 const primary='rounded-lg bg-[#174C86] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50';
@@ -60,13 +60,13 @@ export function GalleryAdminPanel({products,moreProducts,loadingProducts,initial
  return <div className="mt-5 space-y-5">
   {error&&<p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}{notice&&<p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</p>}
   <section aria-label="Product gallery" className="space-y-3 rounded-xl border p-4">
-   <h3 className="text-lg font-bold">Product gallery</h3><p className="text-sm text-slate-500">Admin photos only — suppliers do not upload product photos. Manage up to 12 photos per master product; the first approved photo is the cover. A product needs at least one approved photo before it can be published.</p>
+   <h3 className="text-lg font-bold">Product gallery</h3><p className="text-sm text-slate-500">Suppliers cannot upload new product photos. Manage up to 12 photos per master product; the first approved photo is the cover. A legacy supplier photo approved by an admin can remain in the gallery and is flagged below. A product needs at least one approved photo before it can be published.</p>
    <label className="block text-sm font-semibold">Gallery product<select aria-label="Gallery product" className="v21-input mt-1 w-full" value={productId} disabled={busy||dirty||galleryLoading} onChange={e=>{setProductId(e.target.value);setPreviewId('');setNotice('');setError('');}}><option value="">Choose a product</option>{productId&&!products.some(p=>p.id===productId)&&<option value={productId}>Selected product (not in this list)</option>}{products.map(p=><option key={p.id} value={p.id}>{p.name} ({p.code}){p.categoryName?' · '+p.categoryName:''}{p.active===false?' · Not published':''}</option>)}</select></label>
    {moreProducts&&<><p role="status" className="text-xs font-semibold text-amber-900">Showing the first {products.length} products. More exist beyond this list — load more to reach them.</p><button type="button" className={button} disabled={loadingProducts||busy} onClick={moreProducts}>Load more gallery products</button></>}
    {galleryLoading?<p role="status">Loading gallery…</p>:productId&&<>
     <div className="flex flex-wrap gap-2"><button type="button" className={button} disabled={busy} onClick={()=>void run(async()=>{await readGallery();setPreviewId('');},'Gallery reloaded.')}>Reload gallery (discard edits)</button></div>
     {galleryReady&&<><p className="text-sm font-semibold">{ids.length} / 12 photos</p>{!ids.length&&<p>No gallery photos yet. Upload a photo below — this product cannot be published until it has an approved photo.</p>}
-    <ol className="space-y-2">{ids.map((id,i)=>{const entry=entryMap.get(id)!;return <li key={id} className="flex flex-wrap items-center gap-2 rounded-lg border p-3"><span className="min-w-0 flex-1 break-all text-sm"><b>Photo {i+1}</b> · {humanEnumLabel(entry.image.reviewStatus)}{cover===id?' · Cover':''}<span className="block text-xs text-slate-500">{id}</span></span>
+    <ol className="space-y-2">{ids.map((id,i)=>{const entry=entryMap.get(id)!;return <li key={id} className="flex flex-wrap items-center gap-2 rounded-lg border p-3"><span className="min-w-0 flex-1 break-all text-sm"><b>Photo {i+1}</b> · {humanEnumLabel(entry.image.reviewStatus)}{cover===id?' · Cover':''}<span className="block text-xs font-semibold text-amber-900">{entry.legacySupplierPhoto||entry.source==='LEGACY_SUPPLIER'||entry.image.uploadedBySupplierId?'Legacy supplier photo — admin-approved for this gallery'+(entry.image.uploadedBySupplier?.displayName?' · '+entry.image.uploadedBySupplier.displayName:''):entry.source==='ADMIN'||entry.image.uploadedByUserId?'Admin-uploaded photo':'Photo source unknown'}</span><span className="block text-xs text-slate-500">{id}</span></span>
       <button type="button" className={button} disabled={busy} onClick={()=>setPreviewId(id)}>Preview photo {i+1}</button>
       <button type="button" className={button} disabled={busy||i===0||entry.image.reviewStatus!=='APPROVED'} onClick={()=>move(i,0)}>Set cover photo {i+1}</button>
       <button type="button" className={button} disabled={busy||i===0} onClick={()=>move(i,i-1)}>Move photo {i+1} up</button>
@@ -94,8 +94,8 @@ export function GalleryAdminPanel({products,moreProducts,loadingProducts,initial
      <span className="block text-xs text-slate-500">Uploaded by {photo.uploadedBySupplier?.displayName??(photo.uploadedBySupplierId?'a supplier (name unavailable)':'admin / unknown')} · {new Date(photo.createdAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST</span>
      <span className="block text-xs text-slate-500">{photo.id}</span></span>
      <button type="button" className={button} disabled={busy} onClick={()=>setPreviewId(photo.id)}>Preview legacy photo {i+1}</button>
-     <button type="button" className={button} disabled={busy||!targets.length} onClick={()=>setConfirm({id:photo.id,decision:'APPROVED',legacy:true})}>Approve legacy photo {i+1}</button>
-     <button type="button" className={button} disabled={busy} onClick={()=>setConfirm({id:photo.id,decision:'REJECTED',legacy:true})}>Reject legacy photo {i+1}</button>
+     <button type="button" className={button} disabled={busy||!targets.length||photo.canApprove===false} onClick={()=>setConfirm({id:photo.id,decision:'APPROVED',legacy:true})}>Approve legacy photo {i+1}</button>{photo.canApprove===false&&<span className="text-xs font-semibold text-amber-900">A different admin must approve this photo</span>}
+     <button type="button" className={button} disabled={busy||photo.canReject===false} onClick={()=>setConfirm({id:photo.id,decision:'REJECTED',legacy:true})}>Reject legacy photo {i+1}</button>
     </li>;})}</ol>
    {queueCursor&&<button type="button" className={button} disabled={busy} onClick={()=>void run(async()=>{await loadQueue(queueCursor);},'More legacy pending photos loaded.')}>Load more legacy photos</button>}</>}
   </section>
