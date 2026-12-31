@@ -25,7 +25,7 @@ export const collapseWhitespace=(value:string)=>
  value.trim().replace(/\s+/g,' ');
 
 /** One identity normalization for JS, mirrored in SQL as
- * regexp_replace(regexp_replace(regexp_replace(normalize(x,'NFKC'),
+ * regexp_replace(regexp_replace(regexp_replace(normalize(x,NFKC),
  *   SQL_WHITESPACE_RUN_PATTERN,' ','g'),
  *   SQL_FORMAT_CHARS_PATTERN,'','g'), SQL_WHITESPACE_RUN_PATTERN,' ','g')
  * then btrim. NFKC folds fullwidth letters/digits and NBSP variants to
@@ -33,7 +33,9 @@ export const collapseWhitespace=(value:string)=>
  * characters are stripped; whitespace runs collapse. Every identity
  * comparison (bank reference, beneficiary name, category name) must use
  * this on the JS side and the mirrored expression on the SQL side, or
- * a Unicode variant evades the duplicate/match check. */
+ * a Unicode variant evades the duplicate/match check. In Postgres the
+ * normalize() form is a bare keyword: normalize(x,NFKC) is valid,
+ * normalize(x,'NFKC') is a runtime syntax error. */
 export const normalizeIdentityText=(value:string)=>
  // Collapse first: U+FEFF is both a format char and JS whitespace, and
  // historical rows normalized it to a space; stripping first would

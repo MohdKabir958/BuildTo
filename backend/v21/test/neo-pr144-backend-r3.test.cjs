@@ -68,6 +68,13 @@ test('bank history and category duplicate SQL bind the Unicode pattern',async()=
   'bank attestation lookup must bind the format-char pattern');
  assert.ok(bankQuery.strings.join('').includes("normalize("),
   'bank attestation lookup must NFKC-normalize stored values in SQL');
+ // Postgres normalize() takes the form as a bare keyword, not a string:
+ // normalize(x,'NFKC') is a syntax error at runtime (mocked tx here
+ // cannot catch it, so pin the exact spelling).
+ assert.ok(bankQuery.strings.join('').includes(',NFKC)'),
+  'bank SQL must use unquoted NFKC keyword');
+ assert.ok(!bankQuery.strings.join('').includes("'NFKC'"),
+  "bank SQL must not quote 'NFKC'");
  let categoryQuery;
  const ctx={$executeRaw:async()=>1,$queryRaw:async(strings,...values)=>{categoryQuery={strings,values};return[];},
   category:{findUnique:async()=>null}};
@@ -81,6 +88,10 @@ test('bank history and category duplicate SQL bind the Unicode pattern',async()=
   'category duplicate check strips format chars on both sides');
  assert.ok(categoryQuery.strings.join('').includes('normalize('),
   'category duplicate check NFKC-normalizes both sides');
+ assert.equal(categoryQuery.strings.join('').split(',NFKC)').length-1,2,
+  'category SQL must use unquoted NFKC keyword on both sides');
+ assert.ok(!categoryQuery.strings.join('').includes("'NFKC'"),
+  "category SQL must not quote 'NFKC'");
 });
 
 function notificationDb(rows,userId){

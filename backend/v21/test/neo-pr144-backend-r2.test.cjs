@@ -101,7 +101,8 @@ test('bank reference: tab/newline padding is the same reference',async()=>{
  // Sibling category-name duplicate check uses the same order.
  const categorySrc=fs.readFileSync(
   path.join(__dirname,'../src/category-setup.ts'),'utf8');
- assert.match(categorySrc,/lower\(btrim\(regexp_replace\(name/);
+ assert.match(categorySrc,
+  /lower\(btrim\(regexp_replace\(regexp_replace\(regexp_replace\(normalize\(name,NFKC\)/);
  assert.ok(!/regexp_replace\(trim\(/.test(categorySrc));
 });
 
