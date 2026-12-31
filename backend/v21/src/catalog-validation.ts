@@ -81,8 +81,9 @@ export function requireNonemptyPatch(o:PlainRecord){
 // or set master description/specification is rejected 422 server-side,
 // whatever the client UI shows.
 export const MASTER_ONLY_FIELDS=['productName','categoryId','imageUrl','description','specification'] as const;
+export const LISTING_CREATE_FIELDS=['sku','productId','unitCode','packSize','minOrderQty','stepQty','maxOrderQty','unitPrice','mrpPaise','taxRateBps','taxInclusive'];
 export function listingFields(x:unknown,partial=false) {
-  const o=record(x,['sku','productId','productName','categoryId','unitCode','packSize','minOrderQty','stepQty','maxOrderQty','unitPrice','mrpPaise','taxRateBps','taxInclusive','expectedVersion','imageUrl','description','specification']);
+  const o=record(x,[...LISTING_CREATE_FIELDS,'expectedVersion',...MASTER_ONLY_FIELDS]);
   if(MASTER_ONLY_FIELDS.some(k=>o[k]!==undefined))
     throw new ApiError(422,'MASTER_CATALOG_ONLY','Products, categories and photos are managed by catalog admins. Choose an existing master product.');
   if(partial)requireNonemptyPatch(o);

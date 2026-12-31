@@ -5,7 +5,6 @@ const express=require('express');
 const request=require('supertest');
 const {randomUUID}=require('node:crypto');
 const {PrivateS3MediaStore,privateS3MediaStore}=require('../dist/media-s3');
-const {registerPublicImages}=require('../dist/media');
 
 test('private S3 adapter uses immutable keys and returns bytes without public ACLs',async()=>{
  const calls=[];
@@ -26,7 +25,6 @@ test('S3 configuration rejects partial credentials and insecure endpoints',()=>{
 });
 test('media route falls through to gallery photos; legacy media never served',async()=>{
  const app=express();
- registerPublicImages(app,{});
  app.get('/api/v2/catalog/images/:imageId',(_req,res)=>res.type('png').send('supplier-photo'));
  const res=await request(app).get('/api/v2/catalog/images/'+randomUUID());
  assert.equal(res.status,200);assert.equal(res.body.toString(),'supplier-photo');

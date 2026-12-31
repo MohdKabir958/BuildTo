@@ -91,18 +91,23 @@ test('bank reference: tab/newline padding is the same reference',async()=>{
  // History SQL collapses whitespace before btrim (btrim alone removes
  // spaces only, so tab/newline-padded historical rows evaded it).
  let seenSql='';
- const tx={$queryRaw:async sql=>{
-  seenSql=Array.isArray(sql.strings)?sql.strings.join(' '):String(sql);
-  return [];}};
+ const flatten=v=>v&&typeof v==='object'&&Array.isArray(v.strings)
+  ?v.strings.join(' ')+' '+v.values.map(flatten).join(' '):'';
+ const tx={$queryRaw:async sql=>{seenSql=flatten(sql);return[];}};
  await findBankStatementAttestations(tx,'BANK REF 123456');
  assert.match(seenSql,/upper\(btrim\(regexp_replace\(/);
  assert.ok(!/btrim\("afterState"/.test(seenSql),
   'btrim must not run before whitespace collapse');
- // Sibling category-name duplicate check uses the same order.
+ // Sibling category-name duplicate check uses the same shared
+ // expression (sqlNormalizedIdentity in whitespace.ts), whose shape
+ // is collapse -> strip format chars -> collapse -> btrim.
  const categorySrc=fs.readFileSync(
   path.join(__dirname,'../src/category-setup.ts'),'utf8');
- assert.match(categorySrc,
-  /lower\(btrim\(regexp_replace\(regexp_replace\(regexp_replace\(normalize\(name,NFKC\)/);
+ assert.match(categorySrc,/sqlNormalizedIdentity\(Prisma\.sql`name`\)/);
+ const whitespaceSrc=fs.readFileSync(
+  path.join(__dirname,'../src/whitespace.ts'),'utf8');
+ assert.match(whitespaceSrc,
+  /btrim\(regexp_replace\(regexp_replace\(regexp_replace\(\s*normalize\(\$\{value\},NFKC\)/);
  assert.ok(!/regexp_replace\(trim\(/.test(categorySrc));
 });
 

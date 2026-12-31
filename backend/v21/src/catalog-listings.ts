@@ -517,8 +517,6 @@ function masterListingState(row:ListingRow,stock:Stock,
   taxRateBps:row.taxRateBps,taxInclusive:row.taxInclusive,status:row.status,
   active:row.active,version:row.version,
   availableQty:stock.availableQty,stockStatus:stock.stockStatus,
-  // GST truth travels with the listing state itself, so no client model
-  // has to guess an 18% default for an unverified supplier.
   gstVerified:base.gstVerified,defaultTaxRateBps:base.defaultTaxRateBps,
   adminLockStatus:lockStatus};
 }

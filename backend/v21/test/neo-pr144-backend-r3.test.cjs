@@ -18,7 +18,9 @@ const {collapseWhitespace,normalizeIdentityText,SQL_FORMAT_CHARS_PATTERN,
  require('../dist/whitespace.js');
 const {normalizeBankStatementReference,bankStatementReferenceMatches,
  findBankStatementAttestations}=require('../dist/bank-statement-reference.js');
-const {validateCategoryGraph}=require('../dist/category-setup.js');
+const {validateCategoryGraph,saveCategoryDefinition}=
+ require('../dist/category-setup.js');
+const {validateOption,validateTypedSpecs}=require('../dist/product-setup.js');
 const {customerNotifications}=require('../dist/customer-extras-service.js');
 const {customerCases,adminCases,getSupportCase}=require('../dist/support-service.js');
 const {listOwnMemberships}=require('../dist/permissions.js');
@@ -48,7 +50,33 @@ test('NBSP and Unicode spaces normalize like ASCII whitespace everywhere',()=>{
  assert.equal(bankStatementReferenceMatches(
   '\uFF55\uFF54\uFF52\u00A01234567890 \u200BAB',plain),true);
  assert.equal(normalizeIdentityText('Ram\u200B Kumar'),'Ram Kumar');
- for(const ch of ['\u00AD','\u180E','\u200B','\u200D','\u2060'])
+ // U+2061-U+2064 invisible operators and the rest of the Cf class:
+ // the old five-char list let 'UTR\u2061123' mint a second identity.
+ for(const cp of [0x2061,0x2062,0x2063,0x2064,0x2066,0x206A,0x061C,
+  0x200E,0x200F,0x202A,0x202E,0xFFF9,0x034F,0x115F,0x17B4,0x2800,
+  0xFE0F,0xE0020,0xE01EF]){
+  const ch=String.fromCodePoint(cp);
+  assert.equal(normalizeIdentityText('UTR'+ch+'123'),'UTR123',
+   `U+${cp.toString(16)} must strip`);
+  // Pattern is range-based (e.g. U+2060-U+2064): the codepoint must
+  // fall inside one of its ranges, not merely appear as a literal.
+  const cps=[...SQL_FORMAT_CHARS_PATTERN.slice(1,-2)];
+  let covered=false;
+  for(let i=0;i<cps.length;i++){
+   if(cps[i+1]==='-'&&cps[i+2]){
+    if(cp>=cps[i].codePointAt(0)&&cp<=cps[i+2].codePointAt(0))covered=true;
+    i+=2;
+   }else if(cps[i].codePointAt(0)===cp)covered=true;
+  }
+  assert.ok(covered,`format pattern missing U+${cp.toString(16)}`);
+ }
+ assert.equal(normalizeBankStatementReference('UTR\u2061 1234567890 AB'),
+  plain);
+ // Visible combining marks are not format chars: they survive (NFKC
+ // composes them), so distinct names stay distinct.
+ assert.notEqual(normalizeIdentityText('Cafe\u0301'),
+  normalizeIdentityText('Cafe'));
+ for(const ch of ['\u00AD','\u180E','\u200B','\u200F','\u2060','\u2064'])
   assert.ok(SQL_FORMAT_CHARS_PATTERN.includes(ch),
    `format pattern missing U+${ch.codePointAt(0).toString(16)}`);
  // The SQL pattern must carry the actual Unicode characters (Postgres
@@ -58,10 +86,19 @@ test('NBSP and Unicode spaces normalize like ASCII whitespace everywhere',()=>{
    `pattern missing U+${ch.codePointAt(0).toString(16)}`);
 });
 
+function flattenSql(q){
+ const strings=[],values=[];
+ const walk=v=>{
+  if(v&&typeof v==='object'&&Array.isArray(v.strings)&&
+   Array.isArray(v.values)){strings.push(...v.strings);v.values.forEach(walk);}
+  else values.push(v);};
+ walk(q);return{strings,values};
+}
 test('bank history and category duplicate SQL bind the Unicode pattern',async()=>{
  let bankQuery;
  const tx={$queryRaw:async q=>{bankQuery=q;return[];}};
  await findBankStatementAttestations(tx,'UTR 1234567890 AB');
+ bankQuery=flattenSql(bankQuery);
  assert.ok(bankQuery.values.includes(SQL_WHITESPACE_RUN_PATTERN),
   'bank attestation lookup must bind the shared whitespace pattern');
  assert.ok(bankQuery.values.includes(SQL_FORMAT_CHARS_PATTERN),
@@ -76,10 +113,12 @@ test('bank history and category duplicate SQL bind the Unicode pattern',async()=
  assert.ok(!bankQuery.strings.join('').includes("'NFKC'"),
   "bank SQL must not quote 'NFKC'");
  let categoryQuery;
- const ctx={$executeRaw:async()=>1,$queryRaw:async(strings,...values)=>{categoryQuery={strings,values};return[];},
+ const ctx={$executeRaw:async()=>1,$queryRaw:async(strings,...values)=>{
+   categoryQuery={strings:[...strings],values};return[];},
   category:{findUnique:async()=>null}};
  await validateCategoryGraph(ctx,null,null,'Cement Bags','cement-bags',false)
   .catch(()=>{});
+ categoryQuery=flattenSql(categoryQuery);
  const bound=categoryQuery.values.filter(v=>v===SQL_WHITESPACE_RUN_PATTERN);
  assert.equal(bound.length,4,
   'category duplicate check collapses stored and input names with the pattern');
@@ -194,4 +233,36 @@ test('membership: adminRole and cursor are nullable, suppliers are typed rows',a
  assert.equal(paged.suppliers.length,2);
  assert.equal(paged.suppliersTruncated,true);
  assert.equal(paged.suppliersNextCursor,paged.suppliers[1].supplierId);
+});
+
+test('option label and spec choices use identity normalization',async()=>{
+ // validateOption: SQL compares optionLabel identity-normalized, so a
+ // NBSP/U+2061 variant of an existing label is a duplicate.
+ let optionQuery;
+ const tx={$queryRaw:async(strings,...values)=>{
+  optionQuery=flattenSql({strings:[...strings],values});return[{id:'x'}];}};
+ await assert.rejects(
+  validateOption(tx,randomUUID(),'50kg-bag','50\u00A0kg Bag\u2061'),
+  e=>e.code==='DUPLICATE_OPTION');
+ assert.ok(optionQuery.values.includes(SQL_FORMAT_CHARS_PATTERN));
+ assert.ok(optionQuery.strings.join('').includes(',NFKC)'));
+ assert.ok(!optionQuery.strings.join('').includes("'NFKC'"));
+ // Spec choices: case-only uniqueness let invisible variants in.
+ await assert.rejects(saveCategoryDefinition({},randomUUID(),randomUUID(),
+  'grade',{label:'Grade',valueType:'CHOICE',unitLabel:null,
+   choices:['Bag','Bag\u2061'],required:true,active:true,displayOrder:0}),
+  e=>e.code==='DUPLICATE_SPEC_CHOICE');
+ await assert.rejects(saveCategoryDefinition({},randomUUID(),randomUUID(),
+  'grade',{label:'Grade',valueType:'CHOICE',unitLabel:null,
+   choices:['\u2061\u200B'],required:true,active:true,displayOrder:0}),
+  e=>e.code==='INVALID_SPEC_CHOICES');
+ // CHOICE spec value: variant canonicalizes to the defined choice.
+ const specTx={categoryAttributeDefinition:{findMany:async()=>[
+  {key:'grade',label:'Grade',valueType:'CHOICE',choices:['Bag','Box'],
+   required:true,active:true}]}};
+ const out=await validateTypedSpecs(specTx,randomUUID(),
+  {grade:' bag\u2061 '});
+ assert.equal(out.grade,'Bag');
+ await assert.rejects(validateTypedSpecs(specTx,randomUUID(),
+  {grade:'Crate'}),e=>e.code==='INVALID_TYPED_SPECIFICATION');
 });

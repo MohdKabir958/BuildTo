@@ -89,14 +89,5 @@ export function registerMedia(app:Express,db:PrismaClient,auth:RequestHandler,st
   res.json({data:{removed:true},requestId:res.locals.requestId});
  }catch(e){next(e);}});
 }
-export function registerPublicImages(app:Express,db:PrismaClient,store?:MediaStore){
- void db;void store;
- app.get('/api/v2/catalog/images/:mediaId',async(req,res,next)=>{
-  // Gallery-only customer photos: legacy CATALOG_IMAGE media assets are
-  // never served here, even when the product also has an approved
-  // gallery photo. Fall through to the catalog gallery handler, which
-  // serves only approved gallery/category-cover CatalogImages and 404s
-  // every legacy id.
-  void req;void res;next();
- });
-}
+// No legacy public-image route: customer photos are gallery-only and
+// served by catalog readProductPhoto; legacy media ids 404 there.

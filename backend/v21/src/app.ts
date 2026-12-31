@@ -1,5 +1,5 @@
 import {registerPublicContent,registerContentDevices} from './content-devices';
-import {registerMedia,registerPublicImages,MediaStore} from './media';
+import {registerMedia,MediaStore} from './media';
 import {registerProjects} from './projects';
 import express, {NextFunction,Request,Response} from 'express';
 import {randomUUID} from 'node:crypto';
@@ -167,7 +167,6 @@ export function createV21App(deps:AppDependencies) {
     });
   });
   registerPublicContent(app,deps.db);
-  registerPublicImages(app,deps.db,deps.mediaStore);
   registerPublicCatalog(app,deps.db);
   registerPublicReturnPolicy(app,deps.db);
   registerPublicDelivery(app,deps.db);

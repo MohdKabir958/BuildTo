@@ -120,10 +120,8 @@ test('unattached and legacy draft photos are not public even with cover referenc
  await db.product.update({where:{id:state.product.id},data:{imageUrl:null}});
 });
 test('legacy media path never serves legacy assets; gallery only',async()=>{
- const {registerPublicImages}=require('../dist/media');
- const express=require('express');const app=express();
+  const express=require('express');const app=express();
  const id=key();
- registerPublicImages(app,{},{get:async()=>Buffer.from('legacy')});
  assert.equal((await request(app).get('/api/v2/catalog/images/'+id)).status,404);
 });
 test('admin gallery: 12-slot cap, revoke frees slot, replacement uploads into it',async()=>{

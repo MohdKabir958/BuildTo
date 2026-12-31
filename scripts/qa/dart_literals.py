@@ -30,8 +30,13 @@ simple English). The scanner is lexical, not regex-on-lines:
   literals count (String displayDate(...) => 'Choose date'), while
   slug/storage-key getters ('home.daily-deals') stay data;
 - raw month/weekday names in any casing/position ('JAN' list, map
-  values, switch returns), list literals rendered through
-  .map((e) => Text(e)), and DateFormat MMM/EEE name patterns count:
+  values, switch returns, 'Mon-Fri' ranges, 'Jan,' punctuation),
+  string lists rendered through .map/.expand/for-in/index/join
+  (literal or variable, Text(e) / Text('$e') / Text.new tear-off),
+  and DateFormat name patterns count in every spelling: adjacent or
+  concatenated pattern literals, a pattern held in a variable/const,
+  MMM/MMMM, LLL/LLLL, E/EE/EEE/EEEE, ccc, QQQ, AM/PM 'a', era 'G',
+  zone 'z', quoted literal words, and named skeletons (yMMMd, jm):
   calendar text belongs in the catalog (monthShort/weekdayName);
 - map values under lowercase keys ({'vehicle': 'Vehicle class'}),
   record group headings (('Shop by category', items, null)), fallback
@@ -256,6 +261,14 @@ def wordy(text):
     stripped = text.replace('\x00', ' ').strip()
     if stripped.rstrip('.').lower() in CALENDAR_WORDS:
         return True
+    # Calendar ranges/lists with punctuation: 'Mon-Fri', 'Jan,',
+    # 'Mon - Fri', 'Jan/Feb'. Every word must be a calendar name, so
+    # ordinary hyphenated codes ('well-known') stay data.
+    cal_words = [w.lower() for w in WORD.findall(stripped)]
+    if cal_words and all(w in CALENDAR_WORDS for w in cal_words) and \
+            re.fullmatch(r"[A-Za-z]+(?:\s*[-\u2013\u2014/,]\s*[A-Za-z]+)*\.?,?",
+                         stripped):
+        return True
     if '/' in stripped or '_' in stripped:
         return False
     if ' ' not in stripped and re.search(
@@ -273,6 +286,51 @@ def wordy_ui(text):
     counts, including a single lowercase or ALL-CAPS word."""
     words = _words(text)
     return bool(words) and not all(w in ALLOW_WORDS for w in words)
+
+
+def date_pattern_renders_names(pattern):
+    """True when a DateFormat pattern renders locale names outside
+    the catalog: month/weekday/quarter names (MMM+, LLL+, E+, ccc+,
+    QQQ+), AM/PM (a), era (G), zone names (z), flexible day period
+    (B), or a quoted literal word ('Jan' dd). Numeric patterns
+    (dd/MM/yyyy, HH:mm) are clean."""
+    quoted = []
+    rest = []
+    i = 0
+    while i < len(pattern):
+        if pattern[i] == "'":
+            if pattern.startswith("''", i):
+                rest.append("'")
+                i += 2
+                continue
+            j = pattern.find("'", i + 1)
+            if j < 0:
+                quoted.append(pattern[i + 1:])
+                break
+            quoted.append(pattern[i + 1:j])
+            i = j + 1
+        else:
+            rest.append(pattern[i])
+            i += 1
+    if any(wordy(q) or len(_words(q)) > 1
+           or q.strip().rstrip('.').lower() in CALENDAR_WORDS
+           for q in quoted):
+        return True
+    return bool(re.search(r'M{3,}|L{3,}|E+|c{3,}|Q{3,}|[aGBz]',
+                          ''.join(rest)))
+
+
+def is_date_pattern_text(text):
+    """A const/variable that plausibly holds a DateFormat pattern
+    (pattern letters and separators only, quoted literals aside) and
+    renders names. Plain words containing a pattern letter by chance
+    ('Splyzo' has a z) are not patterns."""
+    if not date_pattern_renders_names(text):
+        return False
+    unquoted = re.sub(r"'[^']*'", '', text)
+    return bool(re.fullmatch(
+        r"[dDyYMmLlEeCcQqAaHhKkSsFfwWzZGBXx\s/\-:.,()0-9]*",
+        unquoted)) and bool(unquoted.strip() or "'" in text)
 
 
 def _matching(toks, i):
@@ -519,7 +577,8 @@ def extract_registry(s, path='<src>'):
                 hits = []
                 for x in rhs:
                     if x[0] in ('string', 'nested_string') \
-                            and wordy(x[1]):
+                            and (wordy(x[1])
+                                 or is_date_pattern_text(x[1])):
                         hits.append((path, line_of(x[2]), x[1],
                                      'ui-constant', x[2], x[3]))
                 if hits:
@@ -745,6 +804,90 @@ def scan_source(s, path='<src>', registry=None):
             i = j
             continue
         i += 1
+
+    # Raw string/list/map definitions (all elements, not only wordy
+    # ones): a lowercase list ['orders', 'pending'] is data until it
+    # is rendered, and a DateFormat pattern variable is data until
+    # it reaches DateFormat. Rendering sites below decide.
+    def string_chain(a, b):
+        chain = [t for t in toks[a:b] if t[0] == 'string']
+        others = [t for t in toks[a:b]
+                  if t[0] not in ('string', 'nested_string')
+                  and t[1] != '+']
+        if not chain or others:
+            return None
+        return (''.join(c[1] for c in chain), chain[0], chain[-1])
+
+    def string_elements(a, b):
+        elements = []
+        for x, y in _split_args(toks, a, b):
+            element = string_chain(x, y)
+            if element is None:
+                return None
+            elements.append(element)
+        return elements or None
+
+    string_defs = {}
+    list_string_defs = {}
+    map_string_defs = {}
+    join_defs = {}
+    assignments = []
+    i = 0
+    while i < len(toks):
+        if toks[i][0] == 'ident' and i + 2 < len(toks) \
+                and toks[i + 1][1] == '=' and toks[i][1] != 'if':
+            j = _expr_end(toks, i + 2)
+            assignments.append((toks[i][1], i + 2, j))
+            i = j
+            continue
+        i += 1
+    for name, a, b in assignments:
+        chain = string_chain(a, b)
+        if chain:
+            string_defs[name] = chain
+        start = a + 1 if a < b and toks[a][1] == 'const' else a
+        if start < b and toks[start][1] == '[' \
+                and _matching(toks, start) == b - 1:
+            elements = string_elements(start + 1, b - 1)
+            if elements:
+                list_string_defs[name] = elements
+        if start < b and toks[start][1] == '{' \
+                and _matching(toks, start) == b - 1:
+            keys, values = [], []
+            for x, y in _split_args(toks, start + 1, b - 1):
+                colon = next((k for k in range(x, y)
+                              if toks[k][1] == ':'), None)
+                if colon is None:
+                    keys, values = [], []
+                    break
+                key = string_chain(x, colon)
+                value = string_chain(colon + 1, y)
+                if key is not None:
+                    keys.append(key)
+                if value is not None:
+                    values.append(value)
+            if keys or values:
+                map_string_defs[name] = (keys, values)
+    for name, a, b in assignments:
+        for k in range(a, b - 2):
+            if toks[k][1] == '.' and toks[k + 1][1] == 'join' \
+                    and toks[k + 2][1] == '(':
+                if k > a and toks[k - 1][0] == 'ident' \
+                        and toks[k - 1][1] in list_string_defs:
+                    join_defs[name] = list_string_defs[toks[k - 1][1]]
+                elif k > a and toks[k - 1][1] == ']':
+                    depth = 0
+                    for m in range(k - 1, a - 1, -1):
+                        if toks[m][1] == ']':
+                            depth += 1
+                        elif toks[m][1] == '[':
+                            depth -= 1
+                            if depth == 0:
+                                elements = string_elements(m + 1, k - 1)
+                                if elements:
+                                    join_defs[name] = elements
+                                break
+                break
 
     used_in_ui = set()
 
@@ -1091,72 +1234,208 @@ def scan_source(s, path='<src>', registry=None):
                         and key in UI_NAMED:
                     note_ui_idents(k, k + 1)
 
-    # List literal rendered through .map((e) => Text(e)) (dropdown items
-    # included): the element strings are display text even though the
-    # list feeds a data method. A map that only transforms data (no
-    # Text/label of the element) stays data.
-    for j, t in enumerate(toks):
-        if t[1] != '[' or bracket_kind.get(j) != 'data-list':
-            continue
-        close = _matching(toks, j)
-        if not (close + 3 < len(toks) and toks[close + 1][1] == '.'
-                and toks[close + 2][1] == 'map'
-                and toks[close + 3][1] == '('):
-            continue
-        map_close = _matching(toks, close + 3)
+    # String lists/maps rendered into UI: .map/.expand (literal or
+    # variable list, map keys/values), for-in, index and join. The
+    # element strings are display text even when lowercase/calendar
+    # data-shaped; a transform that never shows the element (no
+    # Text/label of it) stays data.
+    def add_elements(elements, kind):
+        for text, first, last in elements:
+            if wordy_ui(text):
+                hits.setdefault(
+                    (path, first[2], last[3]),
+                    (path, line_of(first[2]), text, kind,
+                     first[2], last[3]))
+
+    def element_shown(a, b):
+        """Map/expand callback range [a, b) shows its element."""
+        for k in range(a, b - 2):
+            if toks[k][1] in ('Text', 'SelectableText',
+                              'RequiredLabel') \
+                    and toks[k + 1][1] == '.' \
+                    and toks[k + 2][1] == 'new':
+                return True
         param = None
-        for k in range(close + 4, map_close):
-            if toks[k][1] == '=>' or toks[k][1] == '{':
+        for k in range(a, b):
+            if toks[k][1] in ('=>', '{'):
                 break
             if toks[k][0] == 'ident':
                 param = toks[k][1]
         if not param:
+            return False
+        for k in range(a, b - 1):
+            if toks[k][1] in ('Text', 'SelectableText',
+                              'RequiredLabel') \
+                    and toks[k + 1][1] == '(':
+                close = _matching(toks, k + 1)
+                # Direct argument only: Text(e), Text('' + e) and
+                # Text(e.toUpperCase()) show the raw element, while
+                # Text(statusLabel(v)) localizes it first.
+                depth = 1
+                for m in range(k + 2, close):
+                    if toks[m][1] in '([{':
+                        depth += 1
+                    elif toks[m][1] in ')]}':
+                        depth -= 1
+                    elif depth == 1 and toks[m][0] == 'ident' \
+                            and toks[m][1] == param:
+                        return True
+                # Text('$e') / Text('${e}'): the hole hides the name
+                # in the token text, so check the source slice. A
+                # wrapped interpolation ('${statusLabel(v)}') is
+                # localized, not raw.
+                if re.search(r'\$\{?\s*' + re.escape(param) +
+                             r'(?:\.[A-Za-z]+(?:\([^)]*\))?)?\s*\}?',
+                             s[toks[k][2]:toks[close][3]]):
+                    return True
+            if toks[k][1] in UI_NAMED and toks[k + 1][1] == ':' \
+                    and k + 2 < b and toks[k + 2][1] == param:
+                return True
+        return False
+
+    def rendered_via_map(close):
+        """close is the ']' / ident index before '.map'/'.expand'."""
+        if close + 3 < len(toks) and toks[close + 1][1] == '.' \
+                and toks[close + 2][1] in ('map', 'expand') \
+                and toks[close + 3][1] == '(':
+            return element_shown(close + 4,
+                                 _matching(toks, close + 3))
+        return False
+
+    for j, t in enumerate(toks):
+        if t[1] == '[' and bracket_kind.get(j) == 'data-list':
+            close = _matching(toks, j)
+            if rendered_via_map(close):
+                # Only direct string elements count: index keys and
+                # nested data inside a rendered row list are not
+                # display text.
+                elements = [e for e in
+                            (string_chain(x, y) for x, y in
+                             _split_args(toks, j + 1, close))
+                            if e is not None]
+                add_elements(elements, 'ui-list-map')
+        if t[0] == 'ident' and t[1] in list_string_defs \
+                and rendered_via_map(j):
+            add_elements(list_string_defs[t[1]], 'ui-list-map')
+        if t[0] == 'ident' and t[1] in map_string_defs \
+                and j + 2 < len(toks) and toks[j + 1][1] == '.' \
+                and toks[j + 2][1] in ('keys', 'values') \
+                and rendered_via_map(j + 2):
+            keys, values = map_string_defs[t[1]]
+            add_elements(keys if toks[j + 2][1] == 'keys' else values,
+                         'ui-list-map')
+        if t[1] == '{':
+            close = _matching(toks, j)
+            if close + 2 < len(toks) and toks[close + 1][1] == '.' \
+                    and toks[close + 2][1] in ('keys', 'values') \
+                    and rendered_via_map(close + 2):
+                keys, values = [], []
+                for x, y in _split_args(toks, j + 1, close):
+                    colon = next((k for k in range(x, y)
+                                  if toks[k][1] == ':'), None)
+                    if colon is None:
+                        keys, values = [], []
+                        break
+                    key = string_chain(x, colon)
+                    value = string_chain(colon + 1, y)
+                    if key is not None:
+                        keys.append(key)
+                    if value is not None:
+                        values.append(value)
+                if keys or values:
+                    add_elements(
+                        keys if toks[close + 2][1] == 'keys' else values,
+                        'ui-list-map')
+    # for (final e in ['Jan', 'Feb'] / labels) Text(e)
+    for j in range(len(toks) - 1):
+        if toks[j][1] != 'in' or j == 0:
             continue
-        shown = any(
-            toks[k][1] in ('Text', 'SelectableText', 'RequiredLabel')
-            and toks[k + 1][1] == '(' and toks[k + 2][1] == param
-            or toks[k][1] in UI_NAMED and toks[k + 1][1] == ':'
-            and toks[k + 2][1] == param
-            for k in range(close + 4, map_close - 2))
-        if shown:
-            for tok in toks[j + 1:close]:
-                add(tok, 'ui-list-map', ui=True)
-    # DateFormat patterns/named constructors that render month or
-    # weekday names (MMM/MMMM, EEE/EEEE) produce locale text outside
-    # the catalog: hard-coded English (or a hard-coded locale) for a
-    # user-chosen language. Numeric patterns (dd/MM/yyyy) are clean;
-    # use strings.monthShort/weekdayName instead.
+        var = toks[j - 1][1]
+        shown_raw = any(
+            toks[k][1] in ('Text', 'SelectableText')
+            and toks[k + 1][1] == '('
+            and (toks[k + 2][1] == var
+                 or re.search(r'\$\{?\s*' + re.escape(var) +
+                              r'(?:\.[A-Za-z]+(?:\([^)]*\))?)?\s*\}?',
+                              s[toks[k][2]:
+                                toks[_matching(toks, k + 1)][3]]))
+            for k in range(len(toks) - 2))
+        if not shown_raw:
+            continue
+        if toks[j + 1][1] == '[':
+            close = _matching(toks, j + 1)
+            elements = [e for e in
+                        (string_chain(x, y) for x, y in
+                         _split_args(toks, j + 2, close))
+                        if e is not None]
+            add_elements(elements, 'ui-list')
+        elif toks[j + 1][0] == 'ident' \
+                and toks[j + 1][1] in list_string_defs:
+            add_elements(list_string_defs[toks[j + 1][1]], 'ui-list')
+    # Text(labels[i]) / label: labels[i] / Text(labels.join(', '))
+    ui_ranges = []
+    for j in range(len(toks) - 1):
+        if toks[j][1] in UI_CALLS and toks[j + 1][1] == '(':
+            ui_ranges.append((j + 2, _matching(toks, j + 1)))
+        if toks[j][1] in UI_NAMED and toks[j + 1][1] == ':':
+            ui_ranges.append((j + 2, _expr_end(toks, j + 2)))
+    for a, b in ui_ranges:
+        for k in range(a, b - 1):
+            if toks[k][0] == 'ident' \
+                    and toks[k][1] in list_string_defs \
+                    and (toks[k + 1][1] == '['
+                         or (toks[k + 1][1] == '.'
+                             and k + 2 < b
+                             and toks[k + 2][1] == 'join')):
+                add_elements(list_string_defs[toks[k][1]], 'ui-list')
+    # DateFormat patterns/named constructors that render locale names
+    # produce text outside the catalog. The pattern may be adjacent
+    # or concatenated literals ('dd ' 'MMM', 'dd ' + 'MMM'), nested
+    # in interpolation, or held in a variable/const. Numeric
+    # patterns are clean; use strings.monthShort/weekdayName.
     for j in range(len(toks) - 2):
         if toks[j][1] != 'DateFormat':
             continue
-        if toks[j + 1][1] == '(' and toks[j + 2][0] == 'string':
-            if re.search(r'M{3,}|E{3,}', toks[j + 2][1]):
+        if toks[j + 1][1] == '(':
+            close = _matching(toks, j + 1)
+            args = _split_args(toks, j + 2, close)
+            if not args:
+                continue
+            a, b = args[0]
+            chain = string_chain(a, b)
+            if chain and date_pattern_renders_names(chain[0]):
+                hits.setdefault(
+                    (path, chain[1][2], chain[2][3]),
+                    (path, line_of(chain[1][2]), chain[0],
+                     'date-format-names', chain[1][2], chain[2][3]))
+                continue
+            for k in range(a, b):
+                if toks[k][0] == 'nested_string' \
+                        and date_pattern_renders_names(toks[k][1]):
+                    add(toks[k], 'date-format-names', ui=True)
+                if toks[k][0] == 'ident':
+                    name = toks[k][1]
+                    defined = string_defs.get(name)
+                    if defined and is_date_pattern_text(defined[0]):
+                        hits.setdefault(
+                            (path, defined[1][2], defined[2][3]),
+                            (path, line_of(defined[1][2]), defined[0],
+                             'date-format-names', defined[1][2],
+                             defined[2][3]))
+                    # Cross-file const pattern: counted at its
+                    # definition through the registry.
+                    used_in_ui.add(name)
+        elif toks[j + 1][1] == '.' and toks[j + 2][0] == 'ident':
+            skeleton = toks[j + 2][1]
+            if re.search(r'M{3,}|L{3,}|E|c{3,}|Q{3,}', skeleton) \
+                    or skeleton in ('jm', 'jms', 'jmv', 'jmz', 'j',
+                                    'jv', 'jz'):
                 tok = toks[j + 2]
                 hits.setdefault(
                     (path, tok[2], tok[3]),
-                    (path, line_of(tok[2]), tok[1], 'date-format-names',
-                     tok[2], tok[3]))
-        elif toks[j + 1][1] == '.' and toks[j + 2][0] == 'ident' \
-                and re.search(r'M{3,}|E{3,}', toks[j + 2][1]):
-            tok = toks[j + 2]
-            hits.setdefault(
-                (path, tok[2], tok[3]),
-                (path, line_of(tok[2]), tok[1], 'date-format-names',
-                 tok[2], tok[3]))
+                    (path, line_of(tok[2]), tok[1],
+                     'date-format-names', tok[2], tok[3]))
 
-    for j in range(len(toks) - 1):
-        if toks[j][1] == 'in' and toks[j + 1][1] == '[' and j > 0:
-            var = toks[j - 1][1]
-            shown_raw = any(
-                toks[k][1] in ('Text', 'SelectableText')
-                and toks[k + 1][1] == '(' and toks[k + 2][1] == var
-                for k in range(len(toks) - 2))
-            if not shown_raw:
-                continue
-            close = _matching(toks, j + 1)
-            for t in toks[j + 2:close]:
-                if t[0] == 'string':
-                    add(t, 'ui-list')
     ident_counts = Counter(t[1] for t in toks if t[0] == 'ident')
     referenced = {name for name, n in ident_counts.items() if n > 1}
     for name in used_in_ui:
@@ -1168,6 +1447,9 @@ def scan_source(s, path='<src>', registry=None):
         if name in referenced:
             for tok in lits:
                 add(tok, 'ui-variable')
+    for name in used_in_ui:
+        if name in join_defs:
+            add_elements(join_defs[name], 'ui-list')
 
     return sorted(hits.values(), key=lambda h: (h[0], h[4]))
 
@@ -1418,6 +1700,57 @@ def _self_test():
     assert count("Text(DateFormat('MMMM').format(d))") == 1
     assert count("Text(DateFormat.yMMMd().format(d))") == 1
     assert count("Text(DateFormat('dd/MM/yyyy').format(d))") == 0
+    # Calendar ranges/punctuation, adjacent/concatenated/variable
+    # DateFormat patterns, and every name-rendering pattern letter.
+    assert count("final x = 'Mon-Fri'; Text(x)") == 1
+    assert count("final x = 'Jan,'; Text(x)") == 1
+    assert count("final x = 'well-known'; Text(x)") == 0
+    assert count("Text(DateFormat('dd ' 'MMM yyyy').format(d))") == 1
+    assert count("Text(DateFormat('dd ' + 'MMM yyyy').format(d))") == 1
+    assert count("const p = 'dd MMM yyyy';"
+                 " Text(DateFormat(p).format(d))") == 1
+    assert count("final p = 'dd MMM yyyy';"
+                 " Text(DateFormat(p).format(d))") == 1
+    assert count("Text(DateFormat('E dd/MM').format(d))") == 1
+    assert count("Text(DateFormat('EE dd').format(d))") == 1
+    assert count("Text(DateFormat('LLL yyyy').format(d))") == 1
+    assert count("Text(DateFormat('ccc dd').format(d))") == 1
+    assert count("Text(DateFormat('hh:mm a').format(d))") == 1
+    assert count("Text(DateFormat(\"'Jan' dd\").format(d))") == 1
+    assert count("Text(DateFormat('HH:mm:ss').format(d))") == 0
+    assert count("Text(DateFormat.jm().format(d))") == 1
+    assert count("Text(DateFormat.Hm().format(d))") == 0
+    assert count("Text(DateFormat.yMd().format(d))") == 0
+    # .map/.expand/for-in/index/join rendering variants, literal and
+    # variable lists, map keys/values; data transforms stay clean.
+    assert count("children: ['orders', 'pending']"
+                 ".map((e) => Text('$e')).toList()") == 2
+    assert count("children: ['orders', 'pending']"
+                 ".expand((e) => [Text(e)]).toList()") == 2
+    assert count("children: ['orders', 'pending']"
+                 ".map(Text.new).toList()") == 2
+    assert count("const labels = ['orders', 'pending'];"
+                 " children: labels.map((e) => Text(e)).toList()") == 2
+    assert count("final labels = ['orders', 'pending'];"
+                 " children: [for (final e in labels) Text(e)]") == 2
+    assert count("final labels = ['orders', 'pending'];"
+                 " Text(labels[i])") == 2
+    assert count("final labels = ['orders', 'pending'];"
+                 " Text(labels.join(', '))") == 2
+    assert count("final x = ['Jan', 'Feb'].join(', '); Text(x)") == 2
+    assert count("final m = {'Jan': 1, 'Feb': 2};"
+                 " children: m.keys.map((e) => Text(e)).toList()") == 2
+    assert count("children: {'Jan': 1, 'Feb': 2}.keys"
+                 ".map((e) => Text(e)).toList()") == 2
+    assert count("final labels = ['orders', 'pending'];"
+                 " final x = labels[0]; print(x);") == 0
+    assert count("children: ['Jan' 'uary', 'Feb']"
+                 ".map((e) => Text(e)).toList()") == 2
+    # A localized wrapper around the element is not raw display.
+    assert count("children: ['ACTIVE', 'ON_HOLD'].map((v) =>"
+                 " DropdownMenuItem(value: v,"
+                 " child: Text(statusLabel(v)))).toList()") == 0
+    assert count("const name = 'Splyzo'; Text(name)") == 0
     assert count("text: ['vehicle', 'base'].contains(key) ? '' : '0'") == 0
     # Computed definitions and computed getters/methods, any name.
     assert count("final msg = ok ? 'Open now' : 'Closed'; Text(msg)") == 2

@@ -63,8 +63,28 @@ export function parseMarkRead(value:unknown,noticeId:string):number|undefined{
  return value.unreadCount as number|undefined;
 }
 
+// Identity is the API client object: a new client means a new admin
+// session. Keying the inner inbox by client identity (and role)
+// remounts it, so items/cursor/unread/drawer/error/read-overrides/
+// marking state from the previous admin can never be shown to, or
+// paged/marked by, the next one while its first poll is in flight.
+// The previous fix only invalidated the poll generation; the state
+// itself, the load-more cursor and an in-flight mark-read survived.
+const identityIds=new WeakMap<object,number>();
+let nextIdentityId=1;
+function identityKey(api:object){let id=identityIds.get(api);
+ if(id===undefined){id=nextIdentityId++;identityIds.set(api,id);}
+ return id;}
 export function AdminInbox({role,onOpen}:{role:AdminRole;onOpen:(link:AdminDeepLink)=>void}){
  const api=useOptionalV21Api();
+ if(!api)return null;
+ return <AdminInboxInner key={identityKey(api)+':'+role}
+  api={api} role={role} onOpen={onOpen}/>;
+}
+
+function AdminInboxInner({api,role,onOpen}:
+ {api:NonNullable<ReturnType<typeof useOptionalV21Api>>;
+  role:AdminRole;onOpen:(link:AdminDeepLink)=>void}){
  const [unread,setUnread]=useState(0);
  const [open,setOpen]=useState(false);
  const [items,setItems]=useState<Notice[]>([]);
@@ -86,6 +106,11 @@ export function AdminInbox({role,onOpen}:{role:AdminRole;onOpen:(link:AdminDeepL
  const loadingGen=useRef(0);
  const loadingRef=useRef(false);
  const marking=useRef(new Set<string>());
+ // False after unmount/identity change: an in-flight mark-read from
+ // the previous identity must not navigate or write state afterwards.
+ const alive=useRef(true);
+ useEffect(()=>{alive.current=true;
+  return ()=>{alive.current=false;};},[]);
  const readOverrides=useRef(new Map<string,string>());
  const itemsRef=useRef<Notice[]>([]);
  const setItemsBoth=(next:Notice[])=>{itemsRef.current=next;setItems(next);};
@@ -98,7 +123,6 @@ export function AdminInbox({role,onOpen}:{role:AdminRole;onOpen:(link:AdminDeepL
   setCapped(page.truncated&&!page.nextCursor);setStale(false);};
 
  const fetchPage=useCallback(async(next?:string)=>{
-  if(!api)return null;
   const path='/api/v2/me/notifications'+(next?'?cursor='+encodeURIComponent(next):'');
   const response=await api.get<InboxPage>(path);
   const page=asPage<unknown>(response.data);
@@ -117,7 +141,7 @@ export function AdminInbox({role,onOpen}:{role:AdminRole;onOpen:(link:AdminDeepL
   // and the next poll retries. A poll already in flight is superseded by
   // any newer intent through the generation guard instead.
   // Hidden tab: do not burn requests; visibilitychange refreshes on return.
-  if(!api||busy.current||loadingRef.current||marking.current.size||
+  if(busy.current||loadingRef.current||marking.current.size||
    document.hidden)return;
   busy.current=true;
   const token=++pollToken.current;
@@ -135,7 +159,6 @@ export function AdminInbox({role,onOpen}:{role:AdminRole;onOpen:(link:AdminDeepL
  },[api,fetchPage]);
 
  useEffect(()=>{
-  if(!api)return;
   void poll();
   const timer=window.setInterval(()=>void poll(),45000);
   const onVisible=()=>{if(!document.hidden)void poll();};
@@ -150,8 +173,6 @@ export function AdminInbox({role,onOpen}:{role:AdminRole;onOpen:(link:AdminDeepL
    ++generation.current;++pollToken.current;busy.current=false;
   };
  },[api,poll]);
-
- if(!api)return null;
 
  async function loadFirst(){
   const gen=++generation.current;
@@ -201,7 +222,8 @@ export function AdminInbox({role,onOpen}:{role:AdminRole;onOpen:(link:AdminDeepL
    // Invalidate any page-1/load-more snapshot taken before the mark.
    ++generation.current;
    try{
-    const response=await api!.write('POST','/api/v2/me/notifications/'+encodeURIComponent(notice.id)+'/read',{});
+    const response=await api.write('POST','/api/v2/me/notifications/'+encodeURIComponent(notice.id)+'/read',{});
+    if(!alive.current)return;
     const serverUnread=parseMarkRead(response.data,notice.id);
     // Invalidate fetches started while the mark was in flight too: their
     // snapshot may predate the server commit and resurrect unread state.
@@ -220,6 +242,7 @@ export function AdminInbox({role,onOpen}:{role:AdminRole;onOpen:(link:AdminDeepL
      }).catch(()=>{if(gen===generation.current)setStale(true);});
     }
    }catch{
+    if(!alive.current)return;
     // No silent success: stay unread, say so, and do not navigate on a
     // response we could not verify. The retained list is last known.
     setStale(true);
