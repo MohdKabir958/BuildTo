@@ -12,6 +12,26 @@ export const SQL_WHITESPACE_RUN_PATTERN=
  '[\u0009-\u000D\u0020\u00A0\u1680\u2000-\u200A\u2028\u2029'+
  '\u202F\u205F\u3000\uFEFF]+';
 
+/** Invisible format characters (zero-width space/joiners, word joiner,
+ * soft hyphen, Mongolian vowel separator). They are not whitespace in
+ * JS or Postgres, so 'UTR\u200B123' used to be a different identity
+ * from 'UTR123' on both sides. Identity comparisons strip them. */
+export const SQL_FORMAT_CHARS_PATTERN=
+ '[\u00AD\u180E\u200B-\u200D\u2060\uFEFF]+';
+const FORMAT_CHARS=/[\u00AD\u180E\u200B-\u200D\u2060\uFEFF]+/g;
+
 /** Trim and collapse every whitespace run (NBSP included) to one space. */
 export const collapseWhitespace=(value:string)=>
  value.trim().replace(/\s+/g,' ');
+
+/** One identity normalization for JS, mirrored in SQL as
+ * regexp_replace(regexp_replace(normalize(x,'NFKC'),
+ *   SQL_FORMAT_CHARS_PATTERN,'','g'), SQL_WHITESPACE_RUN_PATTERN,' ','g')
+ * then btrim. NFKC folds fullwidth letters/digits and NBSP variants to
+ * ASCII (a fullwidth bank reference is the same reference); format
+ * characters are stripped; whitespace runs collapse. Every identity
+ * comparison (bank reference, beneficiary name, category name) must use
+ * this on the JS side and the mirrored expression on the SQL side, or
+ * a Unicode variant evades the duplicate/match check. */
+export const normalizeIdentityText=(value:string)=>
+ collapseWhitespace(value.normalize('NFKC').replace(FORMAT_CHARS,''));

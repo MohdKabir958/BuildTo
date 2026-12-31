@@ -13,7 +13,8 @@ try{generated.Prisma.sql`SELECT 1`;}catch{
  generated.Prisma.join=values=>({values});}
 if(!generated.Prisma.raw)
  generated.Prisma.raw=x=>({strings:[String(x)],values:[]});
-const {collapseWhitespace,SQL_WHITESPACE_RUN_PATTERN}=
+const {collapseWhitespace,normalizeIdentityText,SQL_FORMAT_CHARS_PATTERN,
+ SQL_WHITESPACE_RUN_PATTERN}=
  require('../dist/whitespace.js');
 const {normalizeBankStatementReference,bankStatementReferenceMatches,
  findBankStatementAttestations}=require('../dist/bank-statement-reference.js');
@@ -34,6 +35,22 @@ test('NBSP and Unicode spaces normalize like ASCII whitespace everywhere',()=>{
  assert.equal(bankStatementReferenceMatches(
   '\u00A0utr\u00A01234567890\u00A0ab ',plain),true);
  assert.equal(collapseWhitespace('\u00A0a\u3000 b\t'), 'a b');
+ // NFKC + invisible format characters are the same identity too:
+ // fullwidth letters/digits, zero-width space/joiner, word joiner and
+ // soft hyphen must not mint a second bank reference.
+ for(const variant of [
+  '\uFF35\uFF34\uFF32 1234567890 AB',
+  'UTR\u200B 1234567890\u2060 AB',
+  'UTR\u00AD 1234567890 AB',
+  '\u200BUTR\u200D 1234567890 AB\u200C',
+ ])
+  assert.equal(normalizeBankStatementReference(variant),plain,variant);
+ assert.equal(bankStatementReferenceMatches(
+  '\uFF55\uFF54\uFF52\u00A01234567890\u200BAB',plain),true);
+ assert.equal(normalizeIdentityText('Ram\u200B Kumar'),'Ram Kumar');
+ for(const ch of ['\u00AD','\u180E','\u200B','\u200D','\u2060'])
+  assert.ok(SQL_FORMAT_CHARS_PATTERN.includes(ch),
+   `format pattern missing U+${ch.codePointAt(0).toString(16)}`);
  // The SQL pattern must carry the actual Unicode characters (Postgres
  // regexp \s is ASCII-only and would let NBSP-padded rows evade).
  for(const ch of ['\u00A0','\u1680','\u2000','\u200A','\u2028','\u202F','\u205F','\u3000','\uFEFF'])
@@ -47,6 +64,10 @@ test('bank history and category duplicate SQL bind the Unicode pattern',async()=
  await findBankStatementAttestations(tx,'UTR 1234567890 AB');
  assert.ok(bankQuery.values.includes(SQL_WHITESPACE_RUN_PATTERN),
   'bank attestation lookup must bind the shared whitespace pattern');
+ assert.ok(bankQuery.values.includes(SQL_FORMAT_CHARS_PATTERN),
+  'bank attestation lookup must bind the format-char pattern');
+ assert.ok(bankQuery.strings.join('').includes("normalize("),
+  'bank attestation lookup must NFKC-normalize stored values in SQL');
  let categoryQuery;
  const ctx={$executeRaw:async()=>1,$queryRaw:async(strings,...values)=>{categoryQuery={strings,values};return[];},
   category:{findUnique:async()=>null}};
@@ -55,6 +76,11 @@ test('bank history and category duplicate SQL bind the Unicode pattern',async()=
  const bound=categoryQuery.values.filter(v=>v===SQL_WHITESPACE_RUN_PATTERN);
  assert.equal(bound.length,2,
   'category duplicate check collapses stored and input names with the pattern');
+ assert.equal(categoryQuery.values.filter(
+  v=>v===SQL_FORMAT_CHARS_PATTERN).length,2,
+  'category duplicate check strips format chars on both sides');
+ assert.ok(categoryQuery.strings.join('').includes('normalize('),
+  'category duplicate check NFKC-normalizes both sides');
 });
 
 function notificationDb(rows,userId){

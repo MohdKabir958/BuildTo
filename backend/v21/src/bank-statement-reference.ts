@@ -1,5 +1,6 @@
 import {Prisma} from '../../generated/buildto-v21';
-import {collapseWhitespace,SQL_WHITESPACE_RUN_PATTERN} from './whitespace';
+import {normalizeIdentityText,SQL_FORMAT_CHARS_PATTERN,
+ SQL_WHITESPACE_RUN_PATTERN} from './whitespace';
 
 type Tx=Prisma.TransactionClient;
 
@@ -27,7 +28,7 @@ export const BANK_STATEMENT_ACTIONS=[
  * tab/newline/NBSP would otherwise evade the duplicate check; Postgres
  * regexp \\s is ASCII-only, so the shared Unicode pattern is bound). */
 const normalizeLoose=(value:string)=>
- collapseWhitespace(value).toUpperCase();
+ normalizeIdentityText(value).toUpperCase();
 
 /** Normalize + validate a caller-supplied reference. Returns null when the
  * input is not a usable reference (callers throw their own error code). */
@@ -77,8 +78,9 @@ export async function findBankStatementAttestations(
   FROM "AuditEvent"
   WHERE action IN (${Prisma.join([...BANK_STATEMENT_ACTIONS])})
    AND "afterState"->>'bankStatementReference' IS NOT NULL
-   AND upper(btrim(regexp_replace(
-    "afterState"->>'bankStatementReference',
+   AND upper(btrim(regexp_replace(regexp_replace(
+    normalize("afterState"->>'bankStatementReference','NFKC'),
+    ${SQL_FORMAT_CHARS_PATTERN},'','g'),
     ${SQL_WHITESPACE_RUN_PATTERN},' ','g')))
     =${normalized}
   ORDER BY "createdAt",id`);
