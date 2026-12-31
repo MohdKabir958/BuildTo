@@ -179,8 +179,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Photo pending'), findsOneWidget);
     expect(find.text('Currently unavailable'), findsOneWidget);
-    await tester.tap(find.byKey(ValueKey('add-${id(2)}')));
-    await tester.pumpAndSettle();
+    // Unavailable is said once and there is no ADD control at all, so
+    // the supplier sheet can never be opened for this product.
+    expect(find.byKey(ValueKey('add-${id(2)}')), findsNothing);
+    expect(find.text('ADD'), findsNothing);
     expect(find.byKey(const Key('add-supplier-sheet')), findsNothing);
     expect(find.text('Legacy Supplier'), findsNothing);
   });
