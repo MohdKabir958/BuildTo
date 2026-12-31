@@ -4,6 +4,7 @@ import {ApiError} from './errors';
 import {executeIdempotently} from './idempotency';
 import {placementInput,record,uuid,money} from './checkout-validation';
 import {quoteLineAmounts} from './rfq-validation';
+import {normalizeIdentityText} from './whitespace';
 import {splitOrderGst} from './checkout-tax';
 import {requireCommissionPolicy,commissionPaise} from './commission-policy';
 import {requireMarketplaceSettings} from './marketplace-settings';
@@ -55,7 +56,7 @@ export async function placeAcceptedRfqOrder(db:PrismaClient,customerId:string,
    const snapshot=site as Record<string,unknown>;
    if(snapshot.postalCode!==address.postalCode||
       typeof snapshot.city!=='string'||
-      snapshot.city.trim().toLocaleLowerCase('en-IN')!==address.city.name.trim().toLocaleLowerCase('en-IN'))
+      normalizeIdentityText(snapshot.city).toLocaleLowerCase('en-IN')!==normalizeIdentityText(address.city.name).toLocaleLowerCase('en-IN'))
     throw new ApiError(422,'RFQ_ADDRESS_MISMATCH',
      'The delivery address must match the accepted RFQ location.');
    const addressSnapshot:Prisma.InputJsonObject={

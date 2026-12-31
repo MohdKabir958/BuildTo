@@ -1,6 +1,5 @@
 import {Prisma} from '../../generated/buildto-v21';
-import {normalizeIdentityText,SQL_FORMAT_CHARS_PATTERN,
- SQL_WHITESPACE_RUN_PATTERN} from './whitespace';
+import {normalizeIdentityText,sqlNormalizedIdentity} from './whitespace';
 
 type Tx=Prisma.TransactionClient;
 
@@ -25,8 +24,8 @@ export const BANK_STATEMENT_ACTIONS=[
  * removes tabs/newlines as well as spaces; the SQL history lookup below
  * must collapse whitespace BEFORE btrim for the same reason (Postgres
  * btrim/trim remove spaces only, so a historical value padded with a
- * tab/newline/NBSP would otherwise evade the duplicate check; Postgres
- * regexp \\s is ASCII-only, so the shared Unicode pattern is bound). */
+ * tab/newline/NBSP would otherwise evade the duplicate check; the
+ * shared sqlNormalizedIdentity expression does the same in SQL). */
 const normalizeLoose=(value:string)=>
  normalizeIdentityText(value).toUpperCase();
 
@@ -78,11 +77,8 @@ export async function findBankStatementAttestations(
   FROM "AuditEvent"
   WHERE action IN (${Prisma.join([...BANK_STATEMENT_ACTIONS])})
    AND "afterState"->>'bankStatementReference' IS NOT NULL
-   AND upper(btrim(regexp_replace(regexp_replace(regexp_replace(
-    normalize("afterState"->>'bankStatementReference',NFKC),
-    ${SQL_WHITESPACE_RUN_PATTERN},' ','g'),
-    ${SQL_FORMAT_CHARS_PATTERN},'','g'),
-    ${SQL_WHITESPACE_RUN_PATTERN},' ','g')))
+   AND ${sqlNormalizedIdentity(
+     Prisma.sql`"afterState"->>'bankStatementReference'`,'upper')}
     =${normalized}
   ORDER BY "createdAt",id`);
 }

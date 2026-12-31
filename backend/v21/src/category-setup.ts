@@ -3,7 +3,7 @@ import {ApiError} from './errors';
 import {record,uuid,code,requiredString,boolean,integer} from './catalog-validation';
 import {requireAdminPermission} from './permissions';
 import {serializable} from './transaction';
-import {SQL_FORMAT_CHARS_PATTERN,SQL_WHITESPACE_RUN_PATTERN} from './whitespace';
+import {normalizeIdentityText,sqlNormalizedIdentity} from './whitespace';
 import {sanitizeCatalogPhoto} from './catalog-photos';
 type Tx=Prisma.TransactionClient;
 export const categorySetupSelect={id:true,parentId:true,slug:true,name:true,displayOrder:true,popularOrder:true,imageId:true,active:true,createdAt:true} as const;
@@ -20,7 +20,7 @@ async function lockCategory(tx:Tx,id:string){
 export async function validateCategoryGraph(tx:Tx,id:string|null,parentId:string|null,name:string,slug:string,checkParent:boolean){
  await tx.$executeRaw`SELECT pg_advisory_xact_lock(541922,1101)`;
  const duplicates=await tx.$queryRaw<{id:string}[]>`SELECT id FROM "Category" WHERE (${id}::uuid IS NULL OR id<>${id}::uuid)
- AND (slug=${slug} OR ("parentId" IS NOT DISTINCT FROM ${parentId}::uuid AND lower(btrim(regexp_replace(regexp_replace(regexp_replace(normalize(name,NFKC),${SQL_WHITESPACE_RUN_PATTERN},' ','g'),${SQL_FORMAT_CHARS_PATTERN},'','g'),${SQL_WHITESPACE_RUN_PATTERN},' ','g')))=lower(btrim(regexp_replace(regexp_replace(regexp_replace(normalize(${name},NFKC),${SQL_WHITESPACE_RUN_PATTERN},' ','g'),${SQL_FORMAT_CHARS_PATTERN},'','g'),${SQL_WHITESPACE_RUN_PATTERN},' ','g'))))) LIMIT 1`;
+ AND (slug=${slug} OR ("parentId" IS NOT DISTINCT FROM ${parentId}::uuid AND ${sqlNormalizedIdentity(Prisma.sql`name`)}=${sqlNormalizedIdentity(Prisma.sql`${name}`)})) LIMIT 1`;
  if(duplicates.length)throw new ApiError(409,'DUPLICATE_CATEGORY','A category with this slug or sibling name already exists (including archived categories).');
  if(!parentId||!checkParent)return;
  const ancestors=await tx.$queryRaw<{id:string;active:boolean}[]>`WITH RECURSIVE a AS (SELECT id,"parentId",active FROM "Category" WHERE id=${parentId}::uuid UNION SELECT c.id,c."parentId",c.active FROM "Category" c JOIN a ON c.id=a."parentId") SELECT id,active FROM a`;
@@ -63,8 +63,11 @@ export async function saveCategoryDefinition(db:PrismaClient,userId:string,id:st
  let choices:string[]|null=null;
  if(type==='CHOICE'){
   if(!Array.isArray(o.choices)||!o.choices.length||o.choices.length>50)throw new ApiError(400,'INVALID_SPEC_CHOICES','Provide 1–50 choices.');
-  choices=o.choices.map(x=>requiredString(x,'choice',160));
-  if(new Set(choices.map(x=>x.toLowerCase())).size!==choices.length)throw new ApiError(400,'DUPLICATE_SPEC_CHOICE','Choices must be unique.');
+  choices=o.choices.map(x=>normalizeIdentityText(requiredString(x,'choice',160)));
+  if(choices.some(x=>!x))throw new ApiError(400,'INVALID_SPEC_CHOICES','Choices must be visible text.');
+  // Identity-normalized: 'Bag', 'Bag\u2061' and fullwidth/NBSP variants
+  // are one choice, not two (case-only comparison let them both in).
+  if(new Set(choices.map(x=>normalizeIdentityText(x).toLowerCase())).size!==choices.length)throw new ApiError(400,'DUPLICATE_SPEC_CHOICE','Choices must be unique.');
  }else if(o.choices!=null)throw new ApiError(400,'INVALID_SPEC_CHOICES','Only choice specifications accept choices.');
  const data={label,valueType:type,unitLabel,choices:choices??Prisma.DbNull,required:boolean(o.required,'required'),active:boolean(o.active,'active'),displayOrder:integer(o.displayOrder,'displayOrder',0,1000000)};
  return serializable(db,async tx=>{

@@ -5,6 +5,7 @@ import {feePaise} from './delivery-validation';
 import {requireSupplierPermission} from './permissions';
 import {serializable} from './transaction';
 import {boundedPaise} from './rfq-validation';
+import {normalizeIdentityText} from './whitespace';
 
 export function calculateFreight(rate:{baseFeePaise:bigint;handlingFeePaise:bigint;perKmPaise:bigint;perTonneKmPaise:bigint;perCubicMetreKmPaise:bigint;weightCapacityKg:Prisma.Decimal|null;volumeCapacityM3:Prisma.Decimal|null},distance:Prisma.Decimal,weight:Prisma.Decimal|null,volume:Prisma.Decimal|null){
  if(rate.perTonneKmPaise>0n&&!weight||rate.weightCapacityKg&&!weight||rate.perCubicMetreKmPaise>0n&&!volume||rate.volumeCapacityM3&&!volume)throw new ApiError(422,'FREIGHT_DIMENSIONS_REQUIRED','Verified product conversions are required for this tariff.');
@@ -48,7 +49,7 @@ export async function rfqFreightSnapshot(tx:Prisma.TransactionClient,supplierId:
  if(!rate||!rfq)throw new ApiError(404,'NOT_FOUND','Freight tariff unavailable.');
  const site=rfq.siteSnapshot as {postalCode?:string;city?:string};
  const city=await tx.city.findUniqueOrThrow({where:{id:rate.area.cityId}});
- if(!site.postalCode||!rate.area.postalCodes.includes(site.postalCode)||site.city?.trim().toLowerCase()!==city.name.trim().toLowerCase())throw new ApiError(422,'FREIGHT_LOCATION_MISMATCH','Tariff must cover the RFQ delivery location.');
+ if(!site.postalCode||!rate.area.postalCodes.includes(site.postalCode)||normalizeIdentityText(site.city??'').toLowerCase()!==normalizeIdentityText(city.name).toLowerCase())throw new ApiError(422,'FREIGHT_LOCATION_MISMATCH','Tariff must cover the RFQ delivery location.');
  // Polygon/radius coverage requires precise geocoded points; a city/PIN RFQ is insufficient.
  if(rate.area.centerLat!==null||rate.area.radiusKm!==null)throw new ApiError(422,'FREIGHT_PRECISE_LOCATION_REQUIRED','Use a verified location-specific freight agreement for radius areas.');
  const spatial=await tx.$queryRaw<{present:boolean}[]>(Prisma.sql`SELECT ("geoBoundary" IS NOT NULL) AS present FROM "ServiceArea" WHERE id=${rate.areaId}::uuid`);
