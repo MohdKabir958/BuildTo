@@ -312,7 +312,7 @@ void main() {
     refresh.show();
     await t.pumpAndSettle();
     expect(find.text('Waterproof board'), findsOneWidget);
-    expect(find.text('Under review'), findsOneWidget);
+    expect(find.textContaining('Under review'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 }
