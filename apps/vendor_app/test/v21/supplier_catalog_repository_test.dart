@@ -52,6 +52,9 @@ Map<String, Object?> master({bool on = false, bool hasPhoto = true}) => {
       'coverImageId': hasPhoto ? cover : null,
       'coverImageUrl': hasPhoto ? '/api/v2/catalog/images/$cover' : null,
       'hasApprovedPhoto': hasPhoto,
+      'productActive': true,
+      'gstVerified': true,
+      'defaultTaxRateBps': 1800,
       'allowedUnitCodes': ['BAG', 'TONNE'],
       'myListing': on
           ? {
@@ -60,6 +63,11 @@ Map<String, Object?> master({bool on = false, bool hasPhoto = true}) => {
               'unitCode': 'BAG',
               'unitPrice': '315.2500',
               'minOrderQty': '10',
+              'taxRateBps': 1800,
+              'stockStatus': 'SUFFICIENT',
+              'gstVerified': true,
+              'defaultTaxRateBps': 1800,
+              'adminLockStatus': null,
               'version': 3,
             }
           : null,
@@ -223,6 +231,189 @@ void main() {
     final page = MasterProductPage.fromJson(paged([master()], truncated: true));
     expect(page.truncated, isTrue);
     expect(page.nextCursor, isNull);
+    expect(page.supplierReadiness, isNull);
+  });
+
+  test('GST prefill only from a verified backend default, never silent 18', () {
+    final verified = MasterProduct.fromJson(master());
+    expect(verified.gstVerified, isTrue);
+    expect(verified.prefillGstPercent, '18');
+    final unverified = MasterProduct.fromJson({
+      ...master(),
+      'gstVerified': false,
+      'defaultTaxRateBps': 0,
+    });
+    expect(unverified.prefillGstPercent, isNull);
+    // Even a stray 1800 default must not prefill when unverified.
+    final stray = MasterProduct.fromJson({
+      ...master(),
+      'gstVerified': false,
+      'defaultTaxRateBps': 1800,
+    });
+    expect(stray.prefillGstPercent, isNull);
+    // Legacy row without GST truth: unknown, explicit entry required.
+    final legacy = MasterProduct.fromJson({
+      'id': product,
+      'name': 'Portland cement 43',
+      'code': 'CEM-43',
+      'categoryId': category,
+      'categoryName': 'Cement',
+      'brandName': null,
+      'imageUrl': null,
+      'allowedUnitCodes': ['BAG'],
+      'myListing': null,
+    });
+    expect(legacy.gstVerified, isNull);
+    expect(legacy.prefillGstPercent, isNull);
+    expect(
+      () => MasterProduct.fromJson({...master(), 'gstVerified': 'yes'}),
+      throwsFormatException,
+    );
+  });
+
+  test('myListing GST truth wins; admin lock parses and gates by unit', () {
+    Map<String, Object?> listing({
+      required bool on,
+      required bool gstVerified,
+      required int defaultTaxRateBps,
+      String? adminLockStatus,
+    }) =>
+        {
+          'id': listingId,
+          'on': on,
+          'unitCode': 'BAG',
+          'unitPrice': '315.2500',
+          'minOrderQty': '10',
+          'version': 3,
+          'gstVerified': gstVerified,
+          'defaultTaxRateBps': defaultTaxRateBps,
+          'adminLockStatus': adminLockStatus,
+        };
+    // Product-level copy says unverified, listing state says verified:
+    // the listing state is the truth the sheet consumes.
+    final verifiedListing = MasterProduct.fromJson({
+      ...master(on: true),
+      'gstVerified': false,
+      'defaultTaxRateBps': 0,
+      'myListing':
+          listing(on: true, gstVerified: true, defaultTaxRateBps: 1800),
+    });
+    expect(verifiedListing.gstVerified, isTrue);
+    expect(verifiedListing.prefillGstPercent, '18');
+    // And the reverse: no 18 guess from a stale product-level copy.
+    final unverifiedListing = MasterProduct.fromJson({
+      ...master(on: true),
+      'myListing': listing(on: true, gstVerified: false, defaultTaxRateBps: 0),
+    });
+    expect(unverifiedListing.gstVerified, isFalse);
+    expect(unverifiedListing.prefillGstPercent, isNull);
+
+    MasterListing locked(String status, {bool on = false}) =>
+        MasterListing.fromJson(listing(
+          on: on,
+          gstVerified: true,
+          defaultTaxRateBps: 1800,
+          adminLockStatus: status,
+        ));
+    expect(locked('SUSPENDED', on: true).adminLockBlocks('BAG'), isTrue);
+    expect(locked('ARCHIVED').adminLockBlocks('TONNE'), isTrue);
+    expect(locked('REJECTED').adminLockBlocks('BAG'), isTrue);
+    expect(locked('PENDING').adminLockBlocks('BAG'), isTrue);
+    // Repricing the approved ON row in its own unit is allowed;
+    // switching unit under a rejected/pending sibling is not.
+    expect(locked('REJECTED', on: true).adminLockBlocks('BAG'), isFalse);
+    expect(locked('REJECTED', on: true).adminLockBlocks('TONNE'), isTrue);
+    expect(locked('PENDING', on: true).adminLockBlocks('BAG'), isFalse);
+    expect(
+      () => MasterListing.fromJson(listing(
+        on: false,
+        gstVerified: true,
+        defaultTaxRateBps: 1800,
+        adminLockStatus: 'MAYBE',
+      )),
+      throwsFormatException,
+    );
+    expect(
+      () => MasterListing.fromJson({
+        ...listing(on: false, gstVerified: true, defaultTaxRateBps: 1800),
+        'gstVerified': 'yes',
+      }),
+      throwsFormatException,
+    );
+  });
+
+  test('page supplier readiness parses; probe artefacts are not blockers', () {
+    final page = MasterProductPage.fromJson({
+      'items': [master(on: true)],
+      'nextCursor': null,
+      'supplierReadiness': {
+        'customerVisibleNow': false,
+        'blockers': ['LISTING_OFF', 'STOCK_UNVERIFIED', 'NO_SERVICE_AREA'],
+        'serviceAreaCount': 0,
+        'deliveryRateCount': 1,
+        'storeStatus': 'OPEN',
+        'gstVerified': true,
+        'defaultTaxRateBps': 1800,
+      },
+    });
+    expect(page.items.single.myListing!.stockStatus, 'SUFFICIENT');
+    expect(page.supplierReadiness!.supplierBlockers, ['NO_SERVICE_AREA']);
+    expect(page.supplierReadiness!.gstVerified, isTrue);
+    expect(
+      () => MasterProductPage.fromJson({
+        'items': [master()],
+        'nextCursor': null,
+        'supplierReadiness': {'customerVisibleNow': 'yes', 'blockers': []},
+      }),
+      throwsFormatException,
+    );
+    expect(
+      () => MasterProduct.fromJson({
+        ...master(on: true),
+        'myListing': {
+          'id': listingId,
+          'on': true,
+          'version': 3,
+          'stockStatus': 'MAYBE',
+        },
+      }),
+      throwsFormatException,
+    );
+  });
+
+  test('toggle readiness beside myListing is kept, not dropped', () async {
+    final service = repository(MockClient((request) async {
+      return ok({
+        'id': listingId,
+        'productId': product,
+        'supplierId': supplier,
+        'on': true,
+        'version': 5,
+        'myListing': {
+          'id': listingId,
+          'on': true,
+          'unitCode': 'BAG',
+          'unitPrice': '315.2500',
+          'minOrderQty': '10',
+          'version': 5,
+        },
+        'readiness': {
+          'customerVisibleNow': false,
+          'blockers': ['STOCK_UNVERIFIED'],
+          'stockStatus': 'UNVERIFIED',
+          'gstVerified': true,
+          'defaultTaxRateBps': 1800,
+        },
+      });
+    }));
+    final saved = await service.toggleMasterProduct(
+      supplierId: supplier,
+      productId: product,
+      input: toggle,
+    );
+    expect(saved!.readiness!.customerVisibleNow, isFalse);
+    expect(saved.readiness!.blockers, ['STOCK_UNVERIFIED']);
+    expect(saved.stockStatus, 'UNVERIFIED');
   });
 
   test('toggle PUT sends only selling terms, never product/photo/category',

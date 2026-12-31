@@ -691,11 +691,14 @@ class _QuoteEditorState extends State<_QuoteEditor> {
           (item) => TextEditingController(text: last[item.id]?.unitPrice ?? ''),
         )
         .toList();
+    // No silent 18%: a new quote line starts blank and the supplier
+    // writes the GST rate explicitly (0 counts), same as the picker.
+    // Only a previous quote's saved rate is carried over.
     taxes = widget.request.items
         .map(
           (item) => TextEditingController(
             text: last[item.id] == null
-                ? '18'
+                ? ''
                 : catalogPercentFromBps(last[item.id]!.taxRateBps),
           ),
         )

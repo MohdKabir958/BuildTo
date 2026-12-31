@@ -9,6 +9,15 @@ import '../design/buildto_theme.dart';
 import 'supplier_catalog_models.dart';
 import 'supplier_catalog_repository.dart';
 
+/// Simple-words admin lock reason, or null when not locked.
+String? adminLockMessage(SplyzoStrings strings, String? lockStatus) =>
+    switch (lockStatus) {
+      'SUSPENDED' || 'ARCHIVED' => strings.pickerSuspended,
+      'REJECTED' => strings.pickerAdminRejected,
+      'PENDING' => strings.pickerAdminReviewPending,
+      _ => null,
+    };
+
 /// Batch 9 product picker. The supplier cannot create a product, upload a
 /// product photo or choose a category: ready master products are turned
 /// ON/OFF and priced here. "My products" (already ON) comes first; "All
@@ -49,6 +58,9 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
   List<MasterProduct> _items = const [];
   String? _cursor;
   bool _truncatedNoCursor = false;
+  // Page-level backend readiness; null until a page carries it, and
+  // null means unknown (never claim an ON product is selling).
+  MasterReadiness? _supplierReadiness;
   // PR144 pagination guard ported from the deleted exact picker: a
   // cursor seen before (even non-consecutively) stops paging instead
   // of looping forever on scroll.
@@ -99,6 +111,7 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
       _cursor = null;
       _seenCursors.clear();
       _truncatedNoCursor = false;
+      _supplierReadiness = null;
       _loadingMore = false;
       _loadFailed = false;
       _loadMoreFailed = false;
@@ -136,6 +149,38 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
         ...items.where((x) => x.on),
         ...items.where((x) => !x.on),
       ];
+
+  /// Can customers actually see this ON product? True/false from
+  /// backend readiness, null when readiness is unknown (legacy page).
+  /// ON alone is never "Selling": stock, service area, delivery
+  /// rate, shop hours, approval, photo and master-active all gate it.
+  bool? _customerVisible(MasterProduct product) {
+    final listing = product.myListing;
+    if (listing == null || !listing.on) return false;
+    // A suspended/archived admin lock stops selling in every unit,
+    // whatever readiness last said.
+    if (listing.adminLocked) return false;
+    if (listing.readiness != null) {
+      return listing.readiness!.customerVisibleNow;
+    }
+    if (!product.hasApprovedPhoto || product.productActive == false) {
+      return false;
+    }
+    final readiness = _supplierReadiness;
+    if (readiness == null || listing.stockStatus == null) return null;
+    if (listing.stockStatus != 'SUFFICIENT') return false;
+    return readiness.supplierBlockers.isEmpty;
+  }
+
+  /// The version a save may claim: only the version of the listing
+  /// row for the unit being saved. Switching unit targets a different
+  /// backend row (or a new one) whose version this view does not
+  /// hold, so sending the old unit's version is a guaranteed 409;
+  /// omit it and let the backend resolve that unit's row.
+  int? _versionForUnit(MasterProduct product, String unitCode) =>
+      product.myListing?.unitCode == unitCode
+          ? product.myListing?.version
+          : null;
 
   Future<void> _loadCategories() async {
     final generation = ++_categoryGeneration;
@@ -202,11 +247,19 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
       if (!_sameScope(supplierId, repo) || generation != _generation) return;
       setState(() {
         _items = _selectedFirst(page.items);
+        // A first page starts a new paging sequence, refresh included:
+        // the seen set resets here, on success only, so a refresh
+        // returning the same nextCursor as before is not mistaken for
+        // a repeated-cursor loop (which killed Load more), and a
+        // failed refresh keeps the old items/cursor/seen untouched.
+        _seenCursors.clear();
         final next = page.nextCursor;
-        final repeated = next != null && !_seenCursors.add(next);
-        _cursor = repeated ? null : next;
-        _truncatedNoCursor =
-            repeated || (page.truncated && page.nextCursor == null);
+        if (next != null) _seenCursors.add(next);
+        _cursor = next;
+        _truncatedNoCursor = page.truncated && page.nextCursor == null;
+        if (page.supplierReadiness != null) {
+          _supplierReadiness = page.supplierReadiness;
+        }
         _loading = false;
       });
     } catch (_) {
@@ -248,6 +301,9 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
         _truncatedNoCursor =
             repeated || (page.truncated && page.nextCursor == null);
         _cursor = repeated ? null : next;
+        if (page.supplierReadiness != null) {
+          _supplierReadiness = page.supplierReadiness;
+        }
         _loadingMore = false;
       });
     } catch (_) {
@@ -391,6 +447,14 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
       _showMessage(context.splyzo.pickerPhotoComingHelp);
       return;
     }
+    final lockMessage =
+        adminLockMessage(context.splyzo, product.adminLockStatus);
+    if (!product.on && lockMessage != null) {
+      // Admin lock: no unit can turn ON until admin decides again.
+      // Say so instead of opening a sheet that must fail.
+      _showMessage(lockMessage);
+      return;
+    }
     final supplierId = widget.supplierId;
     final repo = widget.repository;
     _sheetOpen = true;
@@ -416,49 +480,158 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
   }
 
   /// Simple-words reason for a save failure, and whether tapping
-  /// Retry with the same terms can ever succeed.
-  ({String message, bool retryable, bool refresh}) _saveFailure(
+  /// Retry with the same terms can ever succeed. A version conflict
+  /// is retryable, but only after refetching the fresh listing
+  /// version (needsFreshVersion): the entered terms are kept, the
+  /// stale version is never resent, and the user is not left at a
+  /// dead end re-typing the sheet.
+  ({String message, bool retryable, bool refresh, bool needsFreshVersion})
+      _saveFailure(
     Object error,
   ) {
     final strings = context.splyzo;
     final code = error is SupplierV21Exception ? error.code : null;
+    final bareConflict = error is SupplierV21Exception &&
+        error.statusCode == 409 &&
+        code == null;
+    if (code == 'LISTING_VERSION_CONFLICT' || bareConflict) {
+      return (
+        message: strings.pickerVersionChanged,
+        retryable: true,
+        refresh: false,
+        needsFreshVersion: true,
+      );
+    }
     return switch (code) {
-      'LISTING_VERSION_CONFLICT' => (
-          message: strings.pickerVersionChanged,
-          retryable: false,
-          refresh: true,
-        ),
       'MASTER_PHOTO_REQUIRED' => (
           message: strings.pickerPhotoComingHelp,
           retryable: false,
           refresh: true,
+          needsFreshVersion: false,
         ),
-      'LISTING_SUSPENDED' => (
+      'LISTING_SUSPENDED' ||
+      'LISTING_SUSPENDED_LOCKED' ||
+      'LISTING_ARCHIVED_LOCKED' ||
+      'LISTING_LOCKED' =>
+        (
           message: strings.pickerSuspended,
           retryable: false,
           refresh: true,
+          needsFreshVersion: false,
+        ),
+      'LISTING_REJECTED_LOCKED' => (
+          message: strings.pickerAdminRejected,
+          retryable: false,
+          refresh: true,
+          needsFreshVersion: false,
+        ),
+      'LISTING_PENDING_REVIEW' => (
+          message: strings.pickerAdminReviewPending,
+          retryable: false,
+          refresh: true,
+          needsFreshVersion: false,
+        ),
+      'GST_SUPPLIER_UNVERIFIED' => (
+          message: strings.pickerGstNotVerified,
+          retryable: false,
+          refresh: true,
+          needsFreshVersion: false,
         ),
       'SUPPLIER_NOT_APPROVED' => (
           message: strings.pickerNotApproved,
           retryable: false,
           refresh: false,
+          needsFreshVersion: false,
         ),
       'CATEGORY_UNIT_NOT_ALLOWED' || 'UNIT_INACTIVE' || 'UNIT_REQUIRED' => (
           message: strings.pickerUnitNotAllowed,
           retryable: false,
           refresh: true,
+          needsFreshVersion: false,
         ),
       'PRODUCT_NOT_PUBLISHED' || 'NOT_FOUND' => (
           message: strings.pickerProductGone,
           retryable: false,
           refresh: true,
+          needsFreshVersion: false,
         ),
       _ => (
           message: strings.pickerSaveFailed,
           retryable: true,
           refresh: false,
+          needsFreshVersion: false,
         ),
     };
+  }
+
+  /// Fresh copy of one product from the server, searched by name and
+  /// paged (repeat-guarded) until found. Null only when the search
+  /// truly ends without it; a paging loop or endless search throws,
+  /// so "not found" is never claimed from a partial look.
+  Future<MasterProduct?> _fetchFreshProduct(MasterProduct product) async {
+    final supplierId = widget.supplierId;
+    final repo = widget.repository;
+    final keyword =
+        product.name.length > 80 ? product.name.substring(0, 80) : product.name;
+    // Browsing first, then My products: an ON product whose master
+    // was deactivated leaves browsing but must still be refetchable
+    // (turning it OFF always works on the backend).
+    for (final selectedOnly in [false, true]) {
+      final seenCursors = <String>{};
+      String? cursor;
+      for (var pageNo = 0; pageNo < 20; pageNo++) {
+        final page = await repo.masterProducts(
+          supplierId,
+          search: keyword,
+          cursor: cursor,
+          limit: 50,
+          selectedOnly: selectedOnly,
+        );
+        if (!_sameScope(supplierId, repo)) return null;
+        if (page.supplierReadiness != null && mounted) {
+          setState(() => _supplierReadiness = page.supplierReadiness);
+        }
+        for (final item in page.items) {
+          if (item.id == product.id) return item;
+        }
+        final next = page.nextCursor;
+        if (next == null) {
+          if (page.truncated) {
+            throw const FormatException('Fresh product search is capped');
+          }
+          break;
+        }
+        if (next == cursor || !seenCursors.add(next)) {
+          throw const FormatException('Fresh product search looped');
+        }
+        cursor = next;
+        if (pageNo == 19) {
+          throw const FormatException('Fresh product search too large');
+        }
+      }
+    }
+    return null;
+  }
+
+  /// After a conflict, pull the fresh product so the card shows the
+  /// truth beside the Retry button. Failure here never loses the
+  /// retry: _retry refetches again before resending anything.
+  Future<void> _refreshAfterConflict(MasterProduct product) async {
+    try {
+      final fresh = await _fetchFreshProduct(product);
+      if (fresh == null || !mounted) return;
+      setState(() {
+        _items = _selectedFirst([
+          for (final item in _items) item.id == fresh.id ? fresh : item,
+        ]);
+        final entry = _failed[fresh.id];
+        if (entry != null && entry.needsFreshVersion) {
+          _failed[fresh.id] = entry.copyWith(product: fresh);
+        }
+      });
+    } catch (_) {
+      // Keep the entered terms and the Retry button; retry refetches.
+    }
   }
 
   Future<void> _save(MasterProduct product, MasterToggleInput input) async {
@@ -487,7 +660,17 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
           ]);
         }
       });
-      _showMessage(input.on ? strings.pickerSaved : strings.pickerStopped);
+      // "Customers can see it" only when backend readiness says so;
+      // ON-but-blocked and readiness-unknown get truthful messages.
+      _showMessage(
+        !input.on
+            ? strings.pickerStopped
+            : switch (listing?.readiness?.customerVisibleNow) {
+                true => strings.pickerSaved,
+                false => strings.pickerSavedNotVisible,
+                null => strings.pickerSavedOn,
+              },
+      );
     } catch (error) {
       if (!_sameScope(supplierId, repo)) return;
       final failure = _saveFailure(error);
@@ -497,11 +680,16 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
           input: input,
           message: failure.message,
           retryable: failure.retryable,
+          needsFreshVersion: failure.needsFreshVersion,
         );
       });
       _showMessage(failure.message);
-      if (failure.refresh) {
-        // Stale version / photo / suspended: pull fresh state so the
+      if (failure.needsFreshVersion) {
+        // Conflict: refetch the fresh listing beside the kept terms;
+        // Retry then resends with the fresh version for that unit.
+        unawaited(_refreshAfterConflict(product));
+      } else if (failure.refresh) {
+        // Photo / suspended / unit / gone: pull fresh state so the
         // card shows the truth; the old terms are never resent as-is.
         unawaited(_loadFirst(keepItems: _items.isNotEmpty));
       }
@@ -515,27 +703,62 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
     if (entry == null || !entry.retryable || _saving.contains(productId)) {
       return;
     }
-    // Prefer the freshest copy on screen (new version/photo state);
-    // fall back to the snapshot so filtered-out products still retry.
-    final current =
+    var current =
         _items.where((x) => x.id == productId).firstOrNull ?? entry.product;
+    final strings = context.splyzo;
+    if (entry.needsFreshVersion) {
+      // Conflict retry: refetch first, always. Resending the stale
+      // version would just 409 again; if the refetch fails, keep the
+      // entered terms and the Retry button instead of guessing.
+      final supplierId = widget.supplierId;
+      final repo = widget.repository;
+      MasterProduct? fresh;
+      try {
+        fresh = await _fetchFreshProduct(entry.product);
+      } catch (_) {
+        if (_sameScope(supplierId, repo)) {
+          _showMessage(strings.pickerLoadFailed);
+        }
+        return;
+      }
+      if (!_sameScope(supplierId, repo)) return;
+      if (fresh == null) {
+        setState(() {
+          _failed[productId] = entry.copyWith(
+            message: strings.pickerProductGone,
+            retryable: false,
+            needsFreshVersion: false,
+          );
+        });
+        _showMessage(strings.pickerProductGone);
+        return;
+      }
+      current = fresh;
+      setState(() {
+        _items = _selectedFirst([
+          for (final item in _items) item.id == fresh!.id ? fresh : item,
+        ]);
+      });
+    }
     if (entry.input.on && !current.hasApprovedPhoto) {
       setState(() {
         _failed[productId] = _FailedSave(
           product: current,
           input: entry.input,
-          message: context.splyzo.pickerPhotoComingHelp,
+          message: strings.pickerPhotoComingHelp,
           retryable: false,
         );
       });
-      _showMessage(context.splyzo.pickerPhotoComingHelp);
+      _showMessage(strings.pickerPhotoComingHelp);
       return;
     }
-    final freshVersion =
-        current.myListing?.version ?? entry.product.myListing?.version;
+    // Fresh version for the unit being saved only: a unit switch
+    // targets another backend row, so its version is omitted, never
+    // borrowed from the old unit's listing.
     await _save(
       current,
-      entry.input.withExpectedVersion(freshVersion),
+      entry.input
+          .withExpectedVersion(_versionForUnit(current, entry.input.unitCode)),
     );
   }
 
@@ -1058,6 +1281,15 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
     final failed = _failed[product.id];
     final noPhoto = !product.hasApprovedPhoto;
     final saving = _saving.contains(product.id);
+    // Truthful selling state: ON + backend readiness, never ON alone.
+    final visible = _customerVisible(product);
+    // Admin lock shown when it blocks now: OFF products cannot turn
+    // ON in any unit; a suspended/archived lock stops an ON product.
+    // A rejected/pending sibling beside an approved ON row does not
+    // stop that row selling, so it is not alarmed on the card.
+    final lockMessage = (!product.on || (listing?.adminLocked ?? false))
+        ? adminLockMessage(strings, product.adminLockStatus)
+        : null;
     return BuildToCard(
       key: Key('picker-product-${product.id}'),
       padding: EdgeInsets.zero,
@@ -1131,6 +1363,26 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
                       ),
                   ],
                 )
+              else if (lockMessage != null)
+                Row(
+                  key: Key('picker-admin-lock-${product.id}'),
+                  children: [
+                    const Icon(
+                      Icons.lock_outline_rounded,
+                      size: 18,
+                      color: BuildToPalette.danger,
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        lockMessage,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                  ],
+                )
               else if (noPhoto)
                 Row(
                   key: Key('picker-photo-coming-${product.id}'),
@@ -1148,11 +1400,24 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
                   ],
                 )
               else if (product.on && listing?.unitPrice != null)
-                Text(
-                  '${catalogInr(listing!.unitPrice!)} / ${listing.unitCode ?? ''}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleSmall,
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      '${catalogInr(listing!.unitPrice!)} / ${listing.unitCode ?? ''}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                    if (visible == false)
+                      Text(
+                        strings.pickerNotVisibleHelp,
+                        key: Key('picker-not-visible-${product.id}'),
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                  ],
                 )
               else
                 Text(
@@ -1165,21 +1430,31 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
               Row(
                 children: [
                   Icon(
-                    product.on
-                        ? Icons.check_circle_rounded
-                        : Icons.pause_circle_outline_rounded,
+                    !product.on
+                        ? Icons.pause_circle_outline_rounded
+                        : visible == false
+                            ? Icons.warning_amber_rounded
+                            : Icons.check_circle_rounded,
                     size: 20,
-                    color: product.on
-                        ? BuildToPalette.success
-                        : BuildToPalette.navy,
+                    color: !product.on
+                        ? BuildToPalette.navy
+                        : visible == true
+                            ? BuildToPalette.success
+                            : visible == false
+                                ? BuildToPalette.warning
+                                : BuildToPalette.navy,
                   ),
                   const SizedBox(width: 4),
                   Expanded(
                     child: Text(
-                      product.on
-                          ? strings.pickerSelling
-                          : strings.pickerNotSelling,
-                      maxLines: 1,
+                      !product.on
+                          ? strings.pickerNotSelling
+                          : switch (visible) {
+                              true => strings.pickerSelling,
+                              false => strings.pickerOnNotVisible,
+                              null => strings.pickerTurnedOn,
+                            },
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
@@ -1193,9 +1468,10 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
                     Switch(
                       key: Key('picker-switch-${product.id}'),
                       value: product.on,
-                      // No approved photo: ON is blocked with the
-                      // reason on the card; OFF always stays possible.
-                      onChanged: widget.canWrite && (product.on || !noPhoto)
+                      // No photo or an admin lock: ON is blocked with
+                      // the reason on the card; OFF always possible.
+                      onChanged: widget.canWrite &&
+                              (product.on || (!noPhoto && lockMessage == null))
                           ? (value) => unawaited(_toggle(product, value))
                           : null,
                     ),
@@ -1215,11 +1491,30 @@ class _FailedSave {
     required this.input,
     required this.message,
     required this.retryable,
+    this.needsFreshVersion = false,
   });
   final MasterProduct product;
   final MasterToggleInput input;
   final String message;
   final bool retryable;
+
+  /// Version conflict: retry must refetch the fresh listing version
+  /// before resending the kept terms.
+  final bool needsFreshVersion;
+
+  _FailedSave copyWith({
+    MasterProduct? product,
+    String? message,
+    bool? retryable,
+    bool? needsFreshVersion,
+  }) =>
+      _FailedSave(
+        product: product ?? this.product,
+        input: input,
+        message: message ?? this.message,
+        retryable: retryable ?? this.retryable,
+        needsFreshVersion: needsFreshVersion ?? this.needsFreshVersion,
+      );
 }
 
 class _TabButton extends StatelessWidget {
@@ -1278,10 +1573,14 @@ class _ToggleSheetState extends State<_ToggleSheet> {
   late final _min = TextEditingController(
     text: widget.product.myListing?.minOrderQty ?? '1',
   );
+  // GST truth: a saved rate stays; a new rate is prefilled only from
+  // the backend default for a GST-verified supplier. Unverified or
+  // unknown leaves the field blank for an explicit entry (0 counts),
+  // never a silent 18 the backend must reject.
   late final _gst = TextEditingController(
-    text: widget.product.myListing?.taxRateBps == null
-        ? '18'
-        : catalogPercentFromBps(widget.product.myListing!.taxRateBps!),
+    text: widget.product.myListing?.taxRateBps != null
+        ? catalogPercentFromBps(widget.product.myListing!.taxRateBps!)
+        : widget.product.prefillGstPercent ?? '',
   );
   late String? _unit = widget.product.myListing?.unitCode ??
       (widget.product.allowedUnitCodes.isEmpty
@@ -1302,16 +1601,34 @@ class _ToggleSheetState extends State<_ToggleSheet> {
     final strings = context.splyzo;
     try {
       if (_unit == null) throw const FormatException('unit');
+      if (widget.product.myListing?.adminLockBlocks(_unit) ?? false) {
+        setState(() =>
+            _error = adminLockMessage(strings, widget.product.adminLockStatus));
+        return;
+      }
+      final taxRateBps = catalogTaxBasisPoints(_gst.text.trim());
+      if (taxRateBps > 0 && widget.product.gstVerified == false) {
+        // Backend rejects a taxable rate without verified GST; say so
+        // here instead of sending a save that must fail.
+        setState(() => _error = strings.pickerGstNotVerified);
+        return;
+      }
+      final listing = widget.product.myListing;
+      // Same unit: keep that row's pack/step and claim its version.
+      // Switched unit: another backend row (or a new one) is the
+      // target, so pack/step restart at 1 and no version is claimed;
+      // borrowing the old unit's version was a guaranteed 409.
+      final sameUnit = listing?.unitCode == _unit;
       final input = MasterToggleInput(
         on: true,
         unitCode: _unit!,
-        packSize: widget.product.myListing?.packSize ?? '1',
+        packSize: sameUnit ? listing?.packSize ?? '1' : '1',
         minOrderQty: _min.text.trim(),
-        stepQty: widget.product.myListing?.stepQty ?? '1',
+        stepQty: sameUnit ? listing?.stepQty ?? '1' : '1',
         unitPrice: _price.text.trim(),
-        taxRateBps: catalogTaxBasisPoints(_gst.text.trim()),
+        taxRateBps: taxRateBps,
         taxInclusive: _gstIncluded,
-        expectedVersion: widget.product.myListing?.version,
+        expectedVersion: sameUnit ? listing?.version : null,
       );
       input.validate();
       Navigator.pop(context, input);
@@ -1402,6 +1719,12 @@ class _ToggleSheetState extends State<_ToggleSheet> {
                 key: const Key('picker-sheet-photo'),
                 style: const TextStyle(color: BuildToPalette.danger),
               ),
+            if (adminLockMessage(strings, product.adminLockStatus) != null)
+              Text(
+                adminLockMessage(strings, product.adminLockStatus)!,
+                key: const Key('picker-sheet-admin-lock'),
+                style: const TextStyle(color: BuildToPalette.danger),
+              ),
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -1416,7 +1739,12 @@ class _ToggleSheetState extends State<_ToggleSheet> {
                     key: Key('picker-unit-$unit'),
                     label: Text(unit),
                     selected: _unit == unit,
-                    onSelected: (_) => setState(() => _unit = unit),
+                    // Admin-locked units cannot be chosen; the lock
+                    // reason is shown above the chips.
+                    onSelected:
+                        (product.myListing?.adminLockBlocks(unit) ?? false)
+                            ? null
+                            : (_) => setState(() => _unit = unit),
                   ),
               ],
             ),
@@ -1440,6 +1768,15 @@ class _ToggleSheetState extends State<_ToggleSheet> {
               decoration: InputDecoration(
                 prefixIcon: const Icon(Icons.percent_rounded),
                 labelText: strings.gstRate2,
+                helperText: product.gstVerified == false
+                    ? strings.pickerGstNotVerified
+                    : product.myListing?.taxRateBps == null &&
+                            product.prefillGstPercent != null
+                        ? strings.pickerGstVerifiedFilled
+                        : product.myListing?.taxRateBps == null
+                            ? strings.pickerGstEnterRate
+                            : null,
+                helperMaxLines: 3,
               ),
             ),
             SwitchListTile(
@@ -1498,8 +1835,11 @@ class _ToggleSheetState extends State<_ToggleSheet> {
                   ? strings.pickerChangePrice
                   : strings.pickerStartSelling,
               icon: Icons.check_circle_outline_rounded,
-              onPressed:
-                  _unit == null || !product.hasApprovedPhoto ? null : _save,
+              onPressed: _unit == null ||
+                      !product.hasApprovedPhoto ||
+                      (product.myListing?.adminLockBlocks(_unit) ?? false)
+                  ? null
+                  : _save,
             ),
           ],
         ),
