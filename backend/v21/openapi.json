@@ -36800,7 +36800,10 @@
           "active",
           "version",
           "availableQty",
-          "stockStatus"
+          "stockStatus",
+          "gstVerified",
+          "defaultTaxRateBps",
+          "adminLockStatus"
         ],
         "properties": {
           "id": {
@@ -36854,6 +36857,23 @@
           },
           "stockStatus": {
             "type": "string"
+          },
+          "gstVerified": {
+            "type": "boolean"
+          },
+          "defaultTaxRateBps": {
+            "type": "integer"
+          },
+          "adminLockStatus": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "REJECTED",
+              "SUSPENDED",
+              "ARCHIVED",
+              "PENDING",
+              null
+            ]
           }
         }
       },

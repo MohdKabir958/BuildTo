@@ -205,11 +205,12 @@ export async function dailyDealFeed(db:PrismaClient,userId:string,addressInput:u
    FROM orderable WHERE (${after?.end??null}::timestamptz IS NULL OR ("endsAt",id)>(${after?.end??null}::timestamptz,${after?.id??null}::uuid))
    ORDER BY "endsAt",id LIMIT ${limit+1}`;
   const page=rows.slice(0,limit);
-  const records=await tx.listingDailyDeal.findMany({where:{id:{in:page.map(r=>r.id)}},include:{listing:{select:{id:true,productId:true,supplierId:true,version:true,minOrderQty:true,maxOrderQty:true,stepQty:true,supplier:{select:{displayName:true}},product:{select:{id:true,name:true,familyId:true,optionKey:true,optionLabel:true,netWeightKg:true,brand:{select:{id:true,name:true}},gallery:{where:{image:{reviewStatus:'APPROVED'}},orderBy:{position:'asc'},take:1,select:{imageId:true}},images:{where:{purpose:'CATALOG_IMAGE',catalogReviewStatus:'APPROVED'},orderBy:[{position:'asc'},{id:'asc'}],take:1,select:{id:true}}}}}}}});
+  const records=await tx.listingDailyDeal.findMany({where:{id:{in:page.map(r=>r.id)}},include:{listing:{select:{id:true,productId:true,supplierId:true,version:true,minOrderQty:true,maxOrderQty:true,stepQty:true,supplier:{select:{displayName:true}},product:{select:{id:true,name:true,familyId:true,optionKey:true,optionLabel:true,netWeightKg:true,brand:{select:{id:true,name:true}},gallery:{where:{image:{reviewStatus:'APPROVED'}},orderBy:{position:'asc'},take:1,select:{imageId:true}}}}}}}});
   const byId=new Map(records.map(r=>[r.id,r]));
   const items=page.map(r=>{
    const d=byId.get(r.id);if(!d)throw new ApiError(503,'DEALS_UNAVAILABLE','Deal changed. Retry.');
-   const l=d.listing,p=l.product,imageId=p.gallery[0]?.imageId??p.images[0]?.id??null;
+   // Admin gallery cover only; legacy CATALOG_IMAGE media never fills in.
+   const l=d.listing,p=l.product,imageId=p.gallery[0]?.imageId??null;
    // Card invariant: the deal itself is one option/offer/supplier, so
    // counts never drop below 1 and canAdd/requiresOfferSelection can
    // never both be false for a live deal card.

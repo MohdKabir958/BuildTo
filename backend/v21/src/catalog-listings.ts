@@ -73,24 +73,36 @@ async function assertCatalogReady(tx:Tx,productId:string,unitCode:string,require
   throw new ApiError(422,'MASTER_PHOTO_REQUIRED','This product has no approved photo yet. Ask catalog admin to add one.');
  return product;
 }
-// Admin decisions are terminal for the supplier: a REJECTED, SUSPENDED or
-// ARCHIVED listing for the same supplier+product+unit must not be sidestepped
-// by toggling/creating a fresh row, and a PENDING row must finish admin
-// review instead of being instant-approved by the toggle. A SUSPENDED or
-// ARCHIVED sibling blocks even when another row is approved, because selling
-// through the other row is exactly the sidestep. REJECTED only blocks when
-// no reusable row exists (an admin-approved sibling supersedes it).
+// Admin decisions are terminal for the supplier at PRODUCT level, across
+// every unit: a REJECTED BAG offer must not be sidestepped by toggling the
+// same master product on in KG (or by creating a fresh KG row), and a
+// PENDING row in any unit must finish admin review instead of being
+// instant-approved through another unit. A SUSPENDED or ARCHIVED sibling
+// in any unit blocks even when another row is approved, because selling
+// through the other row is exactly the sidestep. REJECTED/PENDING only
+// block when the requested unit has no already-APPROVED row: re-toggling
+// or repricing an offer admin already approved is not a bypass, while a
+// mere DRAFT sibling is not approval and never lifts the lock. The way
+// back is the locked row itself (resubmit REJECTED, admin re-approves
+// SUSPENDED), never a different unit.
 const ADMIN_LOCKED=['REJECTED','SUSPENDED','ARCHIVED'] as const;
+export function adminLockStatus(rows:{status:string}[]):string|null{
+ return rows.find(r=>r.status==='SUSPENDED')?.status
+  ??rows.find(r=>r.status==='ARCHIVED')?.status
+  ??rows.find(r=>r.status==='REJECTED')?.status
+  ??rows.find(r=>r.status==='PENDING')?.status??null;
+}
 function assertNoAdminLock(rows:{status:string;unitCode:string}[],unitCode:string,
- reusable:boolean){
- const sameUnit=rows.filter(r=>r.unitCode===unitCode);
- const locked=sameUnit.find(r=>r.status==='SUSPENDED'||r.status==='ARCHIVED')
-  ??(!reusable?sameUnit.find(r=>ADMIN_LOCKED.includes(r.status as typeof ADMIN_LOCKED[number])):undefined);
+ approvedSameUnit:boolean){
+ const locked=rows.find(r=>r.status==='SUSPENDED'||r.status==='ARCHIVED')
+  ??(!approvedSameUnit
+   ?rows.find(r=>ADMIN_LOCKED.includes(r.status as typeof ADMIN_LOCKED[number]))
+   :undefined);
  if(locked)throw new ApiError(409,'LISTING_'+locked.status+'_LOCKED',
-  'Admin has '+locked.status.toLowerCase()+' this offer. It cannot be published again without admin review.');
- if(!reusable&&sameUnit.some(r=>r.status==='PENDING'))
+  'Admin has '+locked.status.toLowerCase()+' this product offer. It cannot be published in any unit without admin review.');
+ if(!approvedSameUnit&&rows.some(r=>r.status==='PENDING'))
   throw new ApiError(409,'LISTING_PENDING_REVIEW',
-   'This offer is waiting for admin review and cannot be toggled on yet.');
+   'This product offer is waiting for admin review and cannot be toggled on in any unit yet.');
 }
 // Taxable offers need a verified REGULAR GST registration at checkout
 // (splitOrderGst); reject at publish time instead of selling an offer whose
@@ -200,15 +212,25 @@ export async function createListing(db:PrismaClient,actorId:string,supplierId:st
    const access=await seller(tx,actorId,supplierId);
    const product=await assertCatalogReady(tx,productId as string,unitCode);
    // A fresh PENDING row must not sidestep an admin REJECTED/SUSPENDED/
-   // ARCHIVED decision (or duplicate a PENDING review) for the same unit.
+   // ARCHIVED decision (or duplicate a PENDING review) in ANY unit.
    const siblings=await tx.supplierListing.findMany({
     where:{supplierId,productId,deletedAt:null},
     select:{status:true,unitCode:true}});
    assertNoAdminLock(siblings,unitCode,
-    siblings.some(r=>r.unitCode===unitCode&&['DRAFT','APPROVED'].includes(r.status)));
+    siblings.some(r=>r.unitCode===unitCode&&r.status==='APPROVED'));
+   // GST default is server truth, not a dropped client field: an omitted
+   // rate defaults to 18% only for a verified regular GST supplier, else
+   // 0. An explicit taxable rate without verification is rejected here,
+   // never stored as a PENDING offer whose approval must fail.
+   const explicitTax=(payload as Record<string,unknown>).taxRateBps!==undefined;
+   const supplier=await tx.supplier.findUnique({where:{id:supplierId},
+    select:{gstRegistration:true,gstin:true,verifiedAt:true}});
+   const taxRateBps=explicitTax?values.taxRateBps
+    :gstVerified(supplier)?1800:0;
+   await assertTaxableSupplier(tx,supplierId,taxRateBps);
    const sku=(data.sku as string|undefined)??await freshSku(tx,supplierId,product.name,unitCode);
    const created=await tx.supplierListing.create({data:{
-    ...values,productId:product.id,sku,
+    ...values,taxRateBps,productId:product.id,sku,
    },select:{id:true}});
    await audit(tx,actorId,created.id,'SUPPLIER_LISTING_CREATED','SUPPLIER_'+access.role,supplierId);
    return {result:created.id,resultRef:created.id,responseCode:201};
@@ -255,6 +277,10 @@ export async function updateListing(db:PrismaClient,actorId:string,supplierId:st
    await assertCatalogReady(tx,row.productId,row.unitCode,true);
    await assertTaxableSupplier(tx,supplierId,
     (data.taxRateBps as number|undefined)??row.taxRateBps);
+  }else if(data.taxRateBps!==undefined){
+   // Setting a taxable rate on a hidden row is the same GST claim:
+   // reject it now instead of storing terms no publish path can accept.
+   await assertTaxableSupplier(tx,supplierId,data.taxRateBps as number);
   }
   await casUpdate(tx,id,expectedVersion,normalized);
   await audit(tx,actorId,id,'SUPPLIER_LISTING_UPDATED','SUPPLIER_'+access.role);
@@ -273,6 +299,7 @@ export async function submitListing(db:PrismaClient,actorId:string,supplierId:st
   if(!['DRAFT','REJECTED'].includes(row.status))throw new ApiError(409,'INVALID_LISTING_STATE','Only draft or rejected listings can be submitted for review.');
   await assertCatalogReady(tx,row.productId,row.unitCode,true);
   if(row.unitPrice.lte(0))throw new ApiError(422,'INVALID_PUBLIC_PRICE','Publishable price must be positive.');
+  await assertTaxableSupplier(tx,supplierId,row.taxRateBps);
   await casUpdate(tx,id,version,{status:'PENDING',active:false,publishedAt:null});
   await audit(tx,actorId,id,'SUPPLIER_LISTING_SUBMITTED','SUPPLIER_'+access.role);
   return listingDTO(await findListing(tx,supplierId,id));
@@ -417,7 +444,13 @@ export async function adminListingPage(db:PrismaClient,actor:string,status?:stri
    const allowedUnit=!categoryUnits.length||categoryUnits.some(x=>x.unitCode===row.unitCode);
    const mrpOk=row.mrpPaise===null||(row.mrpPaise>0n&&
     !new Prisma.Decimal(row.mrpPaise.toString()).lt(row.unitPrice.mul(100)));
-   const approvalBlockReason=row.supplier.members.length?'Independent reviewer required.':row.supplier.approval!=='APPROVED'||row.supplier.suspendedAt?'Supplier is not eligible.':!productActive?'Product is not published.':!hasApprovedPhoto?'Master product has no approved photo.':!row.unit.active?'Selling unit is inactive.':!allowedUnit?'Selling unit is not allowed in this category.':row.taxRateBps>0&&!gstVerified(row.supplier)?'Taxable offer needs verified regular GST registration.':!mrpOk?'MRP is below the selling price.':row.unitPrice.lte(0)||!validTiers?'Invalid price or quantity tiers.':null;
+   // Product-level admin lock: a SUSPENDED/ARCHIVED sibling in any unit
+   // blocks approving this row, matching reviewListing enforcement.
+   const lockSibling=await tx.supplierListing.findFirst({
+    where:{supplierId:row.supplierId,productId:row.productId,deletedAt:null,
+     id:{not:row.id},status:{in:['SUSPENDED','ARCHIVED']}},
+    select:{status:true,unitCode:true}});
+   const approvalBlockReason=row.supplier.members.length?'Independent reviewer required.':lockSibling?'Another unit of this product is '+lockSibling.status.toLowerCase()+' ('+lockSibling.unitCode+'); resolve that first.':row.supplier.approval!=='APPROVED'||row.supplier.suspendedAt?'Supplier is not eligible.':!productActive?'Product is not published.':!hasApprovedPhoto?'Master product has no approved photo.':!row.unit.active?'Selling unit is inactive.':!allowedUnit?'Selling unit is not allowed in this category.':row.taxRateBps>0&&!gstVerified(row.supplier)?'Taxable offer needs verified regular GST registration.':!mrpOk?'MRP is below the selling price.':row.unitPrice.lte(0)||!validTiers?'Invalid price or quantity tiers.':null;
    return {...listingDTO(row),productCode:row.product.code,productActive,hasApprovedPhoto,supplierApproval:row.supplier.approval,supplierSuspended:!!row.supplier.suspendedAt,approvalBlockReason,canApprove:['PENDING','SUSPENDED'].includes(row.status)&&!approvalBlockReason,canReject:['PENDING','SUSPENDED'].includes(row.status)&&!row.supplier.members.length,canSuspend:row.status==='APPROVED'&&!row.supplier.members.length};
   })),nextCursor:rows.length>50?rows[49].id:null};
  });
@@ -456,14 +489,35 @@ const toggleFields=(x:unknown)=>{
 const isOn=(row:{active:boolean;status:string;publishedAt:Date|null}) =>
  row.active&&row.status==='APPROVED'&&row.publishedAt!==null;
 type ListingRow=Prisma.SupplierListingGetPayload<{select:typeof select}>;
-function masterListingState(row:ListingRow){
+type Stock={availableQty:string|null;stockStatus:string};
+async function listingStock(tx:Tx,supplierId:string,
+ row:{id:string;minOrderQty:Prisma.Decimal}):Promise<Stock&{available:Prisma.Decimal;hasStockRows:boolean}>{
+ const balances=await tx.inventoryBalance.findMany({
+  where:{listingId:row.id,warehouse:{active:true,supplierId}},
+  select:{onHandQty:true,reservedQty:true}});
+ const available=balances.reduce(
+  (sum,b)=>sum.plus(b.onHandQty.minus(b.reservedQty)),new Prisma.Decimal(0));
+ return {available,hasStockRows:balances.length>0,
+  // No balance rows means stock was never verified: null, never a fake 0
+  // and never a hardcoded null once real balances exist.
+  availableQty:balances.length?available.toString():null,
+  stockStatus:!balances.length?'UNVERIFIED'
+   :available.gte(row.minOrderQty)?'SUFFICIENT':'OUT_OF_STOCK'};
+}
+function masterListingState(row:ListingRow,stock:Stock,
+ base:{gstVerified:boolean;defaultTaxRateBps:number},
+ lockStatus:string|null){
  return {id:row.id,on:isOn(row),unitCode:row.unitCode,
   packSize:row.packSize.toString(),minOrderQty:row.minOrderQty.toString(),
   stepQty:row.stepQty.toString(),maxOrderQty:row.maxOrderQty?.toString()??null,
   unitPrice:row.unitPrice.toString(),mrpPaise:row.mrpPaise?.toString()??null,
   taxRateBps:row.taxRateBps,taxInclusive:row.taxInclusive,status:row.status,
   active:row.active,version:row.version,
-  availableQty:null,stockStatus:'UNVERIFIED'};
+  availableQty:stock.availableQty,stockStatus:stock.stockStatus,
+  // GST truth travels with the listing state itself, so no client model
+  // has to guess an 18% default for an unverified supplier.
+  gstVerified:base.gstVerified,defaultTaxRateBps:base.defaultTaxRateBps,
+  adminLockStatus:lockStatus};
 }
 // Server-truth readiness: toggling ON publishes the listing, but a customer
 // only sees it with stock >= minimum, a configured service area (PIN/geo),
@@ -473,7 +527,8 @@ async function supplierReadiness(tx:Tx,supplierId:string,now:Date){
  const [supplier,areas,rates,hours]=await Promise.all([
   tx.supplier.findUnique({where:{id:supplierId},
    select:{approval:true,suspendedAt:true,gstRegistration:true,gstin:true,verifiedAt:true}}),
-  tx.supplierServiceArea.count({where:{supplierId,active:true,area:{active:true}}}),
+  tx.supplierServiceArea.findMany({
+   where:{supplierId,active:true,area:{active:true}},select:{areaId:true}}),
   tx.supplierDeliveryRate.findMany({where:{supplierId,active:true,
    effectiveFrom:{lte:now},OR:[{effectiveTo:null},{effectiveTo:{gt:now}}],
    vehicleClass:null,weightCapacityKg:null,volumeCapacityM3:null,
@@ -482,8 +537,13 @@ async function supplierReadiness(tx:Tx,supplierId:string,now:Date){
    select:{areaId:true}}),
   supplierOperatingHours(tx,supplierId,now),
  ]);
- return {supplier,serviceAreaCount:areas,
-  deliveryRateCount:new Set(rates.map(r=>r.areaId)).size,
+ const serviceAreaIds=new Set(areas.map(a=>a.areaId));
+ return {supplier,serviceAreaCount:serviceAreaIds.size,
+  // A rate only counts where it overlaps a configured service area: an
+  // area with no rate plus a rate for some other area is not sellable
+  // anywhere, and readiness must not claim otherwise.
+  deliveryRateCount:new Set(rates.map(r=>r.areaId)
+   .filter(areaId=>serviceAreaIds.has(areaId))).size,
   storeStatus:hours.status,nextOpening:hours.nextOpening,
   gstVerified:gstVerified(supplier),
   defaultTaxRateBps:gstVerified(supplier)?1800:0};
@@ -491,30 +551,23 @@ async function supplierReadiness(tx:Tx,supplierId:string,now:Date){
 type Readiness= Awaited<ReturnType<typeof supplierReadiness>>;
 async function listingReadiness(tx:Tx,supplierId:string,
  row:{id:string;minOrderQty:Prisma.Decimal}|null,on:boolean,
- base:Readiness,extraBlockers:string[]=[]){
- let available=new Prisma.Decimal(0),hasStockRows=false;
- if(row){
-  const balances=await tx.inventoryBalance.findMany({
-   where:{listingId:row.id,warehouse:{active:true,supplierId}},
-   select:{onHandQty:true,reservedQty:true}});
-  hasStockRows=balances.length>0;
-  available=balances.reduce((sum,b)=>sum.plus(b.onHandQty.minus(b.reservedQty)),
-   new Prisma.Decimal(0));
- }
+ base:Readiness,extraBlockers:string[]=[],supplierLevel=false){
+ const stock=row?await listingStock(tx,supplierId,row):null;
  const blockers=[...extraBlockers];
- if(!on)blockers.push('LISTING_OFF');
+ if(!supplierLevel&&!on)blockers.push('LISTING_OFF');
  if(base.supplier?.approval!=='APPROVED'||base.supplier.suspendedAt)
   blockers.push('SUPPLIER_NOT_APPROVED');
- if(!row||!hasStockRows)blockers.push('STOCK_UNVERIFIED');
- else if(available.lt(row.minOrderQty))blockers.push('OUT_OF_STOCK');
+ if(!supplierLevel){
+  if(!stock?.hasStockRows)blockers.push('STOCK_UNVERIFIED');
+  else if(stock.available.lt(row!.minOrderQty))blockers.push('OUT_OF_STOCK');
+ }
  if(!base.serviceAreaCount)blockers.push('NO_SERVICE_AREA');
  if(!base.deliveryRateCount)blockers.push('NO_DELIVERY_RATE');
  if(base.storeStatus==='CLOSED')blockers.push('STORE_CLOSED');
  if(base.storeStatus==='UNVERIFIED')blockers.push('HOURS_UNVERIFIED');
- return {customerVisibleNow:on&&blockers.length===0,blockers,
-  stockStatus:!row||!hasStockRows?'UNVERIFIED'
-   :available.gte(row.minOrderQty)?'SUFFICIENT':'OUT_OF_STOCK',
-  availableQty:row?available.toString():null,
+ return {customerVisibleNow:!supplierLevel&&on&&blockers.length===0,blockers,
+  stockStatus:stock?.stockStatus??'UNVERIFIED',
+  availableQty:stock?.availableQty??null,
   serviceAreaCount:base.serviceAreaCount,
   deliveryRateCount:base.deliveryRateCount,
   storeStatus:base.storeStatus,nextOpening:base.nextOpening,
@@ -559,7 +612,9 @@ export async function toggleMasterProduct(db:PrismaClient,actorId:string,supplie
     await audit(tx,actorId,row.id,'MASTER_TOGGLE_OFF','SUPPLIER_'+access.role,supplierId);
    }
    const fresh=await findListing(tx,supplierId,primary.id);
-   return {...listingDTO(fresh),on:false,myListing:masterListingState(fresh),
+   return {...listingDTO(fresh),on:false,
+    myListing:masterListingState(fresh,
+     await listingStock(tx,supplierId,fresh),base,adminLockStatus(rows)),
     readiness:await listingReadiness(tx,supplierId,fresh,false,base)};
   }
   const supplier=base.supplier;
@@ -567,7 +622,8 @@ export async function toggleMasterProduct(db:PrismaClient,actorId:string,supplie
    throw new ApiError(409,'SUPPLIER_NOT_APPROVED','Only an approved, unsuspended supplier can publish offers.');
   const reusable=rows.filter(r=>r.unitCode===unitCode&&
    ['DRAFT','APPROVED'].includes(r.status));
-  assertNoAdminLock(rows,unitCode as string,reusable.length>0);
+  assertNoAdminLock(rows,unitCode as string,
+   reusable.some(r=>r.status==='APPROVED'));
   // Prefer the currently-on row, then the oldest reusable row; a fresh row
   // is created only when no reusable row for this unit exists.
   const existing=reusable.find(isOn)??reusable[0];
@@ -590,11 +646,16 @@ export async function toggleMasterProduct(db:PrismaClient,actorId:string,supplie
   if(existing&&existing.priceTiers.some(t=>t.pricePerUnit.gt(unitPrice)||t.minQty.lt(minOrderQty)))
    throw new ApiError(422,'INVALID_PRICE_TIERS','Lower the quantity prices before lowering the selling price.');
   // GST truth: a brand-new toggle defaults to 18% only for a verified
-  // regular GST supplier (matching the vendor sheet); otherwise 0. An
-  // explicit taxable rate without verification is rejected, never stored
-  // as an offer whose checkout must fail.
+  // regular GST supplier; otherwise 0. A legacy DRAFT row's stored rate
+  // is a schema default nobody chose (0, or a stale 18% from before
+  // verification lapsed), so an omitted rate re-defaults from current
+  // GST truth instead of dropping the default or trapping the supplier
+  // on a hidden carried 18%. An APPROVED row's rate was chosen terms and
+  // is kept. An explicit taxable rate without verification is rejected,
+  // never stored as an offer whose checkout must fail.
   const taxRateBps=(data.taxRateBps as number|undefined)
-   ??existing?.taxRateBps??base.defaultTaxRateBps;
+   ??(existing&&existing.status==='APPROVED'
+    ?existing.taxRateBps:base.defaultTaxRateBps);
   await assertTaxableSupplier(tx,supplierId,taxRateBps);
   const values={
    packSize:(data.packSize as Prisma.Decimal|undefined)??existing?.packSize??new Prisma.Decimal(1),
@@ -630,7 +691,9 @@ export async function toggleMasterProduct(db:PrismaClient,actorId:string,supplie
    where:{listingId,active:false,effectiveUntil:null},data:{active:true}});
   await audit(tx,actorId,listingId,'MASTER_TOGGLE_ON','SUPPLIER_'+access.role,supplierId);
   const fresh=await findListing(tx,supplierId,listingId);
-  return {...listingDTO(fresh),on:true,myListing:masterListingState(fresh),
+  return {...listingDTO(fresh),on:true,
+   myListing:masterListingState(fresh,
+    await listingStock(tx,supplierId,fresh),base,adminLockStatus(rows)),
    readiness:await listingReadiness(tx,supplierId,fresh,true,base)};
  });
 }
@@ -671,7 +734,7 @@ export async function supplierMasterProducts(db:PrismaClient,actorId:string,supp
    :{...visibleProductWhere(ids),...searchWhere};
   if(!selectedOnly&&!ids.length)
    return {items:[],nextCursor:null,hasMore:false,truncated:false,
-    supplierReadiness:await listingReadiness(tx,supplierId,null,false,base)};
+    supplierReadiness:await listingReadiness(tx,supplierId,null,false,base,[],true)};
   const anchor=cursor?await tx.product.findFirst({
    where:{AND:[where,{id:uuid(cursor,'cursor')}]},select:{id:true,name:true}}):null;
   if(cursor&&!anchor)throw new ApiError(404,'NOT_FOUND','Master product cursor not found.');
@@ -732,11 +795,13 @@ export async function supplierMasterProducts(db:PrismaClient,actorId:string,supp
      mrpPaise:mine.mrpPaise?.toString()??null,taxRateBps:mine.taxRateBps,
      taxInclusive:mine.taxInclusive,status:mine.status,active:mine.active,
      version:mine.version,
-     availableQty:available?.toString()??null,
+     availableQty:mine.balances.length?available?.toString()??null:null,
      stockStatus:!mine.balances.length?'UNVERIFIED'
-      :available!.gte(mine.minOrderQty)?'SUFFICIENT':'OUT_OF_STOCK'}:null};
+      :available!.gte(mine.minOrderQty)?'SUFFICIENT':'OUT_OF_STOCK',
+     gstVerified:base.gstVerified,defaultTaxRateBps:base.defaultTaxRateBps,
+     adminLockStatus:adminLockStatus(listings)}:null};
   });
   return {...page,
-   supplierReadiness:await listingReadiness(tx,supplierId,null,false,base)};
+   supplierReadiness:await listingReadiness(tx,supplierId,null,false,base,[],true)};
  });
 }

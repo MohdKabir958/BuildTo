@@ -203,11 +203,18 @@ export async function adminPhotos(db:PrismaClient,actorId:string,cursor?:string)
  await requireAdminPermission(db,actorId,'CATALOG_APPROVE');
  if(cursor)uuid(cursor,'cursor');
  const rows=await db.catalogImage.findMany({where:{reviewStatus:'DRAFT',...(cursor?{id:{gt:cursor}}:{})},select:{...meta,uploadedByUserId:true,proposedProduct:{select:{name:true,code:true}},uploadedBySupplier:{select:{displayName:true}},galleryEntries:{select:{productId:true,position:true,product:{select:{name:true,code:true}}}}},orderBy:{id:'asc'},take:51});
+ // canApprove is per-actor truth: nobody approves their own legacy
+ // upload, and a member of the uploading supplier is not independent.
+ const memberships=await db.supplierMember.findMany({
+  where:{userId:actorId},select:{supplierId:true}});
+ const ownSuppliers=new Set(memberships.map(m=>m.supplierId));
  return pageResult(rows,50,row=>({...row,
   source:row.uploadedBySupplierId?'LEGACY_SUPPLIER'
    :row.uploadedByUserId?'LEGACY_ADMIN':'LEGACY_UNKNOWN',
   attached:row.galleryEntries.length>0,
-  canApprove:!!row.proposedProductId||row.galleryEntries.length>0,
+  canApprove:(!!row.proposedProductId||row.galleryEntries.length>0)
+   &&row.uploadedByUserId!==actorId
+   &&!(row.uploadedBySupplierId&&ownSuppliers.has(row.uploadedBySupplierId)),
   canReject:true}));
 }
 // Called inside the same serializable transaction as the photo status/audit
@@ -231,18 +238,43 @@ export async function reviewCatalogPhoto(db:PrismaClient,actorId:string,id:strin
  if(o.expectedReviewStatus!==undefined&&o.expectedReviewStatus!=='DRAFT'&&!(o.expectedReviewStatus==='APPROVED'&&o.decision==='REJECTED'))throw new ApiError(400,'INVALID_PHOTO_STATUS','Invalid expected review status for this decision.');
  const decision=o.decision;
  if(decision!=='APPROVED'&&decision!=='REJECTED')throw new ApiError(400,'INVALID_PHOTO_DECISION','Approve or reject the photo.');
+ // Legacy DRAFT bytes predate server-side sanitizing: approving one into
+ // the gallery must strip EXIF/GPS first, exactly like a fresh admin
+ // upload. Decode outside the transaction; inside, the row lock plus a
+ // byte-for-byte check proves the sanitized copy is of the locked row.
+ // Undecodable legacy bytes fail closed (415) and stay DRAFT for reject.
+ let sanitized:{mimeType:string;bytes:Buffer}|null=null;
+ let originalBytes:Buffer|null=null;
+ if(decision==='APPROVED'){
+  await requireAdminPermission(db,actorId,'CATALOG_APPROVE');
+  const pre=await db.catalogImage.findUnique({
+   where:{id},select:{mimeType:true,bytes:true}});
+  if(pre){
+   originalBytes=Buffer.from(pre.bytes);
+   sanitized=await sanitizeCatalogPhoto(originalBytes,pre.mimeType);
+  }
+ }
  return serializable(db,async tx=>{
   const access=await reviewer(tx,actorId);
   await tx.$queryRaw`SELECT id FROM "CatalogImage" WHERE id=${id}::uuid FOR UPDATE`;
-  const row=await tx.catalogImage.findUnique({where:{id},select:{reviewStatus:true,uploadedByUserId:true,uploadedBySupplierId:true,proposedProductId:true,galleryEntries:{select:{productId:true,position:true}},categoryCovers:{select:{id:true}}}});
+  const row=await tx.catalogImage.findUnique({where:{id},select:{reviewStatus:true,uploadedByUserId:true,uploadedBySupplierId:true,proposedProductId:true,bytes:true,galleryEntries:{select:{productId:true,position:true}},categoryCovers:{select:{id:true}}}});
   if(!row)throw missing();
   if(o.expectedReviewStatus!==undefined&&row.reviewStatus!==o.expectedReviewStatus)throw new ApiError(409,'PHOTO_REVIEWED','Photo status changed. Reload the gallery or queue.');
-  if(decision==='APPROVED'&&row.uploadedBySupplierId){
-   const ownMember=await tx.supplierMember.findUnique({where:{supplierId_userId:{supplierId:row.uploadedBySupplierId,userId:actorId}},select:{userId:true}});
-   if(row.uploadedByUserId===actorId||ownMember)throw new ApiError(403,'INDEPENDENT_PHOTO_REVIEW_REQUIRED','Independent catalog reviewer required.');
-  }
   // Rejected/withdrawn uploads never become public through an old proposal.
   if(row.reviewStatus==='REJECTED'&&decision==='APPROVED')throw new ApiError(409,'PHOTO_REJECTED','Upload a new photo for review.');
+  if(decision==='APPROVED'){
+   // Nobody self-approves a legacy upload, supplier or admin: the
+   // uploader and any member of the uploading supplier are not
+   // independent reviewers of their own photo.
+   if(row.uploadedByUserId===actorId)
+    throw new ApiError(403,'INDEPENDENT_PHOTO_REVIEW_REQUIRED','Independent catalog reviewer required.');
+   if(row.uploadedBySupplierId){
+    const ownMember=await tx.supplierMember.findUnique({where:{supplierId_userId:{supplierId:row.uploadedBySupplierId,userId:actorId}},select:{userId:true}});
+    if(ownMember)throw new ApiError(403,'INDEPENDENT_PHOTO_REVIEW_REQUIRED','Independent catalog reviewer required.');
+   }
+   if(!sanitized||!originalBytes||!Buffer.from(row.bytes).equals(originalBytes))
+    throw new ApiError(409,'PHOTO_REVIEWED','Photo changed. Reload the gallery or queue.');
+  }
   const affected=new Set(row.galleryEntries.map(e=>e.productId));
   if(decision==='APPROVED'&&row.proposedProductId){
    const productId=row.proposedProductId;
@@ -257,7 +289,9 @@ export async function reviewCatalogPhoto(db:PrismaClient,actorId:string,id:strin
   }
   if(decision==='APPROVED'&&!affected.size&&!row.categoryCovers.length)
    throw new ApiError(409,'PHOTO_NOT_ATTACHED','Attach a photo to a catalog product or category before approval.');
-  await tx.catalogImage.update({where:{id},data:{reviewStatus:decision}});
+  await tx.catalogImage.update({where:{id},data:{reviewStatus:decision,
+   ...(decision==='APPROVED'&&sanitized
+    ?{mimeType:sanitized.mimeType,bytes:sanitized.bytes}:{})}});
   // Compatibility cover points only at an approved canonical image. Never
   // replace another supplier's shared image directly from a listing edit.
   if(decision==='REJECTED'){
@@ -274,7 +308,7 @@ export async function reviewCatalogPhoto(db:PrismaClient,actorId:string,id:strin
    }
   }
   const currentEntries=await tx.productGalleryImage.findMany({where:{imageId:id},select:{productId:true,position:true}});
-  await tx.auditEvent.create({data:{actorUserId:actorId,actorRole:'ADMIN_'+access.role,action:'CATALOG_PHOTO_'+decision,entityType:'CatalogImage',entityId:id,beforeState:{reviewStatus:row.reviewStatus,proposedProductId:row.proposedProductId,galleryEntries:row.galleryEntries},afterState:{reviewStatus:decision,approvalRevoked:row.reviewStatus==='APPROVED'&&decision==='REJECTED',galleryEntries:currentEntries,releasedSlots:decision==='REJECTED'?row.galleryEntries:[],clearedCategoryIds:decision==='REJECTED'?row.categoryCovers.map(c=>c.id):[]}}});
+  await tx.auditEvent.create({data:{actorUserId:actorId,actorRole:'ADMIN_'+access.role,action:'CATALOG_PHOTO_'+decision,entityType:'CatalogImage',entityId:id,beforeState:{reviewStatus:row.reviewStatus,proposedProductId:row.proposedProductId,galleryEntries:row.galleryEntries},afterState:{reviewStatus:decision,metadataStripped:decision==='APPROVED',approvalRevoked:row.reviewStatus==='APPROVED'&&decision==='REJECTED',galleryEntries:currentEntries,releasedSlots:decision==='REJECTED'?row.galleryEntries:[],clearedCategoryIds:decision==='REJECTED'?row.categoryCovers.map(c=>c.id):[]}}});
   return {id,reviewStatus:decision};
  });
 }

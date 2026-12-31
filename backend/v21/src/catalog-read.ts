@@ -26,7 +26,6 @@ function productSelect(now:Date,supplierId?:string,listingIds?:string[]){
  const listingWhere={...discoveredListing(now,supplierId),...(listingIds?{id:{in:listingIds}}:{})};
  return {id:true,code:true,name:true,description:true,hsnCode:true,specification:true,familyId:true,optionKey:true,optionLabel:true,netWeightKg:true,
   gallery:{where:{image:{reviewStatus:'APPROVED'}},select:{imageId:true,position:true},orderBy:{position:'asc' as const}}, // complete gallery
-  images:{where:{purpose:'CATALOG_IMAGE',catalogReviewStatus:'APPROVED'},select:{id:true,position:true},orderBy:[{position:'asc' as const},{id:'asc' as const}]},
   category:{select:{id:true,name:true,slug:true}},brand:{select:{id:true,name:true,slug:true}},
   listings:{where:listingWhere,select:previewSelect(now),orderBy:{id:'asc' as const},take:MAX_OFFERS+1},
   _count:{select:{listings:{where:listingWhere}}}
@@ -96,16 +95,12 @@ async function optionCounts(tx:Tx,rows:ProductRow[],_ids:string[],now:Date){
  return result;
 }
 function card(row:ProductRow,counts:Map<string,number>,priced=false){
- const {listings,gallery,images:legacy,_count,netWeightKg,...product}=row;
- // Both approved sources publish: the admin gallery (Batch 9 master photo)
- // and admin-linked CATALOG_IMAGE media. Either alone must not suppress the
- // other; gallery wins position ties so the master cover stays the cover.
- const seenImages=new Set<string>();
- const images=[...gallery.map(x=>({id:x.imageId,position:x.position,source:0})),
-  ...legacy.map(x=>({id:x.id,position:x.position,source:1}))]
-  .filter(x=>!seenImages.has(x.id)&&!!seenImages.add(x.id))
-  .sort((a,b)=>a.position-b.position||a.source-b.source||a.id.localeCompare(b.id))
-  .map(({id,position})=>({id,position})); // complete, not a 12-image disclosure cap
+ const {listings,gallery,_count,netWeightKg,...product}=row;
+ // Customer photo proof is the admin gallery ONLY (Batch 9 master
+ // catalog): legacy CATALOG_IMAGE media and the legacy product.imageUrl
+ // are never mixed into the card, so a legacy-linked image can neither
+ // become the cover nor pad the gallery admin actually approved.
+ const images=gallery.map(x=>({id:x.imageId,position:x.position}));
  const optionCount=row.familyId?counts.get(row.familyId)??0:row._count.listings>0?1:0;
  const summary=summarize(row,priced);
  return {...product,netWeightKg:netWeightKg?.toString()??null,images,imagesTruncated:false,imageUrl:images.length?'/api/v2/catalog/images/'+images[0].id:null,
@@ -135,10 +130,11 @@ function listingDTO(listing:any) {
    status:listing.status,active:listing.active,version:listing.version,
    productName:listing.product?.name??null,
    // Approved gallery cover only; a legacy product.imageUrl may point at a
-   // revoked/draft photo and must never be presented as the master photo.
+   // revoked/draft/legacy-linked photo and must never be presented as the
+   // master photo, including when the caller did not select the gallery.
    imageUrl:listing.product?.gallery?.length
     ?'/api/v2/catalog/images/'+listing.product.gallery[0].imageId
-    :listing.product?.gallery?null:listing.product?.imageUrl??null,
+    :null,
    publishedAt:listing.publishedAt?.toISOString()??null,
    priceTiers:tiers,priceTiersTruncated:false,
  };

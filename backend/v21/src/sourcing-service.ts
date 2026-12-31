@@ -6,7 +6,7 @@ import {isUuid,requireAdminPermission,requireSupplierPermission} from './permiss
 import {serializable} from './transaction';
 import {stableRequestHash} from './contracts';
 import {executeIdempotently} from './idempotency';
-import {activeCategoryIds,visibleProductWhere} from './catalog-visibility';
+import {activeCategoryIds,visibleProductWhere,approvedPhotoProductWhere} from './catalog-visibility';
 import {containsLiteral,cappedResult,parseChoiceCursor,keysetWhere} from './pagination';
 import {assertDeepLink} from './notification-links';
 
@@ -21,7 +21,14 @@ const statusValue=(x:unknown):Status=>{
 const nullableId=(x:unknown,k:string)=>x===undefined||x===null?null:uuid(x,k);
 const optionalText=(x:unknown,k:string,max:number)=>x===undefined||x===null?null:requiredString(x,k,max);
 function requestId(x:string){if(!isUuid(x))throw notFound();return x;}
+const PHOTO_FIELDS=['imageUrl','imageId','photo','photoUrl','photoId','mediaId','galleryImageId','categoryName','productName'];
 function parse(input:unknown){
+ // Master catalog lock: admins create products, categories and photos.
+ // A sourcing request is name/note/category-hint only; a supplier (or
+ // customer) photo attached here must never become master photo proof.
+ if(input&&typeof input==='object'&&!Array.isArray(input)&&
+  PHOTO_FIELDS.some(k=>(input as Record<string,unknown>)[k]!==undefined))
+  throw new ApiError(422,'MASTER_CATALOG_ONLY','Photos are managed by catalog admins. Describe the missing product instead.');
  const o=record(input,['categoryId','searchContext','materialName','brandText','sizeText','quantityText','notes','note']);
  const materialName=requiredString(o.materialName,'materialName',240);
  if(materialName.length<2)throw new ApiError(400,'INVALID_MATERIAL','Enter a material name.');
@@ -36,7 +43,7 @@ function parse(input:unknown){
 const customerSelect={id:true,publicNumber:true,categoryId:true,searchContext:true,materialName:true,brandText:true,
  sizeText:true,quantityText:true,notes:true,status:true,createdAt:true,updatedAt:true,originSupplierId:true,
  originSupplier:{select:{displayName:true}},
- sourcedProduct:{select:{id:true,active:true,categoryId:true,familyId:true,family:{select:{active:true}}}}} as const;
+ sourcedProduct:{select:{id:true,active:true,categoryId:true,familyId:true,family:{select:{active:true}},gallery:{where:{image:{reviewStatus:'APPROVED'}},select:{imageId:true},take:1}}}} as const;
 const supplierSelect={id:true,publicNumber:true,categoryId:true,materialName:true,brandText:true,sizeText:true,quantityText:true,status:true,createdAt:true,updatedAt:true} as const;
 const adminSelect={...supplierSelect,customerId:true,searchContext:true,notes:true,assignedAdminId:true,assignedSupplierId:true,
  sourcedProductId:true,duplicateOfId:true,resolutionNote:true,version:true,lastActorId:true,
@@ -52,7 +59,7 @@ async function categoryActive(tx:Tx,id:string){
 }
 async function customerDTO(tx:Tx,row:Prisma.ProductSourcingRequestGetPayload<{select:typeof customerSelect}>){
  const {sourcedProduct,originSupplier,...safe}=row;
- const sourcedProductId=sourcedProduct?.active&&(!sourcedProduct.familyId||sourcedProduct.family?.active===true)&&await categoryActive(tx,sourcedProduct.categoryId)?sourcedProduct.id:null;
+ const sourcedProductId=sourcedProduct?.active&&sourcedProduct.gallery.length>0&&(!sourcedProduct.familyId||sourcedProduct.family?.active===true)&&await categoryActive(tx,sourcedProduct.categoryId)?sourcedProduct.id:null;
  return {...safe,sourcedProductId,
   originType:safe.originSupplierId?'SUPPLIER':'CUSTOMER',
   originSupplierName:originSupplier?.displayName??null};
@@ -236,8 +243,11 @@ export async function reviewSuggestion(db:PrismaClient,actorId:string,id:string,
   if(status==='SOURCED'){
    if(!sourcedProductId||duplicateOfId)throw new ApiError(400,'SOURCED_PRODUCT_REQUIRED','Choose an approved catalog product.');
    const ids=await activeCategoryIds(tx);
-   const product=await tx.product.findFirst({where:{...visibleProductWhere(ids),id:sourcedProductId},select:{id:true}});
-   if(!product)throw new ApiError(422,'PRODUCT_UNAVAILABLE','Choose an active product.');
+   // SOURCED means sellable master: active product in an active category
+   // WITH an admin-approved gallery photo. A no-photo master cannot be
+   // toggled on, so linking it would tell the requester a lie.
+   const product=await tx.product.findFirst({where:{...visibleProductWhere(ids),...approvedPhotoProductWhere,id:sourcedProductId},select:{id:true}});
+   if(!product)throw new ApiError(422,'PRODUCT_UNAVAILABLE','Choose an active product with an approved photo.');
   }else if(sourcedProductId)throw new ApiError(400,'UNEXPECTED_PRODUCT','Only sourced requests may link a product.');
   if(status==='DUPLICATE'){
    if(!duplicateOfId||duplicateOfId===id)throw new ApiError(400,'INVALID_DUPLICATE','Choose a resolved canonical request.');
@@ -280,7 +290,7 @@ export async function sourcingChoices(db:PrismaClient,actorId:string,kind:string
   }
   if(kind==='products'){
    const ids=await activeCategoryIds(tx);
-   const scope={AND:[visibleProductWhere(ids),{OR:[{name:contains},{code:contains}]}]};
+   const scope={AND:[{...visibleProductWhere(ids),...approvedPhotoProductWhere},{OR:[{name:contains},{code:contains}]}]};
    const anchor=cursor?await tx.product.findFirst({where:{AND:[scope,{id:cursor}]},select:{id:true,name:true}}):null;
    if(cursor&&!anchor)throw badCursor();
    const rows=await tx.product.findMany({where:{AND:[scope,keysetWhere('name','asc',anchor)]},select:{id:true,name:true,code:true},orderBy:[{name:'asc'},{id:'asc'}],take:51});

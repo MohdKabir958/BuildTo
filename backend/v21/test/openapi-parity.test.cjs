@@ -82,7 +82,7 @@ DTO_KEYS.MasterProductItem=['id','code','name','description','active','familyId'
  'productActive','defaultTaxRateBps','gstVerified','allowedUnitCodes','myListing'];
 DTO_KEYS.MasterListingState=['id','on','unitCode','packSize','minOrderQty','stepQty',
  'maxOrderQty','unitPrice','mrpPaise','taxRateBps','taxInclusive','status','active','version',
- 'availableQty','stockStatus'];
+ 'availableQty','stockStatus','gstVerified','defaultTaxRateBps','adminLockStatus'];
 DTO_KEYS.MasterToggleData=['id','productId','supplierId','supplierName','sku','unitCode',
  'packSize','minOrderQty','stepQty','maxOrderQty','unitPrice','mrpPaise','taxRateBps',
  'taxInclusive','status','active','version','productName','imageUrl','publishedAt',

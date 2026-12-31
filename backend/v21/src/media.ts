@@ -6,7 +6,7 @@ import type {Express,RequestHandler} from 'express';
 import type {PrismaClient} from '../../generated/buildto-v21';
 import {ApiError} from './errors';
 import {record,uuid,integer} from './catalog-validation';
-import {activeCategoryIds,visibleProductWhere} from './catalog-visibility';
+import {activeCategoryIds,visibleProductWhere,approvedPhotoProductWhere} from './catalog-visibility';
 import {requireAdminPermission} from './permissions';
 import {serializable} from './transaction';
 
@@ -95,7 +95,10 @@ export function registerPublicImages(app:Express,db:PrismaClient,store?:MediaSto
   const id=uuid(req.params.mediaId,'mediaId');
   const asset=await serializable(db,async tx=>{
    const ids=await activeCategoryIds(tx);
-   return tx.mediaAsset.findFirst({where:{id,purpose:'CATALOG_IMAGE',catalogReviewStatus:'APPROVED',product:visibleProductWhere(ids)}});
+   // Legacy CATALOG_IMAGE media is no longer customer photo proof (admin
+   // gallery only, see catalog-read card): a direct legacy URL must not
+   // serve a photo for a master that has no approved gallery photo.
+   return tx.mediaAsset.findFirst({where:{id,purpose:'CATALOG_IMAGE',catalogReviewStatus:'APPROVED',product:{...visibleProductWhere(ids),...approvedPhotoProductWhere}}});
   });
   if(!asset){next();return;}
   if(!store)throw new ApiError(404,'NOT_FOUND','Image unavailable.');
