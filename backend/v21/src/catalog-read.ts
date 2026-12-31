@@ -12,11 +12,11 @@ function discoveredListing(now:Date,supplierId?:string):Prisma.SupplierListingWh
   supplier:{approval:'APPROVED',suspendedAt:null},unit:{active:true},
   product:approvedPhotoProductWhere,...(supplierId?{supplierId}:{})};
 }
-const stockSelect={where:{warehouse:{active:true}},select:{onHandQty:true,reservedQty:true,warehouse:{select:{supplierId:true}}}} as const;
+const stockSelect={where:{warehouse:{active:true}},select:{onHandQty:true,reservedQty:true,warehouse:{select:{supplierId:true}}},take:501} as const; // bounded; >500 balances read UNVERIFIED unless already sufficient
 function tiersSelect(now:Date){
  return {where:{active:true,effectiveFrom:{lte:now},OR:[{effectiveUntil:null},{effectiveUntil:{gt:now}}]},
  select:{minQty:true,pricePerUnit:true,effectiveFrom:true,effectiveUntil:true},
- orderBy:[{minQty:'asc' as const},{effectiveFrom:'desc' as const},{id:'asc' as const}]}; // complete: no tier cap
+ orderBy:[{minQty:'asc' as const},{effectiveFrom:'desc' as const},{id:'asc' as const}],take:13}; // tier cap 12 + overflow proof
 }
 function previewSelect(now:Date){
  return {id:true,supplierId:true,unitCode:true,packSize:true,minOrderQty:true,maxOrderQty:true,stepQty:true,version:true,unitPrice:true,taxRateBps:true,taxInclusive:true,
@@ -25,19 +25,22 @@ function previewSelect(now:Date){
 function productSelect(now:Date,supplierId?:string,listingIds?:string[]){
  const listingWhere={...discoveredListing(now,supplierId),...(listingIds?{id:{in:listingIds}}:{})};
  return {id:true,code:true,name:true,description:true,hsnCode:true,specification:true,familyId:true,optionKey:true,optionLabel:true,netWeightKg:true,
-  gallery:{where:{image:{reviewStatus:'APPROVED'}},select:{imageId:true,position:true},orderBy:{position:'asc' as const}}, // complete gallery
+  gallery:{where:{image:{reviewStatus:'APPROVED'}},select:{imageId:true,position:true},orderBy:{position:'asc' as const},take:13}, // gallery cap 12 + overflow proof
   category:{select:{id:true,name:true,slug:true}},brand:{select:{id:true,name:true,slug:true}},
   listings:{where:listingWhere,select:previewSelect(now),orderBy:[{createdAt:'asc' as const},{id:'asc' as const}],take:MAX_OFFERS+1},
   _count:{select:{listings:{where:listingWhere}}}
  } satisfies Prisma.ProductSelect;
 }
-type ProductRow=Prisma.ProductGetPayload<{select:ReturnType<typeof productSelect>}>;
+type ProductRow=Prisma.ProductGetPayload<{select:ReturnType<typeof productSelect>}>
+ &{canonicalCount?:number};
 type OfferPreview=Prisma.SupplierListingGetPayload<{select:ReturnType<typeof previewSelect>}>;
 function stockStatus(row:Pick<OfferPreview,'supplierId'|'balances'|'minOrderQty'>){
  const owned=row.balances.filter(b=>b.warehouse.supplierId===row.supplierId);
  if(!owned.length)return 'UNVERIFIED' as const;
  const available=owned.reduce((sum,b)=>sum.plus(new Prisma.Decimal(b.onHandQty).minus(b.reservedQty)),new Prisma.Decimal(0));
- return available.gte(row.minOrderQty)?'SUFFICIENT' as const:'OUT_OF_STOCK' as const;
+ if(available.gte(row.minOrderQty))return 'SUFFICIENT' as const;
+ // A truncated balance list cannot prove out-of-stock.
+ return row.balances.length>500?'UNVERIFIED' as const:'OUT_OF_STOCK' as const;
 }
 function comparablePrice(row:OfferPreview):Prisma.Decimal|null{
  const eligible=row.priceTiers.filter(t=>new Prisma.Decimal(t.minQty).lte(row.minOrderQty));
@@ -50,36 +53,94 @@ function comparablePrice(row:OfferPreview):Prisma.Decimal|null{
 // No-address (global/public) surfaces never show price or ADD: price is
 // supplier/PIN-specific and only address-scoped cards may carry it.
 function summarize(row:ProductRow,priced=false){
- // One visible offer per supplier+product: collapse legacy duplicates.
- const seenSuppliers=new Set<string>();
- const uniqueListings=row.listings.filter(l=>{
-  if(seenSuppliers.has(l.supplierId))return false;
-  seenSuppliers.add(l.supplierId);return true;});
+ // row.listings is already the canonical set (one offer per
+ // supplier+product, deduped in SQL before the cap) and canonicalCount
+ // is the true deduped total. No JS dedupe/slice may re-derive counts
+ // from a capped duplicate list.
+ const uniqueListings=row.listings;
+ const canonicalCount=row.canonicalCount??row._count.listings;
  const evaluated=uniqueListings.map(l=>({listing:l,stock:stockStatus(l)}));
  const sufficient=evaluated.filter(x=>x.stock==='SUFFICIENT').map(x=>x.listing);
- const truncated=row._count.listings>MAX_OFFERS;
+ const truncated=canonicalCount>MAX_OFFERS;
  const stock= sufficient.length?'SUFFICIENT':truncated||evaluated.some(x=>x.stock==='UNVERIFIED')?'UNVERIFIED':evaluated.length?'OUT_OF_STOCK':'NO_OFFER';
  const bases=new Set(sufficient.map(l=>[l.unitCode,l.packSize.toString(),l.minOrderQty.toString(),l.taxInclusive,l.taxRateBps].join('|')));
  let best:{listing:OfferPreview;price:Prisma.Decimal}|null=null;
  if(!truncated&&bases.size===1){
-  const priced=sufficient.map(listing=>({listing,price:comparablePrice(listing)}));
-  if(priced.every(x=>x.price!==null)){
-   for(const candidate of priced)if(candidate.price&&(!best||candidate.price.lt(best.price)))best={listing:candidate.listing,price:candidate.price};
+  const pricedOffers=sufficient.map(listing=>({listing,price:comparablePrice(listing)}));
+  if(pricedOffers.every(x=>x.price!==null)){
+   for(const candidate of pricedOffers)if(candidate.price&&(!best||candidate.price.lt(best.price)))best={listing:candidate.listing,price:candidate.price};
   }
  }
- if(!priced)return {stockStatus:stock,availabilityScope:'STOCK_ONLY',
-  offerCount:truncated?row._count.listings:uniqueListings.length,
-  supplierCount:truncated?null:new Set(row.listings.map(x=>x.supplierId)).size,
+ const common={stockStatus:stock,availabilityScope:'STOCK_ONLY' as const,
+  offerCount:canonicalCount,
+  // One canonical offer per supplier: supplier count is the same truth,
+  // never null just because the offer list itself is capped.
+  supplierCount:canonicalCount};
+ if(!priced)return {...common,
   priceStatus:'ADDRESS_REQUIRED',canAdd:false,requiresAddress:true,
   fromListingId:null,fromPrice:null,fromUnit:null,fromPackSize:null,
   fromMinimumQuantity:null,fromPriceTaxInclusive:null,fromPriceTaxRateBps:null};
- return {stockStatus:stock,availabilityScope:'STOCK_ONLY',offerCount:truncated?row._count.listings:uniqueListings.length,
-  supplierCount:truncated?null:new Set(row.listings.map(x=>x.supplierId)).size,
+ return {...common,
   priceStatus:best?'COMPARABLE_MINIMUM_PRICE':stock==='SUFFICIENT'?'CHOOSE_OFFER':stock,
   canAdd:false,requiresAddress:false,
   fromListingId:best?.listing.id??null,fromPrice:best?.price.toString()??null,fromUnit:best?.listing.unitCode??null,
   fromPackSize:best?.listing.packSize.toString()??null,fromMinimumQuantity:best?.listing.minOrderQty.toString()??null,
   fromPriceTaxInclusive:best?.listing.taxInclusive??null,fromPriceTaxRateBps:best?.listing.taxRateBps??null};
+}
+/**
+ * Canonical offers for a page of products, deduped in SQL
+ * (DISTINCT ON supplier+product, oldest discovered-eligible row) before
+ * the per-product cap, with the true deduped count per product.
+ * Replaces row.listings/_count with canonical truth.
+ */
+async function hydrateCanonical(tx:Tx,rows:ProductRow[],now:Date,
+ supplierId?:string){
+ if(!rows.length)return;
+ const productIds=rows.map(r=>r.id);
+ const canonical=await tx.$queryRaw<{id:string;productId:string;
+   total:number}[]>(Prisma.sql`
+  SELECT id,"productId",total FROM (
+   SELECT c.id,c."productId",
+    ROW_NUMBER() OVER (PARTITION BY c."productId"
+     ORDER BY c."createdAt",c.id) AS rn,
+    COUNT(*) OVER (PARTITION BY c."productId")::int AS total
+   FROM (
+    SELECT DISTINCT ON (l."supplierId",l."productId")
+     l.id,l."productId",l."createdAt"
+    FROM "SupplierListing" l
+    JOIN "Supplier" s ON s.id=l."supplierId"
+     AND s.approval='APPROVED' AND s."suspendedAt" IS NULL
+    JOIN "UnitOfMeasure" u ON u.code=l."unitCode" AND u.active
+    WHERE l."productId" IN
+      (${Prisma.join(productIds.map(id=>Prisma.sql`${id}::uuid`))})
+     AND l.status='APPROVED' AND l.active AND l."deletedAt" IS NULL
+     AND l."publishedAt" IS NOT NULL AND l."publishedAt"<=${now}
+     AND (${supplierId??null}::uuid IS NULL
+      OR l."supplierId"=${supplierId??null}::uuid)
+     AND EXISTS (SELECT 1 FROM "ProductGalleryImage" g
+      JOIN "CatalogImage" i ON i.id=g."imageId"
+       AND i."reviewStatus"='APPROVED'
+      WHERE g."productId"=l."productId")
+    ORDER BY l."supplierId",l."productId",l."createdAt",l.id
+   ) c
+  ) ranked WHERE rn<=${MAX_OFFERS+1}
+  ORDER BY "productId",rn`);
+ const ids=canonical.map(c=>c.id);
+ const listings=ids.length?await tx.supplierListing.findMany({
+  where:{id:{in:ids}},select:{...previewSelect(now),productId:true},
+  orderBy:[{createdAt:'asc'},{id:'asc'}]}):[];
+ const byProduct=new Map<string,typeof listings>();
+ for(const listing of listings){
+  const list=byProduct.get(listing.productId)??[];
+  list.push(listing);byProduct.set(listing.productId,list);
+ }
+ const totals=new Map<string,number>();
+ for(const c of canonical)totals.set(c.productId,c.total);
+ for(const row of rows){
+  row.listings=(byProduct.get(row.id)??[]) as ProductRow['listings'];
+  row.canonicalCount=totals.get(row.id)??0;
+  row._count.listings=row.canonicalCount;
+ }
 }
 async function optionCounts(tx:Tx,rows:ProductRow[],_ids:string[],now:Date){
  // Family option count is unfiltered by search/category/supplier (Batch 7):
@@ -100,21 +161,22 @@ function card(row:ProductRow,counts:Map<string,number>,priced=false){
  // catalog): legacy CATALOG_IMAGE media and the legacy product.imageUrl
  // are never mixed into the card, so a legacy-linked image can neither
  // become the cover nor pad the gallery admin actually approved.
- const images=gallery.map(x=>({id:x.imageId,position:x.position}));
- const optionCount=row.familyId?counts.get(row.familyId)??0:row._count.listings>0?1:0;
+ const images=gallery.slice(0,12).map(x=>({id:x.imageId,position:x.position}));
+ const canonicalCount=row.canonicalCount??row._count.listings;
+ const optionCount=row.familyId?counts.get(row.familyId)??0:canonicalCount>0?1:0;
  const summary=summarize(row,priced);
- return {...product,netWeightKg:netWeightKg?.toString()??null,images,imagesTruncated:false,imageUrl:images.length?'/api/v2/catalog/images/'+images[0].id:null,
-  optionCount,offersTruncated:row._count.listings>MAX_OFFERS,
+ return {...product,netWeightKg:netWeightKg?.toString()??null,images,imagesTruncated:gallery.length>12,imageUrl:images.length?'/api/v2/catalog/images/'+images[0].id:null,
+  optionCount,offersTruncated:canonicalCount>MAX_OFFERS,
   requiresOfferSelection:optionCount>1||summary.offerCount>1,...summary};
 }
 function checkCursor(cursor?:string){if(cursor!==undefined)uuid(cursor,'cursor');}
-const categorySelect={id:true,parentId:true,slug:true,name:true,displayOrder:true,popularOrder:true,attributeDefinitions:{where:{active:true},orderBy:[{displayOrder:'asc'},{key:'asc'}],select:{key:true,label:true,valueType:true,unitLabel:true,choices:true,required:true}},allowedUnits:{where:{active:true,unit:{active:true}},select:{unitCode:true},orderBy:{unitCode:'asc' as const}},image:{select:{id:true,reviewStatus:true,uploadedBySupplierId:true,proposedProductId:true}}} satisfies Prisma.CategorySelect;
+const categorySelect={id:true,parentId:true,slug:true,name:true,displayOrder:true,popularOrder:true,attributeDefinitions:{where:{active:true},orderBy:[{displayOrder:'asc'},{key:'asc'}],select:{key:true,label:true,valueType:true,unitLabel:true,choices:true,required:true},take:101},allowedUnits:{where:{active:true,unit:{active:true}},select:{unitCode:true},orderBy:{unitCode:'asc' as const},take:101},image:{select:{id:true,reviewStatus:true,uploadedBySupplierId:true,proposedProductId:true}}} satisfies Prisma.CategorySelect;
 function categoryDTO(row:Prisma.CategoryGetPayload<{select:typeof categorySelect}>){
- const {image,allowedUnits,...rest}=row;const adminCover=image?.reviewStatus==='APPROVED'&&!image.uploadedBySupplierId&&!image.proposedProductId;return {...rest,allowedUnitCodes:allowedUnits.map(x=>x.unitCode),imageUrl:adminCover?'/api/v2/catalog/images/'+image.id:null};
+ const {image,allowedUnits,attributeDefinitions,...rest}=row;const adminCover=image?.reviewStatus==='APPROVED'&&!image.uploadedBySupplierId&&!image.proposedProductId;return {...rest,attributeDefinitions:attributeDefinitions.slice(0,100),attributeDefinitionsTruncated:attributeDefinitions.length>100,allowedUnitCodes:allowedUnits.slice(0,100).map(x=>x.unitCode),allowedUnitCodesTruncated:allowedUnits.length>100,imageUrl:adminCover?'/api/v2/catalog/images/'+image.id:null};
 }
 function listingDTO(listing:any) {
  // A strict allowlist: no supplier contacts, private business data, stock, or ORM rows.
- const tiers=(listing.priceTiers||[]).map((tier:any)=>({ // complete tier list
+ const tiers=(listing.priceTiers||[]).slice(0,12).map((tier:any)=>({
    minQty:tier.minQty.toString(),pricePerUnit:tier.pricePerUnit.toString(),
    effectiveFrom:tier.effectiveFrom.toISOString(),
    effectiveUntil:tier.effectiveUntil?.toISOString()??null,
@@ -137,7 +199,7 @@ function listingDTO(listing:any) {
       .sort((a:any,b:any)=>(a.position??0)-(b.position??0))[0].imageId
     :null,
    publishedAt:listing.publishedAt?.toISOString()??null,
-   priceTiers:tiers,priceTiersTruncated:false,
+   priceTiers:tiers,priceTiersTruncated:(listing.priceTiers||[]).length>12,
  };
 }
 export {listingDTO};
@@ -208,21 +270,26 @@ export async function publicProducts(db:PrismaClient,params:ProductQuery){
     ...(weight?[{netWeightKg:new Prisma.Decimal(weight[2]),...(label?{OR:searchable(label)}:{})}]:[])
    ]}]}:{}),
    ...(params.cursor?{id:{gt:params.cursor}}:{})},
-   select:productSelect(now,params.supplierId),orderBy:{id:'asc'},take:26});
-  const page=products.slice(0,25),counts=await optionCounts(tx,page,ids,now);
+   select:productSelect(now,params.supplierId,[]),orderBy:{id:'asc'},take:26});
+  const page=products.slice(0,25) as ProductRow[];
+  await hydrateCanonical(tx,page,now,params.supplierId);
+  const counts=await optionCounts(tx,page,ids,now);
   return {items:page.map(row=>card(row,counts)),nextCursor:products.length>25?page[24].id:null};
  });
 }
 async function exactProduct(tx:Tx,id:string,ids:string[],now:Date){
- const product=await tx.product.findFirst({where:{...visibleProductWhere(ids),id},select:productSelect(now)});
- if(!product)throw missing();return product;
+ const product=await tx.product.findFirst({where:{...visibleProductWhere(ids),id},select:productSelect(now,undefined,[])});
+ if(!product)throw missing();
+ const row=product as ProductRow;
+ await hydrateCanonical(tx,[row],now);
+ return row;
 }
 export async function publicProductDetail(db:PrismaClient,id:string){
  uuid(id,'productId');return serializable(db,async tx=>{
   const ids=await activeCategoryIds(tx),now=new Date(),row=await exactProduct(tx,id,ids,now);
   const counts=await optionCounts(tx,[row],ids,now);
-  const definitions=await tx.categoryAttributeDefinition.findMany({where:{categoryId:row.category.id,active:true},orderBy:[{displayOrder:'asc'},{key:'asc'}],select:{key:true,label:true,valueType:true,unitLabel:true,required:true,choices:true}}); // complete definitions
-  return {...card(row,counts),attributeDefinitions:definitions,attributeDefinitionsTruncated:false};
+  const definitions=await tx.categoryAttributeDefinition.findMany({where:{categoryId:row.category.id,active:true},orderBy:[{displayOrder:'asc'},{key:'asc'}],select:{key:true,label:true,valueType:true,unitLabel:true,required:true,choices:true},take:101});
+  return {...card(row,counts),attributeDefinitions:definitions.slice(0,100),attributeDefinitionsTruncated:definitions.length>100};
  });
 }
 export async function publicProductOptions(db:PrismaClient,id:string,cursor?:string){
@@ -231,8 +298,10 @@ export async function publicProductOptions(db:PrismaClient,id:string,cursor?:str
   const ids=await activeCategoryIds(tx),now=new Date(),row=await exactProduct(tx,id,ids,now);
   const rows=await tx.product.findMany({where:{...visibleProductWhere(ids),
    ...(row.familyId?{familyId:row.familyId}:{id}),listings:{some:discoveredListing(now)},...(cursor?{AND:[{id:{gt:cursor}}]}:{})},
-   select:productSelect(now),orderBy:{id:'asc'},take:51});
-  const page=rows.slice(0,50),counts=await optionCounts(tx,page,ids,now);
+   select:productSelect(now,undefined,[]),orderBy:{id:'asc'},take:51});
+  const page=rows.slice(0,50) as ProductRow[];
+  await hydrateCanonical(tx,page,now);
+  const counts=await optionCounts(tx,page,ids,now);
   return {items:page.map(x=>card(x,counts)),nextCursor:rows.length>50?page[49].id:null};
  });
 }
@@ -245,15 +314,40 @@ export async function publicOfferPage(db:PrismaClient,productId:string,cursor?:s
  uuid(productId,'productId');checkCursor(cursor);
  return serializable(db,async tx=>{
   const ids=await activeCategoryIds(tx),now=new Date();
-  const rows=await tx.supplierListing.findMany({where:{...discoveredListing(now),productId,product:sellableProductWhere(ids),...(cursor?{id:{gt:cursor}}:{})},select:listingSelect(now),orderBy:[{createdAt:'asc'},{id:'asc'}],take:limit+1});
-  const seen=new Set<string>();
-  const deduped=rows.filter(row=>{const k=row.supplierId;
-   if(seen.has(k))return false;seen.add(k);return true;});
-  return {items:deduped.slice(0,limit).map(row=>({...listingDTO(row),
+  if(!ids.length)return {items:[],nextCursor:null};
+  // Canonical dedupe in SQL before cap/cursor, ordered by the cursor
+  // key itself: duplicates cannot consume the page, and the cursor can
+  // neither skip nor repeat a supplier.
+  const canonical=await tx.$queryRaw<{id:string}[]>(Prisma.sql`
+   SELECT id FROM (
+    SELECT DISTINCT ON (l."supplierId") l.id
+    FROM "SupplierListing" l
+    JOIN "Product" p ON p.id=l."productId" AND p.active
+     AND p."categoryId" IN (${Prisma.join(ids.map(id=>Prisma.sql`${id}::uuid`))})
+     AND (p."familyId" IS NULL OR EXISTS (SELECT 1 FROM "ProductFamily" f
+      WHERE f.id=p."familyId" AND f.active))
+    JOIN "Supplier" s ON s.id=l."supplierId"
+     AND s.approval='APPROVED' AND s."suspendedAt" IS NULL
+    JOIN "UnitOfMeasure" u ON u.code=l."unitCode" AND u.active
+    WHERE l."productId"=${productId}::uuid
+     AND l.status='APPROVED' AND l.active AND l."deletedAt" IS NULL
+     AND l."publishedAt" IS NOT NULL AND l."publishedAt"<=${now}
+     AND EXISTS (SELECT 1 FROM "ProductGalleryImage" g
+      JOIN "CatalogImage" i ON i.id=g."imageId"
+       AND i."reviewStatus"='APPROVED' WHERE g."productId"=l."productId")
+    ORDER BY l."supplierId",l."createdAt",l.id
+   ) canonical
+   WHERE (${cursor??null}::uuid IS NULL OR canonical.id>${cursor??null}::uuid)
+   ORDER BY canonical.id LIMIT ${limit+1}`);
+  const pageIds=canonical.slice(0,limit).map(r=>r.id);
+  const rows=pageIds.length?await tx.supplierListing.findMany({
+   where:{id:{in:pageIds}},select:listingSelect(now),
+   orderBy:{id:'asc'}}):[];
+  return {items:rows.map(row=>({...listingDTO(row),
    unitPrice:null,mrpPaise:null,priceTiers:[],canAdd:false,requiresAddress:true,
    priceStatus:'ADDRESS_REQUIRED',
    stockStatus:stockStatus(row),availabilityScope:'STOCK_ONLY'})),
-   nextCursor:rows.length>limit?rows[limit-1].id:null};
+   nextCursor:canonical.length>limit?pageIds[pageIds.length-1]:null};
  });
 }
 export async function publicListings(db:PrismaClient,productId:string,q?:PageQuery){
@@ -268,8 +362,10 @@ export async function publicSimilarProducts(db:PrismaClient,id:string,cursor?:st
   const ids=await activeCategoryIds(tx),now=new Date(),row=await exactProduct(tx,id,ids,now);
   const rows=await tx.product.findMany({where:{...visibleProductWhere(ids),categoryId:row.category.id,id:{not:id,...(cursor?{gt:cursor}:{})},
    ...(row.familyId?{AND:[{OR:[{familyId:null},{familyId:{not:row.familyId}}]}]}:{}),listings:{some:discoveredListing(now)}},
-   select:productSelect(now),orderBy:{id:'asc'},take:26});
-  const page=rows.slice(0,25),counts=await optionCounts(tx,page,ids,now);
+   select:productSelect(now,undefined,[]),orderBy:{id:'asc'},take:26});
+  const page=rows.slice(0,25) as ProductRow[];
+  await hydrateCanonical(tx,page,now);
+  const counts=await optionCounts(tx,page,ids,now);
   return {items:page.map(x=>card(x,counts)),nextCursor:rows.length>25?page[24].id:null};
  });
 }
@@ -296,15 +392,13 @@ export async function areaProductCards(tx:Tx,selection:AreaProductSelection[],no
   const row=byId.get(s.productId);
   if(!row||row.listings.length===0)throw new ApiError(503,'HOME_CATALOG_UNAVAILABLE','Home catalog changed. Retry.');
   const counts=new Map<string,number>();if(row.familyId)counts.set(row.familyId,s.optionCount);
-  const summary=card({...row,_count:{listings:s.offerCount}},counts,true);
+  // Selection ids/counts are canonical in SQL (one offer per
+  // supplier+product, deduped before the 101 cap); no JS dedupe here
+  // may re-derive offerCount from a capped list.
+  const summary=card({...row,canonicalCount:s.offerCount,
+   _count:{listings:s.offerCount}},counts,true);
   const meta=new Map((s.offerMeta??[]).map(m=>[m.listingId,m]));
-  // One visible offer per supplier+product across ALL units, even if a
-  // stale selection carries legacy duplicate unit rows.
-  const seenSuppliers=new Set<string>();
-  const dedupedListings=row.listings.filter(l=>{
-   if(seenSuppliers.has(l.supplierId))return false;
-   seenSuppliers.add(l.supplierId);return true;});
-  const offers=dedupedListings.slice(0,MAX_OFFERS).map(l=>({
+  const offers=row.listings.slice(0,MAX_OFFERS).map(l=>({
    listingId:l.id,supplierId:l.supplierId,
    supplierName:meta.get(l.id)?.supplierName??null,
    deliveryFeePaise:meta.get(l.id)?.deliveryFeePaise??null,
@@ -313,16 +407,14 @@ export async function areaProductCards(tx:Tx,selection:AreaProductSelection[],no
    listingVersion:l.version,unitCode:l.unitCode,packSize:l.packSize.toString(),
    minOrderQty:l.minOrderQty.toString(),maxOrderQty:l.maxOrderQty?.toString()??null,stepQty:l.stepQty.toString(),
    unitPrice:comparablePrice(l)?.toString()??null,taxInclusive:l.taxInclusive,taxRateBps:l.taxRateBps,
-   priceTiers:listingDTO(l).priceTiers,priceTiersTruncated:false,
+   priceTiers:listingDTO(l).priceTiers,priceTiersTruncated:listingDTO(l).priceTiersTruncated,
    deliveryMode:'FLAT' as const,stockStatus:'SUFFICIENT' as const
   }));
-  const completeSelection=row.listings.length>=s.offerCount;
-  const dedupedCount=completeSelection?dedupedListings.length:s.offerCount;
   return {...summary,availabilityScope:'DELIVERY_AREA' as const,
-   offerCount:dedupedCount,
-   supplierCount:completeSelection?Math.min(s.supplierCount,dedupedCount):s.supplierCount,optionCount:s.optionCount,eligibleOffers:offers,offersTruncated:dedupedCount>MAX_OFFERS,
-   requiresOfferSelection:s.optionCount>1||dedupedCount>1,
-   canAdd:s.optionCount===1&&dedupedCount===1&&offers[0]?.unitPrice!==null,
+   offerCount:s.offerCount,
+   supplierCount:s.supplierCount,optionCount:s.optionCount,eligibleOffers:offers,offersTruncated:s.offerCount>MAX_OFFERS,
+   requiresOfferSelection:s.optionCount>1||s.offerCount>1,
+   canAdd:s.optionCount===1&&s.offerCount===1&&offers[0]?.unitPrice!==null,
    storeStatus:'OPEN' as const,serviceability:'SERVICEABLE' as const,eta:null,requiresDeliveryConfirmation:true};
  });
 }
@@ -339,20 +431,14 @@ export async function addressOfferDTOs(tx:Tx,selection:AddressOfferSelection[],n
  if(!selection.length)return [];
  const rows=await tx.supplierListing.findMany({where:{id:{in:selection.map(x=>x.listingId)}},select:listingSelect(now)});
  const byId=new Map(rows.map(row=>[row.id,row]));
- const seenOffers=new Set<string>();
- return selection.filter(s=>{
-  const l=byId.get(s.listingId);
-  if(!l)return true; // missing row still fails closed below
-  const key=l.supplierId+'|'+l.productId;
-  if(seenOffers.has(key))return false;
-  seenOffers.add(key);return true;
- }).map(s=>{
+ // Selection is canonical in SQL before the page cap/cursor.
+ return selection.map(s=>{
   const l=byId.get(s.listingId);
   if(!l)throw new ApiError(503,'HOME_CATALOG_UNAVAILABLE','Catalog changed. Retry.');
   const price=comparablePrice(l);
   return {id:l.id,listingId:l.id,productId:l.productId,supplierId:l.supplierId,
    supplierName:s.supplierName,unitPrice:price?.toString()??null,
-   mrpPaise:l.mrpPaise?.toString()??null,priceTiers:listingDTO(l).priceTiers,priceTiersTruncated:false,
+   mrpPaise:l.mrpPaise?.toString()??null,priceTiers:listingDTO(l).priceTiers,priceTiersTruncated:listingDTO(l).priceTiersTruncated,
    taxRateBps:l.taxRateBps,taxInclusive:l.taxInclusive,
    unitCode:l.unitCode,packSize:l.packSize.toString(),
    minOrderQty:l.minOrderQty.toString(),stepQty:l.stepQty.toString(),

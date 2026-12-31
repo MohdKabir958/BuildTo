@@ -3,7 +3,7 @@ import {ApiError} from './errors';
 import {record,uuid,integer,boolean} from './catalog-validation';
 import {requireAdminPermission} from './permissions';
 import {serializable} from './transaction';
-import {activeCategoryIds,visibleProductWhere,sellableProductWhere} from './catalog-visibility';
+import {activeCategoryIds,visibleProductWhere,sellableProductWhere,serviceAreaMatchesAddressSql} from './catalog-visibility';
 import {featuredProductCards,type FeaturedSelection} from './catalog-read';
 import {priceableListingSql} from './home-eligibility';
 import {containsLiteral,cappedResult,parseChoiceCursor,keysetWhere} from './pagination';
@@ -125,10 +125,8 @@ export async function featuredFeed(db:PrismaClient,userId:string,areaInput:unkno
   WITH location AS (
    SELECT sa.id FROM "Address" addr JOIN "City" city ON city.id=addr."cityId" AND city.active
    JOIN "ServiceArea" sa ON sa."cityId"=city.id AND sa.active AND sa.id=${areaId}::uuid
-   WHERE addr.id=${addressId}::uuid AND addr."userId"=${userId}::uuid AND addr."deletedAt" IS NULL AND addr."postalCode"=ANY(sa."postalCodes")
-    AND CASE WHEN sa."geoBoundary" IS NOT NULL THEN ST_Covers(sa."geoBoundary"::geometry,addr."geoPoint"::geometry)
-     WHEN sa."geoCenter" IS NOT NULL AND sa."radiusKm" IS NOT NULL THEN ST_DWithin(sa."geoCenter",addr."geoPoint",sa."radiusKm"::double precision*1000)
-     WHEN sa."geoBoundary" IS NULL AND sa."geoCenter" IS NULL AND sa."radiusKm" IS NULL THEN true ELSE false END
+   WHERE addr.id=${addressId}::uuid AND addr."userId"=${userId}::uuid AND addr."deletedAt" IS NULL
+    AND ${serviceAreaMatchesAddressSql('sa','addr')}
   ), local_clock AS (SELECT ${now}::timestamptz AT TIME ZONE 'Asia/Kolkata' AS t),
   eligible_suppliers AS (
    SELECT DISTINCT ON (s.id) s.id,ssa."minimumPaise",

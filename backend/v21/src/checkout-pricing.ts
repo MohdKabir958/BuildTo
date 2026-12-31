@@ -4,7 +4,7 @@ import {computeDiscount} from './promotion-service';
 import {requireCommissionPolicy} from './commission-policy';
 import {requireMarketplaceSettings,MarketplaceSettingsSnapshot} from './marketplace-settings';
 import {splitOrderGst} from './checkout-tax';
-import {activeCategoryIds,visibleProductWhere,sellableProductWhere} from './catalog-visibility';
+import {activeCategoryIds,visibleProductWhere,sellableProductWhere,serviceAreaMatchesAddressSql} from './catalog-visibility';
 import {resolveReturnTerms} from './return-policy';
 import {selectedDeals,validateCheckoutDeal} from './checkout-deals';
 import {evaluateOfferAvailability} from './offer-availability';
@@ -57,15 +57,7 @@ async function eligibleRate(tx:Tx,addressId:string,supplierId:string,now:Date):P
     AND rate."effectiveFrom"<=${now}
     AND (rate."effectiveTo" IS NULL OR rate."effectiveTo">${now})
    WHERE addr.id=${addressId}::uuid AND addr."deletedAt" IS NULL
-    AND addr."postalCode"=ANY(sa."postalCodes")
-    AND (
-      (sa."geoBoundary" IS NOT NULL AND addr."geoPoint" IS NOT NULL
-       AND ST_Covers(sa."geoBoundary"::geometry,addr."geoPoint"::geometry))
-      OR (sa."geoBoundary" IS NULL AND sa."geoCenter" IS NOT NULL
-       AND sa."radiusKm" IS NOT NULL AND addr."geoPoint" IS NOT NULL
-       AND ST_DWithin(sa."geoCenter",addr."geoPoint",sa."radiusKm"::double precision*1000))
-      OR (sa."geoBoundary" IS NULL AND sa."geoCenter" IS NULL AND sa."radiusKm" IS NULL)
-    )
+    AND ${serviceAreaMatchesAddressSql('sa','addr')}
     AND rate."vehicleClass" IS NULL AND rate."weightCapacityKg" IS NULL AND rate."volumeCapacityM3" IS NULL
     AND rate."perKmPaise"=0 AND rate."perTonneKmPaise"=0
     AND rate."perCubicMetreKmPaise"=0

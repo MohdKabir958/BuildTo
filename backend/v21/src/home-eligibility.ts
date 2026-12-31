@@ -1,15 +1,13 @@
 import {Prisma} from '../../generated/buildto-v21';
-import {approvedPhotoListingSql,canonicalVisibleListingSql} from './catalog-visibility';
+import {approvedPhotoListingSql,canonicalVisibleListingSql,serviceAreaMatchesAddressSql,listingTermsSql} from './catalog-visibility';
 // Checkout-equivalent chosen flat rate and current reviewed operating hours.
 // Reused by daily deals and best selling; no extra delivery claim.
 export function orderableAddressCtes(userId:string,addressId:string,areaId:string|null,now:Date){
  return Prisma.sql`location AS (
    SELECT sa.id FROM "Address" addr JOIN "City" city ON city.id=addr."cityId" AND city.active
    JOIN "ServiceArea" sa ON sa."cityId"=city.id AND sa.active
-   WHERE addr.id=${addressId}::uuid AND addr."userId"=${userId}::uuid AND addr."deletedAt" IS NULL AND addr."postalCode"=ANY(sa."postalCodes")
-    AND CASE WHEN sa."geoBoundary" IS NOT NULL THEN ST_Covers(sa."geoBoundary"::geometry,addr."geoPoint"::geometry)
-     WHEN sa."geoCenter" IS NOT NULL AND sa."radiusKm" IS NOT NULL THEN ST_DWithin(sa."geoCenter",addr."geoPoint",sa."radiusKm"::double precision*1000)
-     WHEN sa."geoBoundary" IS NULL AND sa."geoCenter" IS NULL AND sa."radiusKm" IS NULL THEN true ELSE false END
+   WHERE addr.id=${addressId}::uuid AND addr."userId"=${userId}::uuid AND addr."deletedAt" IS NULL
+    AND ${serviceAreaMatchesAddressSql('sa','addr')}
   ), rates AS (
    SELECT DISTINCT ON (s.id) s.id AS "supplierId",loc.id AS "areaId",r.id AS "rateId",ssa."minimumPaise",
     (r."baseFeePaise"+r."handlingFeePaise") AS "deliveryFeePaise",r."freeAbovePaise"
@@ -33,13 +31,32 @@ export function orderableAddressCtes(userId:string,addressId:string,areaId:strin
 // duplicates (another visible row for the same supplier+product) are not
 // eligible on any address surface. Alias `l` = SupplierListing.
 export function priceableListingSql(now:Date){
- return Prisma.sql`AND (SELECT COUNT(*) FROM "SupplierPriceTier" t
-   WHERE t."listingId"=l.id AND t.active AND t."effectiveFrom"<=${now}
-    AND (t."effectiveUntil" IS NULL OR t."effectiveUntil">${now}))<=30
-  AND NOT EXISTS(SELECT 1 FROM "SupplierPriceTier" t WHERE t."listingId"=l.id
-   AND t.active AND t."effectiveFrom"<=${now}
-   AND (t."effectiveUntil" IS NULL OR t."effectiveUntil">${now})
-   AND (t."pricePerUnit"<=0 OR t."pricePerUnit"='Infinity'::numeric OR t."minQty"<=0))
+ // Same tier validity as validTierSet/readiness/migration: at most 12
+ // current tiers, quantities strictly increasing at/above the listing
+ // minimum, prices positive, finite, at/below base and never rising with
+ // quantity. Staged (inactive) or future tiers are part of the offer
+ // terms too: an invalid staged set must not lurk behind a valid active
+ // set and activate on the next publish path.
+ return Prisma.sql`AND ${listingTermsSql('l')}
+  AND NOT EXISTS(
+   SELECT 1 FROM (
+    SELECT t."minQty",t."pricePerUnit",
+     LAG(t."minQty") OVER w AS prev_min,
+     LAG(t."pricePerUnit") OVER w AS prev_price,
+     COUNT(*) OVER () AS tier_count
+    FROM "SupplierPriceTier" t
+    WHERE t."listingId"=l.id AND t."effectiveUntil" IS NULL
+    WINDOW w AS (ORDER BY t."minQty",t."effectiveFrom" DESC,t.id)
+   ) x
+   WHERE x.tier_count>12 OR x."minQty"<l."minOrderQty"
+    OR x."minQty"='Infinity'::numeric OR x."minQty"<=0
+    OR x."pricePerUnit"<=0 OR x."pricePerUnit">l."unitPrice"
+    OR x."pricePerUnit"='Infinity'::numeric
+    OR (x.prev_min IS NOT NULL
+     AND (x."minQty"<=x.prev_min OR x."pricePerUnit">x.prev_price)))
+  AND NOT EXISTS(SELECT 1 FROM "SupplierPriceTier" t
+   WHERE t."listingId"=l.id AND t."effectiveUntil" IS NULL
+    AND t."effectiveFrom">${now})
   ${approvedPhotoListingSql()}
   ${canonicalVisibleListingSql(now)}`;
 }

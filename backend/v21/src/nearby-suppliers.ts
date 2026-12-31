@@ -2,7 +2,7 @@ import {Prisma,PrismaClient} from '../../generated/buildto-v21';
 import {ApiError} from './errors';
 import {uuid,requiredString,record,integer} from './catalog-validation';
 import {serializable} from './transaction';
-import {activeCategoryIds} from './catalog-visibility';
+import {activeCategoryIds,serviceAreaMatchesAddressSql} from './catalog-visibility';
 import {supplierOperatingHours} from './offer-availability';
 import {orderableAddressCtes,priceableListingSql} from './home-eligibility';
 
@@ -16,10 +16,7 @@ function locations(userId:string,addressId:string){
  JOIN "City" city ON city.id=addr."cityId" AND city.active
  JOIN "ServiceArea" sa ON sa."cityId"=city.id AND sa.active
  WHERE addr.id=${addressId}::uuid AND addr."userId"=${userId}::uuid AND addr."deletedAt" IS NULL
- AND addr."postalCode"=ANY(sa."postalCodes")
- AND CASE WHEN sa."geoBoundary" IS NOT NULL THEN ST_Covers(sa."geoBoundary"::geometry,addr."geoPoint"::geometry)
- WHEN sa."geoCenter" IS NOT NULL AND sa."radiusKm" IS NOT NULL THEN ST_DWithin(sa."geoCenter",addr."geoPoint",sa."radiusKm"::double precision*1000)
- WHEN sa."geoBoundary" IS NULL AND sa."geoCenter" IS NULL AND sa."radiusKm" IS NULL THEN true ELSE false END`;
+ AND ${serviceAreaMatchesAddressSql('sa','addr')}`;
 }
 export async function addressAreas(db:PrismaClient,userId:string,addressInput:unknown){
  const addressId=uuid(addressInput,'addressId').toLowerCase();

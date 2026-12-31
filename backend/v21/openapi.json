@@ -1,7 +1,7 @@
 {
   "openapi": "3.0.3",
   "info": {
-    "title": "Buildto V2 API \u2014 Foundation",
+    "title": "Buildto V2 API — Foundation",
     "version": "0.25.0",
     "description": "Buildto V2.1 staging candidate: full modular construction materials marketplace, controlled COD/capture, GST and full-return credit notes, supplier ledger and payout reconciliation. Migration, auth and finance release gates remain mandatory. No automatic merchant refunds, payout bank transfers, bank-statement API reconciliation or production cutover is enabled. Private uploads, product images, owned projects/sites, supplier RFQ freight, content and encrypted device registration are additive capabilities; external execution remains gated."
   },
@@ -29257,6 +29257,12 @@
                 "imageUrl": {
                   "type": "string",
                   "nullable": true
+                },
+                "attributeDefinitionsTruncated": {
+                  "type": "boolean"
+                },
+                "allowedUnitCodesTruncated": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -29268,7 +29274,9 @@
                 "popularOrder",
                 "attributeDefinitions",
                 "allowedUnitCodes",
-                "imageUrl"
+                "imageUrl",
+                "attributeDefinitionsTruncated",
+                "allowedUnitCodesTruncated"
               ],
               "additionalProperties": false
             }
@@ -29771,6 +29779,12 @@
             "items": {
               "$ref": "#/components/schemas/AttributeDefinitionAdmin"
             }
+          },
+          "allowedUnitsTruncated": {
+            "type": "boolean"
+          },
+          "attributeDefinitionsTruncated": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -29784,7 +29798,9 @@
           "active",
           "createdAt",
           "allowedUnits",
-          "attributeDefinitions"
+          "attributeDefinitions",
+          "allowedUnitsTruncated",
+          "attributeDefinitionsTruncated"
         ],
         "additionalProperties": false
       },
@@ -35609,10 +35625,14 @@
               ],
               "additionalProperties": false
             }
+          },
+          "truncated": {
+            "type": "boolean"
           }
         },
         "required": [
-          "items"
+          "items",
+          "truncated"
         ],
         "additionalProperties": false
       },
@@ -35704,11 +35724,15 @@
                           "code"
                         ],
                         "additionalProperties": false
+                      },
+                      "position": {
+                        "type": "integer"
                       }
                     },
                     "required": [
                       "productId",
-                      "product"
+                      "product",
+                      "position"
                     ],
                     "additionalProperties": false
                   }
@@ -35734,6 +35758,32 @@
                 },
                 "canReject": {
                   "type": "boolean"
+                },
+                "galleryEntriesTruncated": {
+                  "type": "boolean"
+                },
+                "categoryCovers": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "categoryCoversTruncated": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -35749,7 +35799,10 @@
                 "source",
                 "attached",
                 "canApprove",
-                "canReject"
+                "canReject",
+                "galleryEntriesTruncated",
+                "categoryCovers",
+                "categoryCoversTruncated"
               ],
               "additionalProperties": false
             }
@@ -37905,7 +37958,9 @@
           "defaultTaxRateBps",
           "gstVerified",
           "myListings",
-          "readiness"
+          "readiness",
+          "myListingsTruncated",
+          "allowedUnitCodesTruncated"
         ],
         "properties": {
           "id": {
@@ -38043,7 +38098,7 @@
             "items": {
               "$ref": "#/components/schemas/MasterListingState"
             },
-            "description": "Per-unit listing state for every row of this product: claim the target unit version from here on a unit switch."
+            "description": "Per-unit listing state, bounded to 50 rows (ON first, then most recently touched): claim the exact target id+version from here on a unit switch."
           },
           "readiness": {
             "allOf": [
@@ -38053,6 +38108,13 @@
             ],
             "nullable": true,
             "description": "Readiness of myListing; null when never listed."
+          },
+          "myListingsTruncated": {
+            "type": "boolean",
+            "description": "True when legacy rows for this product exceed the 50-row myListings cap."
+          },
+          "allowedUnitCodesTruncated": {
+            "type": "boolean"
           }
         }
       },
@@ -38271,7 +38333,13 @@
             "type": "integer",
             "minimum": 0,
             "nullable": true,
-            "description": "Null/omitted only for first ON when no listing row exists; with any existing row it is a 409. Otherwise claim the target unit row version (myListings) or the source myListing version."
+            "description": "Null/omitted only for first ON when no listing row exists; with any existing row it is a 409. Otherwise claim the target unit row version (myListings) or the source myListing version. Bare version matching both source and target distinct rows is a 409 collision; send expectedListingId+expectedVersion for the exact claim."
+          },
+          "expectedListingId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Exact CAS claim row id, sent with expectedVersion. A bare version matching both source and target rows is a 409 collision; claim id+version from myListing/myListings."
           }
         }
       },
@@ -38395,6 +38463,9 @@
             "items": {
               "$ref": "#/components/schemas/MasterListingState"
             }
+          },
+          "myListingsTruncated": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -38423,7 +38494,8 @@
           "on",
           "myListing",
           "readiness",
-          "myListings"
+          "myListings",
+          "myListingsTruncated"
         ],
         "additionalProperties": false
       },
@@ -38476,7 +38548,11 @@
                 "LISTING_PENDING_REVIEW",
                 "LISTING_REJECTED_LOCKED",
                 "LISTING_NOT_APPROVED",
-                "LISTING_NOT_YET_PUBLISHED"
+                "LISTING_NOT_YET_PUBLISHED",
+                "INVALID_PACK_SIZE",
+                "INVALID_STEP_QTY",
+                "INVALID_QUANTITY_RANGE",
+                "INVALID_TAX_RATE"
               ]
             }
           },
@@ -40236,6 +40312,12 @@
                 "imageUrl": {
                   "type": "string",
                   "nullable": true
+                },
+                "attributeDefinitionsTruncated": {
+                  "type": "boolean"
+                },
+                "allowedUnitCodesTruncated": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -40247,7 +40329,9 @@
                 "popularOrder",
                 "attributeDefinitions",
                 "allowedUnitCodes",
-                "imageUrl"
+                "imageUrl",
+                "attributeDefinitionsTruncated",
+                "allowedUnitCodesTruncated"
               ],
               "additionalProperties": false
             }

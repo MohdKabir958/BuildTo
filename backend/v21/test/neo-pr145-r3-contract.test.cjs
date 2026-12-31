@@ -58,18 +58,23 @@ test('wire: per-unit myListings and readiness blockers are contractual',()=>{
 });
 
 test('backend guards: CAS null, sibling lock, geo coherence',()=>{
- assert.ok(listings.includes('rows.length&&expectedVersion===undefined'),
+ assert.ok(listings.includes('total===0')&&
+  listings.includes('expectedVersion===undefined'),
   'null version with existing rows must 409');
- assert.ok(listings.includes('claimMatchesTarget'));
- assert.ok(listings.includes('claimMatchesSource'));
+ assert.ok(listings.includes('matchesTarget'));
+ assert.ok(listings.includes('matchesSource'));
+ assert.ok(listings.includes('expectedListingId'));
  assert.ok(listings.includes('myListings'));
  // update + replace-tiers both assert the product-level admin lock.
  assert.ok((listings.match(/await assertSiblingLock\(tx,row\)/g)||[]).length>=2);
- assert.ok(listings.includes('assertTierSet(row.priceTiers'));
- // Geo readiness mirrors checkout: valid PIN, boundary, centre match.
+ assert.ok(listings.includes('assertListingTerms(row,row.priceTiers)'));
+ // Geo readiness mirrors checkout via the one shared predicate.
+ const visibility=require('fs').readFileSync(
+  require('path').join(__dirname,'../src/catalog-visibility.ts'),'utf8');
+ assert.ok(listings.includes('serviceAreaCoherentSql'));
  for(const needle of ['geoBoundary','ST_IsValid','geoCenter',
   "pin ~ '^[1-9][0-9]{5}$'",'ST_Y','ST_X'])
-  assert.ok(listings.includes(needle),'geo readiness missing '+needle);
+  assert.ok(visibility.includes(needle),'geo readiness missing '+needle);
  for(const blocker of ['NO_APPROVED_PHOTO','CATEGORY_INACTIVE',
   'UNIT_NOT_ALLOWED','MRP_BELOW_PRICE','INVALID_PRICE_TIERS','ADMIN_LOCKED'])
   assert.ok(listings.includes("'"+blocker+"'"),

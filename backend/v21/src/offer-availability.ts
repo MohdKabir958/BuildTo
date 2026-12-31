@@ -4,7 +4,7 @@ import {uuid,quantity} from './catalog-validation';
 import {checkedQuantity} from './checkout-validation';
 import {serializable} from './transaction';
 import {evaluateOperatingHours} from './operating-hours';
-import {activeCategoryIds,visibleProductWhere,sellableProductWhere} from './catalog-visibility';
+import {activeCategoryIds,visibleProductWhere,sellableProductWhere,serviceAreaCoherentSql,serviceAreaMatchesAddressSql} from './catalog-visibility';
 
 type Tx=Prisma.TransactionClient;
 const HORIZON=31*86400000;
@@ -17,12 +17,10 @@ async function coverage(tx:Tx,userId:string,addressId:string,supplierId:string,n
  SELECT sa.id AS "areaId",rate.id AS "rateId",ssa."minimumPaise",
  (rate."baseFeePaise"+rate."handlingFeePaise") AS "deliveryFeePaise",
  rate."freeAbovePaise",
- CASE WHEN sa."geoBoundary" IS NOT NULL THEN
-  CASE WHEN addr."geoPoint" IS NULL THEN NULL ELSE ST_Covers(sa."geoBoundary"::geometry,addr."geoPoint"::geometry) END
- WHEN sa."geoCenter" IS NOT NULL AND sa."radiusKm" IS NOT NULL THEN
-  CASE WHEN addr."geoPoint" IS NULL THEN NULL ELSE ST_DWithin(sa."geoCenter",addr."geoPoint",sa."radiusKm"::double precision*1000) END
- WHEN sa."geoBoundary" IS NULL AND sa."geoCenter" IS NULL AND sa."radiusKm" IS NULL THEN true
- ELSE NULL END AS matches,
+ CASE WHEN NOT ${serviceAreaCoherentSql('sa')} THEN false
+  WHEN (sa."geoBoundary" IS NOT NULL OR sa."geoCenter" IS NOT NULL)
+   AND addr."geoPoint" IS NULL THEN NULL
+  ELSE ${serviceAreaMatchesAddressSql('sa','addr')} END AS matches,
  (rate."vehicleClass" IS NULL AND rate."weightCapacityKg" IS NULL AND rate."volumeCapacityM3" IS NULL AND rate."perKmPaise"=0 AND rate."perTonneKmPaise"=0 AND rate."perCubicMetreKmPaise"=0
  AND NOT EXISTS (SELECT 1 FROM "SupplierFreightBracket" b WHERE b."deliveryRateId"=rate.id AND b.active)) AS "flatSupported"
  FROM "Address" addr JOIN "City" city ON city.id=addr."cityId" AND city.active

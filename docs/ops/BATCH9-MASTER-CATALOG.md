@@ -14,9 +14,15 @@ vendor app must consume the flat picker fields, accept `id:null` /
   active master product. `productName`, `categoryId`, `imageUrl`,
   `description`, `specification` → `422 MASTER_CATALOG_ONLY`. `sku` optional,
   server-generated (`<NAME>-<UNIT>-<nonce>`) when omitted. Still creates a
-  `PENDING` listing for admin review (legacy path). Create cannot sidestep
-  an admin decision: a `REJECTED`/`SUSPENDED`/`ARCHIVED`/`PENDING` row for
-  the same unit with no reusable `DRAFT`/`APPROVED` row → `409`.
+  `PENDING` listing for admin review (legacy path). One offer per supplier+product in every state: create with any
+  existing row (`APPROVED`/`DRAFT`/`PENDING`/`REJECTED`/`SUSPENDED`/
+  `ARCHIVED`, any unit) is `409`; the way back is the existing row
+  (edit/submit, toggle, finish review), never a second row. Submit
+  likewise cannot duplicate `PENDING` beside `APPROVED`/`PENDING`, and
+  editing/tiering `DRAFT`/`REJECTED` beside `APPROVED` is `409`.
+  Editing `PENDING` stays allowed (version bump invalidates admin
+  claims); staged tiers activate only on admin approval or
+  replace-while-ON, never unseen on toggle. (Locked-row create remains → `409`.
 - `PATCH .../listings/:listingId` — same master fields → 422; commercial
   fields only. Editing a customer-visible approved offer re-checks the
   photo gate and taxable-GST verification. Submit-for-review requires an
@@ -54,14 +60,22 @@ vendor app must consume the flat picker fields, accept `id:null` /
   photo revoked, so the supplier can always switch it off. A suspended or
   unapproved supplier member can still read the picker/selected list and
   toggle OFF; ON stays denied (404) by the permission layer.
+  `categoryId` filters the whole subtree in both modes (selected mode
+  includes deactivated branches). `myListings` is bounded to 50 rows
+  per product (ON first, then most recently touched) with
+  `myListingsTruncated`; `allowedUnitCodes` capped at 100 with
+  `allowedUnitCodesTruncated`.
 - `PUT /api/v2/suppliers/:supplierId/master-products/:productId/toggle`
   body `{on, unitCode?, packSize, minOrderQty, stepQty, maxOrderQty,
-  unitPrice, mrpPaise, taxRateBps, taxInclusive, expectedVersion?}`.
+  unitPrice, mrpPaise, taxRateBps, taxInclusive, expectedVersion?,
+  expectedListingId?}`.
   `expectedVersion:null` means omitted and is only valid for first ON
   when no listing row exists; with any existing row it is a
-  `409 LISTING_VERSION_CONFLICT`, never a blind overwrite. A claimed
-  version must match the target unit row (`myListings`) or the source
-  `myListing` row the view held, so conflict retry cannot loop.
+  `409 LISTING_VERSION_CONFLICT`, never a blind overwrite. The exact claim is `expectedListingId`+`expectedVersion`
+  naming the source (`myListing`) or target (`myListings`) row. A bare
+  version is accepted only when it matches exactly one of source/target
+  (ON) or only the primary row (OFF); matching both distinct rows is a
+  collision `409`, as is a claim against a non-existent row.
   `unitCode` may be null or omitted on OFF.
   - **One visible offer per supplier+product across ALL units** (B3):
     toggling ON collapses every other unit/duplicate row off with audit;
@@ -81,13 +95,13 @@ vendor app must consume the flat picker fields, accept `id:null` /
     Idempotent: already-off is a no-op; never-listed returns `id:null`,
     `myListing:null`, `on:false`. Both directions return the listing DTO
     + `on` + `myListing` + `myListings` + `readiness`.
-  - Unit-switch CAS: `expectedVersion` is the held row's version (ON
-    source row when switching units, target row same-unit). Backend
-    accepts the source-or-target claim, conflicts on a stale source,
-    and conflicts on blind reprice/switch with no claim; vendor sheet
-    and conflict-retry both send the held/fresh version. One visible
-    offer per supplier+product across all units is also the customer
-    dedupe rule (first/backend-canonical row, never cheapest unit).
+  - Unit-switch CAS: claim the held row's exact id+version. Backend
+    conflicts on stale/colliding/blind claims. One visible offer per
+    supplier+product is also the customer dedupe rule: canonical
+    dedupe in SQL before every cap/cursor (cards, offers, own-approved,
+    address/featured/deals), `offerCount`/`supplierCount` are true
+    deduped totals, canonical = oldest discovered-eligible row, never
+    cheapest unit, never a JS slice of a capped duplicate list.
   - Terms truth (B7): explicit MRP zero or below the selling price →
     `422 MRP_BELOW_PRICE`; a stale carried MRP/max overtaken by a price/min
     rise is cleared instead of trapping the supplier; pack/step/max/MRP
@@ -99,6 +113,11 @@ vendor app must consume the flat picker fields, accept `id:null` /
     flat delivery-rate count, store-hours state, blockers and
     `customerVisibleNow` — ON with no stock/closed hours/no delivery
     setup is allowed but truthfully reported as not customer-visible.
+    One shared publish-terms predicate (pack/min/step/max, price/MRP,
+    tax range, tiers incl. staged/future) and one shared geo/postal
+    coherence predicate drive readiness, create, edit, tier replace,
+    submit, admin approve/`canApprove`, toggle, checkout and address
+    matching, so no surface disagrees.
 - Missing product: `POST /api/v2/suppliers/:supplierId/sourcing`
   `{materialName, brandText?, notes?/note?, ...}` (Idempotency-Key
   required). Identity is separated (B6): `customerId` is the acting user,
@@ -142,8 +161,11 @@ Supplier upload routes are gone, so every `DRAFT` catalog image is legacy.
 Nothing is auto-deleted. The admin queue (`GET /admin/catalog/photos`)
 stays backend-supported and reports provenance per row: `source`
 (`LEGACY_SUPPLIER`/`LEGACY_ADMIN`/`LEGACY_UNKNOWN`), `attached`,
-`canApprove`, `canReject`, `uploadedByUserId`, plus supplier/product/
-gallery details. Admin may adopt/approve a legacy draft (independent
+`canApprove`, `canReject`, `uploadedByUserId`, plus bounded
+supplier/product/gallery/category-cover details with truncated flags.
+`canApprove` matches review enforcement (independent reviewer, attached
+via gallery/proposed/category cover, proposed gallery not full); admin
+listing `canApprove` is batched/bounded with sibling-lock/terms. Admin may adopt/approve a legacy draft (independent
 reviewer required for supplier uploads) or reject/detach it; the queue
 drains to empty by decision, not deletion. Losing the last approved photo
 forces that product's offers off (above).
@@ -200,6 +222,30 @@ WHERE p.active AND NOT EXISTS (
   JOIN "CatalogImage" i ON i.id=g."imageId"
   WHERE g."productId"=p.id AND i."reviewStatus"='APPROVED');
 
+-- invalid publish terms migration forces off (pack/step/min/max, tax,
+-- staged/future tiers); APPROVED rows in every visibility state
+SELECT l.id,l."supplierId",l."productId",l."unitCode"
+FROM "SupplierListing" l
+WHERE l."deletedAt" IS NULL AND l.status='APPROVED'
+  AND (l."packSize"<=0 OR l."minOrderQty"<=0 OR l."stepQty"<=0
+   OR (l."maxOrderQty" IS NOT NULL AND l."maxOrderQty"<l."minOrderQty")
+   OR l."taxRateBps" NOT BETWEEN 0 AND 10000
+   OR EXISTS (SELECT 1 FROM "SupplierPriceTier" t
+    WHERE t."listingId"=l.id AND t."effectiveUntil" IS NULL
+     AND (t."effectiveFrom">NOW() OR t."minQty"<l."minOrderQty"
+      OR t."pricePerUnit"<=0 OR t."pricePerUnit">l."unitPrice")));
+
+-- duplicate PENDING/APPROVED states create/submit must no longer add to
+SELECT "supplierId","productId",status,COUNT(*) FROM "SupplierListing"
+WHERE "deletedAt" IS NULL AND status IN ('PENDING','APPROVED')
+GROUP BY 1,2,3 HAVING COUNT(*) > 1;
+
+-- galleries past 12-photo cap; category covers in legacy queue
+SELECT "productId",COUNT(*) FROM "ProductGalleryImage"
+GROUP BY 1 HAVING COUNT(*) > 12;
+SELECT COUNT(*) FROM "CatalogImage" i WHERE i."reviewStatus"='DRAFT'
+  AND EXISTS (SELECT 1 FROM "Category" c WHERE c."imageId"=i.id);
+
 -- legacy DRAFT photos awaiting admin decision (queue must drain to 0)
 SELECT COUNT(*) FROM "CatalogImage" WHERE "reviewStatus"='DRAFT';
 ```
@@ -211,8 +257,9 @@ SELECT COUNT(*) FROM "CatalogImage" WHERE "reviewStatus"='DRAFT';
    legacy DRAFT queue, and notes duplicate/no-photo counts the migration
    will force off.
 2. Deploy backend with `prisma migrate deploy` (migration above), then
-   verify the partial unique index exists and forced-off audit rows match
-   the pre-deploy counts.
+   verify the partial unique index exists and forced-off audit rows
+   cover every pre-deploy check (block d also forces fully-off APPROVED
+   invalid rows, so audit count is a superset, grouped by reason).
 3. Smoke: supplier master list (flat fields) → toggle on (no
    `expectedVersion`) → customer address offers → COD order → toggle off
    (no `unitCode`) → offer gone; OFF never-listed returns `id:null`.
@@ -252,6 +299,11 @@ never claim a suite green from this document.
   E2E (DB). `business-completion.test.cjs` — legacy media 410 (DB).
 - `openapi-parity.test.cjs`, `listing-create-contract.test.cjs`,
   `catalog.test.cjs`, `v11-photo-moderation.test.cjs`.
+- `neo-pr145-backend-r4.test.cjs` — DB: exact id+version CAS collision
+  (ON/OFF), canonical dedupe cap/cursor/offerCount, create/submit/edit/
+  tier review states, shared readiness terms, selected subtree +
+  bounded myListings, canApprove category/gallery, migration tiers.
+  `neo-pr145-r4-contract.test.cjs` — wire/migration/staging proof.
 - Vendor: `supplier_catalog_widget_test.dart` (unit-switch CAS wire,
   readiness Selling truth), `supplier_catalog_repository_test.dart`
   (gallery-cover provenance/unknown photo). Customer:
