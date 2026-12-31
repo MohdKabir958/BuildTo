@@ -414,3 +414,96 @@ describe('admin inbox generation guard races',()=>{
   }
  });
 });
+
+describe('admin inbox identity change clears state and guards mark/load',()=>{
+ const notice={id:'22222222-2222-4222-a222-222222222222',title:'Refund approval needed',
+  body:'A refund is waiting.',deepLink:'/admin/finance/refunds/'+uuid,readAt:null,
+  createdAt:'2026-12-28T04:00:00Z'};
+ const newer={...notice,id:'44444444-4444-4444-a444-444444444444',title:'Newer notice'};
+ const older={...notice,id:'33333333-3333-4333-a333-333333333333',title:'Older notice'};
+ const page=(items:unknown[],unreadCount:number,nextCursor:string|null=null)=>
+  ({data:{items,nextCursor,unreadCount},requestId:'n'});
+ function deferred<T>(){let resolve!:(v:T)=>void;
+  const promise=new Promise<T>(res=>{resolve=res;});
+  return{promise,resolve};}
+ const tree=(get:ReturnType<typeof vi.fn>,write:ReturnType<typeof vi.fn>,
+  onOpen:ReturnType<typeof vi.fn>)=>(
+  <V21ApiProvider client={{get,write} as unknown as V21ApiClient}>
+   <AdminInbox role="OWNER" onOpen={onOpen}/></V21ApiProvider>);
+
+ it('clears badge, drawer, list and cursor before the new poll lands',async()=>{
+  const onOpen=vi.fn();
+  const oldGet=vi.fn(async()=>page([notice],3,'c1'));
+  const slowNew=deferred<ReturnType<typeof page>>();
+  const newGet=vi.fn(()=>slowNew.promise);
+  const {rerender}=render(tree(oldGet,vi.fn(),onOpen));
+  fireEvent.click(await screen.findByRole('button',{name:'Notifications: 3'}));
+  expect(await screen.findByRole('button',{name:/Refund approval needed/})).toBeTruthy();
+  expect(screen.getByRole('button',{name:'Load earlier notifications'})).toBeTruthy();
+  rerender(tree(newGet,vi.fn(),onOpen));
+  // Previous admin's state is gone immediately, not after the poll:
+  // no badge count, no open drawer, no list, no load-more cursor.
+  expect(screen.getByRole('button',{name:'Notifications'})).toBeTruthy();
+  expect(screen.queryByRole('button',{name:/Refund approval needed/})).toBeNull();
+  expect(screen.queryByRole('button',{name:'Load earlier notifications'})).toBeNull();
+  slowNew.resolve(page([newer],5));
+  expect(await screen.findByRole('button',{name:'Notifications: 5'})).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Notifications: 5'}));
+  expect(await screen.findByRole('button',{name:/Newer notice/})).toBeTruthy();
+  expect(screen.queryByRole('button',{name:/Refund approval needed/})).toBeNull();
+ });
+
+ it('in-flight mark-read from the old identity never navigates',async()=>{
+  const onOpen=vi.fn();
+  const oldGet=vi.fn(async()=>page([notice],3));
+  const slowWrite=deferred<{data:unknown,requestId:string}>();
+  const oldWrite=vi.fn(()=>slowWrite.promise);
+  const newGet=vi.fn(async()=>page([newer],5));
+  const {rerender}=render(tree(oldGet,oldWrite,onOpen));
+  fireEvent.click(await screen.findByRole('button',{name:'Notifications: 3'}));
+  fireEvent.click(await screen.findByRole('button',{name:/Refund approval needed/}));
+  expect(oldWrite).toHaveBeenCalledTimes(1);
+  rerender(tree(newGet,vi.fn(),onOpen));
+  expect(await screen.findByRole('button',{name:'Notifications: 5'})).toBeTruthy();
+  slowWrite.resolve({data:{id:notice.id,read:true,unreadCount:2},requestId:'r'});
+  // Give the stale continuation every chance to navigate/write.
+  await new Promise(r=>setTimeout(r,20));
+  expect(onOpen).not.toHaveBeenCalled();
+  expect(screen.getByRole('button',{name:'Notifications: 5'})).toBeTruthy();
+ });
+
+ it('in-flight load-more from the old identity never merges',async()=>{
+  const onOpen=vi.fn();
+  const slowMore=deferred<ReturnType<typeof page>>();
+  const oldGet=vi.fn((path:string)=>path.includes('cursor=')
+   ?slowMore.promise:Promise.resolve(page([notice],3,'c1')));
+  const newGet=vi.fn(async()=>page([newer],5));
+  const {rerender}=render(tree(oldGet,vi.fn(),onOpen));
+  fireEvent.click(await screen.findByRole('button',{name:'Notifications: 3'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Load earlier notifications'}));
+  rerender(tree(newGet,vi.fn(),onOpen));
+  expect(await screen.findByRole('button',{name:'Notifications: 5'})).toBeTruthy();
+  slowMore.resolve(page([older],4));
+  await new Promise(r=>setTimeout(r,20));
+  fireEvent.click(screen.getByRole('button',{name:'Notifications: 5'}));
+  expect(await screen.findByRole('button',{name:/Newer notice/})).toBeTruthy();
+  expect(screen.queryByRole('button',{name:/Older notice/})).toBeNull();
+  expect(screen.queryByRole('button',{name:/Refund approval needed/})).toBeNull();
+ });
+
+ it('read overrides from the old identity do not hide New for the next',async()=>{
+  const onOpen=vi.fn();
+  const oldGet=vi.fn(async()=>page([notice],3));
+  const oldWrite=vi.fn(async()=>({data:{id:notice.id,read:true,unreadCount:2},requestId:'r'}));
+  // Same notice id is unread for the new admin.
+  const newGet=vi.fn(async()=>page([notice],1));
+  const {rerender}=render(tree(oldGet,oldWrite,onOpen));
+  fireEvent.click(await screen.findByRole('button',{name:'Notifications: 3'}));
+  fireEvent.click(await screen.findByRole('button',{name:/Refund approval needed/}));
+  await waitFor(()=>expect(onOpen).toHaveBeenCalledTimes(1));
+  rerender(tree(newGet,vi.fn(),onOpen));
+  fireEvent.click(await screen.findByRole('button',{name:'Notifications: 1'}));
+  const row=await screen.findByRole('button',{name:/Refund approval needed/});
+  expect(row.textContent).toContain('New');
+ });
+});
