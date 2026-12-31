@@ -37,7 +37,7 @@ const store={};
 async function addApprovedPhoto(productId){
  const image=await db.catalogImage.create({data:{mimeType:'image/jpeg',
   bytes:Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAUAQEAAAAAAAAAAAAAAAAAAAAA/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8AvwH/2Q==','base64'),
-  reviewStatus:'APPROVED'}});
+  reviewStatus:'APPROVED',decodeVerifiedAt:new Date()}});
  await db.productGalleryImage.create({data:{productId,imageId:image.id,position:0}});
  await db.product.update({where:{id:productId},
   data:{imageUrl:'/api/v2/catalog/images/'+image.id}});

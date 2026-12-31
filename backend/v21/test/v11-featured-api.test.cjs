@@ -59,7 +59,7 @@ test('featured fixtures: selected area, owned address, physical options, approve
  f.geoOffer=await listing(f.sg,f.c,'70');
  await listing(f.s1,f.a,'2','20',{status:'PENDING',active:false,publishedAt:null});
  await listing(await supplier('Future area',f.area),f.a,'3','20',{publishedAt:new Date(Date.now()+86400000)});
- f.photo=await db.catalogImage.create({data:{mimeType:'image/png',bytes:Buffer.from([137,80,78,71]),reviewStatus:'APPROVED'}});
+ f.photo=await db.catalogImage.create({data:{mimeType:'image/png',bytes:Buffer.from([137,80,78,71]),reviewStatus:'APPROVED',decodeVerifiedAt:new Date()}});
  await db.productGalleryImage.create({data:{productId:f.a.id,imageId:f.photo.id,position:0}});
  for(const p of [f.variant,f.b,f.c,f.noStock])await approveProductPhoto(db,p.id);
 });

@@ -18,7 +18,7 @@ async function main(){
  // photo before the Admin UI will publish it, on new and old backends alike.
  if(db.catalogImage&&db.productGalleryImage){
   const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=','base64');
-  const photo=await db.catalogImage.create({data:{mimeType:'image/png',bytes:png,reviewStatus:'APPROVED'}});
+  const photo=await db.catalogImage.create({data:{mimeType:'image/png',bytes:png,reviewStatus:'APPROVED',decodeVerifiedAt:new Date()}});
   await db.productGalleryImage.create({data:{productId:legacyProduct.id,imageId:photo.id,position:0}});
   await db.product.update({where:{id:legacyProduct.id},data:{imageUrl:'/api/v2/catalog/images/'+photo.id}});
  }
@@ -35,7 +35,7 @@ async function main(){
   const uploader=await db.user.create({data:{clerkUserId:'user_ci_gallery_supplier',displayName:'Gallery supplier',status:'ACTIVE'}});
   for(let i=0;i<2;i++)await db.catalogImage.create({data:{mimeType:'image/png',bytes:png,uploadedByUserId:uploader.id,uploadedBySupplierId:supplier.id,proposedProductId:product.id,reviewStatus:'DRAFT'}});
   // Approved historical shared image, on two products and a category cover.
-  const shared=await db.catalogImage.create({data:{mimeType:'image/png',bytes:png,reviewStatus:'APPROVED'}});
+  const shared=await db.catalogImage.create({data:{mimeType:'image/png',bytes:png,reviewStatus:'APPROVED',decodeVerifiedAt:new Date()}});
   const sharedCategory=await db.category.create({data:{slug:'ci-shared-gallery',name:'CI Shared gallery',active:true,imageId:shared.id}});
   for(const suffix of ['A','B']){
    const item=await db.product.create({data:{code:'CI-SHARED-'+suffix,name:'CI Shared photo '+suffix,categoryId:sharedCategory.id,active:true,imageUrl:'/api/v2/catalog/images/'+shared.id}});
@@ -47,7 +47,7 @@ async function main(){
    // approving CI-MODERATION-PENDING collapses any visible sibling on the
    // locked product, which would disable this SLA/deal listing.
    const availProduct=await db.product.create({data:{code:'CI-AVAILABILITY-50',name:'CI Availability cement 50 kg',categoryId:legacyCategory.id,netWeightKg:'50',specification:{grade:'53'},active:true}});
-   const availPhoto=await db.catalogImage.create({data:{mimeType:'image/png',bytes:png,reviewStatus:'APPROVED'}});
+   const availPhoto=await db.catalogImage.create({data:{mimeType:'image/png',bytes:png,reviewStatus:'APPROVED',decodeVerifiedAt:new Date()}});
    await db.productGalleryImage.create({data:{productId:availProduct.id,imageId:availPhoto.id,position:0}});
    await db.product.update({where:{id:availProduct.id},data:{imageUrl:'/api/v2/catalog/images/'+availPhoto.id}});
    const listing=await db.supplierListing.create({data:{supplierId:supplier.id,productId:availProduct.id,sku:'CI-AVAILABILITY',unitCode:'BAG',unitPrice:'350',status:'APPROVED',active:true,publishedAt:new Date(Date.now()-1000)}});

@@ -37,7 +37,7 @@ async function product(name){
   code:'N145R7-'+id().slice(0,8).toUpperCase(),name,
   categoryId:st.categoryId,hsnCode:'2523',active:true}});
  const img=await db.catalogImage.create({data:{mimeType:'image/jpeg',
-  bytes:jpeg,reviewStatus:'APPROVED',uploadedByUserId:st.admin.id}});
+  bytes:jpeg,reviewStatus:'APPROVED',decodeVerifiedAt:new Date(),uploadedByUserId:st.admin.id}});
  await db.productGalleryImage.create({data:{productId:p.id,imageId:img.id,position:0}});
  return p;
 }
@@ -264,7 +264,7 @@ test('R7 gallery: true count, undecodable canApprove false, >12 cleanup save',as
   'ALTER TABLE "ProductGalleryImage" DROP CONSTRAINT IF EXISTS "product_gallery_position_range"');
  for(let i=1;i<14;i++){
   const img=await db.catalogImage.create({data:{mimeType:'image/jpeg',
-   bytes:jpeg,reviewStatus:'APPROVED',uploadedByUserId:st.admin.id}});
+   bytes:jpeg,reviewStatus:'APPROVED',decodeVerifiedAt:new Date(),uploadedByUserId:st.admin.id}});
   await db.productGalleryImage.create({data:{productId:p.id,
    imageId:img.id,position:i}});
  }

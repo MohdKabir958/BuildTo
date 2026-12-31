@@ -36,11 +36,11 @@ test('catalog fixture has active ancestry, physical options, independent seller 
  f.bOffer=await listing(f.s1,f.b,f.unit,'70');await stock(f.s1,f.bOffer,'20');
  f.simOffer=await listing(f.s2,f.similar,f.unit,'20');await stock(f.s2,f.simOffer,'20');
  f.hiddenOffer=await listing(f.s1,f.hidden,f.unit,'5');await stock(f.s1,f.hiddenOffer,'20');
- f.image=await db.catalogImage.create({data:{mimeType:'image/png',bytes:Buffer.from([137,80,78,71]),reviewStatus:'APPROVED'}});
+ f.image=await db.catalogImage.create({data:{mimeType:'image/png',bytes:Buffer.from([137,80,78,71]),reviewStatus:'APPROVED',decodeVerifiedAt:new Date()}});
  await db.category.update({where:{id:f.leaf.id},data:{imageId:f.image.id,popularOrder:1}});
  await db.category.update({where:{id:f.hiddenLeaf.id},data:{imageId:f.image.id}});
  await db.productGalleryImage.create({data:{productId:f.a.id,imageId:f.image.id,position:0}});
- f.privateImage=await db.catalogImage.create({data:{mimeType:'image/png',bytes:Buffer.from([137,80,78,71]),reviewStatus:'APPROVED'}});
+ f.privateImage=await db.catalogImage.create({data:{mimeType:'image/png',bytes:Buffer.from([137,80,78,71]),reviewStatus:'APPROVED',decodeVerifiedAt:new Date()}});
  await db.productGalleryImage.create({data:{productId:f.hidden.id,imageId:f.privateImage.id,position:0}});
  for(const p of [f.b,f.similar])await approveProductPhoto(db,p.id);
  await db.categoryAttributeDefinition.create({data:{categoryId:f.leaf.id,key:'grade',label:'Grade',valueType:'TEXT',required:true}});

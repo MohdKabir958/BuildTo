@@ -53,7 +53,7 @@ async function legacyCase(){
  await productRow().getByRole('button',{name:'Publish',exact:true}).click();await action('Confirm');await visible(productRow().getByText('Published',{exact:true}));
  await page.reload();await page.getByRole('tab',{name:'3 · Master product',exact:true}).click();await visible(productRow().getByText('Published',{exact:true}));
  await productRow().getByRole('button',{name:'Deactivate',exact:true}).click();await action('Confirm');await visible(productRow().getByText('Not published',{exact:true}));
- assert.equal(await page.getByLabel('Product setup').count(),0);await page.getByRole('tab',{name:/Gallery and photos/}).click();await visible(page.getByText(/The photo gallery is not enabled/));assert.equal(await page.getByRole('tab',{name:'Supplier offers',exact:true}).count(),1);assert.deepEqual(unsupported,[]);
+ assert.equal(await page.getByLabel('Product setup').count(),0);await page.getByRole('tab',{name:/Gallery and photos/}).click();await visible(page.getByText(/The photo gallery is not enabled/));assert.equal(await page.getByRole('tab',{name:'Supplier offers',exact:true}).count(),0);assert.deepEqual(unsupported,[]);
  await page.screenshot({path:out+'/07-legacy-product-review.png',fullPage:true});console.log('PASS legacy product review publish/deactivate/reload and no advanced product setup.');
  await page.goto(url+'?role=finance');await visible(page.getByRole('alert').filter({hasText:'catalog approval permission'}));assert.equal(await page.getByRole('button',{name:'Create category',exact:true}).count(),0);
  await page.screenshot({path:out+'/04-legacy-denied.png',fullPage:true});

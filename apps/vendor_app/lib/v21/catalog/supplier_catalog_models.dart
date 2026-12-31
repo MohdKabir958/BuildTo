@@ -376,9 +376,8 @@ class MasterReadiness {
       stockStatus: text('stockStatus'),
       serviceAreaCount: count('serviceAreaCount'),
       deliveryRateCount: count('deliveryRateCount'),
-      listingId: data['listingId'] == null
-          ? null
-          : catalogId(data['listingId']),
+      listingId:
+          data['listingId'] == null ? null : catalogId(data['listingId']),
     );
   }
 

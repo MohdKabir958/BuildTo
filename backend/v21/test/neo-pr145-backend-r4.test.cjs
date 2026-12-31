@@ -41,7 +41,7 @@ async function product(name,{photo=true,categoryId=st.categoryId,active=true}={}
   hsnCode:'2523',active}});
  if(photo){
   const img=await db.catalogImage.create({data:{mimeType:'image/jpeg',
-   bytes:jpeg,reviewStatus:'APPROVED',uploadedByUserId:st.admin.id}});
+   bytes:jpeg,reviewStatus:'APPROVED',decodeVerifiedAt:new Date(),uploadedByUserId:st.admin.id}});
   await db.productGalleryImage.create({data:{productId:p.id,imageId:img.id,position:0}});
  }
  return p;
@@ -326,7 +326,7 @@ test('R4 canApprove: category cover, gallery full, pending sibling',async()=>{
  const full=await product('N145R4 Gallery Full',{photo:false});
  for(let i=0;i<12;i++){
   const img=await db.catalogImage.create({data:{mimeType:'image/jpeg',
-   bytes:jpeg,reviewStatus:'APPROVED',uploadedByUserId:st.admin.id}});
+   bytes:jpeg,reviewStatus:'APPROVED',decodeVerifiedAt:new Date(),uploadedByUserId:st.admin.id}});
   await db.productGalleryImage.create({data:{productId:full.id,
    imageId:img.id,position:i}});
  }

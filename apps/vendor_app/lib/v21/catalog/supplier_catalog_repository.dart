@@ -332,14 +332,12 @@ class SupplierCatalogRepository {
   /// labels stock rows from this list, so a silently truncated
   /// first page would mislabel rows; a capped/repeated/duplicate
   /// page fails loudly instead (supplierAllPages).
-  Future<List<CatalogListing>> listings(String supplierId) =>
-      supplierAllPages(
-        (cursor) async =>
-            (await client.get(
-              _listings(supplierId),
-              query: cursor == null ? null : {'cursor': catalogId(cursor)},
-            ))
-                .data,
+  Future<List<CatalogListing>> listings(String supplierId) => supplierAllPages(
+        (cursor) async => (await client.get(
+          _listings(supplierId),
+          query: cursor == null ? null : {'cursor': catalogId(cursor)},
+        ))
+            .data,
         (data) => catalogPageList(
           data,
           (value) => CatalogListing.fromJson(value, supplierId),
