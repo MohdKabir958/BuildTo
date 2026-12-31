@@ -5623,10 +5623,7 @@
           "428": {
             "description": "Missing idempotency key"
           }
-        },
-        "x-required-permissions": [
-          "RFQ_QUOTE"
-        ]
+        }
       }
     },
     "/api/v2/rfqs/{rfqId}/invitations/{supplierId}": {
@@ -8654,14 +8651,6 @@
                         "status": {
                           "type": "string",
                           "enum": [
-                            "PENDING_ACCEPTANCE",
-                            "CONFIRMED",
-                            "PACKING",
-                            "READY",
-                            "DISPATCHED",
-                            "PARTIALLY_DELIVERED",
-                            "DELIVERED",
-                            "CANCELLED",
                             "REJECTED"
                           ]
                         },
@@ -8676,12 +8665,47 @@
                             "CANCELLED",
                             "CLOSED"
                           ]
+                        },
+                        "refundRequestId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "nullable": true
+                        },
+                        "refundAmountPaise": {
+                          "type": "string",
+                          "pattern": "^-?[0-9]+$",
+                          "nullable": true
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "codObligationAmountPaise": {
+                          "type": "string",
+                          "pattern": "^-?[0-9]+$",
+                          "nullable": true
+                        },
+                        "codCollectionDuePaise": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "codStatus": {
+                          "type": "string",
+                          "enum": [
+                            "VOID",
+                            "NOT_COD"
+                          ]
                         }
                       },
                       "required": [
                         "id",
                         "status",
-                        "parentStatus"
+                        "parentStatus",
+                        "refundRequestId",
+                        "refundAmountPaise",
+                        "replayed",
+                        "codObligationAmountPaise",
+                        "codCollectionDuePaise",
+                        "codStatus"
                       ],
                       "additionalProperties": false
                     },
@@ -9521,7 +9545,14 @@
                   "description": "Standard success envelope: handler payload in data, correlation id in requestId; replayed is present only on idempotent-replay responses that return it at top level.",
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/AcceptSupplierOrderData"
+                      "oneOf": [
+                        {
+                          "$ref": "#/components/schemas/HandoverReplayData"
+                        },
+                        {
+                          "$ref": "#/components/schemas/HandoverResultData"
+                        }
+                      ]
                     },
                     "requestId": {
                       "type": "string"
@@ -13153,7 +13184,8 @@
                       "additionalProperties": false,
                       "required": [
                         "refund",
-                        "providerStatus"
+                        "providerStatus",
+                        "replayed"
                       ],
                       "properties": {
                         "refund": {
@@ -13166,6 +13198,9 @@
                             "processed",
                             "failed"
                           ]
+                        },
+                        "replayed": {
+                          "type": "boolean"
                         }
                       }
                     },
@@ -14611,7 +14646,6 @@
                   "gstRegistration": {
                     "type": "string",
                     "enum": [
-                      "UNVERIFIED",
                       "REGULAR",
                       "COMPOSITION",
                       "UNREGISTERED",
@@ -17224,11 +17258,19 @@
                         "nextCursor": {
                           "type": "string",
                           "nullable": true
+                        },
+                        "hasMore": {
+                          "type": "boolean"
+                        },
+                        "truncated": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
                         "items",
-                        "nextCursor"
+                        "nextCursor",
+                        "hasMore",
+                        "truncated"
                       ],
                       "additionalProperties": false
                     },
@@ -22319,6 +22361,22 @@
                         },
                         "historyTruncated": {
                           "type": "boolean"
+                        },
+                        "originSupplierId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "nullable": true
+                        },
+                        "originType": {
+                          "type": "string",
+                          "enum": [
+                            "CUSTOMER",
+                            "SUPPLIER"
+                          ]
+                        },
+                        "originSupplierName": {
+                          "type": "string",
+                          "nullable": true
                         }
                       },
                       "required": [
@@ -22336,7 +22394,10 @@
                         "updatedAt",
                         "sourcedProductId",
                         "history",
-                        "historyTruncated"
+                        "historyTruncated",
+                        "originSupplierId",
+                        "originType",
+                        "originSupplierName"
                       ],
                       "additionalProperties": false
                     },
@@ -42051,6 +42112,183 @@
             "nullable": true
           }
         }
+      },
+      "HandoverReplayData": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PLANNED",
+              "PACKED",
+              "DISPATCHED",
+              "OUT_FOR_DELIVERY",
+              "PARTIALLY_DELIVERED",
+              "DELIVERED",
+              "FAILED",
+              "RETURNED",
+              "CANCELLED"
+            ]
+          },
+          "replayed": {
+            "type": "boolean"
+          },
+          "failureReview": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": false,
+            "properties": {
+              "caseId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "caseNumber": {
+                "type": "string"
+              },
+              "disposition": {
+                "type": "string",
+                "enum": [
+                  "PENDING",
+                  "REPLACE",
+                  "LEAVE_UNDELIVERED"
+                ]
+              },
+              "replacementShipmentId": {
+                "type": "string",
+                "format": "uuid",
+                "nullable": true
+              },
+              "nextStep": {
+                "type": "string",
+                "enum": [
+                  "Replacement authorized. Check shipment tracking or contact Support for the current status.",
+                  "Reviewed outcome: rejected quantities remain undelivered. Contact Support for next steps.",
+                  "Awaiting Support review. Contact Support with the case reference."
+                ]
+              }
+            },
+            "required": [
+              "caseId",
+              "caseNumber",
+              "disposition",
+              "nextStep"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "replayed"
+        ],
+        "additionalProperties": false
+      },
+      "HandoverResultData": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PLANNED",
+              "PACKED",
+              "DISPATCHED",
+              "OUT_FOR_DELIVERY",
+              "PARTIALLY_DELIVERED",
+              "DELIVERED",
+              "FAILED",
+              "RETURNED",
+              "CANCELLED"
+            ]
+          },
+          "replayed": {
+            "type": "boolean"
+          },
+          "supplierOrderStatus": {
+            "type": "string",
+            "enum": [
+              "PLACED",
+              "CONFIRMED",
+              "PARTIALLY_FULFILLED",
+              "PARTIALLY_CANCELLED",
+              "FULFILLED",
+              "CANCELLED",
+              "CLOSED"
+            ]
+          },
+          "handoverMethod": {
+            "type": "string",
+            "enum": [
+              "OTP",
+              "APPROVED_EXCEPTION"
+            ]
+          },
+          "deliveredQty": {
+            "type": "string",
+            "pattern": "^[0-9]+(\\.[0-9]+)?$"
+          },
+          "rejectedQty": {
+            "type": "string",
+            "pattern": "^[0-9]+(\\.[0-9]+)?$"
+          },
+          "failureReview": {
+            "type": "object",
+            "nullable": false,
+            "additionalProperties": false,
+            "properties": {
+              "caseId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "caseNumber": {
+                "type": "string"
+              },
+              "disposition": {
+                "type": "string",
+                "enum": [
+                  "PENDING",
+                  "REPLACE",
+                  "LEAVE_UNDELIVERED"
+                ]
+              },
+              "replacementShipmentId": {
+                "type": "string",
+                "format": "uuid",
+                "nullable": true
+              },
+              "nextStep": {
+                "type": "string",
+                "enum": [
+                  "Replacement authorized. Check shipment tracking or contact Support for the current status.",
+                  "Reviewed outcome: rejected quantities remain undelivered. Contact Support for next steps.",
+                  "Awaiting Support review. Contact Support with the case reference."
+                ]
+              }
+            },
+            "required": [
+              "caseId",
+              "caseNumber",
+              "disposition",
+              "nextStep"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "replayed",
+          "supplierOrderStatus",
+          "handoverMethod",
+          "deliveredQty",
+          "rejectedQty"
+        ],
+        "additionalProperties": false
       }
     },
     "securitySchemes": {
