@@ -58,7 +58,11 @@ test('catalog image publication requires catalog authority and cannot publish pr
  assert.equal((await call('put',path+id,'admin',{position:0})).status,200);
  assert.equal((await api.get('/api/v2/catalog/images/'+id)).status,200);
  const products=await api.get('/api/v2/catalog/products?search=Cement');
- assert(products.body.data.items.some(p=>p.id===state.product.id&&p.images.some(x=>x.id===id)));
+ // Customer card photo proof is the admin gallery only: the published
+ // legacy CATALOG_IMAGE media serves by direct URL (above) but must not
+ // be mixed into the card images.
+ const card=products.body.data.items.find(p=>p.id===state.product.id);
+ assert(card&&card.images.length>0&&!card.images.some(x=>x.id===id));
  await call('delete',path+id,'admin');assert.equal((await api.get('/api/v2/catalog/images/'+id)).status,404);
 });
 test('project/site CRUD enforces ownership and archives referenced records instead of deleting history',async()=>{
