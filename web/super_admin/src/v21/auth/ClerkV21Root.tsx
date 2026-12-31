@@ -39,9 +39,12 @@ function ClerkV21Gate() {
   const [state,setState]=useState<GateState>({phase:'checking'});
   const identity=userId&&sessionId?userId+':'+sessionId:'';
   const apiBaseUrl=import.meta.env.VITE_API_BASE_URL||'';
+  // A new Clerk identity gets a new client: the token callback can
+  // be stable across an account swap, and a client (plus every
+  // component keyed by it) must never carry the previous admin.
   const apiClient=useMemo(
     ()=>apiBaseUrl?new V21ApiClient(apiBaseUrl,()=>getToken()):null,
-    [apiBaseUrl,getToken],
+    [apiBaseUrl,getToken,identity],
   );
 
   useEffect(()=>{
@@ -72,7 +75,9 @@ function ClerkV21Gate() {
   if(!isLoaded)return <Frame><p role="status" className="text-sm">Loading Clerk authentication…</p></Frame>;
   if(!isSignedIn)return <AuthScreen/>;
   if(state.phase==='allowed'&&state.identity===identity&&state.admin&&apiClient)
-    return <V21ApiProvider client={apiClient}><AdminShell apiBaseUrl={apiBaseUrl} administrator={state.admin} onSignOut={()=>{void signOut();}}/><div className="fixed bottom-4 right-4 z-30 rounded-full bg-white p-1 shadow-lg"><UserButton/></div></V21ApiProvider>;
+    return <V21ApiProvider client={apiClient}><AdminShell
+      key={identity+':'+state.admin.id+':'+state.admin.role}
+      apiBaseUrl={apiBaseUrl} administrator={state.admin} onSignOut={()=>{void signOut();}}/><div className="fixed bottom-4 right-4 z-30 rounded-full bg-white p-1 shadow-lg"><UserButton/></div></V21ApiProvider>;
   return <Frame>
     <ShieldCheck size={32} className="text-[#174C86]" aria-hidden="true"/>
     <h1 className="mt-4 text-xl font-extrabold">Verifying admin access</h1>
