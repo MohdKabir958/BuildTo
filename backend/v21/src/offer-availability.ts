@@ -4,7 +4,7 @@ import {uuid,quantity} from './catalog-validation';
 import {checkedQuantity} from './checkout-validation';
 import {serializable} from './transaction';
 import {evaluateOperatingHours} from './operating-hours';
-import {activeCategoryIds,visibleProductWhere,sellableProductWhere,serviceAreaCoherentSql,serviceAreaMatchesAddressSql} from './catalog-visibility';
+import {activeCategoryIds,visibleProductWhere,sellableProductWhere,serviceAreaCoherentSql,serviceAreaMatchesAddressSql,flatRateSql} from './catalog-visibility';
 
 type Tx=Prisma.TransactionClient;
 const HORIZON=31*86400000;
@@ -21,8 +21,7 @@ async function coverage(tx:Tx,userId:string,addressId:string,supplierId:string,n
   WHEN (sa."geoBoundary" IS NOT NULL OR sa."geoCenter" IS NOT NULL)
    AND addr."geoPoint" IS NULL THEN NULL
   ELSE ${serviceAreaMatchesAddressSql('sa','addr')} END AS matches,
- (rate."vehicleClass" IS NULL AND rate."weightCapacityKg" IS NULL AND rate."volumeCapacityM3" IS NULL AND rate."perKmPaise"=0 AND rate."perTonneKmPaise"=0 AND rate."perCubicMetreKmPaise"=0
- AND NOT EXISTS (SELECT 1 FROM "SupplierFreightBracket" b WHERE b."deliveryRateId"=rate.id AND b.active)) AS "flatSupported"
+ ${flatRateSql('rate','ssa')} AS "flatSupported"
  FROM "Address" addr JOIN "City" city ON city.id=addr."cityId" AND city.active
  JOIN "ServiceArea" sa ON sa."cityId"=city.id AND sa.active
  JOIN "SupplierServiceArea" ssa ON ssa."areaId"=sa.id AND ssa."supplierId"=${supplierId}::uuid AND ssa.active

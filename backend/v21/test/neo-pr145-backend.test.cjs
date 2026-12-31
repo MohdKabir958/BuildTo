@@ -241,9 +241,11 @@ test('B3 OFF hides every unit/duplicate; DB forbids second visible offer',async(
  st.version=on.body.data.version;
 });
 
-test('B3b approve/toggle collapse a visible sibling instead of P2002',async()=>{
- // Admin approval over an already-visible sibling (category-browser CI):
- // collapse must precede publish or the one-visible unique index rejects it.
+test('B3b approve cannot collapse a visible sibling; toggle collapse instead of P2002',async()=>{
+ // Admin approval over an already-visible sibling must not collapse
+ // the live approved offer as a side effect (r7): it 409s and the
+ // approved row keeps selling. Toggle unit-switch collapse below
+ // still precedes publish so the one-visible index never P2002s.
  const p1=await product('N145 Collapse Approve');
  const visible1=await seedListing(p1.id,{});
  const pending=await seedListing(p1.id,
@@ -251,15 +253,14 @@ test('B3b approve/toggle collapse a visible sibling instead of P2002',async()=>{
  const approve=await send('post',
   '/api/v2/admin/catalog/listings/'+pending.id+'/review','admin',
   {decision:'APPROVE',expectedVersion:pending.version});
- assert.equal(approve.status,200,JSON.stringify(approve.body));
- const collapsed1=await db.supplierListing.findUniqueOrThrow(
+ assert.equal(approve.status,409,JSON.stringify(approve.body));
+ assert.equal(approve.body.error.code,'LISTING_ALREADY_APPROVED');
+ const stillVisible=await db.supplierListing.findUniqueOrThrow(
   {where:{id:visible1.id}});
- assert.equal(collapsed1.active,false);assert.equal(collapsed1.publishedAt,null);
- assert.equal(await auditCount(visible1.id,'MASTER_FORCED_OFF'),1);
- const approvedRow=await db.supplierListing.findUniqueOrThrow(
+ assert.equal(stillVisible.active,true);assert.ok(stillVisible.publishedAt);
+ const pendingRow=await db.supplierListing.findUniqueOrThrow(
   {where:{id:pending.id}});
- assert.equal(approvedRow.status,'APPROVED');assert.equal(approvedRow.active,true);
- assert.ok(approvedRow.publishedAt);
+ assert.equal(pendingRow.status,'PENDING');assert.equal(pendingRow.active,false);
  // Toggle ON another unit over a visible BAG sibling: same collapse order.
  const p2=await product('N145 Collapse Toggle');
  const visible2=await seedListing(p2.id,{});

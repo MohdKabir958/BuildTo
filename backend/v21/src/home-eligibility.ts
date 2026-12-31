@@ -1,5 +1,5 @@
 import {Prisma} from '../../generated/buildto-v21';
-import {approvedPhotoListingSql,canonicalVisibleListingSql,serviceAreaMatchesAddressSql,listingTermsSql} from './catalog-visibility';
+import {canonicalVisibleListingSql,serviceAreaMatchesAddressSql,sellableListingSql,flatRateSql} from './catalog-visibility';
 // Checkout-equivalent chosen flat rate and current reviewed operating hours.
 // Reused by daily deals and best selling; no extra delivery claim.
 export function orderableAddressCtes(userId:string,addressId:string,areaId:string|null,now:Date){
@@ -14,8 +14,7 @@ export function orderableAddressCtes(userId:string,addressId:string,areaId:strin
    FROM location loc JOIN "SupplierServiceArea" ssa ON ssa."areaId"=loc.id AND ssa.active
    JOIN "Supplier" s ON s.id=ssa."supplierId" AND s.approval='APPROVED' AND s."suspendedAt" IS NULL
    JOIN "SupplierDeliveryRate" r ON r."supplierId"=s.id AND r."areaId"=loc.id AND r.active AND r."effectiveFrom"<=${now} AND (r."effectiveTo" IS NULL OR r."effectiveTo">${now})
-    AND r."vehicleClass" IS NULL AND r."weightCapacityKg" IS NULL AND r."volumeCapacityM3" IS NULL AND r."perKmPaise"=0 AND r."perTonneKmPaise"=0 AND r."perCubicMetreKmPaise"=0
-    AND NOT EXISTS(SELECT 1 FROM "SupplierFreightBracket" b WHERE b."deliveryRateId"=r.id AND b.active)
+    AND ${flatRateSql('r','ssa')}
    ORDER BY s.id,r."baseFeePaise"+r."handlingFeePaise",loc.id,r.id
   ), open_rates AS (
    SELECT r.* FROM rates r
@@ -31,32 +30,10 @@ export function orderableAddressCtes(userId:string,addressId:string,areaId:strin
 // duplicates (another visible row for the same supplier+product) are not
 // eligible on any address surface. Alias `l` = SupplierListing.
 export function priceableListingSql(now:Date){
- // Same tier validity as validTierSet/readiness/migration: at most 12
- // current tiers, quantities strictly increasing at/above the listing
- // minimum, prices positive, finite, at/below base and never rising with
- // quantity. Staged (inactive) or future tiers are part of the offer
- // terms too: an invalid staged set must not lurk behind a valid active
- // set and activate on the next publish path.
- return Prisma.sql`AND ${listingTermsSql('l')}
-  AND NOT EXISTS(
-   SELECT 1 FROM (
-    SELECT t."minQty",t."pricePerUnit",
-     LAG(t."minQty") OVER w AS prev_min,
-     LAG(t."pricePerUnit") OVER w AS prev_price,
-     COUNT(*) OVER () AS tier_count
-    FROM "SupplierPriceTier" t
-    WHERE t."listingId"=l.id AND t."effectiveUntil" IS NULL
-    WINDOW w AS (ORDER BY t."minQty",t."effectiveFrom" DESC,t.id)
-   ) x
-   WHERE x.tier_count>12 OR x."minQty"<l."minOrderQty"
-    OR x."minQty"='Infinity'::numeric OR x."minQty"<=0
-    OR x."pricePerUnit"<=0 OR x."pricePerUnit">l."unitPrice"
-    OR x."pricePerUnit"='Infinity'::numeric
-    OR (x.prev_min IS NOT NULL
-     AND (x."minQty"<=x.prev_min OR x."pricePerUnit">x.prev_price)))
-  AND NOT EXISTS(SELECT 1 FROM "SupplierPriceTier" t
-   WHERE t."listingId"=l.id AND t."effectiveUntil" IS NULL
-    AND t."effectiveFrom">${now})
-  ${approvedPhotoListingSql()}
+ // The shared sellable predicate (terms, tiers incl. staged/future and
+ // NaN, category-allowed active unit, GST verification, gallery photo)
+ // plus canonical dedupe through that same predicate, so the row shown
+ // and the older duplicate that would suppress it are judged identically.
+ return Prisma.sql`AND ${sellableListingSql('l',now)}
   ${canonicalVisibleListingSql(now)}`;
 }

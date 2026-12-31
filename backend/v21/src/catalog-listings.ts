@@ -7,7 +7,7 @@ import {listingDTO} from './catalog-read';
 import {requireAdminPermission,requireSupplierPermission,SUPPLIER_PERMISSIONS,type SupplierAction,type SupplierRole} from './permissions';
 import {publishOutbox} from './outbox';
 import {executeIdempotently} from './idempotency';
-import {activeCategoryIds,categorySubtreeIds,visibleProductWhere,sellableProductWhere,serviceAreaCoherentSql} from './catalog-visibility';
+import {activeCategoryIds,categorySubtreeIds,visibleProductWhere,sellableProductWhere,serviceAreaCoherentSql,sellableListingSql,flatRateSql} from './catalog-visibility';
 import {forceOffListings} from './catalog-forced-off';
 import {supplierOperatingHours} from './offer-availability';
 import {readMarketplaceSettings} from './marketplace-settings';
@@ -73,6 +73,23 @@ async function categoryUnitAllowed(tx:Tx,categoryId:string,unitCode:string){
  ]);
  return !anyAllowed||!!match;
 }
+// Exact (category,unit) allowed pairs for a bounded page, queried as
+// VALUES pairs: a capped category x unit scan silently dropped pairs
+// past the cap and marked allowed units as not allowed.
+async function allowedUnitPairs(tx:Tx,
+ pairs:{categoryId:string;unitCode:string}[]):Promise<Set<string>>{
+ const distinct=[...new Map(pairs.map(x=>
+  [x.categoryId+'|'+x.unitCode,x])).values()];
+ if(!distinct.length)return new Set();
+ const rows=await tx.$queryRaw<{categoryId:string;unitCode:string}[]>(
+  Prisma.sql`SELECT au."categoryId",au."unitCode"
+   FROM "CategoryAllowedUnit" au
+   JOIN "UnitOfMeasure" u ON u.code=au."unitCode" AND u.active
+   WHERE au.active AND (au."categoryId",au."unitCode") IN
+    (${Prisma.join(distinct.map(x=>
+      Prisma.sql`(${x.categoryId}::uuid,${x.unitCode})`))})`);
+ return new Set(rows.map(r=>r.categoryId+'|'+r.unitCode));
+}
 // Sibling existence by (status,unit) only: lock decisions never need the
 // unbounded duplicate rows themselves.
 type SiblingRow={status:string;unitCode:string};
@@ -129,6 +146,9 @@ function assertNoAdminLock(rows:{status:string;unitCode:string}[],unitCode:strin
    :undefined);
  if(locked)throw new ApiError(409,'LISTING_'+locked.status+'_LOCKED',
   'Admin has '+locked.status.toLowerCase()+' this product offer. It cannot be published in any unit without admin review.');
+ // A PENDING duplicate blocks instant approval and repricing in any
+ // unit until admin review finishes (readiness still reports the live
+ // approved row as selling: the lock is on writes, not visibility).
  if(rows.some(r=>r.status==='PENDING'))
   throw new ApiError(409,'LISTING_PENDING_REVIEW',
    'This product offer is waiting for admin review and cannot be toggled on in any unit yet.');
@@ -227,7 +247,7 @@ async function assertSiblingLock(tx:Tx,row:{id:string;supplierId:string;
  // review. The PENDING row itself may still be edited for the review
  // already in flight (its version bump invalidates any admin claim),
  // and an APPROVED row may be repriced past a REJECTED sibling.
- if((row.status==='DRAFT'||row.status==='REJECTED')&&
+ if((row.status==='DRAFT'||row.status==='REJECTED'||row.status==='PENDING')&&
   siblings.some(r=>r.status==='APPROVED'))
   throw new ApiError(409,'LISTING_ALREADY_APPROVED',
    'This product already has an approved offer. Edit or toggle that offer instead.');
@@ -328,9 +348,7 @@ export async function ownApprovedListings(db:PrismaClient,actorId:string,supplie
     WHERE l."supplierId"=${supplierId}::uuid AND l."deletedAt" IS NULL
      AND l.active AND l.status='APPROVED'
      AND l."publishedAt" IS NOT NULL AND l."publishedAt"<=NOW()
-     AND EXISTS (SELECT 1 FROM "ProductGalleryImage" g
-      JOIN "CatalogImage" i ON i.id=g."imageId"
-       AND i."reviewStatus"='APPROVED' WHERE g."productId"=l."productId")
+     AND ${sellableListingSql('l')}
     ORDER BY l."productId",l."createdAt",l.id
    ) canonical
    WHERE (${cursor??null}::uuid IS NULL OR canonical.id>${cursor??null}::uuid)
@@ -579,6 +597,12 @@ export async function reviewListing(db:PrismaClient,actor:string,id:string,paylo
    await assertTaxableSupplier(tx,row.supplierId,row.taxRateBps);
    assertListingTerms(row,row.priceTiers);
    const siblings=await siblingRows(tx,row.supplierId,row.productId,id);
+   // Approving a duplicate must never collapse the live approved offer
+   // as a side effect: one offer per supplier+product means the admin
+   // rejects/keeps the existing approved row first, explicitly.
+   if(siblings.some(r=>r.status==='APPROVED'))
+    throw new ApiError(409,'LISTING_ALREADY_APPROVED',
+     'This product already has an approved offer. Reject this duplicate or stop the approved offer first.');
    assertNoAdminLock(siblings,row.unitCode,true);
    await tx.supplierPriceTier.updateMany({where:{listingId:id,active:false,effectiveUntil:null},
     data:{active:true}});
@@ -619,16 +643,13 @@ export async function adminListingPage(db:PrismaClient,actor:string,status?:stri
   // existence/match and sibling locks are two queries total, never a
   // per-row unbounded allowed-unit list or sibling scan (N+1).
   const categoryIds=[...new Set(page.map(r=>r.product.categoryId))];
-  const unitCodes=[...new Set(page.map(r=>r.unitCode))];
   const [anyAllowedGroups,matchingUnits,lockSiblings]=await Promise.all([
    categoryIds.length?tx.categoryAllowedUnit.groupBy({
     by:['categoryId'],
     where:{categoryId:{in:categoryIds},active:true,unit:{active:true}},
     _count:{_all:true}}):Promise.resolve([]),
-   categoryIds.length?tx.categoryAllowedUnit.findMany({
-    where:{categoryId:{in:categoryIds},unitCode:{in:unitCodes},
-     active:true,unit:{active:true}},
-    select:{categoryId:true,unitCode:true},take:2500}):Promise.resolve([]),
+   allowedUnitPairs(tx,page.map(r=>({categoryId:r.product.categoryId,
+    unitCode:r.unitCode}))),
    page.length?tx.$queryRaw<{supplierId:string;productId:string;
      status:string;unitCode:string;n:number;firstId:string}[]>(Prisma.sql`
     SELECT l."supplierId",l."productId",l.status,l."unitCode",
@@ -636,14 +657,14 @@ export async function adminListingPage(db:PrismaClient,actor:string,status?:stri
      (ARRAY_AGG(l.id ORDER BY l."createdAt",l.id))[1]::text AS "firstId"
     FROM "SupplierListing" l
     WHERE l."deletedAt" IS NULL
-     AND l.status IN ('SUSPENDED','ARCHIVED','PENDING')
+     AND l.status IN ('SUSPENDED','ARCHIVED','PENDING','APPROVED')
      AND (l."supplierId",l."productId") IN
       (${Prisma.join(page.map(r=>Prisma.sql`(${r.supplierId}::uuid,${r.productId}::uuid)`))})
     GROUP BY l."supplierId",l."productId",l.status,l."unitCode"
     LIMIT 500`):Promise.resolve([]),
   ]);
   const categoriesWithUnits=new Set(anyAllowedGroups.map(g=>g.categoryId));
-  const allowedPairs=new Set(matchingUnits.map(u=>u.categoryId+'|'+u.unitCode));
+  const allowedPairs=matchingUnits;
   void access;
   return {items:page.map(row=>{
    const productActive=row.product.active&&ids.includes(row.product.categoryId)&&(!row.product.familyId||row.product.family?.active===true);
@@ -658,8 +679,9 @@ export async function adminListingPage(db:PrismaClient,actor:string,status?:stri
     x.productId===row.productId&&(x.n>1||x.firstId!==row.id));
    const lockSibling=siblings.find(x=>x.status==='SUSPENDED'||x.status==='ARCHIVED')
     ??(row.status==='PENDING'||row.status==='SUSPENDED'
-     ?siblings.find(x=>x.status==='PENDING'):undefined);
-   const approvalBlockReason=row.supplier.members.length?'Independent reviewer required.':lockSibling?'Another unit of this product is '+lockSibling.status.toLowerCase()+' ('+lockSibling.unitCode+'); resolve that first.':row.supplier.approval!=='APPROVED'||row.supplier.suspendedAt?'Supplier is not eligible.':!productActive?'Product is not published.':!hasApprovedPhoto?'Master product has no approved photo.':!row.unit.active?'Selling unit is inactive.':!allowedUnit?'Selling unit is not allowed in this category.':row.taxRateBps>0&&!gstVerified(row.supplier)?'Taxable offer needs verified regular GST registration.':termsBlockers.length?TERMS_MESSAGES[termsBlockers[0]]:null;
+     ?siblings.find(x=>x.status==='APPROVED')
+      ??siblings.find(x=>x.status==='PENDING'):undefined);
+   const approvalBlockReason=row.supplier.members.length?'Independent reviewer required.':lockSibling?(lockSibling.status==='APPROVED'?'This product already has an approved offer ('+lockSibling.unitCode+'); reject this duplicate or stop the approved offer first.':'Another unit of this product is '+lockSibling.status.toLowerCase()+' ('+lockSibling.unitCode+'); resolve that first.'):row.supplier.approval!=='APPROVED'||row.supplier.suspendedAt?'Supplier is not eligible.':!productActive?'Product is not published.':!hasApprovedPhoto?'Master product has no approved photo.':!row.unit.active?'Selling unit is inactive.':!allowedUnit?'Selling unit is not allowed in this category.':row.taxRateBps>0&&!gstVerified(row.supplier)?'Taxable offer needs verified regular GST registration.':termsBlockers.length?TERMS_MESSAGES[termsBlockers[0]]:null;
    return {...listingDTO(row),productCode:row.product.code,productActive,hasApprovedPhoto,supplierApproval:row.supplier.approval,supplierSuspended:!!row.supplier.suspendedAt,approvalBlockReason,canApprove:['PENDING','SUSPENDED'].includes(row.status)&&!approvalBlockReason,canReject:['PENDING','SUSPENDED'].includes(row.status)&&!row.supplier.members.length,canSuspend:row.status==='APPROVED'&&!row.supplier.members.length};
   }),nextCursor:rows.length>50?rows[49].id:null};
  });
@@ -764,7 +786,10 @@ function catalogBlockers(input:{
  blockers.push(...listingTermsBlockers(row,row.priceTiers,input.now));
  if(input.lockStatus==='SUSPENDED'||input.lockStatus==='ARCHIVED')
   blockers.push('ADMIN_LOCKED');
- else if(input.lockStatus==='PENDING')
+ // A PENDING/REJECTED duplicate beside the live approved row does not
+ // stop that row selling (customer dedupe never shows the duplicate);
+ // it blocks only turning a non-approved row on.
+ else if(input.lockStatus==='PENDING'&&!isOn(row))
   blockers.push('LISTING_PENDING_REVIEW');
  else if(input.lockStatus==='REJECTED'&&!isOn(row))
   blockers.push('LISTING_REJECTED_LOCKED');
@@ -810,7 +835,7 @@ async function supplierReadiness(tx:Tx,supplierId:string,now:Date){
   tx.$queryRaw<{serviceAreaCount:number;deliveryRateCount:number}[]>(
    Prisma.sql`
    WITH coherent AS (
-    SELECT sa.id
+    SELECT sa.id,ssa."minimumPaise"
     FROM "SupplierServiceArea" ssa
     JOIN "ServiceArea" sa ON sa.id=ssa."areaId" AND sa.active
     JOIN "City" city ON city.id=sa."cityId" AND city.active
@@ -825,13 +850,7 @@ async function supplierReadiness(tx:Tx,supplierId:string,now:Date){
      WHERE r."supplierId"=${supplierId}::uuid AND r.active
       AND r."effectiveFrom"<=${now}
       AND (r."effectiveTo" IS NULL OR r."effectiveTo">${now})
-      AND r."vehicleClass" IS NULL AND r."weightCapacityKg" IS NULL
-      AND r."volumeCapacityM3" IS NULL AND r."perKmPaise"=0
-      AND r."perTonneKmPaise"=0 AND r."perCubicMetreKmPaise"=0
-      AND r."baseFeePaise">=0 AND r."handlingFeePaise">=0
-      AND (r."freeAbovePaise" IS NULL OR r."freeAbovePaise">=0)
-      AND NOT EXISTS (SELECT 1 FROM "SupplierFreightBracket" b
-       WHERE b."deliveryRateId"=r.id AND b.active)
+      AND ${flatRateSql('r','c')}
     ) AS "deliveryRateCount"`),
   supplierOperatingHours(tx,supplierId,now),
  ]);
@@ -898,7 +917,7 @@ async function boundedListingRows(tx:Tx,supplierId:string,productId:string){
    WHERE "supplierId"=${supplierId}::uuid
     AND "productId"=${productId}::uuid AND "deletedAt" IS NULL
    ORDER BY (active AND status='APPROVED' AND "publishedAt" IS NOT NULL)
-     DESC,"updatedAt" DESC,id
+     DESC,(status='APPROVED') DESC,"updatedAt" DESC,id
    LIMIT ${MAX_MY_LISTINGS+1}`),
   tx.supplierListing.count({where:{supplierId,productId,deletedAt:null}}),
  ]);
@@ -1025,7 +1044,8 @@ export async function toggleMasterProduct(db:PrismaClient,actorId:string,supplie
     AND "productId"=${productId}::uuid AND "deletedAt" IS NULL
     AND "unitCode"=${unitCode} AND status IN ('DRAFT','APPROVED')
    ORDER BY (active AND status='APPROVED'
-     AND "publishedAt" IS NOT NULL) DESC,"createdAt",id
+     AND "publishedAt" IS NOT NULL) DESC,(status='APPROVED') DESC,
+    ${sellableListingSql('SupplierListing',now)} DESC,"createdAt",id
    LIMIT 1`);
   const existing=targetFound.length
    ?await findListing(tx,supplierId,targetFound[0].id):undefined;
@@ -1036,7 +1056,8 @@ export async function toggleMasterProduct(db:PrismaClient,actorId:string,supplie
    WHERE "supplierId"=${supplierId}::uuid
     AND "productId"=${productId}::uuid AND "deletedAt" IS NULL
    ORDER BY (active AND status='APPROVED'
-     AND "publishedAt" IS NOT NULL) DESC,"updatedAt" DESC,id
+     AND "publishedAt" IS NOT NULL) DESC,(status='APPROVED') DESC,
+    "updatedAt" DESC,id
    LIMIT 1`);
   const source=sourceFound.length
    ?await findListing(tx,supplierId,sourceFound[0].id):undefined;
@@ -1066,10 +1087,22 @@ export async function toggleMasterProduct(db:PrismaClient,actorId:string,supplie
    const matchesSource=source!==undefined&&
     expectedVersion===source.version&&
     (expectedListingId===undefined||expectedListingId===source.id);
-   if(!matchesTarget&&!matchesSource)throw versionConflict();
+   // An exact id+version claim on a relevant duplicate row is also a
+   // valid CAS: with legacy duplicates the vendor legitimately holds
+   // the ON row for the chosen unit while source (most recent ON, any
+   // unit) and target (oldest reusable) are two other rows, and
+   // rejecting that exact claim looped 409 forever -- refresh returned
+   // the same rows and the same claim. Relevant means the claimed row
+   // is ON or in the requested unit; an unrelated sibling claim still
+   // conflicts. Claimed existence+version was checked above.
+   const matchesClaimed=!!claimed&&(isOn(claimed)||
+    claimed.unitCode===unitCode);
+   if(!matchesTarget&&!matchesSource&&!matchesClaimed)
+    throw versionConflict();
    if(!claimed&&matchesTarget&&matchesSource&&existing!.id!==source!.id)
     throw versionConflict();
-   sourceClaimSwitch=matchesSource&&!matchesTarget;
+   sourceClaimSwitch=claimed?claimed.id!==existing?.id
+    :matchesSource&&!matchesTarget;
   }
   // A source claim switching onto an existing target row replaces that
   // row's terms with the explicitly entered sheet terms; carried target
@@ -1115,8 +1148,26 @@ export async function toggleMasterProduct(db:PrismaClient,actorId:string,supplie
    status:'APPROVED' as const,active:true,publishedAt:now,
   };
   // Shared publish-terms predicate over the exact values being
-  // published plus the target row's current tier set (staged included).
-  assertListingTerms(values,existing?.priceTiers??[]);
+  // published. The toggle sheet shows base terms only and has no tier
+  // editor, so a legacy tier set that is invalid under the entered
+  // price/minimum (or staged/future/NaN) must not trap the supplier
+  // forever behind a duplicate row they cannot see or fix here: those
+  // tiers are retired in this transaction (audited, count disclosed
+  // in the reply) instead of publishing or blocking. A tier set still
+  // valid under the new terms is kept untouched.
+  const tiersValid=!existing||validTierSet(existing.priceTiers,
+   values.unitPrice,values.minOrderQty,now);
+  assertListingTerms(values,tiersValid?existing?.priceTiers??[]:[]);
+  let priceTiersRetired=0;
+  if(existing&&!tiersValid){
+   const retired=await tx.$executeRaw(Prisma.sql`
+    UPDATE "SupplierPriceTier" SET "active"=false,
+      "effectiveUntil"=GREATEST(NOW(), "effectiveFrom" + INTERVAL '1 millisecond')
+    WHERE "listingId"=${existing.id}::uuid AND "effectiveUntil" IS NULL`);
+   priceTiersRetired=retired;
+   await audit(tx,actorId,existing.id,'SUPPLIER_LISTING_TIERS_RETIRED',
+    'SUPPLIER_'+access.role,supplierId);
+  }
   // Collapse every other visible row (duplicate same unit AND other units)
   // BEFORE publishing, with its own audit mapping: the partial unique
   // index (one visible offer per supplier+product) rejects the publish
@@ -1152,7 +1203,7 @@ export async function toggleMasterProduct(db:PrismaClient,actorId:string,supplie
     adminLockStatus(freshSiblings),readiness),
    myListings:await perUnitStates(tx,supplierId,productId,bounded.rows,
     freshSiblings,base,now),
-   myListingsTruncated:bounded.truncated,
+   myListingsTruncated:bounded.truncated,priceTiersRetired,
    readiness};
  });
 }
@@ -1224,7 +1275,8 @@ export async function supplierMasterProducts(db:PrismaClient,actorId:string,supp
      SELECT l.id,l."productId",
       ROW_NUMBER() OVER (PARTITION BY l."productId"
        ORDER BY (l.active AND l.status='APPROVED'
-        AND l."publishedAt" IS NOT NULL) DESC,l."updatedAt" DESC,l.id) AS rn,
+        AND l."publishedAt" IS NOT NULL) DESC,
+        (l.status='APPROVED') DESC,l."updatedAt" DESC,l.id) AS rn,
       COUNT(*) OVER (PARTITION BY l."productId")::int AS total
      FROM "SupplierListing" l
      WHERE l."supplierId"=${supplierId}::uuid AND l."deletedAt" IS NULL
@@ -1281,14 +1333,9 @@ export async function supplierMasterProducts(db:PrismaClient,actorId:string,supp
   // Category-unit truth for the page's listing units, batched: the
   // capped allowedUnitCodes list alone must not mark a unit beyond the
   // cap as not allowed.
-  const pageCategoryIds=[...new Set(pageRows.map(r=>r.category.id))];
-  const pageUnitCodes=[...new Set(listingRows.map(r=>r.unitCode))];
-  const matchingUnits=pageCategoryIds.length&&pageUnitCodes.length
-   ?await tx.categoryAllowedUnit.findMany({
-     where:{categoryId:{in:pageCategoryIds},
-      unitCode:{in:pageUnitCodes},active:true,unit:{active:true}},
-     select:{categoryId:true,unitCode:true},take:2500}):[];
-  const allowedPairs=new Set(matchingUnits.map(u=>u.categoryId+'|'+u.unitCode));
+  const categoryByProduct=new Map(pageRows.map(r=>[r.id,r.category.id]));
+  const allowedPairs=await allowedUnitPairs(tx,listingRows.map(r=>({
+   categoryId:categoryByProduct.get(r.productId)!,unitCode:r.unitCode})));
   const allUnitCodes=allUnits.slice(0,100).map(u=>u.code);
   const page=pageResult(rows,limit,row=>{
    const {gallery,category,brand,family,...product}=row;

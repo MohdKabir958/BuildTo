@@ -170,11 +170,7 @@ export async function dailyDealFeed(db:PrismaClient,userId:string,addressInput:u
    JOIN open_rates r ON r."supplierId"=l."supplierId"
    JOIN "UnitOfMeasure" u ON u.code=l."unitCode" AND u.active
    WHERE l.active AND l.status='APPROVED' AND l."publishedAt"<=${now} AND l."deletedAt" IS NULL
-    AND l."minOrderQty">0 AND l."minOrderQty"<'Infinity'::numeric
-    AND l."packSize">0 AND l."packSize"<'Infinity'::numeric
-    AND l."stepQty">0 AND l."stepQty"<'Infinity'::numeric
-    AND (l."maxOrderQty" IS NULL OR l."maxOrderQty">=l."minOrderQty")
-    AND l."unitPrice">0 AND l."unitPrice"<'Infinity'::numeric
+    -- terms/tiers/unit/GST/photo: priceableListingSql (shared sellable predicate)
     ${priceableListingSql(now)}
     AND (SELECT SUM(b."onHandQty"-b."reservedQty") FROM "InventoryBalance" b JOIN "Warehouse" w ON w.id=b."warehouseId" AND w.active AND w."supplierId"=l."supplierId" WHERE b."listingId"=l.id)>=l."minOrderQty"
   )

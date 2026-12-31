@@ -3,8 +3,8 @@ import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
 import {humanEnumLabel} from '../../lib/labels';
 type Product={id:string;name:string;code:string;categoryName?:string;active?:boolean};
-type Entry={imageId:string;position:number;source?:string;legacySupplierPhoto?:boolean;image:{reviewStatus:string;uploadedBySupplierId:string|null;uploadedByUserId?:string|null;uploadedBySupplier?:{displayName:string}|null}};
-type LegacyPhoto={id:string;reviewStatus:string;proposedProductId:string|null;uploadedBySupplierId:string|null;createdAt:string;source?:string;attached?:boolean;canApprove?:boolean;canReject?:boolean;proposedProduct?:{name:string;code:string}|null;uploadedBySupplier?:{displayName:string}|null;galleryEntries?:{productId:string;product:{name:string;code:string}}[]};
+type Entry={imageId:string;position:number;source?:string;legacySupplierPhoto?:boolean;decodable?:boolean;image:{reviewStatus:string;uploadedBySupplierId:string|null;uploadedByUserId?:string|null;uploadedBySupplier?:{displayName:string}|null}};
+type LegacyPhoto={id:string;reviewStatus:string;proposedProductId:string|null;uploadedBySupplierId:string|null;createdAt:string;source?:string;attached?:boolean;canApprove?:boolean;canReject?:boolean;decodable?:boolean;proposedProduct?:{name:string;code:string}|null;uploadedBySupplier?:{displayName:string}|null;galleryEntries?:{productId:string;product:{name:string;code:string}}[]};
 const root='/api/v2/admin/catalog/';
 const button='rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold disabled:opacity-50';
 const primary='rounded-lg bg-[#174C86] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50';
@@ -12,6 +12,7 @@ const errorText=(e:unknown)=>e instanceof V21ApiError?e.message:'Gallery request
 export function GalleryAdminPanel({products,moreProducts,loadingProducts,initialProductId=''}:{products:Product[];moreProducts?:()=>void;loadingProducts:boolean;initialProductId?:string}){
  const api=useV21Api();
  const [productId,setProductId]=useState(initialProductId),[entries,setEntries]=useState<Entry[]>([]),[ids,setIds]=useState<string[]>([]);
+ const [galleryTotal,setGalleryTotal]=useState(0),[galleryAllIds,setGalleryAllIds]=useState<string[]>([]),[galleryTruncated,setGalleryTruncated]=useState(false);
  const [galleryLoading,setGalleryLoading]=useState(false),[galleryReady,setGalleryReady]=useState(false);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [file,setFile]=useState<File|null>(null),[previewId,setPreviewId]=useState(''),[preview,setPreview]=useState<string|null>(null),[previewError,setPreviewError]=useState('');
@@ -22,11 +23,12 @@ export function GalleryAdminPanel({products,moreProducts,loadingProducts,initial
  const galleryPath=root+'products/'+encodeURIComponent(productId)+'/gallery';
  const initial=entries.map(x=>x.imageId);
  const dirty=JSON.stringify(initial)!==JSON.stringify(ids);
- const applyGallery=(items:Entry[])=>{setEntries(items);setIds(items.map(x=>x.imageId));setGalleryReady(true);};
+ type GalleryReply={items:Entry[];truncated?:boolean;totalCount?:number;imageIds?:string[];idsTruncated?:boolean};
+ const applyGallery=(data:GalleryReply)=>{setEntries(data.items);setIds(data.items.map(x=>x.imageId));setGalleryTotal(data.totalCount??data.items.length);setGalleryAllIds(data.imageIds??data.items.map(x=>x.imageId));setGalleryTruncated(!!data.truncated||!!data.idsTruncated);setGalleryReady(true);};
  const readGallery=useCallback(async(signal?:AbortSignal)=>{
   if(!productId)return;
-  const r=await api.get<{items:Entry[]}>(root+'products/'+encodeURIComponent(productId)+'/gallery',signal);
-  if(!signal?.aborted){setEntries(r.data.items);setIds(r.data.items.map(x=>x.imageId));setGalleryReady(true);}
+  const r=await api.get<GalleryReply>(root+'products/'+encodeURIComponent(productId)+'/gallery',signal);
+  if(!signal?.aborted)applyGallery(r.data);
  },[api,productId]);
  useEffect(()=>{const c=new AbortController();setEntries([]);setIds([]);setGalleryReady(false);setFile(null);if(fileInput.current)fileInput.current.value='';setGalleryLoading(!!productId);readGallery(c.signal).catch(e=>{if(!c.signal.aborted)setError(errorText(e));}).finally(()=>{if(!c.signal.aborted)setGalleryLoading(false);});return()=>c.abort();},[readGallery,productId]);
  useEffect(()=>{if(initialProductId)setProductId(initialProductId);},[initialProductId]);
@@ -46,14 +48,14 @@ export function GalleryAdminPanel({products,moreProducts,loadingProducts,initial
   try{await fn();setNotice(message);}catch(e){setError(errorText(e));}finally{lock.current=false;setBusy(false);}
  }
  function move(index:number,target:number){setIds(old=>{const next=[...old];const [id]=next.splice(index,1);next.splice(target,0,id);return next;});}
- function save(){void run(async()=>{const r=await api.write<{items:Entry[]}>('PUT',galleryPath,{expectedImageIds:initial,imageIds:ids});applyGallery(r.data.items);setPreviewId('');},'Gallery saved.');}
+ function save(){void run(async()=>{const r=await api.write<GalleryReply>('PUT',galleryPath,{expectedImageIds:galleryAllIds.length?galleryAllIds:initial,imageIds:ids.slice(0,12)});applyGallery(r.data);setPreviewId('');},'Gallery saved.');}
  function review(id:string,decision:'APPROVED'|'REJECTED',revoke=false){
   void run(async()=>{await api.write('POST',root+'photos/'+encodeURIComponent(id)+'/review',{decision,expectedReviewStatus:revoke?'APPROVED':'DRAFT'});setPreviewId('');await loadQueue();if(productId)await readGallery();},revoke?'Photo approval revoked.':decision==='APPROVED'?'Photo approved.':'Photo rejected.');
  }
  function upload(){
   if(!file||dirty)return;
   if(file.size>8*1024*1024||!file.size){setError('Choose an image of 8 MB or smaller.');return;}
-  void run(async()=>{const r=await api.write<{items:Entry[]}>('POST',galleryPath,file);applyGallery(r.data.items);setFile(null);if(fileInput.current)fileInput.current.value='';},'Gallery photo uploaded and approved.');
+  void run(async()=>{const r=await api.write<GalleryReply>('POST',galleryPath,file);applyGallery(r.data);setFile(null);if(fileInput.current)fileInput.current.value='';},'Gallery photo uploaded and approved.');
  }
  const entryMap=new Map(entries.map(x=>[x.imageId,x]));
  const cover=ids.find(id=>entryMap.get(id)?.image.reviewStatus==='APPROVED');
@@ -65,8 +67,8 @@ export function GalleryAdminPanel({products,moreProducts,loadingProducts,initial
    {moreProducts&&<><p role="status" className="text-xs font-semibold text-amber-900">Showing the first {products.length} products. More exist beyond this list — load more to reach them.</p><button type="button" className={button} disabled={loadingProducts||busy} onClick={moreProducts}>Load more gallery products</button></>}
    {galleryLoading?<p role="status">Loading gallery…</p>:productId&&<>
     <div className="flex flex-wrap gap-2"><button type="button" className={button} disabled={busy} onClick={()=>void run(async()=>{await readGallery();setPreviewId('');},'Gallery reloaded.')}>Reload gallery (discard edits)</button></div>
-    {galleryReady&&<><p className="text-sm font-semibold">{ids.length} / 12 photos</p>{!ids.length&&<p>No gallery photos yet. Upload a photo below — this product cannot be published until it has an approved photo.</p>}
-    <ol className="space-y-2">{ids.map((id,i)=>{const entry=entryMap.get(id)!;return <li key={id} className="flex flex-wrap items-center gap-2 rounded-lg border p-3"><span className="min-w-0 flex-1 break-all text-sm"><b>Photo {i+1}</b> · {humanEnumLabel(entry.image.reviewStatus)}{cover===id?' · Cover':''}<span className="block text-xs font-semibold text-amber-900">{entry.legacySupplierPhoto||entry.source==='LEGACY_SUPPLIER'||entry.image.uploadedBySupplierId?'Legacy supplier photo — admin-approved for this gallery'+(entry.image.uploadedBySupplier?.displayName?' · '+entry.image.uploadedBySupplier.displayName:''):entry.source==='ADMIN'||entry.image.uploadedByUserId?'Admin-uploaded photo':'Photo source unknown'}</span><span className="block text-xs text-slate-500">{id}</span></span>
+    {galleryReady&&<><p className="text-sm font-semibold">{galleryTotal} / 12 photos{galleryTruncated?' — showing the first '+ids.length+'; remove photos and save to clean up to 12':''}</p>{!ids.length&&<p>No gallery photos yet. Upload a photo below — this product cannot be published until it has an approved photo.</p>}
+    <ol className="space-y-2">{ids.map((id,i)=>{const entry=entryMap.get(id)!;return <li key={id} className="flex flex-wrap items-center gap-2 rounded-lg border p-3"><span className="min-w-0 flex-1 break-all text-sm"><b>Photo {i+1}</b> · {humanEnumLabel(entry.image.reviewStatus)}{cover===id?' · Cover':''}<span className="block text-xs font-semibold text-amber-900">{entry.legacySupplierPhoto||entry.source==='LEGACY_SUPPLIER'||entry.image.uploadedBySupplierId?'Legacy supplier photo — admin-approved for this gallery'+(entry.image.uploadedBySupplier?.displayName?' · '+entry.image.uploadedBySupplier.displayName:''):entry.source==='ADMIN'||entry.image.uploadedByUserId?'Admin-uploaded photo':'Photo source unknown'}</span><span className="block text-xs text-slate-500">{id}</span>{entry.decodable===false&&<span className="block text-xs font-semibold text-rose-700">This photo file is damaged and cannot be shown. Remove or revoke it.</span>}</span>
       <button type="button" className={button} disabled={busy} onClick={()=>setPreviewId(id)}>Preview photo {i+1}</button>
       <button type="button" className={button} disabled={busy||i===0||entry.image.reviewStatus!=='APPROVED'} onClick={()=>move(i,0)}>Set cover photo {i+1}</button>
       <button type="button" className={button} disabled={busy||i===0} onClick={()=>move(i,i-1)}>Move photo {i+1} up</button>
@@ -74,7 +76,7 @@ export function GalleryAdminPanel({products,moreProducts,loadingProducts,initial
       {entry.image.reviewStatus==='APPROVED'&&<button type="button" className={button} disabled={busy||dirty} onClick={()=>setConfirm({id,decision:'REJECTED',revoke:true})}>Revoke approval for photo {i+1}</button>}
       {entry.image.reviewStatus==='DRAFT'&&<><button type="button" className={button} disabled={busy||dirty} onClick={()=>setConfirm({id,decision:'APPROVED'})}>Approve pending photo {i+1}</button><button type="button" className={button} disabled={busy||dirty} onClick={()=>setConfirm({id,decision:'REJECTED'})}>Reject pending photo {i+1}</button></>}
       <button type="button" className={button} disabled={busy||entry.image.reviewStatus==='DRAFT'} onClick={()=>setIds(old=>old.filter(x=>x!==id))}>Remove photo {i+1}</button></li>;})}</ol>
-    {dirty&&<div className="flex flex-wrap gap-2"><button type="button" className={primary} disabled={busy} onClick={()=>ids.length<initial.length?setConfirm('save'):save()}>Save gallery order</button><button type="button" className={button} disabled={busy} onClick={()=>setIds(initial)}>Cancel gallery edits</button></div>}
+    {dirty&&<div className="flex flex-wrap gap-2"><button type="button" className={primary} disabled={busy} onClick={()=>ids.length<initial.length||galleryTotal>12?setConfirm('save'):save()}>Save gallery order</button><button type="button" className={button} disabled={busy} onClick={()=>setIds(initial)}>Cancel gallery edits</button></div>}
     <label className="block text-sm font-semibold">Gallery photo file<input ref={fileInput} aria-label="Gallery photo file" className="v21-input mt-1 w-full" type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/bmp,image/heic,image/heif,image/avif" disabled={busy||dirty||ids.length>=12} onChange={e=>setFile(e.target.files?.[0]??null)}/></label>
     <button type="button" className={primary} disabled={busy||dirty||!file||ids.length>=12} onClick={upload}>Upload gallery photo (approved immediately)</button></>}
    </>}
@@ -94,7 +96,7 @@ export function GalleryAdminPanel({products,moreProducts,loadingProducts,initial
      <span className="block text-xs text-slate-500">Uploaded by {photo.uploadedBySupplier?.displayName??(photo.uploadedBySupplierId?'a supplier (name unavailable)':'admin / unknown')} · {new Date(photo.createdAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST</span>
      <span className="block text-xs text-slate-500">{photo.id}</span></span>
      <button type="button" className={button} disabled={busy} onClick={()=>setPreviewId(photo.id)}>Preview legacy photo {i+1}</button>
-     <button type="button" className={button} disabled={busy||!targets.length||photo.canApprove===false} onClick={()=>setConfirm({id:photo.id,decision:'APPROVED',legacy:true})}>Approve legacy photo {i+1}</button>{photo.canApprove===false&&<span className="text-xs font-semibold text-amber-900">A different admin must approve this photo</span>}
+     <button type="button" className={button} disabled={busy||!targets.length||photo.canApprove===false} onClick={()=>setConfirm({id:photo.id,decision:'APPROVED',legacy:true})}>Approve legacy photo {i+1}</button>{photo.decodable===false?<span className="text-xs font-semibold text-rose-700">This photo file is damaged and cannot be approved. Reject it.</span>:photo.canApprove===false&&<span className="text-xs font-semibold text-amber-900">A different admin must approve this photo</span>}
      <button type="button" className={button} disabled={busy||photo.canReject===false} onClick={()=>setConfirm({id:photo.id,decision:'REJECTED',legacy:true})}>Reject legacy photo {i+1}</button>
     </li>;})}</ol>
    {queueCursor&&<button type="button" className={button} disabled={busy} onClick={()=>void run(async()=>{await loadQueue(queueCursor);},'More legacy pending photos loaded.')}>Load more legacy photos</button>}</>}

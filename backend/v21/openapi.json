@@ -1,7 +1,7 @@
 {
   "openapi": "3.0.3",
   "info": {
-    "title": "Buildto V2 API — Foundation",
+    "title": "Buildto V2 API \u2014 Foundation",
     "version": "0.25.0",
     "description": "Buildto V2.1 staging candidate: full modular construction materials marketplace, controlled COD/capture, GST and full-return credit notes, supplier ledger and payout reconciliation. Migration, auth and finance release gates remain mandatory. No automatic merchant refunds, payout bank transfers, bank-statement API reconciliation or production cutover is enabled. Private uploads, product images, owned projects/sites, supplier RFQ freight, content and encrypted device registration are additive capabilities; external execution remains gated."
   },
@@ -35689,11 +35689,29 @@
           },
           "truncated": {
             "type": "boolean"
+          },
+          "totalCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "imageIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 10000
+          },
+          "idsTruncated": {
+            "type": "boolean"
           }
         },
         "required": [
           "items",
-          "truncated"
+          "truncated",
+          "totalCount",
+          "imageIds",
+          "idsTruncated"
         ],
         "additionalProperties": false
       },

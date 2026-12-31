@@ -246,6 +246,28 @@ GROUP BY 1 HAVING COUNT(*) > 12;
 SELECT COUNT(*) FROM "CatalogImage" i WHERE i."reviewStatus"='DRAFT'
   AND EXISTS (SELECT 1 FROM "Category" c WHERE c."imageId"=i.id);
 
+-- NaN terms/tiers the migration now forces off (Infinity alone missed)
+SELECT id,"supplierId","productId" FROM "SupplierListing"
+WHERE "packSize"='NaN'::numeric OR "minOrderQty"='NaN'::numeric
+   OR "stepQty"='NaN'::numeric OR "unitPrice"='NaN'::numeric
+   OR "maxOrderQty"='NaN'::numeric;
+SELECT "listingId" FROM "SupplierPriceTier"
+WHERE "minQty"='NaN'::numeric OR "pricePerUnit"='NaN'::numeric;
+
+-- negative delivery fees/minimums (pre-constraint legacy rows): these
+-- are no delivery rate on every surface, readiness included
+SELECT r.id,r."supplierId" FROM "SupplierDeliveryRate" r
+WHERE r."baseFeePaise"<0 OR r."handlingFeePaise"<0
+   OR r."freeAbovePaise"<0;
+SELECT id,"supplierId" FROM "SupplierServiceArea" WHERE "minimumPaise"<0;
+
+-- undecodable gallery/legacy photos (header sniff; admin must reject
+-- or remove, canApprove is false and preview refuses)
+SELECT id,"mimeType",octet_length(bytes) FROM "CatalogImage"
+WHERE octet_length(bytes)=0 OR octet_length(bytes)>8388608
+   OR "mimeType" NOT IN ('image/jpeg','image/png','image/webp',
+    'image/gif','image/bmp');
+
 -- legacy DRAFT photos awaiting admin decision (queue must drain to 0)
 SELECT COUNT(*) FROM "CatalogImage" WHERE "reviewStatus"='DRAFT';
 ```
@@ -312,3 +334,48 @@ never claim a suite green from this document.
   `CatalogBatch9.test.tsx` (gallery provenance flag, canApprove gate).
 - Fixtures seeding approved listings now attach an approved gallery photo
   via `approveProductPhoto` in `integration-db.cjs`, matching production.
+
+## Neo r7 round (duplicate/invalid/cap truth)
+
+- One shared sellable predicate (`sellableListingSql`: terms incl. NaN,
+  tiers, active + category-allowed unit, taxable GST proof, approved
+  gallery photo) now judges canonical dedupe and every read surface;
+  an older invalid duplicate (bad tiers, disallowed unit, unverified
+  taxable GST, NaN terms) can no longer suppress a newer sellable
+  offer. One shared flat-rate predicate (`flatRateSql`: no negative
+  base/handling/free-above/service-area minimum, no freight shape)
+  judges readiness, home, checkout, featured, delivery preview and
+  offer availability alike.
+- Toggle target prefers ON, then APPROVED, then sellable, then oldest;
+  an older DRAFT duplicate never beats the approved row. An exact
+  id+version claim on a duplicate that is ON or in the requested unit
+  is relevant (no 409 loop); unrelated sibling claims still conflict.
+  Invalid legacy tiers on the toggle target are retired in the same
+  transaction, audited, and disclosed as `priceTiersRetired` (the
+  toggle sheet has no tier editor; valid tiers are kept).
+- Admin approval can no longer collapse a live APPROVED offer:
+  approving a PENDING/SUSPENDED duplicate beside one 409s with
+  `LISTING_ALREADY_APPROVED` and `canApprove` says so. A PENDING
+  duplicate still locks writes (reprice/edit/tier/unit-switch) until
+  review finishes, but readiness reports the live approved row as
+  selling; editing the PENDING row beside an APPROVED sibling is
+  blocked the same way.
+- Vendor decodes invalid legacy duplicate terms instead of blanking
+  the picker (`termsValid` false, check-terms copy, OFF always works),
+  prefers ON/APPROVED rows for a unit, and discloses
+  `myListingsTruncated`/`allowedUnitCodesTruncated` instead of
+  silently capping. Category subtree recursion is cycle-safe and
+  fails closed past its cap; allowed-unit pairs are exact, not a
+  capped category×unit scan.
+- Gallery replies carry the true `totalCount`, all `imageIds` (cap
+  10000, `idsTruncated` past it) and per-entry `decodable`; the admin
+  UI shows the true count, can clean a legacy >12 gallery down to 12,
+  and an undecodable legacy photo has `canApprove=false`, a damaged
+  warning, and no preview. Migration term/tier checks reject NaN as
+  well as Infinity.
+- `neo-pr145-backend-r7.test.cjs` — DB: dedupe invalid-older classes,
+  exact duplicate claim + tier retirement, APPROVED/DRAFT/PENDING
+  truth, negative-fee readiness, gallery true count/undecodable/>12
+  cleanup. Record its actual pass/fail/skip output in the PR body;
+  skipped CI checks (contract/staging smoke) must be named there, not
+  hidden, and staging bodies updated only from a real staging run.

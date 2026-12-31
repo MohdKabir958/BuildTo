@@ -3,7 +3,7 @@ import {ApiError} from './errors';
 import {record,uuid,integer,boolean} from './catalog-validation';
 import {requireAdminPermission} from './permissions';
 import {serializable} from './transaction';
-import {activeCategoryIds,visibleProductWhere,sellableProductWhere,serviceAreaMatchesAddressSql} from './catalog-visibility';
+import {activeCategoryIds,visibleProductWhere,sellableProductWhere,serviceAreaMatchesAddressSql,flatRateSql} from './catalog-visibility';
 import {featuredProductCards,type FeaturedSelection} from './catalog-read';
 import {priceableListingSql} from './home-eligibility';
 import {containsLiteral,cappedResult,parseChoiceCursor,keysetWhere} from './pagination';
@@ -137,9 +137,7 @@ export async function featuredFeed(db:PrismaClient,userId:string,areaInput:unkno
     AND rate."effectiveFrom"<=${now} AND (rate."effectiveTo" IS NULL OR rate."effectiveTo">${now})
     -- Only direct-order flat rates qualify for Featured. Quote-only freight
     -- belongs to the separate RFQ flow, not any price, count or feed page.
-    AND rate."vehicleClass" IS NULL AND rate."weightCapacityKg" IS NULL AND rate."volumeCapacityM3" IS NULL AND rate."perKmPaise"=0
-    AND rate."perTonneKmPaise"=0 AND rate."perCubicMetreKmPaise"=0
-    AND NOT EXISTS(SELECT 1 FROM "SupplierFreightBracket" b WHERE b."deliveryRateId"=rate.id AND b.active)
+    AND ${flatRateSql('rate','ssa')}
    JOIN LATERAL (SELECT os."weeklyHours",os.exceptions FROM "SupplierOperatingSchedule" os WHERE os."supplierId"=s.id
      AND os."reviewStatus"='APPROVED' AND os."effectiveFrom"<=${now} ORDER BY os."effectiveFrom" DESC LIMIT 1) hours ON true
    CROSS JOIN local_clock clock
@@ -165,9 +163,7 @@ export async function featuredFeed(db:PrismaClient,userId:string,areaInput:unkno
    JOIN "Supplier" sup ON sup.id=l."supplierId"
    JOIN "UnitOfMeasure" u ON u.code=l."unitCode" AND u.active
    WHERE l.active AND l.status='APPROVED' AND l."publishedAt"<=${now} AND l."deletedAt" IS NULL
-    AND l."minOrderQty">0 AND l."minOrderQty"<'Infinity'::numeric AND l."packSize">0 AND l."packSize"<'Infinity'::numeric
-    AND l."stepQty">0 AND l."stepQty"<'Infinity'::numeric AND (l."maxOrderQty" IS NULL OR l."maxOrderQty">=l."minOrderQty")
-    AND l."unitPrice">0 AND l."unitPrice"<'Infinity'::numeric
+    -- terms/tiers/unit/GST/photo: priceableListingSql (shared sellable predicate)
     ${priceableListingSql(now)}
     AND (SELECT SUM(b."onHandQty"-b."reservedQty") FROM "InventoryBalance" b JOIN "Warehouse" w ON w.id=b."warehouseId" AND w.active AND w."supplierId"=l."supplierId" WHERE b."listingId"=l.id)>=l."minOrderQty"
   ), page AS (

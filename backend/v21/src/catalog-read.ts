@@ -2,7 +2,7 @@ import {Prisma,PrismaClient} from '../../generated/buildto-v21';
 import {ApiError} from './errors';
 import {uuid} from './catalog-validation';
 import {serializable} from './transaction';
-import {activeCategoryIds,visibleProductWhere,sellableProductWhere,approvedPhotoProductWhere} from './catalog-visibility';
+import {activeCategoryIds,visibleProductWhere,sellableProductWhere,approvedPhotoProductWhere,sellableListingSql} from './catalog-visibility';
 import {parsePageQuery,pageResult,keysetWhere,escapeLike,type PageQuery} from './pagination';
 type Tx=Prisma.TransactionClient;
 const missing=()=>new ApiError(404,'NOT_FOUND','Catalog product not found.');
@@ -117,10 +117,7 @@ async function hydrateCanonical(tx:Tx,rows:ProductRow[],now:Date,
      AND l."publishedAt" IS NOT NULL AND l."publishedAt"<=${now}
      AND (${supplierId??null}::uuid IS NULL
       OR l."supplierId"=${supplierId??null}::uuid)
-     AND EXISTS (SELECT 1 FROM "ProductGalleryImage" g
-      JOIN "CatalogImage" i ON i.id=g."imageId"
-       AND i."reviewStatus"='APPROVED'
-      WHERE g."productId"=l."productId")
+     AND ${sellableListingSql('l',now)}
     ORDER BY l."supplierId",l."productId",l."createdAt",l.id
    ) c
   ) ranked WHERE rn<=${MAX_OFFERS+1}
@@ -332,9 +329,7 @@ export async function publicOfferPage(db:PrismaClient,productId:string,cursor?:s
     WHERE l."productId"=${productId}::uuid
      AND l.status='APPROVED' AND l.active AND l."deletedAt" IS NULL
      AND l."publishedAt" IS NOT NULL AND l."publishedAt"<=${now}
-     AND EXISTS (SELECT 1 FROM "ProductGalleryImage" g
-      JOIN "CatalogImage" i ON i.id=g."imageId"
-       AND i."reviewStatus"='APPROVED' WHERE g."productId"=l."productId")
+     AND ${sellableListingSql('l',now)}
     ORDER BY l."supplierId",l."createdAt",l.id
    ) canonical
    WHERE (${cursor??null}::uuid IS NULL OR canonical.id>${cursor??null}::uuid)

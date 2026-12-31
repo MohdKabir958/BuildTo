@@ -4,7 +4,7 @@ import {computeDiscount} from './promotion-service';
 import {requireCommissionPolicy} from './commission-policy';
 import {requireMarketplaceSettings,MarketplaceSettingsSnapshot} from './marketplace-settings';
 import {splitOrderGst} from './checkout-tax';
-import {activeCategoryIds,visibleProductWhere,sellableProductWhere,serviceAreaMatchesAddressSql} from './catalog-visibility';
+import {activeCategoryIds,visibleProductWhere,sellableProductWhere,serviceAreaMatchesAddressSql,flatRateSql} from './catalog-visibility';
 import {resolveReturnTerms} from './return-policy';
 import {selectedDeals,validateCheckoutDeal} from './checkout-deals';
 import {evaluateOfferAvailability} from './offer-availability';
@@ -58,13 +58,7 @@ async function eligibleRate(tx:Tx,addressId:string,supplierId:string,now:Date):P
     AND (rate."effectiveTo" IS NULL OR rate."effectiveTo">${now})
    WHERE addr.id=${addressId}::uuid AND addr."deletedAt" IS NULL
     AND ${serviceAreaMatchesAddressSql('sa','addr')}
-    AND rate."vehicleClass" IS NULL AND rate."weightCapacityKg" IS NULL AND rate."volumeCapacityM3" IS NULL
-    AND rate."perKmPaise"=0 AND rate."perTonneKmPaise"=0
-    AND rate."perCubicMetreKmPaise"=0
-    AND NOT EXISTS (
-      SELECT 1 FROM "SupplierFreightBracket" bracket
-      WHERE bracket."deliveryRateId"=rate.id AND bracket.active=true
-    )
+    AND ${flatRateSql('rate','ssa')}
    ORDER BY (rate."baseFeePaise"+rate."handlingFeePaise"),sa.id,rate.id
    LIMIT 1
  `);

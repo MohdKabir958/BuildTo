@@ -9,6 +9,42 @@ import '../design/buildto_theme.dart';
 import 'supplier_catalog_models.dart';
 import 'supplier_catalog_repository.dart';
 
+/// Simple-words reason for the first backend readiness blocker, so an
+/// ON-but-not-visible product says what to fix (and where) instead of
+/// a generic warning with no reachable next step.
+String? readinessBlockerMessage(SplyzoStrings strings, List<String> blockers) {
+  for (final blocker in blockers) {
+    final message = switch (blocker) {
+      'OUT_OF_STOCK' || 'STOCK_UNVERIFIED' => strings.pickerCheckStock,
+      'NO_SERVICE_AREA' || 'NO_DELIVERY_RATE' => strings.pickerCheckDelivery,
+      'STORE_CLOSED' || 'HOURS_UNVERIFIED' => strings.pickerShopClosed,
+      'GST_UNVERIFIED' => strings.pickerGstNotVerified,
+      'NO_APPROVED_PHOTO' => strings.pickerPhotoComingHelp,
+      'UNIT_INACTIVE' || 'UNIT_NOT_ALLOWED' => strings.pickerUnitNotAllowed,
+      'ADMIN_LOCKED' => strings.pickerSuspended,
+      'LISTING_PENDING_REVIEW' => strings.pickerAdminReviewPending,
+      'LISTING_REJECTED_LOCKED' => strings.pickerAdminRejected,
+      'SUPPLIER_NOT_APPROVED' => strings.pickerNotApproved,
+      'PRODUCT_INACTIVE' ||
+      'CATEGORY_INACTIVE' ||
+      'FAMILY_INACTIVE' ||
+      'LISTING_NOT_YET_PUBLISHED' =>
+        strings.pickerProductGone,
+      'INVALID_PACK_SIZE' ||
+      'INVALID_QUANTITY_RANGE' ||
+      'INVALID_STEP_QTY' ||
+      'INVALID_PRICE' ||
+      'MRP_BELOW_PRICE' ||
+      'INVALID_TAX_RATE' ||
+      'INVALID_PRICE_TIERS' =>
+        strings.pickerCheckTerms,
+      _ => null,
+    };
+    if (message != null) return message;
+  }
+  return null;
+}
+
 /// Simple-words admin lock reason, or null when not locked.
 String? adminLockMessage(SplyzoStrings strings, String? lockStatus) =>
     switch (lockStatus) {
@@ -171,9 +207,11 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
     if (readiness == null) {
       if (!product.hasApprovedPhoto ||
           product.productActive == false ||
+          !listing.termsValid ||
           listing.stockStatus == 'OUT_OF_STOCK' ||
-          listing.adminLockBlocks(listing.unitCode) ||
+          listing.adminLocked ||
           (listing.unitCode != null &&
+              !product.allowedUnitCodesTruncated &&
               product.allowedUnitCodes.isNotEmpty &&
               !product.allowedUnitCodes.contains(listing.unitCode)) ||
           ((listing.taxRateBps ?? 0) > 0 && listing.gstVerified == false) ||
@@ -215,11 +253,13 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
         listing.stockStatus != 'SUFFICIENT' ||
         readiness.stockStatus != 'SUFFICIENT' ||
         listing.unitCode == null ||
-        (product.allowedUnitCodes.isNotEmpty &&
+        !listing.termsValid ||
+        (!product.allowedUnitCodesTruncated &&
+            product.allowedUnitCodes.isNotEmpty &&
             !product.allowedUnitCodes.contains(listing.unitCode)) ||
         !product.hasApprovedPhoto ||
         product.productActive == false ||
-        listing.adminLockBlocks(listing.unitCode)) {
+        listing.adminLocked) {
       return false;
     }
     return true;
@@ -443,17 +483,42 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
 
   MasterToggleInput _offInput(MasterProduct product) {
     final listing = _offClaim(product);
+    // OFF must always work, even when the legacy row's terms are
+    // invalid: never resend a zero/NaN term the validator rejects.
+    String qty(String? value) {
+      if (value == null) return '1';
+      try {
+        return catalogScaled(value, whole: 15, scale: 3) > BigInt.zero
+            ? value
+            : '1';
+      } on FormatException {
+        return '1';
+      }
+    }
+
+    String price(String? value) {
+      if (value == null) return '1';
+      try {
+        return catalogScaled(value, whole: 14, scale: 4) > BigInt.zero
+            ? value
+            : '1';
+      } on FormatException {
+        return '1';
+      }
+    }
+
+    final tax = listing?.taxRateBps;
     return MasterToggleInput(
       on: false,
       unitCode: listing?.unitCode ??
           (product.allowedUnitCodes.isEmpty
               ? 'PIECE'
               : product.allowedUnitCodes.first),
-      packSize: listing?.packSize ?? '1',
-      minOrderQty: listing?.minOrderQty ?? '1',
-      stepQty: listing?.stepQty ?? '1',
-      unitPrice: listing?.unitPrice ?? '1',
-      taxRateBps: listing?.taxRateBps ?? 0,
+      packSize: qty(listing?.packSize),
+      minOrderQty: qty(listing?.minOrderQty),
+      stepQty: qty(listing?.stepQty),
+      unitPrice: price(listing?.unitPrice),
+      taxRateBps: tax != null && tax >= 0 && tax <= 10000 ? tax : 0,
       taxInclusive: listing?.taxInclusive ?? true,
       expectedVersion: listing?.version,
       expectedListingId: listing?.id,
@@ -721,25 +786,30 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
           _items = _selectedFirst([
             for (final item in _items)
               item.id == product.id
-                  ? item.withListing(listing, listings: result.listings)
+                  ? item.withListing(listing,
+                      listings: result.listings,
+                      listingsTruncated: result.listingsTruncated)
                   : item,
           ]);
         }
       });
       // "Customers can see it" only when backend readiness says so;
       // ON-but-blocked and readiness-unknown get truthful messages.
-      _showMessage(
-        !input.on
-            ? strings.pickerStopped
-            : switch (listing?.readiness == null
-                ? null
-                : listing!.readiness!.customerVisibleNow &&
-                    listing.readiness!.blockers.isEmpty) {
-                true => strings.pickerSaved,
-                false => strings.pickerSavedNotVisible,
-                null => strings.pickerSavedOn,
-              },
-      );
+      final savedMessage = !input.on
+          ? strings.pickerStopped
+          : switch (listing?.readiness == null
+              ? null
+              : listing!.readiness!.customerVisibleNow &&
+                  listing.readiness!.blockers.isEmpty) {
+              true => strings.pickerSaved,
+              false => readinessBlockerMessage(
+                      strings, listing!.readiness!.blockers) ??
+                  strings.pickerSavedNotVisible,
+              null => strings.pickerSavedOn,
+            };
+      _showMessage(result.priceTiersRetired > 0
+          ? '$savedMessage ${strings.pickerTiersRetired}'
+          : savedMessage);
     } catch (error) {
       if (!_sameScope(supplierId, repo)) return;
       final failure = _saveFailure(error);
@@ -1499,6 +1569,14 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
                     ),
                   ],
                 )
+              else if (product.on && listing != null && !listing.termsValid)
+                Text(
+                  strings.pickerCheckTerms,
+                  key: Key('picker-invalid-terms-${product.id}'),
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodySmall,
+                )
               else if (product.on && listing?.unitPrice != null)
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1511,7 +1589,9 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
                     ),
                     if (visible == false)
                       Text(
-                        strings.pickerNotVisibleHelp,
+                        readinessBlockerMessage(strings,
+                                listing.readiness?.blockers ?? const []) ??
+                            strings.pickerNotVisibleHelp,
                         key: Key('picker-not-visible-${product.id}'),
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,
@@ -1523,6 +1603,17 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
                 Text(
                   product.categoryName,
                   maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              if (product.myListingsTruncated ||
+                  product.allowedUnitCodesTruncated)
+                Text(
+                  product.myListingsTruncated
+                      ? strings.pickerMoreRowsExist
+                      : strings.pickerMoreUnitsExist,
+                  key: Key('picker-truncated-${product.id}'),
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
@@ -1707,14 +1798,18 @@ class _ToggleSheetState extends State<_ToggleSheet> {
       return;
     }
     final row = widget.product.listingForUnit(unit);
-    _price.text = row?.unitPrice ?? '';
-    _min.text = row?.minOrderQty ?? '1';
+    // Invalid legacy terms never prefill: blank price / minimum 1
+    // forces an explicit correct entry instead of resending bad terms.
+    _price.text = row != null && row.termsValid ? row.unitPrice ?? '' : '';
+    _min.text = row != null && row.termsValid ? row.minOrderQty ?? '1' : '1';
     // GST truth: a saved rate for this unit stays; a new rate is
     // prefilled only from the backend default for a GST-verified
     // supplier. Unverified/unknown leaves it blank for an explicit
     // entry (0 counts), never a silent 18 the backend must reject.
-    _gst.text = row?.taxRateBps != null
-        ? catalogPercentFromBps(row!.taxRateBps!)
+    _gst.text = row?.taxRateBps != null &&
+            row!.taxRateBps! >= 0 &&
+            row.taxRateBps! <= 10000
+        ? catalogPercentFromBps(row.taxRateBps!)
         : widget.product.prefillGstPercent ?? '';
     _gstIncluded = row?.taxInclusive ?? true;
   }
@@ -1784,9 +1879,11 @@ class _ToggleSheetState extends State<_ToggleSheet> {
       final input = MasterToggleInput(
         on: true,
         unitCode: _unit!,
-        packSize: target?.packSize ?? '1',
+        packSize:
+            target != null && target.termsValid ? target.packSize ?? '1' : '1',
         minOrderQty: _min.text.trim(),
-        stepQty: target?.stepQty ?? '1',
+        stepQty:
+            target != null && target.termsValid ? target.stepQty ?? '1' : '1',
         unitPrice: _price.text.trim(),
         taxRateBps: taxRateBps,
         taxInclusive: _gstIncluded,
@@ -1886,6 +1983,27 @@ class _ToggleSheetState extends State<_ToggleSheet> {
               Text(
                 adminLockMessage(strings, product.adminLockStatus)!,
                 key: const Key('picker-sheet-admin-lock'),
+                style: const TextStyle(color: BuildToPalette.danger),
+              ),
+            if (product.myListingsTruncated)
+              Text(
+                strings.pickerMoreRowsExist,
+                key: const Key('picker-sheet-truncated-rows'),
+                style: const TextStyle(color: BuildToPalette.danger),
+              ),
+            if (product.allowedUnitCodesTruncated)
+              Text(
+                strings.pickerMoreUnitsExist,
+                key: const Key('picker-sheet-truncated-units'),
+                style: const TextStyle(color: BuildToPalette.danger),
+              ),
+            if (readinessBlockerMessage(strings,
+                    product.myListing?.readiness?.blockers ?? const []) !=
+                null)
+              Text(
+                readinessBlockerMessage(
+                    strings, product.myListing!.readiness!.blockers)!,
+                key: const Key('picker-sheet-blocker'),
                 style: const TextStyle(color: BuildToPalette.danger),
               ),
             Wrap(

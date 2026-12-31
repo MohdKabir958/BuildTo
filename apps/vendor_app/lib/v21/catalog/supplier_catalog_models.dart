@@ -404,6 +404,9 @@ class MasterListing {
     this.defaultTaxRateBps,
     this.adminLockStatus,
     this.readiness,
+    this.status,
+    this.maxOrderQty,
+    this.mrpPaise,
   });
   final String id;
   final bool on;
@@ -411,6 +414,61 @@ class MasterListing {
   final String? unitCode, unitPrice, minOrderQty, packSize, stepQty;
   final int? taxRateBps;
   final bool? taxInclusive;
+
+  /// Backend listing status (DRAFT/PENDING/APPROVED/...) when sent.
+  /// Duplicate-row choice prefers the APPROVED row over an older
+  /// DRAFT, matching the backend toggle target.
+  final String? status;
+  final String? maxOrderQty, mrpPaise;
+
+  /// Are the carried terms publishable as-is? Legacy duplicate rows
+  /// can carry zero/negative/NaN price or quantities, max below min,
+  /// MRP below price, or an out-of-range tax rate. Such a row must
+  /// decode (so the picker can show/fix it) but never prefill, claim
+  /// Selling, or be resent unchanged.
+  bool get termsValid {
+    bool positiveQty(String? v) {
+      if (v == null) return false;
+      try {
+        return catalogScaled(v, whole: 15, scale: 3) > BigInt.zero;
+      } on FormatException {
+        return false;
+      }
+    }
+
+    final price = unitPrice;
+    if (price == null) return false;
+    try {
+      if (catalogScaled(price, whole: 14, scale: 4) <= BigInt.zero) {
+        return false;
+      }
+    } on FormatException {
+      return false;
+    }
+    if (!positiveQty(packSize) ||
+        !positiveQty(minOrderQty) ||
+        !positiveQty(stepQty)) {
+      return false;
+    }
+    if (maxOrderQty != null &&
+        (!positiveQty(maxOrderQty) ||
+            catalogScaled(maxOrderQty!, whole: 15, scale: 3) <
+                catalogScaled(minOrderQty!, whole: 15, scale: 3))) {
+      return false;
+    }
+    if (taxRateBps == null || taxRateBps! < 0 || taxRateBps! > 10000) {
+      return false;
+    }
+    if (mrpPaise != null) {
+      final mrp = BigInt.tryParse(mrpPaise!);
+      if (mrp == null || mrp <= BigInt.zero) return false;
+      // MRP paise must cover the unit price in paise (price scale 4).
+      final pricePaiseScaled =
+          catalogScaled(price, whole: 14, scale: 4) * BigInt.from(100);
+      if (mrp * BigInt.from(10000) < pricePaiseScaled) return false;
+    }
+    return true;
+  }
 
   /// Backend stock truth for this listing (SUFFICIENT / OUT_OF_STOCK /
   /// UNVERIFIED). Null on a legacy row: unknown, never "in stock".
@@ -438,7 +496,7 @@ class MasterListing {
   bool adminLockBlocks(String? unitCode) {
     if (adminLockStatus == null) return false;
     if (adminLocked) return true;
-    // PENDING always blocks: a duplicate review must finish first.
+    // PENDING duplicate blocks writes until review finishes.
     if (adminLockStatus == 'PENDING') return true;
     // REJECTED: repricing the approved ON row in its own unit is not
     // a sidestep; every other unit (and OFF -> ON) is.
@@ -473,6 +531,29 @@ class MasterListing {
     if (gst != null && gst is! bool) {
       throw const FormatException('Invalid listing GST state');
     }
+    // Legacy duplicate rows may carry invalid terms (zero/negative/
+    // NaN price or quantities, out-of-range tax). Decode them raw so
+    // one bad duplicate cannot blank the whole picker; termsValid
+    // gates prefill/Selling/resend. A non-string term is still a
+    // contract break.
+    String? rawTerm(String key) {
+      final value = data[key];
+      if (value == null) return null;
+      if (value is! String || value.isEmpty || value.length > 40) {
+        throw const FormatException('Invalid master listing terms');
+      }
+      return value;
+    }
+
+    int? rawTax() {
+      final value = data['taxRateBps'];
+      if (value == null) return null;
+      if (value is! int) {
+        throw const FormatException('Invalid master listing tax');
+      }
+      return value;
+    }
+
     return MasterListing(
       id: catalogId(data['id']),
       on: data['on'] as bool,
@@ -480,15 +561,16 @@ class MasterListing {
       unitCode: data['unitCode'] == null
           ? null
           : catalogString(data['unitCode'], max: 20),
-      unitPrice:
-          data['unitPrice'] == null ? null : catalogPrice(data['unitPrice']),
-      minOrderQty:
-          data['minOrderQty'] == null ? null : catalogQty(data['minOrderQty']),
-      packSize: data['packSize'] == null ? null : catalogQty(data['packSize']),
-      stepQty: data['stepQty'] == null ? null : catalogQty(data['stepQty']),
-      taxRateBps: data['taxRateBps'] == null
+      unitPrice: rawTerm('unitPrice'),
+      minOrderQty: rawTerm('minOrderQty'),
+      packSize: rawTerm('packSize'),
+      stepQty: rawTerm('stepQty'),
+      maxOrderQty: rawTerm('maxOrderQty'),
+      mrpPaise: rawTerm('mrpPaise'),
+      status: data['status'] == null
           ? null
-          : catalogInt(data['taxRateBps'], max: 10000),
+          : catalogString(data['status'], max: 20),
+      taxRateBps: rawTax(),
       taxInclusive: data['taxInclusive'] == null
           ? null
           : data['taxInclusive'] is bool
@@ -525,6 +607,9 @@ class MasterListing {
         defaultTaxRateBps: readiness?.defaultTaxRateBps ?? defaultTaxRateBps,
         adminLockStatus: adminLockStatus,
         readiness: readiness ?? this.readiness,
+        status: status,
+        maxOrderQty: maxOrderQty,
+        mrpPaise: mrpPaise,
       );
 }
 
@@ -549,6 +634,8 @@ class MasterProduct {
     int? defaultTaxRateBps,
     this.myListing,
     this.myListings = const [],
+    this.myListingsTruncated = false,
+    this.allowedUnitCodesTruncated = false,
   })  : _gstVerified = gstVerified,
         _defaultTaxRateBps = defaultTaxRateBps;
   final String id, name, code, categoryId, categoryName;
@@ -583,6 +670,13 @@ class MasterProduct {
   /// (or a legacy reply carried neither field).
   final List<MasterListing> myListings;
 
+  /// Backend caps disclosed, never silent: more duplicate rows exist
+  /// than [myListings] shows, or more allowed units than
+  /// [allowedUnitCodes] shows. The picker says so instead of implying
+  /// the visible rows/units are all of them.
+  final bool myListingsTruncated;
+  final bool allowedUnitCodesTruncated;
+
   bool get on => myListing?.on ?? myListings.any((x) => x.on);
 
   /// The row a save in [unitCode] claims/prefills from: the ON row
@@ -591,11 +685,16 @@ class MasterProduct {
   MasterListing? listingForUnit(String? unitCode) {
     if (unitCode == null) return null;
     MasterListing? first;
+    MasterListing? approved;
     for (final row in myListings) {
       if (row.unitCode != unitCode) continue;
       if (row.on) return row;
+      // Backend toggle target prefers the APPROVED row over an older
+      // DRAFT duplicate; claim/prefill that same row.
+      if (row.status == 'APPROVED') approved ??= row;
       first ??= row;
     }
+    if (approved != null) return approved;
     // Legacy reply with only the singular field.
     if (first == null && myListing?.unitCode == unitCode) return myListing;
     return first;
@@ -630,7 +729,7 @@ class MasterProduct {
           : null;
 
   MasterProduct withListing(MasterListing? listing,
-          {List<MasterListing>? listings}) =>
+          {List<MasterListing>? listings, bool? listingsTruncated}) =>
       MasterProduct(
         id: id,
         name: name,
@@ -649,6 +748,8 @@ class MasterProduct {
         gstVerified: _gstVerified,
         defaultTaxRateBps: _defaultTaxRateBps,
         allowedUnitCodes: allowedUnitCodes,
+        myListingsTruncated: listingsTruncated ?? myListingsTruncated,
+        allowedUnitCodesTruncated: allowedUnitCodesTruncated,
         myListing: listing,
         // Toggle replies carry fresh per-unit rows; use them whole so
         // a later unit switch claims/prefills the target row, not a
@@ -763,6 +864,8 @@ class MasterProduct {
           ? null
           : catalogInt(data['defaultTaxRateBps'], max: 10000),
       allowedUnitCodes: _allowedUnits(data['allowedUnitCodes']),
+      myListingsTruncated: flag('myListingsTruncated') ?? false,
+      allowedUnitCodesTruncated: flag('allowedUnitCodesTruncated') ?? false,
       myListing: _preferredListing(data),
       myListings: _myListings(data),
     );

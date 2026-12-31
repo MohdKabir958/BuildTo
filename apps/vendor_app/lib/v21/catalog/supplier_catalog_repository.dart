@@ -138,8 +138,13 @@ class SupplierCatalogRepository {
 
   /// Toggle plus the fresh per-unit rows (`myListings`) from the
   /// reply, so the picker never keeps stale sibling rows after a save.
-  Future<({MasterListing? listing, List<MasterListing> listings})>
-      toggleMasterProductResult({
+  Future<
+      ({
+        MasterListing? listing,
+        List<MasterListing> listings,
+        bool listingsTruncated,
+        int priceTiersRetired,
+      })> toggleMasterProductResult({
     required String supplierId,
     required String productId,
     required MasterToggleInput input,
@@ -162,6 +167,14 @@ class SupplierCatalogRepository {
         catalogId(data['supplierId']) != supplierId) {
       throw const FormatException('Toggle response for another supplier');
     }
+    final listingsTruncated = data['myListingsTruncated'];
+    if (listingsTruncated != null && listingsTruncated is! bool) {
+      throw const FormatException('Invalid toggle truncation state');
+    }
+    final tiersRetired = data['priceTiersRetired'];
+    if (tiersRetired != null && (tiersRetired is! int || tiersRetired < 0)) {
+      throw const FormatException('Invalid toggle tier state');
+    }
     // Fresh per-unit rows; garbled/duplicated rows are a contract
     // break, never silently dropped back to stale siblings.
     List<MasterListing> perUnit() {
@@ -180,7 +193,14 @@ class SupplierCatalogRepository {
     if (data.containsKey('myListing')) {
       final listing = data['myListing'];
       if (listing == null) {
-        if (!input.on) return (listing: null, listings: perUnit());
+        if (!input.on) {
+          return (
+            listing: null,
+            listings: perUnit(),
+            listingsTruncated: listingsTruncated == true,
+            priceTiersRetired: (tiersRetired as int?) ?? 0
+          );
+        }
         throw const FormatException('Toggle ON returned no listing');
       }
       var parsed = MasterListing.fromJson(listing);
@@ -197,13 +217,20 @@ class SupplierCatalogRepository {
       return (
         listing: parsed,
         listings: rows.isEmpty ? [parsed] : rows,
+        listingsTruncated: listingsTruncated == true,
+        priceTiersRetired: (tiersRetired as int?) ?? 0,
       );
     }
     if (data['on'] is bool && data.containsKey('version')) {
       if (data['id'] == null) {
         // OFF with nothing to hide: idempotent success, no listing.
         if (data['on'] == false && !input.on) {
-          return (listing: null, listings: perUnit());
+          return (
+            listing: null,
+            listings: perUnit(),
+            listingsTruncated: listingsTruncated == true,
+            priceTiersRetired: (tiersRetired as int?) ?? 0
+          );
         }
         throw const FormatException('Toggle response has no listing id');
       }
@@ -212,7 +239,12 @@ class SupplierCatalogRepository {
         throw const FormatException('Toggle response state mismatch');
       }
       final rows = perUnit();
-      return (listing: listing, listings: rows.isEmpty ? [listing] : rows);
+      return (
+        listing: listing,
+        listings: rows.isEmpty ? [listing] : rows,
+        listingsTruncated: listingsTruncated == true,
+        priceTiersRetired: (tiersRetired as int?) ?? 0,
+      );
     }
     throw const FormatException('Invalid toggle response');
   }

@@ -7985,6 +7985,41 @@ class SplyzoStrings {
         'एडमिन इसे जांच रहा है। मंज़ूरी के बाद आप बेच सकते हैं।',
         'Admin ise check kar raha hai. Manzoori ke baad aap bech sakte hain.',
       );
+  String get pickerMoreRowsExist => _pick(
+        'More old rows for this product exist. Only the main rows are shown.',
+        'इस प्रोडक्ट की और पुरानी लाइनें हैं। सिर्फ़ मुख्य लाइनें दिख रही हैं।',
+        'Is product ki aur purani line hain. Sirf main line dikh rahi hain.',
+      );
+  String get pickerMoreUnitsExist => _pick(
+        'More units exist for this product. Ask our team if your unit is missing.',
+        'इस प्रोडक्ट की और इकाइयां हैं। आपकी इकाई न दिखे तो हमारी टीम से पूछें।',
+        'Is product ki aur ikai hain. Aapki ikai na dikhe to hamari team se poochein.',
+      );
+  String get pickerCheckTerms => _pick(
+        'Price or quantity for this product is wrong. Open it and set the price again.',
+        'इस प्रोडक्ट का रेट या मात्रा गलत है। इसे खोलकर रेट फिर से डालें।',
+        'Is product ka rate ya quantity galat hai. Ise kholkar rate phir se daalein.',
+      );
+  String get pickerShopClosed => _pick(
+        'Shop is closed now. Customers can see it in shop time.',
+        'दुकान अभी बंद है। दुकान के समय में ग्राहक इसे देख सकेंगे।',
+        'Dukaan abhi band hai. Dukaan ke time mein customer ise dekh sakenge.',
+      );
+  String get pickerCheckDelivery => _pick(
+        'Delivery area or delivery rate is not ready. Open Delivery areas and check.',
+        'डिलीवरी इलाका या डिलीवरी रेट तैयार नहीं है। डिलीवरी इलाके खोलकर जांचें।',
+        'Delivery ilaaka ya delivery rate taiyaar nahi hai. Delivery ilaake kholkar check karein.',
+      );
+  String get pickerCheckStock => _pick(
+        'Stock is not ready. Open Stock and add stock.',
+        'स्टॉक तैयार नहीं है। स्टॉक खोलकर स्टॉक डालें।',
+        'Stock taiyaar nahi hai. Stock kholkar stock daalein.',
+      );
+  String get pickerTiersRetired => _pick(
+        'Old quantity prices did not match the new price, so they were removed.',
+        'पुराने मात्रा रेट नए रेट से नहीं मिले, इसलिए वे हटा दिए गए।',
+        'Purane quantity rate naye rate se nahi mile, isliye woh hata diye gaye.',
+      );
 }
 
 class SplyzoLanguageScope extends InheritedWidget {

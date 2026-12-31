@@ -712,6 +712,50 @@ void main() {
         throwsFormatException);
   });
 
+  test('invalid duplicate terms decode, truncated caps disclose', () {
+    // A legacy duplicate with zero/NaN terms must not blank the
+    // picker: it decodes, termsValid is false, and the APPROVED row
+    // for the unit is the claim/prefill row over the older DRAFT.
+    const draftId = '123e4567-e89b-12d3-a456-426614174021';
+    final item = MasterProduct.fromJson({
+      ...master(on: false),
+      'myListingsTruncated': true,
+      'allowedUnitCodesTruncated': true,
+      'myListing': null,
+      'myListings': [
+        {
+          'id': draftId,
+          'on': false,
+          'unitCode': 'BAG',
+          'status': 'DRAFT',
+          'unitPrice': '0',
+          'minOrderQty': 'NaN',
+          'packSize': '1',
+          'stepQty': '1',
+          'taxRateBps': 99999,
+          'version': 2,
+        },
+        {
+          'id': listingId,
+          'on': false,
+          'unitCode': 'BAG',
+          'status': 'APPROVED',
+          'unitPrice': '315.2500',
+          'minOrderQty': '10',
+          'packSize': '1',
+          'stepQty': '1',
+          'taxRateBps': 1800,
+          'version': 3,
+        },
+      ],
+    });
+    expect(item.myListingsTruncated, isTrue);
+    expect(item.allowedUnitCodesTruncated, isTrue);
+    expect(item.myListings.first.termsValid, isFalse);
+    expect(item.listingForUnit('BAG')!.id, listingId);
+    expect(item.listingForUnit('BAG')!.termsValid, isTrue);
+  });
+
   test('CAS id and version must be claimed together', () {
     expect(() => toggle.withExpectedVersion(3).toJson(), throwsFormatException);
     expect(

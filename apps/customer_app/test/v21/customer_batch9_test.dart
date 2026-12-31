@@ -282,10 +282,8 @@ void main() {
     final namesake = _offer(24, 'Nearby Supplier', '392.00');
     expect(dedupeOffers([bag, namesake]).length, 2);
     // No supplier id at all: dedupe must not guess by name.
-    final anonA = _offer(25, 'Nearby Supplier', '391.00')
-      ..remove('supplierId');
-    final anonB = _offer(26, 'Nearby Supplier', '393.00')
-      ..remove('supplierId');
+    final anonA = _offer(25, 'Nearby Supplier', '391.00')..remove('supplierId');
+    final anonB = _offer(26, 'Nearby Supplier', '393.00')..remove('supplierId');
     expect(dedupeOffers([anonA, anonB]).length, 2);
   });
 

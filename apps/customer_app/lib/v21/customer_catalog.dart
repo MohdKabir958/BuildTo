@@ -1844,9 +1844,12 @@ String _offerDuplicateKey(Data offer) {
   // display name collapsed two different suppliers who share a name
   // (and every nameless offer) into one; without an id the offer's
   // own id is the key, so nothing is deduped on a guess.
+  // Internal dedupe key only (never shown): a supplier id keys by
+  // supplier, a missing id keys by the offer's own id with a '#'
+  // marker no UUID can start with.
   final supplierKey = supplierId.isNotEmpty
-      ? 'supplier:$supplierId'
-      : 'offer:${field(offer, 'id', field(offer, 'listingId'))}';
+      ? supplierId
+      : '#${field(offer, 'id', field(offer, 'listingId'))}';
   return [field(offer, 'productId'), supplierKey].join('|');
 }
 
@@ -1861,9 +1864,8 @@ bool priceIsFrom(Data product) {
   if (many(product['optionCount']) || many(product['offerCount'])) {
     return true;
   }
-  final eligible = rows(product['eligibleOffers'])
-      .where((o) => offerIsSellable(o))
-      .toList();
+  final eligible =
+      rows(product['eligibleOffers']).where((o) => offerIsSellable(o)).toList();
   return dedupeOffers(eligible).length > 1;
 }
 
@@ -1879,8 +1881,8 @@ List<Data> dedupeOffers(List<Data> offers) {
   ];
 }
 
-List<Data> sellableOffers(List<Data> offers, {Data? product}) => dedupeOffers(
-    offers.where((o) => offerIsSellable(o)).toList());
+List<Data> sellableOffers(List<Data> offers, {Data? product}) =>
+    dedupeOffers(offers.where((o) => offerIsSellable(o)).toList());
 
 class ProductPhoto extends StatelessWidget {
   const ProductPhoto(this.product, {super.key, this.height = 120});

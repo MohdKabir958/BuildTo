@@ -145,16 +145,16 @@ WITH RECURSIVE visible_categories(id) AS (
      s."gstRegistration"='REGULAR' AND s."verifiedAt" IS NOT NULL
      AND s.gstin IS NOT NULL AND s.gstin ~ '^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][A-Z0-9]Z[A-Z0-9]$')
     THEN 'GST_UNVERIFIED'
-   WHEN l."packSize"<=0 OR l."packSize"='Infinity'::numeric
-     OR l."minOrderQty"<=0 OR l."minOrderQty"='Infinity'::numeric
-     OR l."stepQty"<=0 OR l."stepQty"='Infinity'::numeric
+   WHEN l."packSize"<=0 OR l."packSize"='Infinity'::numeric OR l."packSize"='NaN'::numeric
+     OR l."minOrderQty"<=0 OR l."minOrderQty"='Infinity'::numeric OR l."minOrderQty"='NaN'::numeric
+     OR l."stepQty"<=0 OR l."stepQty"='Infinity'::numeric OR l."stepQty"='NaN'::numeric
      OR (l."maxOrderQty" IS NOT NULL
       AND (l."maxOrderQty"<l."minOrderQty"
-       OR l."maxOrderQty"='Infinity'::numeric))
+       OR l."maxOrderQty"='Infinity'::numeric OR l."maxOrderQty"='NaN'::numeric))
     THEN 'INVALID_QUANTITY_TERMS'
    WHEN l."taxRateBps" NOT BETWEEN 0 AND 10000
     THEN 'INVALID_TAX_RATE'
-   WHEN l."unitPrice"<=0 OR l."unitPrice"='Infinity'::numeric
+   WHEN l."unitPrice"<=0 OR l."unitPrice"='Infinity'::numeric OR l."unitPrice"='NaN'::numeric
      OR (l."mrpPaise" IS NOT NULL
       AND (l."mrpPaise"<=0 OR l."mrpPaise" < l."unitPrice"*100))
     THEN 'INVALID_PRICE'
@@ -169,10 +169,10 @@ WITH RECURSIVE visible_categories(id) AS (
       WINDOW w AS (ORDER BY t."minQty",t."effectiveFrom" DESC,t.id)
      ) x
      WHERE x.tier_count>12 OR x."minQty"<l."minOrderQty"
-      OR x."minQty"<=0 OR x."minQty"='Infinity'::numeric
+      OR x."minQty"<=0 OR x."minQty"='Infinity'::numeric OR x."minQty"='NaN'::numeric
       OR x."effectiveFrom">NOW()
       OR x."pricePerUnit"<=0 OR x."pricePerUnit">l."unitPrice"
-      OR x."pricePerUnit"='Infinity'::numeric
+      OR x."pricePerUnit"='Infinity'::numeric OR x."pricePerUnit"='NaN'::numeric
       OR (x.prev_min IS NOT NULL
        AND (x."minQty"<=x.prev_min OR x."pricePerUnit">x.prev_price)))
     THEN 'INVALID_PRICE_TIERS'
@@ -207,13 +207,13 @@ WITH RECURSIVE visible_categories(id) AS (
      s."gstRegistration"='REGULAR' AND s."verifiedAt" IS NOT NULL
      AND s.gstin IS NOT NULL AND s.gstin ~ '^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][A-Z0-9]Z[A-Z0-9]$'))
     OR l."taxRateBps" NOT BETWEEN 0 AND 10000
-    OR l."packSize"<=0 OR l."packSize"='Infinity'::numeric
-    OR l."minOrderQty"<=0 OR l."minOrderQty"='Infinity'::numeric
-    OR l."stepQty"<=0 OR l."stepQty"='Infinity'::numeric
+    OR l."packSize"<=0 OR l."packSize"='Infinity'::numeric OR l."packSize"='NaN'::numeric
+    OR l."minOrderQty"<=0 OR l."minOrderQty"='Infinity'::numeric OR l."minOrderQty"='NaN'::numeric
+    OR l."stepQty"<=0 OR l."stepQty"='Infinity'::numeric OR l."stepQty"='NaN'::numeric
     OR (l."maxOrderQty" IS NOT NULL
      AND (l."maxOrderQty"<l."minOrderQty"
-      OR l."maxOrderQty"='Infinity'::numeric))
-    OR l."unitPrice"<=0 OR l."unitPrice"='Infinity'::numeric
+      OR l."maxOrderQty"='Infinity'::numeric OR l."maxOrderQty"='NaN'::numeric))
+    OR l."unitPrice"<=0 OR l."unitPrice"='Infinity'::numeric OR l."unitPrice"='NaN'::numeric
     OR (l."mrpPaise" IS NOT NULL
      AND (l."mrpPaise"<=0 OR l."mrpPaise" < l."unitPrice"*100))
     OR EXISTS (
@@ -227,10 +227,10 @@ WITH RECURSIVE visible_categories(id) AS (
       WINDOW w AS (ORDER BY t."minQty",t."effectiveFrom" DESC,t.id)
      ) x
      WHERE x.tier_count>12 OR x."minQty"<l."minOrderQty"
-      OR x."minQty"<=0 OR x."minQty"='Infinity'::numeric
+      OR x."minQty"<=0 OR x."minQty"='Infinity'::numeric OR x."minQty"='NaN'::numeric
       OR x."effectiveFrom">NOW()
       OR x."pricePerUnit"<=0 OR x."pricePerUnit">l."unitPrice"
-      OR x."pricePerUnit"='Infinity'::numeric
+      OR x."pricePerUnit"='Infinity'::numeric OR x."pricePerUnit"='NaN'::numeric
       OR (x.prev_min IS NOT NULL
        AND (x."minQty"<=x.prev_min OR x."pricePerUnit">x.prev_price)))
    )
@@ -309,13 +309,13 @@ WITH RECURSIVE visible_categories(id) AS (
      s."gstRegistration"='REGULAR' AND s."verifiedAt" IS NOT NULL
      AND s.gstin IS NOT NULL AND s.gstin ~ '^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][A-Z0-9]Z[A-Z0-9]$'))
     OR l."taxRateBps" NOT BETWEEN 0 AND 10000
-    OR l."packSize"<=0 OR l."packSize"='Infinity'::numeric
-    OR l."minOrderQty"<=0 OR l."minOrderQty"='Infinity'::numeric
-    OR l."stepQty"<=0 OR l."stepQty"='Infinity'::numeric
+    OR l."packSize"<=0 OR l."packSize"='Infinity'::numeric OR l."packSize"='NaN'::numeric
+    OR l."minOrderQty"<=0 OR l."minOrderQty"='Infinity'::numeric OR l."minOrderQty"='NaN'::numeric
+    OR l."stepQty"<=0 OR l."stepQty"='Infinity'::numeric OR l."stepQty"='NaN'::numeric
     OR (l."maxOrderQty" IS NOT NULL
      AND (l."maxOrderQty"<l."minOrderQty"
-      OR l."maxOrderQty"='Infinity'::numeric))
-    OR l."unitPrice"<=0 OR l."unitPrice"='Infinity'::numeric
+      OR l."maxOrderQty"='Infinity'::numeric OR l."maxOrderQty"='NaN'::numeric))
+    OR l."unitPrice"<=0 OR l."unitPrice"='Infinity'::numeric OR l."unitPrice"='NaN'::numeric
     OR (l."mrpPaise" IS NOT NULL
      AND (l."mrpPaise"<=0 OR l."mrpPaise" < l."unitPrice"*100))
     OR EXISTS (
@@ -329,10 +329,10 @@ WITH RECURSIVE visible_categories(id) AS (
       WINDOW w AS (ORDER BY t."minQty",t."effectiveFrom" DESC,t.id)
      ) x
      WHERE x.tier_count>12 OR x."minQty"<l."minOrderQty"
-      OR x."minQty"<=0 OR x."minQty"='Infinity'::numeric
+      OR x."minQty"<=0 OR x."minQty"='Infinity'::numeric OR x."minQty"='NaN'::numeric
       OR x."effectiveFrom">NOW()
       OR x."pricePerUnit"<=0 OR x."pricePerUnit">l."unitPrice"
-      OR x."pricePerUnit"='Infinity'::numeric
+      OR x."pricePerUnit"='Infinity'::numeric OR x."pricePerUnit"='NaN'::numeric
       OR (x.prev_min IS NOT NULL
        AND (x."minQty"<=x.prev_min OR x."pricePerUnit">x.prev_price)))
    ) ASC,
