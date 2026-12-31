@@ -3,7 +3,7 @@ import {ApiError} from './errors';
 import {serializable} from './transaction';
 import {isUuid} from './permissions';
 import {parsePageQuery,pageResult,keysetWhere,type PageQuery} from './pagination';
-import {activeCategoryIds,sellableProductWhere} from './catalog-visibility';
+import {activeCategoryIds,sellableProductWhere,sellableListingIds,approvedPhotoImageWhere} from './catalog-visibility';
 
 export async function customerWishlist(db:PrismaClient,userId:string,q?:PageQuery){
  const {limit,cursor}=parsePageQuery(q,'Wishlist',100);
@@ -20,14 +20,18 @@ export async function customerWishlist(db:PrismaClient,userId:string,q?:PageQuer
     unit:{select:{active:true}},
     product:{select:{id:true,name:true,active:true,categoryId:true,familyId:true,
      category:{select:{active:true}},family:{select:{active:true}},
-     gallery:{where:{image:{reviewStatus:'APPROVED'}},select:{imageId:true},take:1}}},
+     gallery:{where:{image:approvedPhotoImageWhere},select:{imageId:true},take:1}}},
     supplier:{select:{id:true,displayName:true,approval:true,suspendedAt:true}}}
   }}});
+ const ids=await activeCategoryIds(db);
+ const sellable=await sellableListingIds(db,
+  rows.slice(0,limit).map(x=>x.listingId),ids);
  return pageResult(rows,limit,x=>({listingId:x.listingId,addedAt:x.createdAt.toISOString(),
   productId:x.listing.product.id,productName:x.listing.product.name,
   supplierId:x.listing.supplier.id,supplierName:x.listing.supplier.displayName,
   sku:x.listing.sku,unitPrice:null,priceStatus:'ADDRESS_REQUIRED',canAdd:false,unitCode:x.listing.unitCode,
-  available:x.listing.status==='APPROVED'&&x.listing.active&&!x.listing.deletedAt&&
+  available:sellable.has(x.listingId)&&
+    x.listing.status==='APPROVED'&&x.listing.active&&!x.listing.deletedAt&&
     x.listing.publishedAt!==null&&x.listing.publishedAt<=new Date()&&
     x.listing.unit.active&&x.listing.product.gallery.length>0&&
     x.listing.product.active&&x.listing.product.category.active&&
@@ -44,7 +48,8 @@ export async function saveWishlist(db:PrismaClient,userId:string,listingId:strin
    publishedAt:{not:null,lte:new Date()},unit:{active:true},
    supplier:{approval:'APPROVED',suspendedAt:null},product:sellableProductWhere(ids)
   },select:{id:true}});
-  if(!listing)throw new ApiError(404,'NOT_FOUND','Listing is not available.');
+  if(!listing||!(await sellableListingIds(tx,[listingId],ids)).has(listingId))
+   throw new ApiError(404,'NOT_FOUND','Listing is not available.');
   const existing=await tx.wishlistItem.findUnique({where:{customerId_listingId:{customerId:userId,listingId}},select:{createdAt:true}});
   if(existing)return {listingId,addedAt:existing.createdAt.toISOString(),created:false};
   const count=await tx.wishlistItem.count({where:{customerId:userId}});

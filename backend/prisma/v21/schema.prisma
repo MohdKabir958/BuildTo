@@ -665,6 +665,10 @@ model CatalogImage {
   uploadedByUserId String? @db.Uuid
   uploadedBySupplierId String? @db.Uuid
   reviewStatus String @default("DRAFT") @db.VarChar(16)
+  // Full-decode/sanitize proof: set only when the stored bytes were
+  // produced by sanitizeCatalogPhoto. Legacy APPROVED rows without it
+  // are not customer photo proof until re-verified/re-uploaded.
+  decodeVerifiedAt DateTime? @db.Timestamptz(3)
   proposedProductId String? @db.Uuid
   proposedProduct Product? @relation("CatalogPhotoProposal", fields: [proposedProductId], references: [id], onDelete: Restrict)
   uploadedByUser User? @relation("CatalogImageUploader", fields: [uploadedByUserId], references: [id], onDelete: Restrict)
@@ -1721,6 +1725,9 @@ model ProductSourcingRequest {
   assignedAdminId String? @db.Uuid
   assignedSupplierId String? @db.Uuid
   originSupplierId String? @db.Uuid
+  // Explicit origin for new rows (CUSTOMER/SUPPLIER). Legacy rows
+  // predate origin tracking: null reads UNKNOWN, never CUSTOMER.
+  originType String? @db.VarChar(20)
   sourcedProductId String? @db.Uuid
   duplicateOfId String? @db.Uuid
   resolutionNote String? @db.VarChar(1000)

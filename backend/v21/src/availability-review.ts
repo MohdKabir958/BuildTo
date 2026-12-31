@@ -5,7 +5,7 @@ import {checkedQuantity} from './checkout-validation';
 import {requireAdminPermission,requireSupplierPermission} from './permissions';
 import {serializable} from './transaction';
 import {executeIdempotently} from './idempotency';
-import {activeCategoryIds,visibleProductWhere,sellableProductWhere} from './catalog-visibility';
+import {activeCategoryIds,sellableProductWhere,sellableListingIds} from './catalog-visibility';
 type Tx=Prisma.TransactionClient;
 type Kind='schedules'|'slas';
 function invalid(message:string):never{throw new ApiError(400,'INVALID_AVAILABILITY_INPUT',message);}
@@ -42,7 +42,8 @@ async function offerRate(tx:Tx,supplierId:string,listingId:string,rateId:string,
  const ids=await activeCategoryIds(tx);
  const listing=await tx.supplierListing.findFirst({where:{id:listingId,supplierId,active:true,status:'APPROVED',deletedAt:null,publishedAt:{not:null,lte:now},product:sellableProductWhere(ids),unit:{active:true}}});
  const rate=await tx.supplierDeliveryRate.findFirst({where:{id:rateId,supplierId,active:true,effectiveFrom:{lte:now},OR:[{effectiveTo:null},{effectiveTo:{gt:now}}],area:{active:true,city:{active:true}}}});
- if(!listing||!rate)missing();
+ if(!listing||!rate||
+  !(await sellableListingIds(tx,[listingId],ids,now)).has(listingId))missing();
  const coverage=await tx.supplierServiceArea.findUnique({where:{supplierId_areaId:{supplierId,areaId:rate.areaId}}});
  if(!coverage?.active)conflict('Active delivery coverage is required.');
  return {listing,rate};

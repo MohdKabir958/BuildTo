@@ -17,7 +17,7 @@ test('migration: invalid terms before collapse before unique index',()=>{
  const d=sql.indexOf('-- d. Invalid publish terms');
  const c=sql.indexOf('-- c. Collapse duplicate');
  const index=sql.indexOf(
-  'CREATE UNIQUE INDEX "SupplierListing_one_visible_offer_per_product"');
+  'CREATE UNIQUE INDEX IF NOT EXISTS "SupplierListing_one_visible_offer_per_product"');
  assert.ok(d>0&&c>d&&index>c,
   'collapse must run after invalid rows are forced off');
  // Collapse ranking prefers valid terms over oldest.

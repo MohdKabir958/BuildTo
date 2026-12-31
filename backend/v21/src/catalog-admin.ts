@@ -66,7 +66,7 @@ export async function updateCategory(db:PrismaClient,actor:string,id:string,inpu
    if(!cat)throw new ApiError(404,'NOT_FOUND','Resource not found.');
    const parent=data.parentId===undefined?cat.parentId:data.parentId;
    if(data.name!==undefined||data.parentId!==undefined||data.active===true)await validateCategoryGraph(tx,id,parent,data.name??cat.name,cat.slug,data.parentId!==undefined||data.active===true);
-   if(data.imageId&&!await tx.catalogImage.findFirst({where:{id:data.imageId,reviewStatus:'APPROVED',uploadedBySupplierId:null,proposedProductId:null},select:{id:true}}))throw new ApiError(422,'CATEGORY_IMAGE_UNAVAILABLE','Choose an approved admin category image.');
+   if(data.imageId&&!await tx.catalogImage.findFirst({where:{id:data.imageId,reviewStatus:'APPROVED',decodeVerifiedAt:{not:null},uploadedBySupplierId:null,proposedProductId:null},select:{id:true}}))throw new ApiError(422,'CATEGORY_IMAGE_UNAVAILABLE','Choose an approved admin category image.');
    if(data.active===false && cat.active){
      const [products,children]=await Promise.all([
        tx.product.count({where:{categoryId:id,active:true}}),
@@ -80,7 +80,7 @@ export async function updateCategory(db:PrismaClient,actor:string,id:string,inpu
     // the category cannot silently resurrect them.
     const subtree=await tx.$queryRaw<{id:string}[]>`WITH RECURSIVE t AS (
      SELECT id FROM "Category" WHERE id=${id}::uuid
-     UNION ALL SELECT c.id FROM "Category" c JOIN t ON c."parentId"=t.id)
+     UNION SELECT c.id FROM "Category" c JOIN t ON c."parentId"=t.id)
      SELECT id FROM t`;
     await forceOffListings(tx,{actorId:actor,actorRole:'ADMIN_'+access.role,
      reason:'CATEGORY_DEACTIVATED',
@@ -163,7 +163,7 @@ export async function updateProduct(db:PrismaClient,actor:string,id:string,input
    if(data.optionKey!==undefined||data.optionLabel!==undefined)await validateOption(tx,previous.familyId,key,label,id);
    if(data.active===true){
      await validateCategory(tx,previous.categoryId);
-     const photo=await tx.productGalleryImage.findFirst({where:{productId:id,image:{reviewStatus:'APPROVED'}},select:{imageId:true}});
+     const photo=await tx.productGalleryImage.findFirst({where:{productId:id,image:{reviewStatus:'APPROVED',decodeVerifiedAt:{not:null}}},select:{imageId:true}});
      if(!photo)throw new ApiError(422,'PRODUCT_PHOTO_REQUIRED','Add an approved gallery photo before publishing.');
      if(previous.familyId)await validateFamily(tx,previous.familyId,previous.categoryId,previous.brandId,true);
    }

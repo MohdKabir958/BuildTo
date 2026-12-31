@@ -27,6 +27,27 @@
         "parameters": []
       }
     },
+    "/version": {
+      "get": {
+        "operationId": "getV21Version",
+        "summary": "Deployed commit proof (null when platform provides none)",
+        "responses": {
+          "200": {
+            "description": "Deployed commit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Version"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "x-required-permissions": [],
+        "parameters": []
+      }
+    },
     "/ready": {
       "get": {
         "operationId": "getV21Readiness",
@@ -19920,6 +19941,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "historyCursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]+$"
+            }
           }
         ],
         "responses": {
@@ -22484,6 +22514,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "historyCursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]+$"
+            }
           }
         ],
         "responses": {
@@ -22599,10 +22638,23 @@
                           "type": "string",
                           "enum": [
                             "CUSTOMER",
-                            "SUPPLIER"
+                            "SUPPLIER",
+                            "UNKNOWN"
                           ]
                         },
                         "originSupplierName": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "customerName": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "originName": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "historyNextCursor": {
                           "type": "string",
                           "nullable": true
                         }
@@ -22625,7 +22677,10 @@
                         "historyTruncated",
                         "originSupplierId",
                         "originType",
-                        "originSupplierName"
+                        "originSupplierName",
+                        "customerName",
+                        "originName",
+                        "historyNextCursor"
                       ],
                       "additionalProperties": false
                     },
@@ -25694,6 +25749,54 @@
             "type": "string",
             "enum": [
               "buildto-v21-api"
+            ]
+          },
+          "requestId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Version": {
+        "type": "object",
+        "required": [
+          "status",
+          "service",
+          "commit",
+          "commitShort",
+          "environment",
+          "requestId"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok"
+            ]
+          },
+          "service": {
+            "type": "string",
+            "enum": [
+              "buildto-v21-api"
+            ]
+          },
+          "commit": {
+            "type": "string",
+            "nullable": true,
+            "pattern": "^[0-9a-f]{7,64}$"
+          },
+          "commitShort": {
+            "type": "string",
+            "nullable": true,
+            "pattern": "^[0-9a-f]{7,12}$"
+          },
+          "environment": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "local",
+              "staging",
+              null
             ]
           },
           "requestId": {
@@ -35672,11 +35775,19 @@
           "nextCursor": {
             "type": "string",
             "nullable": true
+          },
+          "hasMore": {
+            "type": "boolean"
+          },
+          "truncated": {
+            "type": "boolean"
           }
         },
         "required": [
           "items",
-          "nextCursor"
+          "nextCursor",
+          "hasMore",
+          "truncated"
         ],
         "additionalProperties": false
       },
@@ -36474,10 +36585,19 @@
                   "type": "string",
                   "enum": [
                     "CUSTOMER",
-                    "SUPPLIER"
+                    "SUPPLIER",
+                    "UNKNOWN"
                   ]
                 },
                 "originSupplierName": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "customerName": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "originName": {
                   "type": "string",
                   "nullable": true
                 }
@@ -36505,7 +36625,9 @@
                 "lastActorId",
                 "originSupplierId",
                 "originType",
-                "originSupplierName"
+                "originSupplierName",
+                "customerName",
+                "originName"
               ],
               "additionalProperties": false
             }
@@ -36692,10 +36814,23 @@
             "type": "string",
             "enum": [
               "CUSTOMER",
-              "SUPPLIER"
+              "SUPPLIER",
+              "UNKNOWN"
             ]
           },
           "originSupplierName": {
+            "type": "string",
+            "nullable": true
+          },
+          "customerName": {
+            "type": "string",
+            "nullable": true
+          },
+          "originName": {
+            "type": "string",
+            "nullable": true
+          },
+          "historyNextCursor": {
             "type": "string",
             "nullable": true
           }
@@ -36725,7 +36860,10 @@
           "historyTruncated",
           "originSupplierId",
           "originType",
-          "originSupplierName"
+          "originSupplierName",
+          "customerName",
+          "originName",
+          "historyNextCursor"
         ],
         "additionalProperties": false
       },
@@ -36892,10 +37030,23 @@
             "type": "string",
             "enum": [
               "CUSTOMER",
-              "SUPPLIER"
+              "SUPPLIER",
+              "UNKNOWN"
             ]
           },
           "originSupplierName": {
+            "type": "string",
+            "nullable": true
+          },
+          "customerName": {
+            "type": "string",
+            "nullable": true
+          },
+          "originName": {
+            "type": "string",
+            "nullable": true
+          },
+          "historyNextCursor": {
             "type": "string",
             "nullable": true
           }
@@ -36925,7 +37076,10 @@
           "historyTruncated",
           "originSupplierId",
           "originType",
-          "originSupplierName"
+          "originSupplierName",
+          "customerName",
+          "originName",
+          "historyNextCursor"
         ],
         "additionalProperties": false
       },
@@ -38376,7 +38530,8 @@
             "type": "string",
             "enum": [
               "CUSTOMER",
-              "SUPPLIER"
+              "SUPPLIER",
+              "UNKNOWN"
             ]
           },
           "originSupplierName": {
@@ -38412,6 +38567,18 @@
           },
           "historyTruncated": {
             "type": "boolean"
+          },
+          "customerName": {
+            "type": "string",
+            "nullable": true
+          },
+          "originName": {
+            "type": "string",
+            "nullable": true
+          },
+          "historyNextCursor": {
+            "type": "string",
+            "nullable": true
           }
         },
         "required": [
@@ -38432,7 +38599,10 @@
           "historyTruncated",
           "originSupplierId",
           "originType",
-          "originSupplierName"
+          "originSupplierName",
+          "customerName",
+          "originName",
+          "historyNextCursor"
         ],
         "additionalProperties": false
       },
@@ -41343,10 +41513,19 @@
             "type": "string",
             "enum": [
               "CUSTOMER",
-              "SUPPLIER"
+              "SUPPLIER",
+              "UNKNOWN"
             ]
           },
           "originSupplierName": {
+            "type": "string",
+            "nullable": true
+          },
+          "customerName": {
+            "type": "string",
+            "nullable": true
+          },
+          "originName": {
             "type": "string",
             "nullable": true
           }
@@ -41367,7 +41546,9 @@
           "sourcedProductId",
           "originSupplierId",
           "originType",
-          "originSupplierName"
+          "originSupplierName",
+          "customerName",
+          "originName"
         ],
         "additionalProperties": false
       },

@@ -5,7 +5,7 @@ import {checkedQuantity} from './checkout-validation';
 import {requireAdminPermission} from './permissions';
 import {serializable} from './transaction';
 import {orderableAddressCtes,priceableListingSql} from './home-eligibility';
-import {activeCategoryIds,visibleProductWhere,sellableProductWhere,approvedPhotoListingSql,canonicalVisibleListingSql} from './catalog-visibility';
+import {activeCategoryIds,sellableProductWhere,sellableListingIds,approvedPhotoImageWhere} from './catalog-visibility';
 type Tx=Prisma.TransactionClient;
 const invalid=(message:string)=>new ApiError(400,'INVALID_DAILY_DEAL',message);
 const conflict=(message:string)=>new ApiError(409,'DAILY_DEAL_CONFLICT',message);
@@ -53,13 +53,16 @@ async function exactListing(tx:Tx,listingId:string,now:Date){
  const ids=await activeCategoryIds(tx);
  const l=await tx.supplierListing.findFirst({where:{id:listingId,status:'APPROVED',active:true,deletedAt:null,publishedAt:{not:null,lte:now},
  supplier:{approval:'APPROVED',suspendedAt:null},product:sellableProductWhere(ids),unit:{active:true}}});
- if(!l)throw unavailable('Choose a currently published, eligible listing.');
+ if(!l||!(await sellableListingIds(tx,[listingId],ids,now)).has(listingId))
+  throw unavailable('Choose a currently published, eligible listing.');
  return l;
 }
 type Listing=Awaited<ReturnType<typeof exactListing>>;
 async function eligibleTerms(tx:Tx,l:Listing,d:{areaId:string|null;dealPrice:Prisma.Decimal;maxOrderQty:Prisma.Decimal;globalQtyLimit:Prisma.Decimal|null;perCustomerQtyLimit:Prisma.Decimal|null;startsAt:Date;endsAt:Date}){
  window(d.startsAt,d.endsAt);
- if(!l.unitPrice.gt(d.dealPrice)||!d.dealPrice.gt(0))throw unavailable('Deal price must be less than the current exact listing price.');
+ if(!d.dealPrice.isFinite()||!l.unitPrice.isFinite()||
+  !d.maxOrderQty.isFinite()||!l.unitPrice.gt(d.dealPrice)||!d.dealPrice.gt(0))
+  throw unavailable('Deal price must be finite and less than the current exact listing price.');
  checkedQuantity(l,d.maxOrderQty);
  if(d.globalQtyLimit?.lt(d.maxOrderQty)||d.perCustomerQtyLimit?.lt(d.maxOrderQty))throw invalid('Quantity limits must cover the maximum per order.');
  if(d.areaId&&!await tx.supplierServiceArea.findFirst({where:{supplierId:l.supplierId,areaId:d.areaId,active:true,area:{active:true,city:{active:true}}}}))throw unavailable('Listing supplier does not cover this active area.');
@@ -152,10 +155,17 @@ export async function dailyDealFeed(db:PrismaClient,userId:string,addressInput:u
     AND (d."areaId" IS NULL OR d."areaId"=r."areaId") AND l.active AND l.status='APPROVED' AND l."publishedAt"<=${now} AND l."deletedAt" IS NULL
     AND p."categoryId" IN (${Prisma.join(ids.map(id=>Prisma.sql`${id}::uuid`))}) AND (p."familyId" IS NULL OR f.active)
     AND d."saleUnitCode"=l."unitCode" AND d."packSize"=l."packSize" AND d."referencePrice"=l."unitPrice" AND d."taxInclusive"=l."taxInclusive" AND d."taxRateBps"=l."taxRateBps"
-    AND d."dealPrice">0 AND d."dealPrice"<d."referencePrice" AND l."minOrderQty">0 AND l."stepQty">0 AND stock.qty IS NOT NULL
+    AND d."dealPrice">0 AND d."dealPrice"<d."referencePrice"
+    AND d."dealPrice"<>'NaN'::numeric AND d."dealPrice"<'Infinity'::numeric
+    AND d."referencePrice"<>'NaN'::numeric
+    AND d."referencePrice"<'Infinity'::numeric
+    AND d."maxOrderQty">0 AND d."maxOrderQty"<>'NaN'::numeric
+    AND d."maxOrderQty"<'Infinity'::numeric
+    AND stock.qty IS NOT NULL
     AND NOT EXISTS(SELECT 1 FROM "SupplierPriceTier" t WHERE t."listingId"=l.id AND t.active AND t."effectiveFrom"<d."endsAt" AND (t."effectiveUntil" IS NULL OR t."effectiveUntil">d."startsAt"))
-    ${approvedPhotoListingSql()}
-    ${canonicalVisibleListingSql(now)}
+    -- Full sellable gate + canonical dedupe, same as family_offers:
+    -- a deal on an invalid-terms/tier/GST/unit listing never feeds.
+    ${priceableListingSql(now)}
   ), capped AS (
    SELECT *,LEAST(stock,"dealMax","maxOrderQty","globalRemaining","customerRemaining") AS cap FROM candidates
   ), orderable AS (
@@ -201,7 +211,7 @@ export async function dailyDealFeed(db:PrismaClient,userId:string,addressInput:u
    FROM orderable WHERE (${after?.end??null}::timestamptz IS NULL OR ("endsAt",id)>(${after?.end??null}::timestamptz,${after?.id??null}::uuid))
    ORDER BY "endsAt",id LIMIT ${limit+1}`;
   const page=rows.slice(0,limit);
-  const records=await tx.listingDailyDeal.findMany({where:{id:{in:page.map(r=>r.id)}},include:{listing:{select:{id:true,productId:true,supplierId:true,version:true,minOrderQty:true,maxOrderQty:true,stepQty:true,supplier:{select:{displayName:true}},product:{select:{id:true,name:true,familyId:true,optionKey:true,optionLabel:true,netWeightKg:true,brand:{select:{id:true,name:true}},gallery:{where:{image:{reviewStatus:'APPROVED'}},orderBy:{position:'asc'},take:1,select:{imageId:true}}}}}}}});
+  const records=await tx.listingDailyDeal.findMany({where:{id:{in:page.map(r=>r.id)}},include:{listing:{select:{id:true,productId:true,supplierId:true,version:true,minOrderQty:true,maxOrderQty:true,stepQty:true,supplier:{select:{displayName:true}},product:{select:{id:true,name:true,familyId:true,optionKey:true,optionLabel:true,netWeightKg:true,brand:{select:{id:true,name:true}},gallery:{where:{image:approvedPhotoImageWhere},orderBy:{position:'asc'},take:1,select:{imageId:true}}}}}}}});
   const byId=new Map(records.map(r=>[r.id,r]));
   const items=page.map(r=>{
    const d=byId.get(r.id);if(!d)throw new ApiError(503,'DEALS_UNAVAILABLE','Deal changed. Retry.');

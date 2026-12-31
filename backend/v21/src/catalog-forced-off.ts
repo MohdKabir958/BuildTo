@@ -72,7 +72,7 @@ export async function forceOffIfNoApprovedPhoto(tx:Tx,opts:{
  actorId:string;actorRole:string;productId:string;
 }):Promise<string[]>{
  const photo=await tx.productGalleryImage.findFirst({
-  where:{productId:opts.productId,image:{reviewStatus:'APPROVED'}},
+  where:{productId:opts.productId,image:{reviewStatus:'APPROVED',decodeVerifiedAt:{not:null}}},
   select:{imageId:true}});
  if(photo)return [];
  return forceOffListings(tx,{actorId:opts.actorId,actorRole:opts.actorRole,

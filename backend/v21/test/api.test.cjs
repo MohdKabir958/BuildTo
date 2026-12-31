@@ -16,6 +16,11 @@ test('only safe public foundation routes are exposed',async()=>{
  assert.equal(health.status,200);
  assert.equal(health.body.service,'buildto-v21-api');
  assert.equal(health.body.requestId,health.headers['x-request-id']);
+ const version=await request(app).get('/version');
+ assert.equal(version.status,200);
+ assert.equal(version.body.service,'buildto-v21-api');
+ assert.ok(version.body.commit===null||/^[0-9a-f]{7,64}$/.test(version.body.commit));
+ assert.equal(version.body.commitShort,version.body.commit?version.body.commit.slice(0,12):null);
  const ready=await request(app).get('/ready');
  assert.equal(ready.status,200);
  assert.equal(ready.body.ready,true);

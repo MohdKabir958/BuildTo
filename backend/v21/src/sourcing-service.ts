@@ -36,42 +36,63 @@ function parse(input:unknown,supplierOrigin=false){
   throw new ApiError(422,'MASTER_CATALOG_ONLY','Categories are managed by catalog admins. Describe the missing product instead.');
  const materialName=requiredString(o.materialName,'materialName',240);
  if(materialName.length<2)throw new ApiError(400,'INVALID_MATERIAL','Enter a material name.');
- // Vendor missing-product sheet sends its free-text detail as brandText;
- // `note` is accepted as an alias for notes. Both stay visible to admin
- // (brandText and notes are separate admin fields, never merged away).
- const notes=optionalText(o.notes??o.note,'notes',2000);
+ // Vendor missing-product sheet free-text detail is a NOTE, not a
+ // brand: supplier submissions accept notes/note, and legacy vendor
+ // clients that still send it as brandText have it stored as notes
+ // (documented legacy alias), never as brandText. Customer brandText
+ // stays a real brand field.
+ const legacyVendorNote=supplierOrigin?optionalText(o.brandText,'notes',2000):null;
+ const notes=optionalText(o.notes??o.note,'notes',2000)??legacyVendorNote;
  return {categoryId:nullableId(o.categoryId,'categoryId'),searchContext:optionalText(o.searchContext,'searchContext',240),
-  materialName,brandText:optionalText(o.brandText,'brandText',160),sizeText:optionalText(o.sizeText,'sizeText',160),
+  materialName,brandText:supplierOrigin?null:optionalText(o.brandText,'brandText',160),
+  sizeText:optionalText(o.sizeText,'sizeText',160),
   quantityText:optionalText(o.quantityText,'quantityText',100),notes};
 }
 const customerSelect={id:true,publicNumber:true,categoryId:true,searchContext:true,materialName:true,brandText:true,
- sizeText:true,quantityText:true,notes:true,status:true,createdAt:true,updatedAt:true,originSupplierId:true,
+ sizeText:true,quantityText:true,notes:true,status:true,createdAt:true,updatedAt:true,originSupplierId:true,originType:true,
+ customer:{select:{displayName:true}},
  originSupplier:{select:{displayName:true}},
- sourcedProduct:{select:{id:true,active:true,categoryId:true,familyId:true,family:{select:{active:true}},gallery:{where:{image:{reviewStatus:'APPROVED'}},select:{imageId:true},take:1}}}} as const;
+ sourcedProduct:{select:{id:true,active:true,categoryId:true,familyId:true,family:{select:{active:true}},gallery:{where:{image:{reviewStatus:'APPROVED',decodeVerifiedAt:{not:null}}},select:{imageId:true},take:1}}}} as const;
 const supplierSelect={id:true,publicNumber:true,categoryId:true,materialName:true,brandText:true,sizeText:true,quantityText:true,status:true,createdAt:true,updatedAt:true} as const;
 const adminSelect={...supplierSelect,customerId:true,searchContext:true,notes:true,assignedAdminId:true,assignedSupplierId:true,
  sourcedProductId:true,duplicateOfId:true,resolutionNote:true,version:true,lastActorId:true,
- originSupplierId:true,originSupplier:{select:{displayName:true}}} as const;
+ originSupplierId:true,originType:true,customer:{select:{displayName:true}},
+ originSupplier:{select:{displayName:true}}} as const;
 const customerHistory={status:true,createdAt:true} as const;
 const adminHistory={version:true,actorId:true,status:true,assignedAdminId:true,assignedSupplierId:true,sourcedProductId:true,duplicateOfId:true,createdAt:true} as const;
 async function categoryActive(tx:Tx,id:string){
  const rows=await tx.$queryRaw<{valid:boolean}[]>`WITH RECURSIVE tree AS (
  SELECT id,"parentId",active FROM "Category" WHERE id=${id}::uuid
- UNION ALL SELECT c.id,c."parentId",c.active FROM "Category" c JOIN tree t ON c.id=t."parentId"
+ UNION SELECT c.id,c."parentId",c.active FROM "Category" c JOIN tree t ON c.id=t."parentId"
  ) SELECT COALESCE(bool_and(active),false) AS valid FROM tree`;
  return rows[0]?.valid===true;
 }
+// Origin truth: explicit originType on new rows; a legacy null
+// originSupplierId predates origin tracking and reads UNKNOWN,
+// never CUSTOMER. originName is the exact origin display name
+// (supplier for SUPPLIER, customer for CUSTOMER, null for UNKNOWN).
+function originFields(row:{originSupplierId:string|null;originType:string|null;
+ originSupplier:{displayName:string}|null;
+ customer:{displayName:string|null}|null}){
+ const originType=row.originType==='SUPPLIER'||row.originSupplierId?'SUPPLIER'
+  :row.originType==='CUSTOMER'?'CUSTOMER':'UNKNOWN';
+ const customerName=row.customer?.displayName??null;
+ const originSupplierName=row.originSupplier?.displayName??null;
+ return {originType,customerName,originSupplierName,
+  originName:originType==='SUPPLIER'?originSupplierName
+   :originType==='CUSTOMER'?customerName:null};
+}
 async function customerDTO(tx:Tx,row:Prisma.ProductSourcingRequestGetPayload<{select:typeof customerSelect}>){
- const {sourcedProduct,originSupplier,...safe}=row;
+ const {sourcedProduct,originSupplier,customer,originType:_stored,...safe}=row;
  const sourcedProductId=sourcedProduct?.active&&sourcedProduct.gallery.length>0&&(!sourcedProduct.familyId||sourcedProduct.family?.active===true)&&await categoryActive(tx,sourcedProduct.categoryId)?sourcedProduct.id:null;
  return {...safe,sourcedProductId,
-  originType:safe.originSupplierId?'SUPPLIER':'CUSTOMER',
-  originSupplierName:originSupplier?.displayName??null};
+  ...originFields({...row,originSupplier,customer})};
 }
-function adminDTO<T extends {originSupplierId:string|null;originSupplier:{displayName:string}|null}>(row:T){
- const {originSupplier,...safe}=row;
- return {...safe,originType:safe.originSupplierId?'SUPPLIER':'CUSTOMER',
-  originSupplierName:originSupplier?.displayName??null};
+function adminDTO<T extends {originSupplierId:string|null;originType:string|null;
+ originSupplier:{displayName:string}|null;
+ customer:{displayName:string|null}|null}>(row:T){
+ const {originSupplier,customer,originType:_stored,...safe}=row;
+ return {...safe,...originFields(row)};
 }
 async function liveCustomer(tx:Tx,actorId:string){
  const found=await tx.$queryRaw<{id:string}[]>`SELECT id FROM "User" WHERE id=${actorId}::uuid AND status='ACTIVE' AND "deletedAt" IS NULL FOR SHARE`;
@@ -98,16 +119,44 @@ async function notice(tx:Tx,row:{id:string;customerId:string;status:string;versi
  await tx.notification.create({data:{userId:row.customerId,kind:'SUPPORT',...copy,
   deepLink:assertDeepLink('/product-suggestions/'+row.id),payload:{sourcingRequestId:row.id,status,version:row.version,eventType:'SOURCING_REQUEST_'+status}}});
 }
-async function audit(tx:Tx,row:{id:string;status:string;version:number},actorId:string,action:string,role:string,actorSupplierId?:string|null){
- await tx.auditEvent.create({data:{actorUserId:actorId,actorSupplierId:actorSupplierId??null,actorRole:role,action,entityType:'ProductSourcingRequest',entityId:row.id,afterState:{status:row.status,version:row.version,originSupplierId:actorSupplierId??null}}});
+async function audit(tx:Tx,row:{id:string;status:string;version:number;
+ originSupplierId?:string|null;originType?:string|null},
+ actorId:string,action:string,role:string,actorSupplierId?:string|null){
+ // Origin is preserved from the request row on every audit (create
+ // and admin review alike); the actor's supplier is separate.
+ await tx.auditEvent.create({data:{actorUserId:actorId,actorSupplierId:actorSupplierId??null,actorRole:role,action,entityType:'ProductSourcingRequest',entityId:row.id,afterState:{status:row.status,version:row.version,originSupplierId:row.originSupplierId??null,originType:row.originType??(row.originSupplierId?'SUPPLIER':'UNKNOWN')}}});
 }
-async function ownDetail(db:PrismaClient,actorId:string,id:string){
+
+export const MAX_SOURCING_HISTORY=100;
+function historyCursorValue(x:unknown):number|undefined{
+ if(x===undefined)return undefined;
+ const n=typeof x==='string'&&/^[0-9]+$/.test(x)?Number(x):NaN;
+ if(!Number.isSafeInteger(n)||n<0)
+  throw new ApiError(400,'INVALID_CURSOR','Invalid history cursor.');
+ return n;
+}
+function historyPage<T extends {version:number}>(rows:T[]){
+ const truncated=rows.length>MAX_SOURCING_HISTORY;
+ const page=rows.slice(0,MAX_SOURCING_HISTORY);
+ return {history:page,historyTruncated:truncated,
+  historyNextCursor:truncated&&page.length
+   ?String(page[page.length-1].version):null};
+}
+const historyWhere=(cursor?:number)=>
+ cursor===undefined?{}:{where:{version:{gt:cursor}}};
+async function ownDetail(db:PrismaClient,actorId:string,id:string,historyCursor?:unknown){
  requestId(id);
  return serializable(db,async tx=>{
-  const row=await tx.productSourcingRequest.findFirst({where:{id,customerId:actorId},select:{...customerSelect,history:{select:customerHistory,orderBy:{version:'asc' as const}}}});
+  const cursor=historyCursorValue(historyCursor);
+  const row=await tx.productSourcingRequest.findFirst({where:{id,customerId:actorId},select:{...customerSelect,history:{...historyWhere(cursor),select:{...customerHistory,version:true},orderBy:{version:'asc' as const},take:MAX_SOURCING_HISTORY+1}}});
   if(!row)throw notFound();
   const {history,...safe}=row;
-  return {...await customerDTO(tx,safe),history:history.filter((h,i)=>i===0||h.status!==history[i-1].status),historyTruncated:false};
+  const page=historyPage(history);
+  return {...await customerDTO(tx,safe),
+   history:page.history.filter((h,i)=>i===0||h.status!==page.history[i-1].status)
+    .map(({version:_v,...h})=>h),
+   historyTruncated:page.historyTruncated,
+   historyNextCursor:page.historyNextCursor};
  });
 }
 export async function submitSuggestion(db:PrismaClient,actorId:string,key:string,input:unknown){
@@ -140,8 +189,8 @@ async function submitSourcing(db:PrismaClient,actorId:string,key:string,
     return {result:existing.id,resultRef:existing.id,responseCode:200};
    }
    if(cmd.categoryId&&!await categoryActive(tx,cmd.categoryId))throw new ApiError(422,'CATEGORY_UNAVAILABLE','Choose an available category.');
-   const created=await tx.productSourcingRequest.create({data:{...cmd,publicNumber:'SRC-'+randomUUID().replaceAll('-','').toUpperCase(),customerId:actorId,originSupplierId,lastActorId:actorId,requestKey:storedKey,requestHash:hash},
-    select:{id:true,customerId:true,status:true,version:true}});
+   const created=await tx.productSourcingRequest.create({data:{...cmd,publicNumber:'SRC-'+randomUUID().replaceAll('-','').toUpperCase(),customerId:actorId,originSupplierId,originType:originSupplierId?'SUPPLIER':'CUSTOMER',lastActorId:actorId,requestKey:storedKey,requestHash:hash},
+    select:{id:true,customerId:true,status:true,version:true,originSupplierId:true,originType:true}});
    await notice(tx,created);
    await audit(tx,created,actorId,'SOURCING_REQUEST_CREATED',
     access?'SUPPLIER_'+access.role:'CUSTOMER',originSupplierId);
@@ -191,13 +240,17 @@ export async function adminSuggestions(db:PrismaClient,actorId:string,q:Query){
   return {...result,items:result.items.map(adminDTO)};
  });
 }
-export async function getAdminSuggestion(db:PrismaClient,actorId:string,id:string){
+export async function getAdminSuggestion(db:PrismaClient,actorId:string,id:string,historyCursor?:unknown){
  requestId(id);
  return serializable(db,async tx=>{
   await catalogAdmin(tx,actorId);
-  const row=await tx.productSourcingRequest.findUnique({where:{id},select:{...adminSelect,history:{select:adminHistory,orderBy:{version:'asc' as const}}}});
+  const cursor=historyCursorValue(historyCursor);
+  const row=await tx.productSourcingRequest.findUnique({where:{id},select:{...adminSelect,history:{...historyWhere(cursor),select:adminHistory,orderBy:{version:'asc' as const},take:MAX_SOURCING_HISTORY+1}}});
   if(!row)throw notFound();
-  return {...adminDTO(row),history:row.history,historyTruncated:false};
+  const page=historyPage(row.history);
+  return {...adminDTO(row),history:page.history,
+   historyTruncated:page.historyTruncated,
+   historyNextCursor:page.historyNextCursor};
  });
 }
 async function supplierScope(tx:Tx,actorId:string,supplierId:string){
@@ -264,8 +317,11 @@ export async function reviewSuggestion(db:PrismaClient,actorId:string,id:string,
    throw new ApiError(400,'EMPTY_PATCH','No sourcing changes.');
   const saved=await tx.productSourcingRequest.updateMany({where:{id,version},data:{status,assignedAdminId,assignedSupplierId,sourcedProductId,duplicateOfId,resolutionNote,lastActorId:actorId,version:{increment:1}}});
   if(saved.count!==1)throw new ApiError(409,'SOURCING_VERSION_CONFLICT','Request changed. Reload and retry.');
-  const full=await tx.productSourcingRequest.findUniqueOrThrow({where:{id},select:{...adminSelect,history:{select:adminHistory,orderBy:{version:'asc' as const}}}});
-  const row={...adminDTO(full),history:full.history,historyTruncated:false};
+  const full=await tx.productSourcingRequest.findUniqueOrThrow({where:{id},select:{...adminSelect,history:{select:adminHistory,orderBy:{version:'asc' as const},take:MAX_SOURCING_HISTORY+1}}});
+  const page=historyPage(full.history);
+  const row={...adminDTO(full),history:page.history,
+   historyTruncated:page.historyTruncated,
+   historyNextCursor:page.historyNextCursor};
   if(old.status!==row.status)await notice(tx,full);
   await audit(tx,full,actorId,'SOURCING_REQUEST_UPDATED','ADMIN_'+access.role);
   return row;
@@ -280,7 +336,9 @@ export async function sourcingChoices(db:PrismaClient,actorId:string,kind:string
   await catalogAdmin(tx,actorId);
   const contains=containsLiteral(search);
   if(kind==='admins'){
-   const scope:Prisma.AdminMembershipWhereInput={active:true,revokedAt:null,role:{in:['OWNER','CATALOG']},user:{status:'ACTIVE',deletedAt:null,displayName:contains}};
+   // Null-name legacy admins stay choosable on empty search (label
+   // falls back to userId); a name search cannot match a null name.
+   const scope:Prisma.AdminMembershipWhereInput={active:true,revokedAt:null,role:{in:['OWNER','CATALOG']},user:{status:'ACTIVE',deletedAt:null,...(search?{displayName:contains}:{})}};
    if(cursor&&!await tx.adminMembership.findFirst({where:{...scope,userId:cursor},select:{userId:true}}))throw badCursor();
    const rows=await tx.adminMembership.findMany({where:{...scope,...(cursor?{userId:{gt:cursor}}:{})},select:{userId:true,user:{select:{displayName:true}}},orderBy:{userId:'asc'},take:51});
    return cappedResult(rows,50,x=>({id:x.userId,label:x.user.displayName??x.userId}),x=>x.userId);

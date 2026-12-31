@@ -4,7 +4,7 @@ import {computeDiscount} from './promotion-service';
 import {requireCommissionPolicy} from './commission-policy';
 import {requireMarketplaceSettings,MarketplaceSettingsSnapshot} from './marketplace-settings';
 import {splitOrderGst} from './checkout-tax';
-import {activeCategoryIds,visibleProductWhere,sellableProductWhere,serviceAreaMatchesAddressSql,flatRateSql} from './catalog-visibility';
+import {activeCategoryIds,visibleProductWhere,sellableProductWhere,sellableListingIds,serviceAreaMatchesAddressSql,flatRateSql} from './catalog-visibility';
 import {resolveReturnTerms} from './return-policy';
 import {selectedDeals,validateCheckoutDeal} from './checkout-deals';
 import {evaluateOfferAvailability} from './offer-availability';
@@ -124,6 +124,11 @@ export async function priceCheckout(tx:Tx,customerId:string,opts:{
   balances:{where:{warehouse:{active:true}},select:{onHandQty:true,reservedQty:true,warehouse:{select:{supplierId:true}}}},
  }});
  if(listings.length!==cart.lines.length)
+  throw new ApiError(409,'LISTING_CHANGED','A product is no longer available. Refresh cart.');
+ // Full sellable gate at pricing time: an invalid-terms/tier/GST/unit
+ // legacy row that reached the cart can never be priced or ordered.
+ const sellable=await sellableListingIds(tx,listingIds,ids,now);
+ if(listingIds.some(id=>!sellable.has(id)))
   throw new ApiError(409,'LISTING_CHANGED','A product is no longer available. Refresh cart.');
  const byId=new Map(listings.map(l=>[l.id,l]));
  const deliveryRates=new Map<string,Rate>();

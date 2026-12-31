@@ -138,6 +138,18 @@ export function createV21App(deps:AppDependencies) {
     next();
   });
   app.get('/health',(_req,res)=>res.status(200).json({status:'ok',service:'buildto-v21-api',requestId:res.locals.requestId}));
+  // Deployed-commit proof for staging smoke checks: the commit is read
+  // from the deploy environment (never from the request), validated as
+  // a hex SHA, and reported as null when the platform did not provide
+  // one -- an old/stale deploy can never masquerade as the new commit.
+  app.get('/version',(_req,res)=>{
+    const raw=[process.env.BUILDTO_GIT_COMMIT_SHA,process.env.RAILWAY_GIT_COMMIT_SHA,
+      process.env.GIT_COMMIT_SHA,process.env.SOURCE_COMMIT,process.env.COMMIT_SHA]
+      .find(v=>typeof v==='string'&&/^[0-9a-f]{7,64}$/i.test(v.trim()))?.trim().toLowerCase()??null;
+    res.status(200).json({status:'ok',service:'buildto-v21-api',commit:raw,
+      commitShort:raw?raw.slice(0,12):null,
+      environment:process.env.BUILDTO_V21_ENV??null,requestId:res.locals.requestId});
+  });
   app.get('/ready',async(_req,res)=>{
     try {
       await deps.db.$queryRaw`SELECT 1`;

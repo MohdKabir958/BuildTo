@@ -97,7 +97,7 @@ export async function uploadCategoryImage(db:PrismaClient,userId:string,id:strin
  const {mimeType,bytes:safeBytes}=await sanitizeCatalogPhoto(body,declared);
  return serializable(db,async tx=>{
   const access=await manager(tx,userId);const old=await lockCategory(tx,id);
-  const image=await tx.catalogImage.create({data:{mimeType,bytes:safeBytes,uploadedByUserId:userId,reviewStatus:'APPROVED'},select:{id:true}});
+  const image=await tx.catalogImage.create({data:{mimeType,bytes:safeBytes,uploadedByUserId:userId,reviewStatus:'APPROVED',decodeVerifiedAt:new Date()},select:{id:true}});
   await tx.category.update({where:{id},data:{imageId:image.id}});
   await audit(tx,userId,id,'CATEGORY_IMAGE_REPLACED',{imageId:old.imageId},{imageId:image.id},access.role);return detail(tx,id);
  });
