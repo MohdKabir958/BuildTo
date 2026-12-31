@@ -28,7 +28,7 @@ CustomerApi locationApi() => CustomerApi(
         }
         return http.Response(
           jsonEncode({
-            'data': path.endsWith('/cities') ? [city] : [area]
+            'data': paged(path.endsWith('/cities') ? [city] : [area])
           }),
           200,
         );

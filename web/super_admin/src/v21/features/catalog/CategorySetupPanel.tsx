@@ -3,11 +3,12 @@ import type {FormEvent} from 'react';
 import {ChevronDown,FolderTree,ImagePlus,Plus,Save} from 'lucide-react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
+import {humanEnumLabel} from '../../lib/labels';
 type Unit={code:string;name:string};
 type Category={id:string;name:string;slug:string;parentId:string|null;active:boolean;displayOrder:number;popularOrder:number|null;imageId:string|null};
 type Spec={key:string;label:string;valueType:string;unitLabel:string|null;choices:string[]|null;required:boolean;active:boolean;displayOrder:number};
 type Detail=Category&{allowedUnits:{unitCode:string;active:boolean;unit:{name:string;active:boolean}}[];attributeDefinitions:Spec[]};
-type Page={items:Category[];nextCursor:string|null};
+type Page={items:Category[];nextCursor:string|null;hasMore?:boolean;truncated?:boolean};
 const route='/api/v2/admin/catalog/categories';
 const button='v21-outline-button disabled:opacity-50';
 const primary='rounded-lg bg-[#174C86] px-4 py-2 text-sm font-bold text-white disabled:opacity-50';
@@ -30,7 +31,7 @@ export function CategorySetupPanel({units}:{units:Unit[]}){
  const [preview,setPreview]=useState<string|null>(null),[file,setFile]=useState<File|null>(null),[confirm,setConfirm]=useState(false);
  const loadTree=useCallback(async(signal?:AbortSignal)=>{
   const all:Category[]=[];let cursor:string|null=null;const seen=new Set<string>();
-  do{const r:{data:Page;requestId:string}=await api.get<Page>(route+'?limit=50'+(cursor?'&cursor='+encodeURIComponent(cursor):''),signal);all.push(...r.data.items);cursor=r.data.nextCursor;if(cursor&&seen.has(cursor))throw new Error('Invalid category pagination');if(cursor)seen.add(cursor);if(all.length>10000)throw new Error('Catalog tree too large');}while(cursor);
+  do{const r:{data:Page;requestId:string}=await api.get<Page>(route+'?limit=50'+(cursor?'&cursor='+encodeURIComponent(cursor):''),signal);if(!Array.isArray(r.data.items))throw new Error('Invalid category page');all.push(...r.data.items);cursor=r.data.nextCursor;if((r.data.truncated||r.data.hasMore)&&!cursor)throw new Error('Category list is truncated and cannot be paged further');if(cursor&&seen.has(cursor))throw new Error('Invalid category pagination');if(cursor)seen.add(cursor);if(all.length>10000)throw new Error('Catalog tree too large');}while(cursor);
   if(!signal?.aborted)setRows(all);
  },[api]);
  const loadDetail=useCallback(async(id:string,signal?:AbortSignal)=>{
@@ -74,9 +75,9 @@ export function CategorySetupPanel({units}:{units:Unit[]}){
       {!units.length&&<p className="text-sm text-slate-500">No active selling units configured.</p>}{detail.allowedUnits.filter(u=>!u.active||!u.unit.active).map(u=><p key={u.unitCode} className="text-xs text-slate-500">{u.unitCode} — {u.active?'Master unit inactive':'Archived rule'}</p>)}
       <button type="button" disabled={busy} className={primary} onClick={()=>void run(()=>api.write('PUT',route+'/'+selected+'/units',{unitCodes:allowed}),'Selling units saved.')}>Save selling units</button></section>
      <section className="space-y-3 rounded-xl border p-4"><h4 className="font-bold">Typed specification definitions</h4><p className="text-sm text-slate-500">Saved specification codes retain their meaning. Archive a definition before creating a replacement with a different format, unit or choices.</p>
-      {detail.attributeDefinitions.map(d=><div key={d.key} className="flex flex-wrap items-center gap-2 border-b pb-2 text-sm"><div className="flex-1"><b>{d.label}</b><div className="text-xs text-slate-500">{d.key} · {d.valueType}{d.unitLabel?' · '+d.unitLabel:''} · {d.active?'Active':'Archived'}{d.required?' · Required':''}</div></div><button type="button" className={button} disabled={busy} onClick={()=>{setSpec({key:d.key,label:d.label,valueType:d.valueType,unitLabel:d.unitLabel,choices:d.choices,required:d.required,active:d.active,displayOrder:d.displayOrder});setEditingKey(d.key);setChoices(d.choices?.join('\n')??'');}}>Edit {d.label}</button></div>)}
+      {detail.attributeDefinitions.map(d=><div key={d.key} className="flex flex-wrap items-center gap-2 border-b pb-2 text-sm"><div className="flex-1"><b>{d.label}</b><div className="text-xs text-slate-500">{d.key} · {humanEnumLabel(d.valueType)}{d.unitLabel?' · '+d.unitLabel:''} · {d.active?'Active':'Archived'}{d.required?' · Required':''}</div></div><button type="button" className={button} disabled={busy} onClick={()=>{setSpec({key:d.key,label:d.label,valueType:d.valueType,unitLabel:d.unitLabel,choices:d.choices,required:d.required,active:d.active,displayOrder:d.displayOrder});setEditingKey(d.key);setChoices(d.choices?.join('\n')??'');}}>Edit {d.label}</button></div>)}
       <form onSubmit={specSave} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2"><label className="block min-w-0 text-xs font-bold">Specification code (e.g. bag_weight)<input placeholder="bag_weight" required pattern="[a-z][a-z0-9_]{0,39}" maxLength={40} className={input} disabled={editingKey!==null} value={spec.key} onChange={e=>setSpec({...spec,key:e.target.value})}/></label><label className="block min-w-0 text-xs font-bold">Customer-facing specification name<input placeholder="Bag weight" required maxLength={160} className={input} value={spec.label} onChange={e=>setSpec({...spec,label:e.target.value})}/></label>
-      <label className="block min-w-0 text-xs font-bold">Value format<select className={input} disabled={editingKey!==null} value={spec.valueType} onChange={e=>setSpec({...spec,valueType:e.target.value,unitLabel:null,choices:null})}>{fields.map(t=><option key={t}>{t}</option>)}</select></label>
+      <label className="block min-w-0 text-xs font-bold">Value format<select className={input} disabled={editingKey!==null} value={spec.valueType} onChange={e=>setSpec({...spec,valueType:e.target.value,unitLabel:null,choices:null})}>{fields.map(t=><option key={t} value={t}>{humanEnumLabel(t)}</option>)}</select></label>
       <label className="block min-w-0 text-xs font-bold">Specification order<input required type="number" min="0" max="1000000" className={input} value={spec.displayOrder} onChange={e=>setSpec({...spec,displayOrder:Number(e.target.value)})}/></label>
       {['DECIMAL','INTEGER'].includes(spec.valueType)&&<label className="block min-w-0 text-xs font-bold">Measurement unit (e.g. kg)<input placeholder="kg" className={input} disabled={editingKey!==null} maxLength={40} value={spec.unitLabel??''} onChange={e=>setSpec({...spec,unitLabel:e.target.value})}/></label>}
       {spec.valueType==='CHOICE'&&<label className="text-xs font-bold sm:col-span-2">Choices (one per line)<textarea className={input} disabled={editingKey!==null} required value={choices} onChange={e=>setChoices(e.target.value)}/></label>}

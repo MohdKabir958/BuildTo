@@ -12,13 +12,14 @@ import 'supplier_photo_review_view.dart';
 /// Read-only listing details plus explicitly permissioned actions. Supplier
 /// cannot approve its own listing: only admin catalog review changes approval.
 class SupplierListingDetails extends StatefulWidget {
-  const SupplierListingDetails(
-      {super.key,
-      required this.supplierId,
-      required this.listing,
-      required this.repository,
-      required this.masters,
-      required this.canWrite});
+  const SupplierListingDetails({
+    super.key,
+    required this.supplierId,
+    required this.listing,
+    required this.repository,
+    required this.masters,
+    required this.canWrite,
+  });
   final String supplierId;
   final CatalogListing listing;
   final SupplierCatalogRepository repository;
@@ -74,9 +75,10 @@ class _SupplierListingDetailsState extends State<SupplierListingDetails> {
       builder: (_) => FractionallySizedBox(
         heightFactor: .85,
         child: SupplierTierEditor(
-            supplierId: widget.supplierId,
-            listing: widget.listing,
-            repository: widget.repository),
+          supplierId: widget.supplierId,
+          listing: widget.listing,
+          repository: widget.repository,
+        ),
       ),
     );
     if (mounted && changed != null) Navigator.pop(context, changed);
@@ -87,16 +89,19 @@ class _SupplierListingDetailsState extends State<SupplierListingDetails> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Submit this listing for review?'),
-        content: const Text(
-            'The catalog administrator must approve this listing before it becomes public.'),
+        title: Text(context.splyzo.submitThisListingForReview),
+        content: Text(
+          context.splyzo.catalogAdministratorMustApproveThisListingBefore,
+        ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Back')),
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(context.splyzo.back),
+          ),
           FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Submit for approval')),
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(context.splyzo.submitForApproval),
+          ),
         ],
       ),
     );
@@ -106,26 +111,28 @@ class _SupplierListingDetailsState extends State<SupplierListingDetails> {
       error = null;
     });
     try {
-      final changed = await widget.repository
-          .submit(supplierId: widget.supplierId, listing: widget.listing);
+      final changed = await widget.repository.submit(
+        supplierId: widget.supplierId,
+        listing: widget.listing,
+      );
       if (!mounted) return;
       Navigator.pop(context, changed);
     } on SupplierV21Exception catch (e) {
       if (!mounted) return;
-      setState(() => error = switch (e.problem) {
-            SupplierV21Problem.conflict =>
-              'A newer version exists. Close and refresh the listing before submitting.',
-            SupplierV21Problem.forbidden ||
-            SupplierV21Problem.notFound =>
-              'Supplier permission changed. Recheck access before continuing.',
-            SupplierV21Problem.network =>
-              'Submission outcome is uncertain. Close and refresh to check status.',
-            _ =>
-              'Cannot submit this listing. Verify the product and try again.',
-          });
+      setState(
+        () => error = switch (e.problem) {
+          SupplierV21Problem.conflict =>
+            context.splyzo.newerVersionExistsCloseAndRefreshListing,
+          SupplierV21Problem.forbidden || SupplierV21Problem.notFound => context
+              .splyzo.supplierPermissionChangedRecheckAccessBeforeContinuing,
+          SupplierV21Problem.network =>
+            context.splyzo.submissionOutcomeIsUncertainCloseAndRefresh,
+          _ => context.splyzo.cannotSubmitThisListingVerifyProductAnd,
+        },
+      );
     } catch (_) {
       if (mounted) {
-        setState(() => error = 'Could not verify submission response.');
+        setState(() => error = context.splyzo.couldNotVerifySubmissionResponse);
       }
     } finally {
       if (mounted) setState(() => busy = false);
@@ -142,158 +149,219 @@ class _SupplierListingDetailsState extends State<SupplierListingDetails> {
 
   Widget item(String label, String value) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 7),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Expanded(
-              child: Text(label, style: Theme.of(context).textTheme.bodySmall)),
-          const SizedBox(width: 12),
-          Expanded(
-              child: Text(value,
-                  textAlign: TextAlign.end,
-                  style: Theme.of(context).textTheme.titleMedium)),
-        ]),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Text(label, style: Theme.of(context).textTheme.bodySmall),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                value,
+                textAlign: TextAlign.end,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ),
+          ],
+        ),
       );
 
   @override
   Widget build(BuildContext context) {
     final listing = widget.listing;
     return SafeArea(
-        child: ListView(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 30),
-      children: [
-        const BuildToSectionHeading(
-          title: 'Listing details',
-          subtitle: 'Your product and the price customers see.',
-        ),
-        const SizedBox(height: 16),
-        if (listing.imageUrl != null) ...[
-          ClipRRect(
-            borderRadius: BorderRadius.circular(16),
-            child: Image.network(
-              widget.repository.client.origin
-                  .resolve(listing.imageUrl!)
-                  .toString(),
-              height: 200,
-              width: double.infinity,
-              fit: BoxFit.contain,
-              errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 30),
+        children: [
+          BuildToSectionHeading(
+            title: SplyzoLanguageScope.of(context).listingDetails,
+            subtitle: SplyzoLanguageScope.of(context).productPriceCustomersSee,
+          ),
+          const SizedBox(height: 16),
+          if (listing.imageUrl != null) ...[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: Image.network(
+                widget.repository.client.origin
+                    .resolve(listing.imageUrl!)
+                    .toString(),
+                height: 200,
+                width: double.infinity,
+                fit: BoxFit.contain,
+                errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
+          BuildToCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  listing.productName ?? listing.sku,
+                  style: Theme.of(context).textTheme.headlineSmall,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '${catalogInr(listing.unitPrice)} / ${listing.unitCode}',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                const SizedBox(height: 10),
+                BuildToStatusChip(
+                  label: SplyzoLanguageScope.of(
+                    context,
+                  ).catalogListingStatusLabel(listing.status.name),
+                  status: chip,
+                ),
+                if (widget.canWrite && listing.status.canEdit) ...[
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    width: double.infinity,
+                    child: BuildToPrimaryButton(
+                      label: SplyzoLanguageScope.of(context).editProduct,
+                      icon: Icons.edit_outlined,
+                      onPressed: busy ? null : () => unawaited(edit()),
+                    ),
+                  ),
+                ],
+                if (widget.canWrite && listing.status.canSubmit) ...[
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: busy ? null : () => unawaited(submit()),
+                      icon: const Icon(Icons.send_outlined),
+                      label: Text(context.splyzo.submitForApproval),
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
-          const SizedBox(height: 16),
-        ],
-        BuildToCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(listing.productName ?? listing.sku,
-                  style: Theme.of(context).textTheme.headlineSmall),
-              const SizedBox(height: 8),
-              Text('${catalogInr(listing.unitPrice)} / ${listing.unitCode}',
-                  style: Theme.of(context).textTheme.titleLarge),
-              const SizedBox(height: 10),
-              BuildToStatusChip(label: listing.status.label, status: chip),
-              if (widget.canWrite && listing.status.canEdit) ...[
-                const SizedBox(height: 14),
-                SizedBox(
-                  width: double.infinity,
-                  child: BuildToPrimaryButton(
-                    label: 'Edit product',
-                    icon: Icons.edit_outlined,
-                    onPressed: busy ? null : () => unawaited(edit()),
-                  ),
-                ),
-              ],
-              if (widget.canWrite && listing.status.canSubmit) ...[
-                const SizedBox(height: 8),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    onPressed: busy ? null : () => unawaited(submit()),
-                    icon: const Icon(Icons.send_outlined),
-                    label: const Text('Submit for approval'),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-        const SizedBox(height: 15),
-        BuildToCard(
-            child: Column(children: [
-          item('Pack size', listing.packSize),
-          item('Minimum order', listing.minOrderQty),
-          item('Quantity step', listing.stepQty),
-          item('Maximum order', listing.maxOrderQty ?? 'Not set'),
-          if (listing.mrpPaise != null)
-            item('MRP (₹)', '₹${catalogRupeesFromPaise(listing.mrpPaise!)}'),
-          item('GST rate', '${catalogPercentFromBps(listing.taxRateBps)}%'),
-          item('GST included in price', listing.taxInclusive ? 'Yes' : 'No'),
-          item(
-              'Visible to customers',
-              listing.active && listing.status == CatalogListingStatus.approved
-                  ? 'Yes'
-                  : 'No'),
-        ])),
-        const SizedBox(height: 17),
-        const BuildToSectionHeading(
-            title: 'Bulk discounts',
-            subtitle: 'Offer a lower price when customers buy more.'),
-        const SizedBox(height: 10),
-        if (listing.tiers.isEmpty)
-          const BuildToStatePanel(
-            title: 'No bulk discounts yet',
-            message: 'Customers pay your regular price.',
-            icon: Icons.view_list_outlined,
-          )
-        else
+          const SizedBox(height: 15),
           BuildToCard(
-              child: Column(children: [
-            for (final tier in listing.tiers)
-              item('From ${tier.minQty} ${listing.unitCode}',
-                  catalogInr(tier.pricePerUnit)),
-          ])),
-        const SizedBox(height: 16),
-        if (listing.status == CatalogListingStatus.pending)
-          const BuildToStatePanel(
-              title: 'Not visible to customers yet',
-              message: 'This product is awaiting independent catalog approval.',
-              icon: Icons.fact_check_outlined),
-        if (widget.canWrite) ...[
+            child: Column(
+              children: [
+                item(
+                    SplyzoLanguageScope.of(context).packSize, listing.packSize),
+                item(SplyzoLanguageScope.of(context).minimumOrder2,
+                    listing.minOrderQty),
+                item(SplyzoLanguageScope.of(context).quantityStep,
+                    listing.stepQty),
+                item(
+                    SplyzoLanguageScope.of(context).maximumOrder,
+                    listing.maxOrderQty ??
+                        SplyzoLanguageScope.of(context).notSet),
+                if (listing.mrpPaise != null)
+                  item(
+                    SplyzoLanguageScope.of(context).mrp,
+                    '₹${catalogRupeesFromPaise(listing.mrpPaise!)}',
+                  ),
+                item(
+                  SplyzoLanguageScope.of(context).gstRate2,
+                  '${catalogPercentFromBps(listing.taxRateBps)}%',
+                ),
+                item(
+                  SplyzoLanguageScope.of(context).gstIncludedPrice,
+                  listing.taxInclusive
+                      ? SplyzoLanguageScope.of(context).yes
+                      : SplyzoLanguageScope.of(context).no,
+                ),
+                item(
+                  SplyzoLanguageScope.of(context).visibleCustomers,
+                  listing.active &&
+                          listing.status == CatalogListingStatus.approved
+                      ? SplyzoLanguageScope.of(context).yes
+                      : SplyzoLanguageScope.of(context).no,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 17),
+          BuildToSectionHeading(
+            title: SplyzoLanguageScope.of(context).bulkDiscounts,
+            subtitle: SplyzoLanguageScope.of(
+              context,
+            ).offerLowerPriceCustomersBuyMore,
+          ),
+          const SizedBox(height: 10),
+          if (listing.tiers.isEmpty)
+            BuildToStatePanel(
+              title: SplyzoLanguageScope.of(context).bulkDiscountsYet,
+              message: SplyzoLanguageScope.of(context).customersPayRegularPrice,
+              icon: Icons.view_list_outlined,
+            )
+          else
+            BuildToCard(
+              child: Column(
+                children: [
+                  for (final tier in listing.tiers)
+                    item(
+                      SplyzoLanguageScope.of(context)
+                          .fromTierLine(tier.minQty, listing.unitCode),
+                      catalogInr(tier.pricePerUnit),
+                    ),
+                ],
+              ),
+            ),
           const SizedBox(height: 16),
-          if (photoReviewSupported &&
-              listing.status != CatalogListingStatus.archived)
-            OutlinedButton.icon(
+          if (listing.status == CatalogListingStatus.pending)
+            BuildToStatePanel(
+              title: SplyzoLanguageScope.of(context).visibleCustomersYet,
+              message: SplyzoLanguageScope.of(
+                context,
+              ).productAwaitingIndependentCatalogApproval,
+              icon: Icons.fact_check_outlined,
+            ),
+          if (widget.canWrite) ...[
+            const SizedBox(height: 16),
+            if (photoReviewSupported &&
+                listing.status != CatalogListingStatus.archived)
+              OutlinedButton.icon(
                 onPressed: busy
                     ? null
                     : () => showModalBottomSheet<void>(
-                        context: context,
-                        isScrollControlled: true,
-                        useSafeArea: true,
-                        builder: (_) => FractionallySizedBox(
+                          context: context,
+                          isScrollControlled: true,
+                          useSafeArea: true,
+                          builder: (_) => FractionallySizedBox(
                             heightFactor: .9,
                             child: SupplierPhotoReviewView(
-                                repository: widget.repository,
-                                listing: listing))),
+                              repository: widget.repository,
+                              listing: listing,
+                            ),
+                          ),
+                        ),
                 icon: const Icon(Icons.photo_library_outlined),
-                label: const Text('Manage product photos')),
-          const SizedBox(height: 10),
-          if (listing.status.canPrice) ...[
+                label: Text(
+                  SplyzoLanguageScope.of(context).manageProductPhotos,
+                ),
+              ),
             const SizedBox(height: 10),
-            OutlinedButton.icon(
-              onPressed: busy ? null : () => unawaited(prices()),
-              icon: const Icon(Icons.price_change_outlined),
-              label: const Text('Edit bulk discounts'),
+            if (listing.status.canPrice) ...[
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: busy ? null : () => unawaited(prices()),
+                icon: const Icon(Icons.price_change_outlined),
+                label: Text(
+                  SplyzoLanguageScope.of(context).editBulkDiscounts,
+                ),
+              ),
+            ],
+          ],
+          if (error != null) ...[
+            const SizedBox(height: 12),
+            Text(
+              error!,
+              key: const Key('catalog-detail-error'),
+              style: const TextStyle(color: BuildToPalette.danger),
             ),
           ],
+          if (busy) const Center(child: BuildToLoadingIndicator()),
         ],
-        if (error != null) ...[
-          const SizedBox(height: 12),
-          Text(error!,
-              key: const Key('catalog-detail-error'),
-              style: const TextStyle(color: BuildToPalette.danger)),
-        ],
-        if (busy) const Center(child: BuildToLoadingIndicator()),
-      ],
-    ));
+      ),
+    );
   }
 }
 
@@ -309,11 +377,12 @@ class _TierFields {
 }
 
 class SupplierTierEditor extends StatefulWidget {
-  const SupplierTierEditor(
-      {super.key,
-      required this.supplierId,
-      required this.listing,
-      required this.repository});
+  const SupplierTierEditor({
+    super.key,
+    required this.supplierId,
+    required this.listing,
+    required this.repository,
+  });
   final String supplierId;
   final CatalogListing listing;
   final SupplierCatalogRepository repository;
@@ -344,12 +413,15 @@ class _SupplierTierEditorState extends State<SupplierTierEditor> {
       tiers = rows
           .map((r) => CatalogTier(r.min.text.trim(), r.cost.text.trim()))
           .toList(growable: false);
-      validateCatalogTiers(tiers,
-          minOrderQty: widget.listing.minOrderQty,
-          unitPrice: widget.listing.unitPrice);
+      validateCatalogTiers(
+        tiers,
+        minOrderQty: widget.listing.minOrderQty,
+        unitPrice: widget.listing.unitPrice,
+      );
     } catch (_) {
-      setState(() => error = 'Check exact quantity and price values: '
-          'minimums must rise and unit prices cannot increase.');
+      setState(
+        () => error = context.splyzo.checkExactQuantityAndPriceValuesMinimums,
+      );
       return;
     }
     setState(() {
@@ -358,7 +430,10 @@ class _SupplierTierEditorState extends State<SupplierTierEditor> {
     });
     try {
       final changed = await widget.repository.replaceTiers(
-          supplierId: widget.supplierId, listing: widget.listing, tiers: tiers);
+        supplierId: widget.supplierId,
+        listing: widget.listing,
+        tiers: tiers,
+      );
       if (mounted) Navigator.pop(context, changed);
     } on SupplierV21Exception catch (e) {
       if (!mounted) return;
@@ -366,17 +441,19 @@ class _SupplierTierEditorState extends State<SupplierTierEditor> {
         uncertain = e.problem == SupplierV21Problem.network;
         error = switch (e.problem) {
           SupplierV21Problem.conflict =>
-            'A newer listing version exists. Close and refresh before editing pricing.',
+            context.splyzo.newerListingVersionExistsCloseAndRefresh,
           SupplierV21Problem.network =>
-            'Pricing outcome is uncertain. Close and refresh before another change.',
+            context.splyzo.pricingOutcomeIsUncertainCloseAndRefresh,
           SupplierV21Problem.forbidden ||
           SupplierV21Problem.notFound =>
-            'Supplier permissions changed. Close and recheck access.',
-          _ => 'Pricing was not confirmed. Review the tier rules.',
+            context.splyzo.supplierPermissionsChangedCloseAndRecheckAccess,
+          _ => context.splyzo.pricingWasNotConfirmedReviewTierRules,
         };
       });
     } catch (_) {
-      if (mounted) setState(() => error = 'Unable to save price tiers.');
+      if (mounted) {
+        setState(() => error = context.splyzo.unableToSavePriceTiers);
+      }
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -384,91 +461,132 @@ class _SupplierTierEditorState extends State<SupplierTierEditor> {
 
   @override
   Widget build(BuildContext context) => SafeArea(
-          child: ListView(
-        padding: EdgeInsets.fromLTRB(
-            20, 12, 20, MediaQuery.viewInsetsOf(context).bottom + 20),
-        children: [
-          const BuildToSectionHeading(
-              title: 'Quantity pricing',
-              subtitle: 'Set a lower price for larger orders.'),
-          const SizedBox(height: 14),
-          BuildToCard(
+        child: ListView(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            12,
+            20,
+            MediaQuery.viewInsetsOf(context).bottom + 20,
+          ),
+          children: [
+            BuildToSectionHeading(
+              title: SplyzoLanguageScope.of(context).quantityPricing,
+              subtitle:
+                  SplyzoLanguageScope.of(context).setLowerPriceLargerOrders,
+            ),
+            const SizedBox(height: 14),
+            BuildToCard(
               child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                Text(
-                    'Base: ${catalogInr(widget.listing.unitPrice)} / '
-                    '${widget.listing.unitCode}',
-                    style: Theme.of(context).textTheme.titleMedium),
-                const SizedBox(height: 7),
-                Text('Minimum order: ${widget.listing.minOrderQty}',
-                    style: Theme.of(context).textTheme.bodySmall),
-              ])),
-          const SizedBox(height: 14),
-          for (var index = 0; index < rows.length; index++)
-            Padding(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    SplyzoLanguageScope.of(context).baseLine(
+                      catalogInr(widget.listing.unitPrice),
+                      widget.listing.unitCode,
+                    ),
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 7),
+                  Text(
+                    SplyzoLanguageScope.of(
+                      context,
+                    ).minimumOrderLine(widget.listing.minOrderQty),
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            for (var index = 0; index < rows.length; index++)
+              Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: BuildToCard(
-                    child: Column(children: [
-                  Row(children: [
-                    Expanded(
-                        child: Text('Discount ${index + 1}',
-                            style: Theme.of(context).textTheme.titleMedium)),
-                    IconButton(
-                      tooltip: '${context.splyzo.removeItem} ${index + 1}',
-                      onPressed: busy
-                          ? null
-                          : () => setState(() {
-                                final row = rows.removeAt(index);
-                                row.dispose();
-                              }),
-                      icon: const Icon(Icons.delete_outline_rounded,
-                          color: BuildToPalette.danger),
-                    ),
-                  ]),
-                  TextField(
-                    key: ValueKey('catalog-tier-min-$index'),
-                    controller: rows[index].min,
-                    keyboardType:
-                        const TextInputType.numberWithOptions(decimal: true),
-                    decoration:
-                        const InputDecoration(labelText: 'Minimum quantity'),
+                  child: Column(
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              SplyzoLanguageScope.of(
+                                context,
+                              ).discountLine(index + 1),
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                          ),
+                          IconButton(
+                            tooltip:
+                                '${context.splyzo.removeItem} ${index + 1}',
+                            onPressed: busy
+                                ? null
+                                : () => setState(() {
+                                      final row = rows.removeAt(index);
+                                      row.dispose();
+                                    }),
+                            icon: const Icon(
+                              Icons.delete_outline_rounded,
+                              color: BuildToPalette.danger,
+                            ),
+                          ),
+                        ],
+                      ),
+                      TextField(
+                        key: ValueKey('catalog-tier-min-$index'),
+                        controller: rows[index].min,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: InputDecoration(
+                          labelText: SplyzoLanguageScope.of(
+                            context,
+                          ).minimumQuantity,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        key: ValueKey('catalog-tier-price-$index'),
+                        controller: rows[index].cost,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: InputDecoration(
+                          labelText: SplyzoLanguageScope.of(context).unitPrice,
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    key: ValueKey('catalog-tier-price-$index'),
-                    controller: rows[index].cost,
-                    keyboardType:
-                        const TextInputType.numberWithOptions(decimal: true),
-                    decoration:
-                        const InputDecoration(labelText: 'Unit price (₹)'),
-                  ),
-                ]))),
-          OutlinedButton.icon(
-            onPressed: busy || rows.length >= 12
-                ? null
-                : () => setState(() => rows.add(_TierFields())),
-            icon: const Icon(Icons.add_rounded),
-            label: const Text('Add bulk discount'),
-          ),
-          const SizedBox(height: 8),
-          Text(
-              'Up to 12 discounts. Each must start at a larger quantity and '
-              'cost no more than the previous price.',
-              style: Theme.of(context).textTheme.bodySmall),
-          if (error != null) ...[
-            const SizedBox(height: 10),
-            Text(error!,
+                ),
+              ),
+            OutlinedButton.icon(
+              onPressed: busy || rows.length >= 12
+                  ? null
+                  : () => setState(() => rows.add(_TierFields())),
+              icon: const Icon(Icons.add_rounded),
+              label: Text(SplyzoLanguageScope.of(context).addBulkDiscount),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              SplyzoLanguageScope.of(context)
+                  .upDiscountsMustStartLargerQuantity,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            if (error != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                error!,
                 key: const Key('catalog-tier-error'),
-                style: const TextStyle(color: BuildToPalette.danger)),
-          ],
-          const SizedBox(height: 20),
-          BuildToPrimaryButton(
-              label:
-                  rows.isEmpty ? 'Remove all tiers' : 'Save quantity pricing',
+                style: const TextStyle(color: BuildToPalette.danger),
+              ),
+            ],
+            const SizedBox(height: 20),
+            BuildToPrimaryButton(
+              label: rows.isEmpty
+                  ? SplyzoLanguageScope.of(context).removeTiers
+                  : SplyzoLanguageScope.of(context).saveQuantityPricing,
               busy: busy,
               icon: Icons.save_outlined,
-              onPressed: busy || uncertain ? null : () => unawaited(save())),
-        ],
-      ));
+              onPressed: busy || uncertain ? null : () => unawaited(save()),
+            ),
+          ],
+        ),
+      );
 }

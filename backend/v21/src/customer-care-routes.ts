@@ -35,14 +35,14 @@ export function registerReturnsSupportReviews(app:Express,db:PrismaClient,auth:R
   }catch(e){next(e);}
  });
  app.get('/api/v2/orders/:orderId/returns',auth,go((req,res)=>
-  customerReturns(db,actor(res),req.params.orderId)));
+  customerReturns(db,actor(res),req.params.orderId,req.query)));
  app.post('/api/v2/returns/:returnId/cancel',auth,go((req,res)=>
   customerCancelReturn(db,actor(res),req.params.returnId)));
  app.get('/api/v2/suppliers/:supplierId/orders/:supplierOrderId/returns',auth,go((req,res)=>
-  supplierReturns(db,actor(res),req.params.supplierId,req.params.supplierOrderId)));
+  supplierReturns(db,actor(res),req.params.supplierId,req.params.supplierOrderId,req.query)));
  app.post('/api/v2/suppliers/:supplierId/returns/:returnId/receive',auth,go((req,res)=>
   supplierReceiveReturn(db,actor(res),req.params.supplierId,req.params.returnId,req.body)));
- app.get('/api/v2/admin/returns',auth,go((_req,res)=>adminReturns(db,actor(res))));
+ app.get('/api/v2/admin/returns',auth,go((req,res)=>adminReturns(db,actor(res),req.query)));
  app.post('/api/v2/admin/returns/:returnId/review',auth,go((req,res)=>
   adminReviewReturn(db,actor(res),req.params.returnId,req.body)));
 
@@ -73,10 +73,10 @@ export function registerReturnsSupportReviews(app:Express,db:PrismaClient,auth:R
  app.post('/api/v2/orders/:orderId/reviews',auth,go((req,res)=>
   createReview(db,actor(res),req.params.orderId,req.body),true));
  app.get('/api/v2/orders/:orderId/reviews',auth,go((req,res)=>
-  customerReviews(db,actor(res),req.params.orderId)));
+  customerReviews(db,actor(res),req.params.orderId,req.query)));
  app.get('/api/v2/suppliers/:supplierId/reviews/manage',auth,go((req,res)=>
-  supplierOwnReviews(db,actor(res),req.params.supplierId)));
- app.get('/api/v2/admin/reviews',auth,go((req,res)=>adminReviewQueue(db,actor(res),req.query.status)));
+  supplierOwnReviews(db,actor(res),req.params.supplierId,req.query)));
+ app.get('/api/v2/admin/reviews',auth,go((req,res)=>adminReviewQueue(db,actor(res),req.query.status,req.query)));
  app.post('/api/v2/admin/reviews/:reviewId/moderate',auth,go((req,res)=>
   moderateReview(db,actor(res),req.params.reviewId,req.body)));
 }
@@ -84,5 +84,5 @@ export function registerReturnsSupportReviews(app:Express,db:PrismaClient,auth:R
 /** Published reviews are genuinely public; moderation and write endpoints are not. */
 export function registerPublicReviews(app:Express,db:PrismaClient){
  app.get('/api/v2/suppliers/:supplierId/reviews',go(req=>
-  publicSupplierReviews(db,req.params.supplierId)));
+  publicSupplierReviews(db,req.params.supplierId,req.query)));
 }

@@ -112,6 +112,48 @@ void main() {
     }
   });
 
+  test('COD cancelled/disputed bodies are dedicated exact strings', () {
+    SupplierNotification notice(String event) => SupplierNotification(
+          id: _noticeId,
+          title: 'Server English title',
+          body: 'Server English body',
+          deepLink: '/supplier/orders/$_orderId',
+          payload: {'eventType': event},
+          createdAt: DateTime.utc(2026),
+        );
+    const expected = {
+      SplyzoLanguage.english: (
+        'Order cancelled. Do not collect cash for this order.',
+        'Cash collection is disputed. Check Payment and bills before collecting again.',
+      ),
+      SplyzoLanguage.hindi: (
+        'ऑर्डर रद्द हो गया है। इस ऑर्डर के लिए कैश न लें।',
+        'कैश लेने पर विवाद है। फिर कैश लेने से पहले पेमेंट और बिल देखें।',
+      ),
+      SplyzoLanguage.hinglish: (
+        'Order cancel ho gaya hai. Is order ke liye cash mat lo.',
+        'Cash lene par vivaad hai. Dobara cash lene se pehle Payment aur bill dekho.',
+      ),
+    };
+    for (final entry in expected.entries) {
+      final strings = SplyzoStrings(entry.key);
+      expect(
+          supplierNotificationText(
+                  notice('COD_CHILD_CANCELLATION_OBLIGATION'), strings)
+              .body,
+          entry.value.$1,
+          reason: '${entry.key.code} cancelled');
+      expect(
+          supplierNotificationText(notice('COD_COLLECTION_DISPUTED'), strings)
+              .body,
+          entry.value.$2,
+          reason: '${entry.key.code} disputed');
+      // Dedicated strings, not the generic updates fallback.
+      expect(entry.value.$1, isNot(strings.updatesHere));
+      expect(entry.value.$2, isNot(strings.updatesHere));
+    }
+  });
+
   test('order DTO parses acceptBy, window, contact, canReject', () {
     final order = SupplierOrder.parse({
       'id': _orderId,
@@ -194,5 +236,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('1'), findsOneWidget);
     expect(find.byTooltip('Notifications: 1'), findsOneWidget);
+  });
+
+  test('unreadCount poll asks for one row only', () async {
+    final seen = <http.Request>[];
+    final api = _api(seen);
+    addTearDown(api.close);
+    final count = await SupplierNotificationsRepository(api).unreadCount();
+    expect(count, 1);
+    expect(seen, hasLength(1));
+    expect(seen.single.url.queryParameters['limit'], '1');
   });
 }

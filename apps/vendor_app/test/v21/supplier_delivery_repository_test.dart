@@ -14,6 +14,16 @@ const rate = '123e4567-e89b-42d3-a456-426614174003';
 http.Response ok(Object? data) =>
     http.Response(jsonEncode({'data': data}), 200);
 
+/// Batch 8 cursor-page envelope for list endpoints.
+Map<String, Object?> paged(Object? items,
+        {String? nextCursor, bool truncated = false}) =>
+    {
+      'items': items,
+      'nextCursor': nextCursor,
+      'hasMore': truncated,
+      'truncated': truncated,
+    };
+
 SupplierDeliveryRepository repository(http.Client client) =>
     SupplierDeliveryRepository(SupplierV21Api(
       origin: Uri.parse('https://buildto-v21-staging.onrender.com'),
@@ -26,27 +36,27 @@ void main() {
     final service = repository(MockClient((request) async {
       expect(request.headers['Authorization'], 'Bearer clerk-delivery-token');
       if (request.url.path.endsWith('/cities')) {
-        return ok([
+        return ok(paged([
           {
             'id': city,
             'name': 'Hyderabad',
             'stateCode': 'TS',
             'countryCode': 'IN',
           }
-        ]);
+        ]));
       }
       if (request.url.path.endsWith('/areas')) {
         expect(request.url.queryParameters, {'cityId': city});
-        return ok([
+        return ok(paged([
           {
             'id': area,
             'cityId': city,
             'name': 'West Hyderabad',
             'postalCodes': ['500001', '500002'],
           }
-        ]);
+        ]));
       }
-      return ok([
+      return ok(paged([
         {
           'areaId': area,
           'areaName': 'West Hyderabad',
@@ -62,7 +72,7 @@ void main() {
             }
           ],
         }
-      ]);
+      ]));
     }));
     expect((await service.cities()).single.name, 'Hyderabad');
     expect((await service.areas(city)).single.pins.length, 2);

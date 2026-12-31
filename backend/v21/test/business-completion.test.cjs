@@ -9,6 +9,7 @@ const {InMemoryTestLimiter}=require('../dist/rateLimit');
 const {ApiError}=require('../dist/errors');
 const {assertAuthorizedParty}=require('../dist/identity');
 const {calculateFreight}=require('../dist/freight');
+require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient(),tokens={},files=new Map(),state={};
 const store={put:async(k,b)=>{files.set(k,b)},get:async k=>files.get(k),remove:async k=>{files.delete(k)}};
 const api=request(createV21App({db,mediaStore:store,deviceEncryptionKey:Buffer.alloc(32,7).toString("base64"),allowedOrigins:['https://supplier.example'],proxyHops:0,limiter:new InMemoryTestLimiter(),log:()=>{},identityVerifier:{verify:async token=>{if(!tokens[token])throw new ApiError(401,'INVALID_SESSION','Sign in');return {subject:tokens[token],sessionId:'sess_business1234'};}}}));

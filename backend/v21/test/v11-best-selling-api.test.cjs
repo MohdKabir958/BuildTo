@@ -1,6 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),{randomUUID}=require('node:crypto'),request=require('supertest');
 const {PrismaClient}=require('../../generated/buildto-v21'),{createV21App}=require('../dist/app'),{InMemoryTestLimiter}=require('../dist/rateLimit'),{ApiError}=require('../dist/errors'),{bestSellingFeed}=require('../dist/best-selling');
+require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();test.after(()=>db.$disconnect());const k=()=>randomUUID(),tokens={},f={};
 const api=request(createV21App({db,allowedOrigins:[],proxyHops:0,limiter:new InMemoryTestLimiter(),log:()=>{},identityVerifier:{verify:async token=>{if(!tokens[token])throw new ApiError(401,'INVALID_SESSION','Invalid token');return {subject:tokens[token],sessionId:'sess_featured_test'};}}}));
 const admin='/api/v2/admin/home/featured',home='/api/v2/me/home/best-selling';
@@ -188,7 +189,7 @@ test('current address eligibility before pagination, price and supplier count; n
 
 test('admin ranking preview uses own saved address and operations authorization',async()=>{
  const address=await db.address.create({data:{userId:f.operations.id,cityId:f.city.id,label:'Admin preview',recipientName:'Test',phoneE164:'+919876543210',line1:'Test',locality:'Site',postalCode:'500001'}});
- const root='/api/v2/admin/home/best-selling',choices=await req('get',root+'/addresses','operations');assert.equal(choices.status,200);assert(choices.body.data.some(x=>x.id===address.id));assert(!choices.body.data.some(x=>x.id===f.address.id));
+ const root='/api/v2/admin/home/best-selling',choices=await req('get',root+'/addresses','operations');assert.equal(choices.status,200);assert(choices.body.data.items.some(x=>x.id===address.id));assert(!choices.body.data.items.some(x=>x.id===f.address.id));
  assert.equal((await req('get',root+'/addresses','customer')).status,403);
  assert.equal((await req('get',root+'?addressId='+f.address.id,'operations')).status,404);
  const actual=await req('get',root+'?addressId='+address.id+'&areaId='+f.area.id,'operations');assert.equal(actual.status,200,JSON.stringify(actual.body));assert.equal(actual.body.data.windowDays,30);assert(Array.isArray(actual.body.data.items));

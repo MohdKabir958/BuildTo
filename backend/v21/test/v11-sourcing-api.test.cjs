@@ -7,6 +7,7 @@ const {PrismaClient}=require('../../generated/buildto-v21');
 const {createV21App}=require('../dist/app');
 const {InMemoryTestLimiter}=require('../dist/rateLimit');
 const {ApiError}=require('../dist/errors');
+require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();test.after(()=>db.$disconnect());
 const k=()=>randomUUID(),tokens={},state={};
 const api=request(createV21App({db,allowedOrigins:[],proxyHops:0,limiter:new InMemoryTestLimiter(),log:()=>{},identityVerifier:{verify:async token=>{

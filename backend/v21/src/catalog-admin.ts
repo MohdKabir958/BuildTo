@@ -8,6 +8,13 @@ import {requireAdminPermission} from './permissions';
 import {publishOutbox} from './outbox';
 import {categorySetupSelect,categorySetupDTO,validateCategoryGraph} from './category-setup';
 import {productSetupSelect,productSetupDTO,validateCategory,validateFamily,validateOption,validateTypedSpecs,locked} from './product-setup';
+import {normalizeIdentityText} from './whitespace';
+// Identity fields (category name, option label) are stored canonical:
+// invisible format chars / NBSP / fullwidth variants never persist.
+const identityString=(x:unknown,name:string,max:number)=>{
+ const value=normalizeIdentityText(requiredString(x,name,max));
+ if(!value)throw new ApiError(400,'INVALID_'+name.toUpperCase(),'Invalid '+name+'.');
+ return value;};
 
 type Tx=Prisma.TransactionClient;
 async function admin(tx:Tx,userId:string) {
@@ -26,7 +33,7 @@ export async function createCategory(db:PrismaClient,actor:string,input:unknown)
  const o=record(input,['slug','name','parentId','displayOrder']);
  const values={
    slug:slug(o.slug,'slug',140),
-   name:requiredString(o.name,'name',160),
+   name:identityString(o.name,'name',160),
    parentId:o.parentId===undefined||o.parentId===null?null:uuid(o.parentId,'parentId'),
    displayOrder:o.displayOrder===undefined?0:integer(o.displayOrder,'displayOrder',0,1000000),
  };
@@ -45,7 +52,7 @@ export async function updateCategory(db:PrismaClient,actor:string,id:string,inpu
  const data:{
    name?:string;displayOrder?:number;active?:boolean;parentId?:string|null;popularOrder?:number|null;imageId?:string|null
  }={};
- if(o.name!==undefined)data.name=requiredString(o.name,'name',160);
+ if(o.name!==undefined)data.name=identityString(o.name,'name',160);
  if(o.displayOrder!==undefined)data.displayOrder=integer(o.displayOrder,'displayOrder',0,1000000);
  if(o.active!==undefined)data.active=boolean(o.active,'active');
  if(o.parentId!==undefined)data.parentId=o.parentId===null?null:uuid(o.parentId,'parentId');
@@ -99,7 +106,7 @@ export async function createProduct(db:PrismaClient,actor:string,input:unknown) 
    specification:o.specification===undefined?{}:specification(o.specification),
    familyId:o.familyId==null?null:uuid(o.familyId,'familyId'),
    optionKey:o.optionKey==null?null:slug(o.optionKey,'optionKey',120),
-   optionLabel:o.optionLabel==null?null:requiredString(o.optionLabel,'optionLabel',160),
+   optionLabel:o.optionLabel==null?null:identityString(o.optionLabel,'optionLabel',160),
    netWeightKg:o.netWeightKg==null?null:exactDecimal(o.netWeightKg,'netWeightKg',15,3,true),
    active:false,
  };
@@ -129,7 +136,7 @@ export async function updateProduct(db:PrismaClient,actor:string,id:string,input
  if(o.hsnCode!==undefined)data.hsnCode=hsn(o.hsnCode);
  if(o.specification!==undefined)data.specification=specification(o.specification);
  if(o.optionKey!==undefined)data.optionKey=o.optionKey===null?null:slug(o.optionKey,'optionKey',120);
- if(o.optionLabel!==undefined)data.optionLabel=o.optionLabel===null?null:requiredString(o.optionLabel,'optionLabel',160);
+ if(o.optionLabel!==undefined)data.optionLabel=o.optionLabel===null?null:identityString(o.optionLabel,'optionLabel',160);
  if(o.netWeightKg!==undefined)data.netWeightKg=o.netWeightKg===null?null:exactDecimal(o.netWeightKg,'netWeightKg',15,3,true);
  if(o.active!==undefined)data.active=boolean(o.active,'active');
  return serial(db,async tx=>{
@@ -140,7 +147,7 @@ export async function updateProduct(db:PrismaClient,actor:string,id:string,input
    const key=data.optionKey===undefined?previous.optionKey:data.optionKey;
    const label=data.optionLabel===undefined?previous.optionLabel:data.optionLabel;
    const weight=data.netWeightKg===undefined?previous.netWeightKg:data.netWeightKg;
-   if(previous.physicalIdentityLocked&&(key!==previous.optionKey||label!==previous.optionLabel||(weight?.toString()??null)!==(previous.netWeightKg?.toString()??null)))throw locked();
+   if(previous.physicalIdentityLocked&&(key!==previous.optionKey||normalizeIdentityText(label??'')!==normalizeIdentityText(previous.optionLabel??'')||(weight?.toString()??null)!==(previous.netWeightKg?.toString()??null)))throw locked();
    if(data.optionKey!==undefined||data.optionLabel!==undefined)await validateOption(tx,previous.familyId,key,label,id);
    if(data.active===true){
      await validateCategory(tx,previous.categoryId);

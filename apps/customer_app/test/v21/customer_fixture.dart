@@ -8,6 +8,14 @@ import 'package:customer_app/v21/customer_session.dart';
 
 String id(int n) => '00000000-0000-4000-8000-${n.toString().padLeft(12, '0')}';
 
+/// Batch 8 cursor-page envelope for list endpoints.
+Map<String, dynamic> paged(Object? items) => {
+      'items': items,
+      'nextCursor': null,
+      'hasMore': false,
+      'truncated': false,
+    };
+
 class FixtureIdentity implements CustomerIdentity {
   @override
   final ValueNotifier<ClerkIdentity> identity = ValueNotifier(
@@ -21,7 +29,7 @@ class FixtureIdentity implements CustomerIdentity {
   @override
   Future<void> initialize() async {}
   @override
-  Future<bool> authenticate() async {
+  Future<bool> authenticate({String mode = 'signInOrUp'}) async {
     identity.value = ClerkIdentity(
       ready: true,
       signedIn: true,
@@ -273,8 +281,9 @@ class CustomerFixture {
       if (failCategories) {
         return http.Response('{"error":{"message":"Try again"}}', 503);
       }
-      data = categories;
-    } else if (path == '/api/v2/catalog/products') {
+      data = paged(categories);
+    } else if (path == '/api/v2/catalog/products' ||
+        path == '/api/v2/me/catalog/products') {
       if (failProducts) {
         return http.Response(
             '{"error":{"message":"Product service unavailable"}}', 503);
@@ -307,7 +316,7 @@ class CustomerFixture {
         'nextCursor': null,
       };
     } else if (path == '/api/v2/catalog/listings') {
-      data = [
+      data = paged([
         {
           'id': id(12),
           'supplierId': id(6),
@@ -321,7 +330,7 @@ class CustomerFixture {
           'taxInclusive': true,
           'priceTiers': [],
         },
-      ];
+      ]);
     } else if (path == '/api/v2/cart') {
       data = {'version': version, 'items': cartItems};
     } else if (path.startsWith('/api/v2/cart/lines/')) {
@@ -360,11 +369,11 @@ class CustomerFixture {
       }
       data = {'version': version, 'items': cartItems};
     } else if (path == '/api/v2/me/addresses') {
-      data = r.method == 'GET' ? [address] : {...address, ...body};
+      data = r.method == 'GET' ? paged([address]) : {...address, ...body};
     } else if (path == '/api/v2/delivery/cities') {
-      data = [
+      data = paged([
         {'id': id(8), 'name': 'Hyderabad'},
-      ];
+      ]);
     } else if (path.startsWith('/api/v2/content/')) {
       final policy = policies[path.split('/').last];
       if (policy == null) {
@@ -498,11 +507,20 @@ class CustomerFixture {
       }
       data = {
         'id': id(15),
+        'status': 'OPEN',
         'totalPaise': '395000',
         'subtotalPaise': '390000',
         'taxPaise': '0',
         'deliveryPaise': '5000',
         'discountPaise': '0',
+        'breakdown': {
+          'deliveryConfirmationRequired': false,
+          'suppliers': [
+            {'supplierId': id(6)}
+          ],
+          'items': [],
+        },
+        'deliveryConfirmations': [],
         'expiresAt': DateTime.now()
             .add(const Duration(minutes: 10))
             .toUtc()
@@ -518,6 +536,14 @@ class CustomerFixture {
         'taxPaise': '0',
         'deliveryPaise': '5000',
         'discountPaise': '0',
+        'breakdown': {
+          'deliveryConfirmationRequired': false,
+          'suppliers': [
+            {'supplierId': id(6)}
+          ],
+          'items': [],
+        },
+        'deliveryConfirmations': [],
         'expiresAt': DateTime.now()
             .add(const Duration(minutes: 10))
             .toUtc()
@@ -526,7 +552,7 @@ class CustomerFixture {
     } else if (path == '/api/v2/checkouts/${id(15)}/place') {
       data = order;
     } else if (path == '/api/v2/me/wishlist') {
-      data = [];
+      data = paged([]);
     } else if (path == '/api/v2/me/notifications') {
       data = {
         'items': notifications,
@@ -565,7 +591,7 @@ class CustomerFixture {
         };
         data = rfq;
       } else {
-        data = rfq == null ? [] : [rfq];
+        data = paged(rfq == null ? [] : [rfq]);
       }
     } else if (path == '/api/v2/rfqs/${id(18)}') {
       data = rfq;
@@ -582,9 +608,9 @@ class CustomerFixture {
     } else if (path == '/api/v2/orders/${id(9)}/refunds') {
       data = {'items': orderRefunds, 'nextCursor': null};
     } else if (path == '/api/v2/orders/${id(9)}/returns') {
-      data = orderReturns;
+      data = paged(orderReturns);
     } else if (path == '/api/v2/orders/${id(9)}/invoices') {
-      data = orderInvoices;
+      data = paged(orderInvoices);
     } else if (path == '/api/v2/orders/${id(9)}/payments') {
       if (paymentHistoryUnavailable) {
         return http.Response('{"error":{"code":"NOT_FOUND"}}', 404);
@@ -592,8 +618,9 @@ class CustomerFixture {
       data = paymentAttempts;
     } else if (path.endsWith('/quotes') ||
         path.endsWith('/invoices') ||
-        path.endsWith('/returns') ||
-        path.endsWith('/payments')) {
+        path.endsWith('/returns')) {
+      data = paged([]);
+    } else if (path.endsWith('/payments')) {
       data = [];
     } else {
       return http.Response(

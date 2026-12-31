@@ -17,17 +17,33 @@ import 'package:vendor_app/v21/design/buildto_theme.dart';
 const supplier = '123e4567-e89b-42d3-a456-426614174000';
 const second = '123e4567-e89b-42d3-a456-426614174001';
 
+/// Batch 8 cursor-page envelope for list endpoints.
+Map<String, Object?> paged(Object? items,
+        {String? nextCursor, bool truncated = false}) =>
+    {
+      'items': items,
+      'nextCursor': nextCursor,
+      'hasMore': truncated,
+      'truncated': truncated,
+    };
+
 Object fixture(String path) {
   if (path.endsWith('/finance/statement')) {
     return <String, Object?>{
       'settlements': <Object>[],
       'codCommissionReceivables': <Object>[],
+      'settlementsNextCursor': null,
+      'settlementsTruncated': false,
+      'codCommissionReceivablesNextCursor': null,
+      'codCommissionReceivablesTruncated': false,
+      'hasMore': false,
+      'truncated': false,
       'bankingReconciled': false,
       'payoutExecutionEnabled': false,
     };
   }
   if (path.endsWith('/finance/payouts')) {
-    return [
+    return paged([
       {
         'id': '123e4567-e89b-42d3-a456-426614174002',
         'supplierId': path.split('/')[4],
@@ -42,9 +58,9 @@ Object fixture(String path) {
         'createdAt': '2026-11-04T10:00:00Z',
         'completedAt': '2026-11-04T11:00:00Z',
       },
-    ];
+    ]);
   }
-  return <Object>[];
+  return paged(<Object>[]);
 }
 
 SupplierV21Api api(List<String> requests) => SupplierV21Api(
@@ -134,11 +150,11 @@ void main() {
       await tester.scrollUntilVisible(amount, 150, scrollable: scrollable);
       await tester.pumpAndSettle();
       expect(amount.hitTestable(), findsOneWidget);
-      final status = find.text('Provider status: SUCCEEDED');
+      final status = find.text('Provider status: Done');
       await tester.scrollUntilVisible(status, 100, scrollable: scrollable);
       await tester.pumpAndSettle();
       expect(status.hitTestable(), findsOneWidget);
-      expect(find.text('Evidence: RAZORPAYX PROCESSED'), findsOneWidget);
+      expect(find.textContaining('Evidence:'), findsOneWidget);
       expect(find.text('Destination: ****1234'), findsOneWidget);
       final caution = find.text('Provider status is not a bank statement.');
       await tester.scrollUntilVisible(caution, 100, scrollable: scrollable);

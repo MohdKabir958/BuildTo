@@ -3,6 +3,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const {randomUUID}=require('node:crypto');
 const {PrismaClient}=require('../../generated/buildto-v21');
+require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();
 test.after(()=>db.$disconnect());
 const k=()=>randomUUID();

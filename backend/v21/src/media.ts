@@ -30,6 +30,9 @@ export async function uploadMedia(db:PrismaClient,store:MediaStore,actor:string,
  if(bytes.length>MAX)throw new ApiError(413,'PAYLOAD_TOO_LARGE','File exceeds 10 MiB.');
  if(['image/png','image/jpeg'].includes(mime)){
   try{
+   // Re-encode only (BMP/other types rejected below, never stored raw);
+   // sharp default drops EXIF/ICC/XMP, animated input is rejected by the
+   // pages check, orientation is baked in before metadata is dropped.
    const image=sharp(bytes,{limitInputPixels:20_000_000,animated:false});
    const metadata=await image.metadata();
    if(!['png','jpeg'].includes(metadata.format??'')||metadata.pages&&metadata.pages>1)throw new Error();

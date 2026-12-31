@@ -10,6 +10,7 @@ const {ApiError}=require('../dist/errors.js');
 const {financialYear}=require('../dist/invoice-service.js');
 const {customerPayments}=require('../dist/payment-service.js');
 
+require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();
 test.after(async()=>db.$disconnect());
 const id=()=>randomUUID(),sub=()=> 'user_'+id().replaceAll('-','');
@@ -193,7 +194,7 @@ test('supplier cash claim requires delivered shipment with verified handover',as
  assert.equal(child.codRecordedPaise,11800n);assert.equal(child.codVerifiedPaise,0n);
  const order=await call('get',customerUrl(),'customer');
  assert.equal(order.body.data.paymentStatus,'COD_RECORDED_UNVERIFIED');
- assert.equal((await call('get',url,'finance')).body.data.length,1);
+ assert.equal((await call('get',url,'finance')).body.data.length,1); // complete receipt array, not a cursor page
  assert.equal((await call('get',url,'outsider')).status,404);
 });
 test('independent admin finance posts balanced immutable journal before COD verification',async()=>{
@@ -251,8 +252,8 @@ test('supplier-finance issues exact GST snapshot invoice once; customer can only
  assert.equal(repeated.status,200,JSON.stringify(repeated.body));
  assert.equal(repeated.body.replayed,true);
  assert.equal((await db.taxInvoice.count({where:{supplierOrderId:store.child.id}})),1);
- assert.equal((await call('get',path,'finance')).body.data.length,1);
- assert.equal((await call('get',customerUrl()+'/invoices','customer')).body.data.length,1);
+ assert.equal((await call('get',path,'finance')).body.data.items.length,1);
+ assert.equal((await call('get',customerUrl()+'/invoices','customer')).body.data.items.length,1);
  assert.equal((await call('get',customerUrl()+'/invoices','outsider')).status,404);
 });
 test('taxable freight is not misclassified as exempt GST in issued invoices',async()=>{

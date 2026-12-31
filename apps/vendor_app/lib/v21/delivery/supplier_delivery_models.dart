@@ -20,18 +20,34 @@ String deliveryRupeesToPaise(String rupees) {
 String deliveryMoney(String paise) =>
     '₹${catalogRupeesFromPaise(deliveryPaise(paise))}';
 
-List<T> deliveryRows<T>(
-    Object? raw, T Function(Object?) parse, String Function(T) identity,
-    {int max = 100}) {
-  if (raw is! List<dynamic> || raw.length > max) {
+SupplierListPage<T> deliveryPageRows<T>(
+  Object? raw,
+  T Function(Object?) parse,
+  String Function(T) identity, {
+  int max = 100,
+}) {
+  final page = supplierPageItems(raw);
+  if (page.items.length > max) {
     throw const FormatException('Invalid bounded delivery data');
   }
-  final rows = raw.map(parse).toList(growable: false);
+  final rows = page.items.map(parse).toList(growable: false);
   if (rows.map(identity).toSet().length != rows.length) {
     throw const FormatException('Duplicate delivery identity');
   }
-  return List.unmodifiable(rows);
+  return (
+    items: List.unmodifiable(rows),
+    truncated: page.truncated,
+    nextCursor: page.nextCursor,
+  );
 }
+
+List<T> deliveryRows<T>(
+  Object? raw,
+  T Function(Object?) parse,
+  String Function(T) identity, {
+  int max = 100,
+}) =>
+    deliveryPageRows(raw, parse, identity, max: max).items;
 
 class SupplierCity {
   const SupplierCity(this.id, this.name, this.stateCode);
@@ -44,7 +60,10 @@ class SupplierCity {
       throw const FormatException('Invalid Indian delivery city');
     }
     return SupplierCity(
-        catalogId(data['id']), catalogString(data['name'], max: 120), state);
+      catalogId(data['id']),
+      catalogString(data['name'], max: 120),
+      state,
+    );
   }
 }
 
@@ -69,8 +88,12 @@ class SupplierArea {
     if (normalized.toSet().length != normalized.length) {
       throw const FormatException('Duplicate area PIN codes');
     }
-    return SupplierArea(catalogId(data['id']), cityId,
-        catalogString(data['name'], max: 150), List.unmodifiable(normalized));
+    return SupplierArea(
+      catalogId(data['id']),
+      cityId,
+      catalogString(data['name'], max: 150),
+      List.unmodifiable(normalized),
+    );
   }
 }
 
@@ -118,9 +141,12 @@ class SupplierCoverage {
     if (data['active'] is! bool) {
       throw const FormatException('Invalid supplier delivery state');
     }
-    final rates = deliveryRows(data['rates'], SupplierFlatRate.parse,
-        (SupplierFlatRate rate) => rate.id,
-        max: 1);
+    final rates = deliveryRows(
+      data['rates'],
+      SupplierFlatRate.parse,
+      (SupplierFlatRate rate) => rate.id,
+      max: 1,
+    );
     return SupplierCoverage(
       areaId: catalogId(data['areaId']),
       areaName: catalogString(data['areaName'], max: 150),

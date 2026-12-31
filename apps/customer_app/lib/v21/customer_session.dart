@@ -4,12 +4,13 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter/foundation.dart';
 import 'package:kraveo_ui/kraveo_ui.dart'
     show ClerkIdentity, ClerkSessions, GrozoAuthConfig;
+import 'package:splyzo_ui/splyzo_ui.dart';
 import 'customer_api.dart';
 
 abstract class CustomerIdentity {
   ValueListenable<ClerkIdentity> get identity;
   Future<void> initialize();
-  Future<bool> authenticate();
+  Future<bool> authenticate({String mode = 'signInOrUp'});
   Future<String?> token({bool forceRefresh = false});
   Future<bool> signOut();
 }
@@ -21,7 +22,8 @@ class NativeCustomerIdentity implements CustomerIdentity {
   @override
   Future<void> initialize() => sessions.initialize();
   @override
-  Future<bool> authenticate() => sessions.authenticate();
+  Future<bool> authenticate({String mode = 'signInOrUp'}) =>
+      sessions.authenticate(mode: mode);
   @override
   Future<String?> token({bool forceRefresh = false}) =>
       sessions.token(forceRefresh: forceRefresh);
@@ -51,10 +53,37 @@ String addressLocationFingerprint(Data? a) {
   ].join('|');
 }
 
+/// Session notices stored as kinds so they render in the chosen
+/// language at display time (the session has no BuildContext).
+enum CustomerNotice {
+  yourSavedDeliveryAddressIsUnavailableChoose,
+  couldNotRestoreSavedCheckoutSelectionsReview,
+  savedShoppingSelectionsCouldNotBeStored,
+  secureSignInIsNotConfiguredFor,
+  signInCouldNotConnectYouCan,
+}
+
+extension CustomerNoticeText on CustomerNotice {
+  String localized(SplyzoStrings strings) => switch (this) {
+        CustomerNotice.yourSavedDeliveryAddressIsUnavailableChoose =>
+          strings.yourSavedDeliveryAddressIsUnavailableChoose,
+        CustomerNotice.couldNotRestoreSavedCheckoutSelectionsReview =>
+          strings.couldNotRestoreSavedCheckoutSelectionsReview,
+        CustomerNotice.savedShoppingSelectionsCouldNotBeStored =>
+          strings.savedShoppingSelectionsCouldNotBeStored,
+        CustomerNotice.secureSignInIsNotConfiguredFor =>
+          strings.secureSignInIsNotConfiguredFor,
+        CustomerNotice.signInCouldNotConnectYouCan =>
+          strings.signInCouldNotConnectYouCan,
+      };
+}
+
 class CustomerSession extends ChangeNotifier {
-  CustomerSession(
-      {required this.api, required this.auth, FlutterSecureStorage? storage})
-      : _storage = storage ??
+  CustomerSession({
+    required this.api,
+    required this.auth,
+    FlutterSecureStorage? storage,
+  }) : _storage = storage ??
             (auth is NativeCustomerIdentity
                 ? const FlutterSecureStorage()
                 : null) {
@@ -69,7 +98,7 @@ class CustomerSession extends ChangeNotifier {
   final FlutterSecureStorage? _storage;
   int? _restoredShoppingEpoch;
   Data? pendingCheckout;
-  String? shoppingNotice;
+  CustomerNotice? shoppingNotice;
   Future<void> _storageWrites = Future<void>.value();
   String? get _shoppingKey {
     final id = user?['id']?.toString();
@@ -84,7 +113,7 @@ class CustomerSession extends ChangeNotifier {
     final value = jsonEncode({
       'addressId': address?['id'],
       'deals': selectedDeals,
-      'pendingCheckout': pendingCheckout
+      'pendingCheckout': pendingCheckout,
     });
     final write = _storageWrites
         .catchError((Object _) {})
@@ -94,17 +123,30 @@ class CustomerSession extends ChangeNotifier {
   }
 
   Future<void> savePendingCheckout(Data attempt) async {
+    final ids = attempt['confirmationIds'];
+    final count = attempt['confirmationCount'];
+    if (field(attempt, 'quoteId').trim().isEmpty ||
+        field(attempt, 'key').trim().isEmpty ||
+        ids is! List ||
+        ids.any((id) => id is! String || id.trim().isEmpty) ||
+        (count != null && (count is! int || count != ids.length))) {
+      throw const CustomerProblem.of(
+        CustomerProblemKind.orderRecoveryDetailsCouldNotBeVerified,
+      );
+    }
     if (pendingCheckout != null &&
         pendingCheckout?['quoteId'] != attempt['quoteId']) {
-      throw const CustomerProblem(
-          'Check your previous order before placing another.');
+      throw const CustomerProblem.of(
+        CustomerProblemKind.checkYourPreviousOrderBeforePlacingAnother,
+      );
     }
     pendingCheckout = attempt;
     try {
       await persistShopping();
     } catch (_) {
-      throw const CustomerProblem(
-          'Could not save order recovery details. Check your device storage and try again.');
+      throw const CustomerProblem.of(
+        CustomerProblemKind.couldNotSaveOrderRecoveryDetailsCheck,
+      );
     }
     _notify();
   }
@@ -154,13 +196,13 @@ class CustomerSession extends ChangeNotifier {
           }
         } else {
           shoppingNotice =
-              'Your saved delivery address is unavailable. Choose another address and check any deals again.';
+              CustomerNotice.yourSavedDeliveryAddressIsUnavailableChoose;
         }
       }
     } catch (_) {
       if (requestedEpoch == epoch) {
         shoppingNotice =
-            'Could not restore saved checkout selections. Review your orders and discounts before paying.';
+            CustomerNotice.couldNotRestoreSavedCheckoutSelectionsReview;
       }
     }
   }
@@ -185,7 +227,8 @@ class CustomerSession extends ChangeNotifier {
     int epoch
   })? _resumeOffer;
   bool busy = false;
-  String? authNotice;
+  CustomerNotice? authNotice;
+  CustomerProblem? authProblem;
   String? _identityKey;
   bool _disposed = false;
   bool _reauthenticate = false;
@@ -205,6 +248,7 @@ class CustomerSession extends ChangeNotifier {
     homeAreaId = null;
     pendingCheckout = null;
     shoppingNotice = null;
+    authProblem = null;
     _restoredShoppingEpoch = null;
     selectedDeals.clear();
     _resumeOffer = null;
@@ -224,13 +268,13 @@ class CustomerSession extends ChangeNotifier {
   Future<void> start() async {
     try {
       if (!GrozoAuthConfig.usesClerk && auth is NativeCustomerIdentity) {
-        authNotice = 'Secure sign-in is not configured for this build.';
+        authNotice = CustomerNotice.secureSignInIsNotConfiguredFor;
         return;
       }
       await auth.initialize();
       if (auth.identity.value.signedIn) await restore();
     } catch (_) {
-      authNotice = 'Sign-in could not connect. You can still browse materials.';
+      authNotice = CustomerNotice.signInCouldNotConnectYouCan;
     } finally {
       _notify();
     }
@@ -255,6 +299,7 @@ class CustomerSession extends ChangeNotifier {
       await _restoreShopping(requestedEpoch);
       if (requestedEpoch != epoch) return;
       authNotice = null;
+      authProblem = null;
       _reauthenticate = false;
     } catch (error) {
       if (requestedEpoch != epoch) return;
@@ -262,37 +307,50 @@ class CustomerSession extends ChangeNotifier {
         _reauthenticate = error.status == 401;
         _lostAccess();
       }
-      authNotice = error is CustomerProblem
-          ? error.message
-          : 'Sign-in could not connect. Please retry.';
+      authProblem = error is CustomerProblem
+          ? error
+          : const CustomerProblem.of(
+              CustomerProblemKind.signInCouldNotConnectPleaseRetry,
+            );
     }
     _notify();
   }
 
-  Future<void> signIn() async {
+  Future<void> signIn({String mode = 'signInOrUp'}) async {
     if (busy) return;
     busy = true;
     _notify();
     try {
       if (!GrozoAuthConfig.usesClerk && auth is NativeCustomerIdentity) {
-        throw const CustomerProblem(
-          'Secure sign-in is not configured for this build.',
+        throw const CustomerProblem.of(
+          CustomerProblemKind.secureSignInIsNotConfiguredFor,
         );
       }
       await auth.initialize();
-      if (_reauthenticate &&
-          auth.identity.value.signedIn &&
-          !await auth.signOut()) {
-        throw const CustomerProblem(
-          'Sign-out could not complete. Please retry.',
-        );
+      if (_reauthenticate && auth.identity.value.signedIn) {
+        bool revoked;
+        try {
+          revoked = await auth.signOut();
+        } catch (_) {
+          revoked = false;
+        }
+        if (!revoked) {
+          _lostAccess();
+          throw const CustomerProblem.of(
+            CustomerProblemKind.signOutCouldNotCompletePleaseRetry,
+          );
+        }
       }
-      if (!auth.identity.value.signedIn && !await auth.authenticate()) return;
+      if (!auth.identity.value.signedIn &&
+          !await auth.authenticate(mode: mode)) {
+        return;
+      }
       await restore();
       if (user == null) {
-        throw CustomerProblem(
-          authNotice ?? 'Your account is not ready. Please retry.',
-        );
+        throw authProblem ??
+            const CustomerProblem.of(
+              CustomerProblemKind.yourAccountIsNotReadyPleaseRetry,
+            );
       }
     } finally {
       busy = false;
@@ -329,10 +387,25 @@ class CustomerSession extends ChangeNotifier {
   }
 
   Future<void> signOut() async {
-    if (!await auth.signOut()) {
-      throw const CustomerProblem('Sign-out could not complete. Please retry.');
+    // Local private state is cleared first and again after the remote
+    // call: a throwing/false remote sign-out must never leave the
+    // previous account's address, deals or checkout on this device.
+    _lostAccess();
+    bool remoteRevoked;
+    try {
+      remoteRevoked = await auth.signOut();
+    } catch (_) {
+      _lostAccess();
+      throw const CustomerProblem.of(
+        CustomerProblemKind.signedOutOnThisDeviceButRemote,
+      );
     }
     _lostAccess();
+    if (!remoteRevoked) {
+      throw const CustomerProblem.of(
+        CustomerProblemKind.signedOutOnThisDeviceButRemote,
+      );
+    }
   }
 
   void chooseAddress(Data? value) {
@@ -343,11 +416,12 @@ class CustomerSession extends ChangeNotifier {
       homeAreaId = null;
     }
     address = value;
-    unawaited(persistShopping().catchError((Object _) {
-      shoppingNotice =
-          'Saved shopping selections could not be stored. Review discounts before paying.';
-      _notify();
-    }));
+    unawaited(
+      persistShopping().catchError((Object _) {
+        shoppingNotice = CustomerNotice.savedShoppingSelectionsCouldNotBeStored;
+        _notify();
+      }),
+    );
     _notify();
   }
 

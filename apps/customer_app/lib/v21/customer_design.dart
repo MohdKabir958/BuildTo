@@ -23,6 +23,7 @@ ThemeData customerTheme() {
     colorScheme: scheme,
     scaffoldBackgroundColor: paper,
     fontFamily: 'packages/kraveo_ui/Jakarta',
+    fontFamilyFallback: const ['packages/kraveo_ui/NotoDevanagari'],
     textTheme: const TextTheme(
       headlineLarge: TextStyle(
         fontFamily: 'packages/kraveo_ui/Bricolage',
@@ -155,10 +156,13 @@ class _ActionButtonState extends State<ActionButton> {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (busy)
+          // Determinate (static) arc: an indeterminate spinner keeps
+          // animating behind confirmation dialogs, so the screen never
+          // settles and reduced-motion users get constant motion.
           const SizedBox(
             width: 18,
             height: 18,
-            child: CircularProgressIndicator(strokeWidth: 2),
+            child: CircularProgressIndicator(strokeWidth: 2, value: 0.7),
           )
         else if (widget.icon != null)
           Icon(widget.icon, size: 18),
@@ -176,10 +180,10 @@ class _ActionButtonState extends State<ActionButton> {
           notice(
             context,
             e is CustomerProblem
-                ? e.message
+                ? e.localizedMessage(context.splyzo)
                 : e is FormatException
                     ? e.message
-                    : 'Unable to complete this action. Please retry.',
+                    : context.splyzo.unableToCompleteThisActionPleaseRetry,
           );
         }
       } finally {
@@ -200,6 +204,25 @@ class _ActionButtonState extends State<ActionButton> {
       child: ExcludeSemantics(child: button),
     );
   }
+}
+
+/// Disclosure for a capped list: more items exist beyond what is shown
+/// and there is no cursor to reach them. Render whenever a page is
+/// truncated with a null nextCursor (or a cursor repeats).
+class MoreItemsDisclosure extends StatelessWidget {
+  const MoreItemsDisclosure({super.key, this.show = true});
+  final bool show;
+  @override
+  Widget build(BuildContext context) => show
+      ? Padding(
+          padding: const EdgeInsets.only(top: 12, bottom: 4),
+          child: Text(
+            SplyzoLanguageScope.of(context).moreListItemsExist,
+            key: const Key('more-items-disclosure'),
+            style: const TextStyle(color: muted, fontSize: 12),
+          ),
+        )
+      : const SizedBox.shrink();
 }
 
 class Panel extends StatelessWidget {
@@ -242,7 +265,7 @@ class RequiredLabel extends StatelessWidget {
             ),
           ],
         ),
-        semanticsLabel: '$text, required',
+        semanticsLabel: SplyzoLanguageScope.of(context).requiredLine(text),
       );
 }
 
@@ -362,8 +385,10 @@ class _RemotePageState<T> extends State<RemotePage<T>> {
     setState(() {
       future = next;
     });
-    final completion =
-        next.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    final completion = next.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace __) {},
+    );
     _refresh = completion;
     completion.whenComplete(() {
       if (identical(_refresh, completion)) _refresh = null;
@@ -384,15 +409,19 @@ class _RemotePageState<T> extends State<RemotePage<T>> {
           final problem =
               s.error is CustomerProblem ? s.error as CustomerProblem : null;
           final status = problem?.status;
+          final strings = context.splyzo;
           final heading = switch (status ?? 0) {
-            401 => 'Sign in again',
-            403 => 'Access unavailable',
+            401 => strings.signInAgain,
+            403 => strings.accessUnavailable,
             404 => widget.title == null
-                ? 'This item is unavailable'
-                : '${widget.title} unavailable',
-            429 => 'Too many requests',
-            >= 500 => 'Service temporarily unavailable',
-            _ => 'Could not load ${widget.title?.toLowerCase() ?? 'this page'}',
+                ? strings.thisItemIsUnavailable
+                : strings.unavailableLine(widget.title),
+            429 => strings.tooManyRequests,
+            >= 500 => strings.serviceTemporarilyUnavailable,
+            _ => SplyzoLanguageScope.of(context).couldLoadLine(
+                widget.title?.toLowerCase() ??
+                    SplyzoLanguageScope.of(context).page,
+              ),
           };
           return ListView(
             physics: const AlwaysScrollableScrollPhysics(),
@@ -400,14 +429,15 @@ class _RemotePageState<T> extends State<RemotePage<T>> {
               EmptyState(
                 heading,
                 status == 404
-                    ? 'The requested information is unavailable. Refresh to check again. If it still cannot be loaded, contact support.'
-                    : problem?.message ?? 'Please try again.',
+                    ? strings.requestedInformationIsUnavailableRefreshToCheck
+                    : problem?.localizedMessage(strings) ??
+                        strings.pleaseTryAgain,
                 icon: status == 401 || status == 403
                     ? Icons.lock_outline
                     : status == 404
                         ? Icons.info_outline
                         : Icons.cloud_off_outlined,
-                action: ActionButton('Retry', reload),
+                action: ActionButton(strings.retry, reload),
               ),
             ],
           );
@@ -439,7 +469,7 @@ class _RemotePageState<T> extends State<RemotePage<T>> {
                     reload();
                   },
                   icon: const Icon(Icons.refresh),
-                  tooltip: 'Refresh',
+                  tooltip: SplyzoLanguageScope.of(context).refresh,
                 ),
               ],
             ),
@@ -466,19 +496,25 @@ class SignedIn extends StatelessWidget {
         : ListView(
             children: [
               EmptyState(
-                'Your next project starts here',
-                'Sign in to manage your cart, orders and delivery sites.',
+                SplyzoLanguageScope.of(context).nextProjectStartsHere,
+                SplyzoLanguageScope.of(
+                  context,
+                ).signManageCartOrdersDeliverySites,
                 icon: Icons.person_outline_rounded,
                 action: ActionButton(
-                  'Sign in securely',
+                  SplyzoLanguageScope.of(context).signSecurely,
                   () async => push(context, const SplyzoReferenceAuthScreen()),
                   icon: Icons.arrow_forward,
                 ),
               ),
-              if (s.authNotice != null)
+              if (s.authProblem != null || s.authNotice != null)
                 Padding(
                   padding: const EdgeInsets.all(20),
-                  child: Text(s.authNotice!, textAlign: TextAlign.center),
+                  child: Text(
+                    s.authProblem?.localizedMessage(context.splyzo) ??
+                        s.authNotice!.localized(context.splyzo),
+                    textAlign: TextAlign.center,
+                  ),
                 ),
             ],
           );
@@ -516,15 +552,21 @@ class AmountRow extends StatelessWidget {
       );
 }
 
-Widget totals(Data d) => Column(
+Widget totals(BuildContext context, Data d) => Column(
       children: [
-        AmountRow('Materials', d['subtotalPaise']),
+        AmountRow(
+            SplyzoLanguageScope.of(context).materials, d['subtotalPaise']),
         if ('${d['discountPaise'] ?? 0}' != '0')
-          AmountRow('Discount', d['discountPaise']),
-        AmountRow('Tax', d['taxPaise']),
-        AmountRow('Delivery', d['deliveryPaise']),
+          AmountRow(
+              SplyzoLanguageScope.of(context).discount, d['discountPaise']),
+        AmountRow(SplyzoLanguageScope.of(context).tax, d['taxPaise']),
+        AmountRow(SplyzoLanguageScope.of(context).delivery, d['deliveryPaise']),
         const Divider(),
-        AmountRow('Total', d['totalPaise'], total: true),
+        AmountRow(
+          SplyzoLanguageScope.of(context).total,
+          d['totalPaise'],
+          total: true,
+        ),
       ],
     );
 
@@ -579,6 +621,7 @@ class _CustomerPagedListState extends State<CustomerPagedList> {
   bool _loadingMore = false;
   String? _error;
   bool _moreError = false;
+  bool _truncated = false;
   int _generation = 0;
 
   @override
@@ -616,6 +659,7 @@ class _CustomerPagedListState extends State<CustomerPagedList> {
             items.add(item);
           }
         }
+        _truncated = result.truncated;
         final next = result.nextCursor;
         if (next != null && (next == requested || !_seenCursors.add(next))) {
           // Repeated cursor: stop instead of fetching the same page forever.
@@ -634,8 +678,8 @@ class _CustomerPagedListState extends State<CustomerPagedList> {
         _loadingMore = false;
         if (first && items.isEmpty) {
           _error = e is CustomerProblem
-              ? e.message
-              : 'Could not load. Please try again.';
+              ? e.localizedMessage(context.splyzo)
+              : context.splyzo.couldNotLoadPleaseTryAgain;
         } else {
           _moreError = true;
         }
@@ -688,7 +732,9 @@ class _CustomerPagedListState extends State<CustomerPagedList> {
                 onPressed: _loadingMore ? null : () => _load(),
                 child: Text(_loadingMore ? strings.loading : strings.loadMore),
               ),
-            ),
+            )
+          else if (_truncated)
+            const MoreItemsDisclosure(),
         ],
       ),
     );

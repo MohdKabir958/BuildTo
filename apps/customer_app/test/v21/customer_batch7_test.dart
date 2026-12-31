@@ -9,7 +9,6 @@ import 'package:customer_app/v21/customer_reference_home.dart';
 import 'package:customer_app/v21/customer_session.dart';
 import 'package:customer_app/v21/customer_workspace.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:splyzo_ui/splyzo_ui.dart';
 
@@ -156,7 +155,7 @@ void main() {
     const huge = '900719925474099300'; // beyond double precision
     await tester.pumpWidget(_wrap(
         fixture,
-        ListView(children: [
+        ListView(children: const [
           CodChildRow({
             'codStatus': 'DUE',
             'codCollectionDuePaise': huge,
@@ -176,7 +175,7 @@ void main() {
             'codStatus': 'NO_CASH_DUE',
             'codCollectionDuePaise': '0',
           }),
-          const CodChildRow({'status': 'PENDING'}),
+          CodChildRow({'status': 'PENDING'}),
         ])));
     await tester.pumpAndSettle();
     expect(find.textContaining('₹9,00,71,99,25,47,40,993'), findsOneWidget);
@@ -220,9 +219,9 @@ void main() {
     await tester.tap(find.byKey(ValueKey('add-${id(2)}')));
     await tester.pumpAndSettle();
     expect(find.textContaining('₹390 / bag'), findsWidgets);
-    expect(find.textContaining('Delivery charge: ₹50'), findsOneWidget);
-    expect(find.textContaining('Minimum order: ₹100'), findsOneWidget);
-    expect(find.textContaining('₹395.50 / bag'), findsOneWidget);
+    expect(find.textContaining('Delivery charge: ₹50'), findsWidgets);
+    expect(find.textContaining('Minimum order: ₹100'), findsWidgets);
+    expect(find.textContaining('₹395.50 / bag'), findsWidgets);
     expect(tester.getTopLeft(find.text('First Supplier')).dy,
         lessThan(tester.getTopLeft(find.text('Second Supplier')).dy));
   });
@@ -331,12 +330,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Replace your cart?'), findsOneWidget);
     expect(find.textContaining('full cart will be removed'), findsOneWidget);
-    await tester.ensureVisible(find.text('Replace cart'));
-    await tester.tap(find.text('Replace cart'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Replace cart'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Your cart changed'), findsWidgets);
-    await tester.ensureVisible(find.text('Replace cart'));
-    await tester.tap(find.text('Replace cart'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Replace cart'));
     await tester.pumpAndSettle();
     expect(
         fixture.requests

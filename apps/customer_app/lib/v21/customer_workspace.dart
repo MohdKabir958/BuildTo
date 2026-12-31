@@ -22,15 +22,22 @@ class ProfilePage extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.all(22),
       children: [
-        Text('Built around you.', style: Theme.of(c).textTheme.headlineLarge),
+        Text(
+          SplyzoLanguageScope.of(c).builtAround,
+          style: Theme.of(c).textTheme.headlineLarge,
+        ),
         const SizedBox(height: 22),
         Panel(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(SplyzoLanguageScope.of(c).chooseLanguage,
-                  style: const TextStyle(
-                      fontSize: 18, fontWeight: FontWeight.w800)),
+              Text(
+                SplyzoLanguageScope.of(c).chooseLanguage,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
               const SizedBox(height: 10),
               Wrap(
                 spacing: 8,
@@ -44,8 +51,9 @@ class ProfilePage extends StatelessWidget {
                         label: Text(lang.label),
                         selected: SplyzoLanguageScope.languageOf(c) == lang,
                         onSelected: (_) =>
-                            SplyzoLanguageScope.onLanguageChangedOf(c)
-                                ?.call(lang),
+                            SplyzoLanguageScope.onLanguageChangedOf(
+                          c,
+                        )?.call(lang),
                       ),
                     ),
                 ],
@@ -73,8 +81,12 @@ class ProfilePage extends StatelessWidget {
                   children: [
                     Text(
                       s.signedIn
-                          ? field(s.user!, 'displayName', 'Your account')
-                          : 'Welcome to Splyzo',
+                          ? field(
+                              s.user!,
+                              'displayName',
+                              SplyzoLanguageScope.of(c).account,
+                            )
+                          : SplyzoLanguageScope.of(c).welcomeSplyzo,
                       style: const TextStyle(
                         fontWeight: FontWeight.w800,
                         fontSize: 18,
@@ -82,8 +94,8 @@ class ProfilePage extends StatelessWidget {
                     ),
                     Text(
                       s.signedIn
-                          ? 'Your materials. Your projects.'
-                          : 'A better way to build.',
+                          ? SplyzoLanguageScope.of(c).materialsProjects
+                          : SplyzoLanguageScope.of(c).betterWayBuild,
                       style: const TextStyle(color: muted, fontSize: 12),
                     ),
                   ],
@@ -105,7 +117,7 @@ class ProfilePage extends StatelessWidget {
             tonal: true,
           ),
         ],
-        const Section('Your workspace'),
+        Section(SplyzoLanguageScope.of(c).workspace),
         Panel(
           padding: 6,
           child: Column(
@@ -149,7 +161,7 @@ class ProfilePage extends StatelessWidget {
             ],
           ),
         ),
-        const Section('Here to help'),
+        Section(SplyzoLanguageScope.of(c).hereHelp),
         Panel(
           padding: 6,
           child: Column(
@@ -164,16 +176,19 @@ class ProfilePage extends StatelessWidget {
                 c,
                 Icons.policy_outlined,
                 SplyzoLanguageScope.of(c).returnPolicy,
-                const ContentPage(
+                ContentPage(
                   'return-refund-policy',
-                  'Return & refund policy',
+                  SplyzoLanguageScope.of(c).returnPolicy,
                 ),
               ),
               _tile(
                 c,
                 Icons.privacy_tip_outlined,
                 SplyzoLanguageScope.of(c).privacyPolicy,
-                const ContentPage('privacy-policy', 'Privacy policy'),
+                ContentPage(
+                  'privacy-policy',
+                  SplyzoLanguageScope.of(c).privacyPolicy3,
+                ),
               ),
             ],
           ),
@@ -183,18 +198,18 @@ class ProfilePage extends StatelessWidget {
           ActionButton(SplyzoLanguageScope.of(c).signOut, () async {
             if (await confirm(
               c,
-              'Sign out?',
-              'Your saved orders and sites remain securely in your account.',
+              c.splyzo.signOut70d4,
+              SplyzoLanguageScope.of(c).savedOrdersSitesRemainSecurely,
             )) {
               await s.signOut();
             }
           }, tonal: true),
         ],
         const SizedBox(height: 25),
-        const Text(
-          'SPLYZO · MATERIALS FOR WHAT’S NEXT',
+        Text(
+          SplyzoLanguageScope.of(c).splyzoMATERIALSWHATSNEXT,
           textAlign: TextAlign.center,
-          style: TextStyle(color: muted, fontSize: 9, letterSpacing: 1),
+          style: const TextStyle(color: muted, fontSize: 9, letterSpacing: 1),
         ),
       ],
     );
@@ -219,22 +234,26 @@ class AddressesPage extends StatelessWidget {
   Widget build(BuildContext c) {
     final s = CustomerScope.of(c);
     return Scaffold(
-      appBar: AppBar(title: const Text('Delivery addresses')),
+      appBar: AppBar(
+        title: Text(SplyzoLanguageScope.of(c).deliveryAddresses),
+      ),
       body: SignedIn(
         child: RemotePage<List<Data>>(
           load: s.api.addresses,
           builder: (list, reload) => ListView(
             padding: const EdgeInsets.all(22),
             children: [
-              const Text(
-                'Deliver to the right place.',
-                style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
+              Text(
+                SplyzoLanguageScope.of(c).deliverRightPlace,
+                style:
+                    const TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 20),
               if (list.isEmpty)
-                const EmptyState(
-                  'Where are you building?',
-                  'Save an address to check supplier coverage and delivery.',
+                EmptyState(
+                  SplyzoLanguageScope.of(c).whereBuilding,
+                  SplyzoLanguageScope.of(c)
+                      .saveAddressCheckSupplierCoverageDelivery,
                 ),
               ...list.map(
                 (a) => Padding(
@@ -271,32 +290,40 @@ class AddressesPage extends StatelessWidget {
                           children: [
                             ActionButton(
                               s.address?['id'] == a['id']
-                                  ? 'Selected'
-                                  : 'Deliver here',
+                                  ? SplyzoLanguageScope.of(c).selected
+                                  : SplyzoLanguageScope.of(c).deliverHere,
                               () async {
                                 s.chooseAddress(a);
-                                notice(c, 'Delivery site selected');
+                                notice(c, c.splyzo.deliverySiteSelected);
                                 if (returnOnSelection && c.mounted) {
                                   Navigator.pop(c);
                                 }
                               },
                             ),
-                            ActionButton('Edit', () async {
-                              await Navigator.push(
-                                c,
-                                MaterialPageRoute(
-                                  builder: (_) => AddressEditor(address: a),
-                                ),
-                              );
-                              reload();
-                            }, tonal: true),
+                            ActionButton(
+                              SplyzoLanguageScope.of(c).edit,
+                              () async {
+                                await Navigator.push(
+                                  c,
+                                  MaterialPageRoute(
+                                    builder: (_) => AddressEditor(address: a),
+                                  ),
+                                );
+                                reload();
+                              },
+                              tonal: true,
+                            ),
                             IconButton(
-                              tooltip: 'Delete address',
+                              tooltip: SplyzoLanguageScope.of(
+                                c,
+                              ).deleteAddress,
                               onPressed: () async {
                                 if (!await confirm(
                                   c,
-                                  'Delete this address?',
-                                  'Existing orders retain their delivery details.',
+                                  SplyzoLanguageScope.of(c)
+                                      .deleteThisAddressQuestion,
+                                  SplyzoLanguageScope.of(c)
+                                      .existingOrdersRetainDeliveryDetails,
                                 )) {
                                   return;
                                 }
@@ -314,8 +341,8 @@ class AddressesPage extends StatelessWidget {
                                     notice(
                                       c,
                                       e is CustomerProblem
-                                          ? e.message
-                                          : 'Unable to delete address.',
+                                          ? e.localizedMessage(c.splyzo)
+                                          : c.splyzo.unableToDeleteAddress,
                                     );
                                   }
                                 }
@@ -330,13 +357,17 @@ class AddressesPage extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 12),
-              ActionButton('Add a delivery address', () async {
-                await Navigator.push(
-                  c,
-                  MaterialPageRoute(builder: (_) => const AddressEditor()),
-                );
-                reload();
-              }, icon: Icons.add),
+              ActionButton(
+                SplyzoLanguageScope.of(c).addDeliveryAddress2,
+                () async {
+                  await Navigator.push(
+                    c,
+                    MaterialPageRoute(builder: (_) => const AddressEditor()),
+                  );
+                  reload();
+                },
+                icon: Icons.add,
+              ),
             ],
           ),
         ),
@@ -351,11 +382,12 @@ String indianMobileDigits(String input) {
 }
 
 class AddressEditor extends StatefulWidget {
-  const AddressEditor(
-      {super.key,
-      this.address,
-      this.initialLocation,
-      this.locationLookup = lookupCurrentDeliveryLocation});
+  const AddressEditor({
+    super.key,
+    this.address,
+    this.initialLocation,
+    this.locationLookup = lookupCurrentDeliveryLocation,
+  });
   final Data? address, initialLocation;
   final LocationLookup locationLookup;
   @override
@@ -434,11 +466,12 @@ class _AddressEditorState extends State<AddressEditor> {
   Future<void> _recapture() async {
     if (recapturing) return;
     setState(() => recapturing = true);
+    final strings = SplyzoLanguageScope.of(context);
     try {
       final found = await widget.locationLookup();
       final accuracy = double.tryParse(field(found, 'gpsAccuracyM'));
       if (accuracy == null || accuracy > 500) {
-        throw CustomerProblem(SplyzoLanguageScope.of(context).gpsWeak);
+        throw CustomerProblem(strings.gpsWeak);
       }
       if (!mounted) return;
       setState(() {
@@ -449,8 +482,12 @@ class _AddressEditorState extends State<AddressEditor> {
       });
     } catch (e) {
       if (mounted) {
-        notice(context,
-            e is CustomerProblem ? e.message : 'Could not find your location.');
+        notice(
+          context,
+          e is CustomerProblem
+              ? e.localizedMessage(context.splyzo)
+              : context.splyzo.couldNotFindYourLocation,
+        );
       }
     } finally {
       if (mounted) setState(() => recapturing = false);
@@ -469,10 +506,11 @@ class _AddressEditorState extends State<AddressEditor> {
   Widget build(BuildContext c) {
     final s = CustomerScope.of(c);
     return RemotePage<List<Data>>(
-      title: widget.address == null ? 'New delivery address' : 'Edit address',
-      load: () async => rows(
-        await s.api.call('/api/v2/delivery/cities', authenticated: false),
-      ),
+      title: widget.address == null
+          ? SplyzoLanguageScope.of(context).newDeliveryAddress
+          : SplyzoLanguageScope.of(context).editAddress,
+      load: () =>
+          s.api.allPages('/api/v2/delivery/cities', authenticated: false),
       builder: (cities, reload) => Form(
         key: form,
         autovalidateMode: AutovalidateMode.onUserInteraction,
@@ -482,21 +520,22 @@ class _AddressEditorState extends State<AddressEditor> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text(
-                'Where should we deliver?',
-                style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800),
+              Text(
+                SplyzoLanguageScope.of(context).whereShouldDeliver,
+                style:
+                    const TextStyle(fontSize: 25, fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 8),
-              const Text(
-                'Add the site address and a contact for the delivery.',
-                style: TextStyle(color: muted),
+              Text(
+                SplyzoLanguageScope.of(context).addSiteAddressContactDelivery,
+                style: const TextStyle(color: muted),
               ),
               const SizedBox(height: 20),
               DropdownButtonFormField<String>(
                 initialValue: cities.any((e) => e['id'] == city) ? city : null,
                 isExpanded: true,
-                decoration: const InputDecoration(
-                  label: RequiredLabel('Delivery city'),
+                decoration: InputDecoration(
+                  label: RequiredLabel(SplyzoLanguageScope.of(c).deliveryCity),
                 ),
                 items: cities
                     .map(
@@ -507,14 +546,17 @@ class _AddressEditorState extends State<AddressEditor> {
                     )
                     .toList(),
                 onChanged: (v) => setState(() => city = v),
-                validator: (v) =>
-                    v == null ? 'Choose an active delivery city' : null,
+                validator: (v) => v == null
+                    ? SplyzoLanguageScope.of(c).chooseActiveDeliveryCity
+                    : null,
               ),
               if (cities.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(12),
+                Padding(
+                  padding: const EdgeInsets.all(12),
                   child: Text(
-                    'Delivery is not available in any city yet. Please contact support.',
+                    SplyzoLanguageScope.of(
+                      context,
+                    ).deliveryAvailableCityYetPleaseContact,
                   ),
                 ),
               const SizedBox(height: 14),
@@ -538,38 +580,49 @@ class _AddressEditorState extends State<AddressEditor> {
                             : TextInputType.streetAddress,
                     decoration: InputDecoration(
                       label: e.key == 'line2'
-                          ? const Text('Landmark (optional)')
+                          ? Text(
+                              SplyzoLanguageScope.of(context).landmarkOptional,
+                            )
                           : RequiredLabel(
-                              const {
-                                'label': 'Address label',
-                                'recipientName': 'Recipient name',
-                                'phoneE164': 'Mobile number',
-                                'line1': 'Building, plot or street',
-                                'locality': 'Area or locality',
-                                'postalCode': 'PIN code',
+                              {
+                                'label': SplyzoLanguageScope.of(
+                                  context,
+                                ).addressLabel,
+                                'recipientName':
+                                    SplyzoLanguageScope.of(c).recipientName,
+                                'phoneE164':
+                                    SplyzoLanguageScope.of(c).mobileNumber4,
+                                'line1': SplyzoLanguageScope.of(c)
+                                    .buildingPlotStreet,
+                                'locality':
+                                    SplyzoLanguageScope.of(c).areaLocality,
+                                'postalCode': SplyzoLanguageScope.of(c).pinCode,
                               }[e.key]!,
                             ),
                       prefixText: e.key == 'phoneE164' ? '+91  ' : null,
                       floatingLabelBehavior: FloatingLabelBehavior.always,
-                      hintText: const {
-                        'label': 'e.g. New home',
-                        'phoneE164': '10-digit number',
-                        'postalCode': '6-digit PIN code',
+                      hintText: {
+                        'label': SplyzoLanguageScope.of(context).eGNewHome,
+                        'phoneE164': SplyzoLanguageScope.of(c).digitNumber10,
+                        'postalCode': SplyzoLanguageScope.of(c).digitPinCode6,
                       }[e.key],
                     ),
                     validator: (value) {
                       final v = value?.trim() ?? '';
                       if (e.key == 'line2') return null;
-                      if (v.isEmpty) return 'This field is required';
+                      if (v.isEmpty) {
+                        return SplyzoLanguageScope.of(c).fieldRequired;
+                      }
                       if (e.key == 'postalCode' &&
-                          !RegExp(r'^\d{6}$').hasMatch(v)) {
-                        return 'Enter a 6-digit PIN code';
+                          !RegExp(r'^[1-9]\d{5}$').hasMatch(v)) {
+                        return SplyzoLanguageScope.of(c).enter6DigitPinCode;
                       }
                       if (e.key == 'phoneE164' &&
                           !RegExp(
                             r'^[6-9]\d{9}$',
                           ).hasMatch(indianMobileDigits(v))) {
-                        return 'Enter a valid 10-digit mobile number';
+                        return SplyzoLanguageScope.of(c)
+                            .enterValid10DigitMobileNumber;
                       }
                       return null;
                     },
@@ -591,12 +644,16 @@ class _AddressEditorState extends State<AddressEditor> {
                 if (_gpsWillDrop)
                   Row(
                     children: [
-                      const Icon(Icons.location_off_outlined,
-                          color: muted, size: 20),
+                      const Icon(
+                        Icons.location_off_outlined,
+                        color: muted,
+                        size: 20,
+                      ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                            '${SplyzoLanguageScope.of(c).gpsDropWarning} ${SplyzoLanguageScope.of(c).gpsRemovedAddressChanged}'),
+                          '${SplyzoLanguageScope.of(c).gpsDropWarning} ${SplyzoLanguageScope.of(c).gpsRemovedAddressChanged}',
+                        ),
                       ),
                       if (removeGps && !_gpsStale)
                         TextButton(
@@ -617,90 +674,98 @@ class _AddressEditorState extends State<AddressEditor> {
                     key: const Key('address-gps-recapture'),
                     onPressed: recapturing ? null : _recapture,
                     icon: const Icon(Icons.my_location_rounded),
-                    label: Text(recapturing
-                        ? SplyzoLanguageScope.of(c).loading
-                        : SplyzoLanguageScope.of(c).gpsRecapture),
+                    label: Text(
+                      recapturing
+                          ? SplyzoLanguageScope.of(c).loading
+                          : SplyzoLanguageScope.of(c).gpsRecapture,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 8),
               ],
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Default delivery address'),
+                title: Text(
+                  SplyzoLanguageScope.of(context).defaultDeliveryAddress,
+                ),
                 value: defaultAddress,
                 onChanged: (v) => setState(() => defaultAddress = v),
               ),
               const SizedBox(height: 14),
-              ActionButton('Save address', () async {
-                if (!form.currentState!.validate()) return;
-                final recaptureStale = recapturedGps != null &&
-                    recaptureSnapshot != _locationSnapshot;
-                final body = <String, dynamic>{
-                  'cityId': city,
-                  'isDefault': defaultAddress,
-                  for (final e in controls.entries)
-                    if (e.key != 'phoneE164' &&
-                        e.key != 'line2' &&
-                        e.value.text.trim().isNotEmpty)
-                      e.key: e.value.text.trim(),
-                  // Explicit null clears a saved landmark.
-                  'line2': controls['line2']!.text.trim().isEmpty
-                      ? null
-                      : controls['line2']!.text.trim(),
-                  'phoneE164':
-                      '+91${indianMobileDigits(controls['phoneE164']!.text)}',
-                  if (recapturedGps != null &&
-                      gpsConsent &&
-                      !recaptureStale) ...{
-                    'latitude': recapturedGps!['latitude'],
-                    'longitude': recapturedGps!['longitude'],
-                    'gpsConsent': true,
-                    'gpsAccuracyM': recapturedGps!['gpsAccuracyM'],
-                    'gpsCapturedAt': recapturedGps!['gpsCapturedAt'],
-                  } else if (removeGps ||
-                      _gpsStale ||
-                      !gpsConsent ||
-                      recaptureStale) ...{
-                    // Explicit clear: stale/unconsented coordinates must
-                    // not follow an edited address.
-                    if (widget.address?['gpsConsent'] == true ||
-                        recapturedGps != null) ...{
-                      'latitude': null,
-                      'longitude': null,
+              ActionButton(
+                SplyzoLanguageScope.of(context).saveAddress,
+                () async {
+                  if (!form.currentState!.validate()) return;
+                  final recaptureStale = recapturedGps != null &&
+                      recaptureSnapshot != _locationSnapshot;
+                  final body = <String, dynamic>{
+                    'cityId': city,
+                    'isDefault': defaultAddress,
+                    for (final e in controls.entries)
+                      if (e.key != 'phoneE164' &&
+                          e.key != 'line2' &&
+                          e.value.text.trim().isNotEmpty)
+                        e.key: e.value.text.trim(),
+                    // Explicit null clears a saved landmark.
+                    'line2': controls['line2']!.text.trim().isEmpty
+                        ? null
+                        : controls['line2']!.text.trim(),
+                    'phoneE164':
+                        '+91${indianMobileDigits(controls['phoneE164']!.text)}',
+                    if (recapturedGps != null &&
+                        gpsConsent &&
+                        !recaptureStale) ...{
+                      'latitude': recapturedGps!['latitude'],
+                      'longitude': recapturedGps!['longitude'],
+                      'gpsConsent': true,
+                      'gpsAccuracyM': recapturedGps!['gpsAccuracyM'],
+                      'gpsCapturedAt': recapturedGps!['gpsCapturedAt'],
+                    } else if (removeGps ||
+                        _gpsStale ||
+                        !gpsConsent ||
+                        recaptureStale) ...{
+                      // Explicit clear: stale/unconsented coordinates must
+                      // not follow an edited address.
+                      if (widget.address?['gpsConsent'] == true ||
+                          recapturedGps != null) ...{
+                        'latitude': null,
+                        'longitude': null,
+                      },
+                    } else if (widget.initialLocation?['latitude'] != null &&
+                        widget.initialLocation?['gpsConsent'] == true &&
+                        city == widget.initialLocation?['cityId']?.toString() &&
+                        controls['postalCode']!.text.trim() ==
+                            field(widget.initialLocation!, 'postalCode') &&
+                        controls['locality']!.text.trim() ==
+                            field(widget.initialLocation!, 'locality')) ...{
+                      'latitude': widget.initialLocation!['latitude'],
+                      'longitude': widget.initialLocation!['longitude'],
+                      'gpsConsent': true,
+                      'gpsAccuracyM': widget.initialLocation!['gpsAccuracyM'],
+                      'gpsCapturedAt': widget.initialLocation!['gpsCapturedAt'],
                     },
-                  } else if (widget.initialLocation?['latitude'] != null &&
-                      widget.initialLocation?['gpsConsent'] == true &&
-                      city == widget.initialLocation?['cityId']?.toString() &&
-                      controls['postalCode']!.text.trim() ==
-                          field(widget.initialLocation!, 'postalCode') &&
-                      controls['locality']!.text.trim() ==
-                          field(widget.initialLocation!, 'locality')) ...{
-                    'latitude': widget.initialLocation!['latitude'],
-                    'longitude': widget.initialLocation!['longitude'],
-                    'gpsConsent': true,
-                    'gpsAccuracyM': widget.initialLocation!['gpsAccuracyM'],
-                    'gpsCapturedAt': widget.initialLocation!['gpsCapturedAt'],
-                  },
-                };
-                final id = widget.address?['id'];
-                final requestedEpoch = s.epoch;
-                final result = object(
-                  await s.api.call(
-                    '/api/v2/me/addresses${id == null ? '' : '/$id'}',
-                    method: id == null ? 'POST' : 'PATCH',
-                    body: body,
-                  ),
-                );
-                if (!c.mounted || !s.signedIn || s.epoch != requestedEpoch) {
-                  return;
-                }
-                if (field(result, 'id').isEmpty) {
-                  throw const CustomerProblem(
-                      'Could not confirm the saved address.');
-                }
-                s.chooseAddress(result);
-                Navigator.pop(c);
-              }),
+                  };
+                  final id = widget.address?['id'];
+                  final requestedEpoch = s.epoch;
+                  final result = object(
+                    await s.api.call(
+                      '/api/v2/me/addresses${id == null ? '' : '/$id'}',
+                      method: id == null ? 'POST' : 'PATCH',
+                      body: body,
+                    ),
+                  );
+                  if (!c.mounted || !s.signedIn || s.epoch != requestedEpoch) {
+                    return;
+                  }
+                  if (field(result, 'id').isEmpty) {
+                    throw const CustomerProblem.of(
+                      CustomerProblemKind.couldNotConfirmSavedAddress,
+                    );
+                  }
+                  s.chooseAddress(result);
+                  Navigator.pop(c);
+                },
+              ),
               const SizedBox(height: 20),
             ],
           ),
@@ -710,79 +775,87 @@ class _AddressEditorState extends State<AddressEditor> {
   }
 }
 
-class WishlistPage extends StatelessWidget {
+class WishlistPage extends StatefulWidget {
   const WishlistPage({super.key});
+  @override
+  State<WishlistPage> createState() => _WishlistPageState();
+}
+
+class _WishlistPageState extends State<WishlistPage> {
+  int _generation = 0;
   @override
   Widget build(BuildContext c) {
     final s = CustomerScope.of(c);
     return Scaffold(
-      appBar: AppBar(title: const Text('Saved supplier offers')),
+      appBar: AppBar(
+        title: Text(SplyzoLanguageScope.of(context).savedOffers),
+      ),
       body: SignedIn(
-        child: RemotePage<List<Data>>(
-          load: () async => rows(await s.api.call('/api/v2/me/wishlist')),
-          builder: (list, reload) => ListView(
-            padding: const EdgeInsets.all(22),
-            children: [
-              if (list.isEmpty)
-                const EmptyState(
-                  'Save a little inspiration',
-                  'Tap the heart on a supplier offer to find it here.',
-                ),
-              ...list.map(
-                (p) => Padding(
-                  padding: const EdgeInsets.only(bottom: 14),
-                  child: Panel(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          field(p, 'productName'),
-                          style: const TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        Text(
-                          field(p, 'supplierName'),
-                          style: const TextStyle(color: muted),
-                        ),
-                        const SizedBox(height: 10),
-                        Text('${price(p['unitPrice'])} / ${p['unitCode']}'),
-                        const SizedBox(height: 14),
-                        ActionButton(
-                          p['available'] == true
-                              ? 'Review latest supplier offers'
-                              : 'Check availability',
-                          () async => push(
-                            c,
-                            ProductPage({
-                              'id': p['productId'],
-                              'name': p['productName'],
-                            }, initialOfferId: p['listingId']?.toString()),
-                          ),
-                        ),
-                        TextButton(
-                          onPressed: () async {
-                            try {
-                              await s.api.call(
-                                '/api/v2/me/wishlist/${p['listingId']}',
-                                method: 'DELETE',
-                              );
-                              reload();
-                            } catch (e) {
-                              if (c.mounted) {
-                                notice(c, 'Unable to remove saved offer.');
-                              }
-                            }
-                          },
-                          child: const Text('Remove saved offer'),
-                        ),
-                      ],
+        child: CustomerPagedList(
+          key: ValueKey(_generation),
+          loadPage: (cursor) =>
+              s.api.pageOf('/api/v2/me/wishlist', cursor: cursor),
+          empty: EmptyState(
+            SplyzoLanguageScope.of(context).saveLittleInspiration,
+            SplyzoLanguageScope.of(c).tapHeartSupplierOfferFindHere,
+          ),
+          itemBuilder: (p) => Padding(
+            padding: const EdgeInsets.only(bottom: 14),
+            child: Panel(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    field(p, 'productName'),
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
-                ),
+                  Text(
+                    field(p, 'supplierName'),
+                    style: const TextStyle(color: muted),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    '${price(p['unitPrice'], SplyzoLanguageScope.of(context))} / ${p['unitCode']}',
+                  ),
+                  const SizedBox(height: 14),
+                  ActionButton(
+                    p['available'] == true
+                        ? SplyzoLanguageScope.of(
+                            context,
+                          ).reviewLatestSupplierOffers
+                        : SplyzoLanguageScope.of(context).checkAvailability,
+                    () async => push(
+                      c,
+                      ProductPage({
+                        'id': p['productId'],
+                        'name': p['productName'],
+                      }, initialOfferId: p['listingId']?.toString()),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () async {
+                      try {
+                        await s.api.call(
+                          '/api/v2/me/wishlist/${p['listingId']}',
+                          method: 'DELETE',
+                        );
+                        if (mounted) setState(() => _generation++);
+                      } catch (e) {
+                        if (c.mounted) {
+                          notice(c, c.splyzo.unableToRemoveSavedOffer);
+                        }
+                      }
+                    },
+                    child: Text(
+                      SplyzoLanguageScope.of(context).removeSavedOffer,
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -793,8 +866,11 @@ class WishlistPage extends StatelessWidget {
 /// Bell with unread badge. Polls while the app is open (in-app only, no
 /// push claim); signed-out users see a plain bell.
 class NotificationBellButton extends StatefulWidget {
-  const NotificationBellButton(
-      {super.key, required this.onPressed, this.color});
+  const NotificationBellButton({
+    super.key,
+    required this.onPressed,
+    this.color,
+  });
   final VoidCallback onPressed;
   final Color? color;
   @override
@@ -829,6 +905,10 @@ class _NotificationBellButtonState extends State<NotificationBellButton>
 
   Future<void> _poll() async {
     if (_busy || !mounted) return;
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (lifecycle != null && lifecycle != AppLifecycleState.resumed) {
+      return;
+    }
     final scope = CustomerScope.of(context);
     if (!scope.signedIn) {
       if (unread != 0 && mounted) setState(() => unread = 0);
@@ -836,10 +916,13 @@ class _NotificationBellButtonState extends State<NotificationBellButton>
     }
     _busy = true;
     try {
-      final page = object(await scope.api
-          .call('/api/v2/me/notifications', query: {'limit': '1'}));
+      final page = object(
+        await scope.api.call('/api/v2/me/notifications', query: {'limit': '1'}),
+      );
       final count = page['unreadCount'];
-      if (mounted && count is int) setState(() => unread = count);
+      if (mounted && count is int && count >= 0) {
+        setState(() => unread = count);
+      }
     } catch (_) {
       // Keep last count; next poll retries.
     } finally {
@@ -863,8 +946,11 @@ class _NotificationBellButtonState extends State<NotificationBellButton>
         icon: Badge(
           isLabelVisible: unread > 0,
           label: Text(unread > 99 ? '99+' : '$unread'),
-          child: Icon(Icons.notifications_none_rounded,
-              color: widget.color, size: 26),
+          child: Icon(
+            Icons.notifications_none_rounded,
+            color: widget.color,
+            size: 26,
+          ),
         ),
       ),
     );
@@ -872,7 +958,8 @@ class _NotificationBellButtonState extends State<NotificationBellButton>
 }
 
 final _uuidPattern = RegExp(
-    r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$');
+  r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+);
 
 /// Exact single-segment id for [prefix], or null. Rejects extra segments,
 /// query/fragment, traversal and non-UUID ids so a crafted deepLink can
@@ -895,13 +982,17 @@ class CheckoutEntryPage extends StatelessWidget {
     return RemotePage<Data>(
       title: SplyzoLanguageScope.of(context).continueCheckout,
       load: () async {
-        final results =
-            await Future.wait([s.api.cart(), s.api.checkoutQuote(quoteId)]);
+        final results = await Future.wait([
+          s.api.cart(),
+          s.api.checkoutQuote(quoteId),
+        ]);
         final cart = results[0], quote = results[1];
-        if (field(quote, 'id') != quoteId || cart['version'] is! int) {
-          throw const CustomerProblem(
-              'Could not verify this checkout. Please check your cart.');
+        if (field(quote, 'id') != quoteId) {
+          throw const CustomerProblem.of(
+            CustomerProblemKind.couldNotVerifyThisCheckoutPleaseCheck,
+          );
         }
+        cartVersion(cart); // throws a handled error on a corrupt cart
         return {'cart': cart, 'quote': quote};
       },
       builder: (data, reload) {
@@ -909,9 +1000,9 @@ class CheckoutEntryPage extends StatelessWidget {
         final quote = object(data['quote']);
         final placed = field(quote, 'placedOrderId');
         if (_uuidPattern.hasMatch(placed)) return OrderPage(placed);
-        final open = field(quote, 'status') == 'OPEN';
+        final open = validateQuote(quote, expectedId: quoteId);
         return CheckoutPage(
-          cartVersion: cart['version'] as int,
+          cartVersion: cartVersion(cart),
           initialQuote: open ? quote : null,
           initialAddressId: field(quote, 'addressId').isEmpty
               ? null
@@ -927,7 +1018,10 @@ class CheckoutEntryPage extends StatelessWidget {
 /// payload also carries an id it must match the deepLink id. The button
 /// label names the actual target.
 ({Widget page, String label})? customerDeepLinkTarget(
-    String deepLink, Data payload, SplyzoStrings strings) {
+  String deepLink,
+  Data payload,
+  SplyzoStrings strings,
+) {
   final orderId = field(payload, 'orderId');
   final linkedOrder = _deepLinkId(deepLink, '/orders/');
   if (linkedOrder != null) {
@@ -947,7 +1041,7 @@ class CheckoutEntryPage extends StatelessWidget {
     if (field(payload, 'quoteId') != linkedCheckout) return null;
     return (
       page: CheckoutEntryPage(linkedCheckout),
-      label: strings.continueCheckout
+      label: strings.continueCheckout,
     );
   }
   if (deepLink.isEmpty && _uuidPattern.hasMatch(orderId)) {
@@ -961,7 +1055,7 @@ class CheckoutEntryPage extends StatelessWidget {
     }
     return (
       page: SuggestionDetailPage(linkedSuggestion),
-      label: strings.viewSuggestion
+      label: strings.viewSuggestion,
     );
   }
   return null;
@@ -969,14 +1063,18 @@ class CheckoutEntryPage extends StatelessWidget {
 
 Widget? customerDeepLinkPage(String deepLink, Data payload) =>
     customerDeepLinkTarget(
-            deepLink, payload, const SplyzoStrings(SplyzoLanguage.english))
-        ?.page;
+      deepLink,
+      payload,
+      const SplyzoStrings(SplyzoLanguage.english),
+    )?.page;
 
 /// Simple localised title/body for known customer events (same pattern as
 /// supplier notifications); unknown events keep the server text as-is
 /// for English and a generic localised text otherwise.
 ({String title, String body}) customerNotificationText(
-    Data notice, SplyzoStrings strings) {
+  Data notice,
+  SplyzoStrings strings,
+) {
   final payload = object(notice['payload']);
   var event = field(payload, 'eventType');
   // Sourcing notices: eventType may be the bare status or SOURCING_<status>;
@@ -987,7 +1085,7 @@ Widget? customerDeepLinkPage(String deepLink, Data payload) =>
     'UNDER_REVIEW',
     'SOURCED',
     'DECLINED',
-    'DUPLICATE'
+    'DUPLICATE',
   };
   if (!sourcingStatuses.contains(event) &&
       field(notice, 'deepLink').startsWith('/product-suggestions/')) {
@@ -997,103 +1095,103 @@ Widget? customerDeepLinkPage(String deepLink, Data payload) =>
   return switch (event) {
     'ORDER_AWAITING_PAYMENT' => (
         title: strings.payPendingTitle,
-        body: strings.payPendingBody
+        body: strings.payPendingBody,
       ),
     'ORDER_CANCELLED' => (
         title: strings.orderCancelledTitle,
-        body: strings.orderCancelledBody
+        body: strings.orderCancelledBody,
       ),
     'ORDER_RESERVATION_EXPIRED' => (
         title: strings.orderExpiredTitle,
-        body: strings.orderExpiredBody
+        body: strings.orderExpiredBody,
       ),
     'PAYMENT_CAPTURED_ORDER_CONFIRMED' => (
         title: strings.paymentDoneTitle,
-        body: strings.paymentDoneBody
+        body: strings.paymentDoneBody,
       ),
     'ORDER_COD_SELECTED' => (
         title: strings.cashOnDelivery,
-        body: strings.codSelectedBody
+        body: strings.codSelectedBody,
       ),
     'SUPPLIER_ORDER_ACCEPTED' => (
         title: strings.supplierAcceptedTitle,
-        body: strings.supplierAcceptedBody
+        body: strings.supplierAcceptedBody,
       ),
     'SUPPLIER_ORDER_REJECTED' => (
         title: strings.supplierRejectedTitle,
-        body: strings.supplierRejectedBody
+        body: strings.supplierRejectedBody,
       ),
     'CHECKOUT_DELIVERY_CONFIRMED' => (
         title: strings.deliveryConfirmedTitle,
-        body: strings.deliveryConfirmedBody
+        body: strings.deliveryConfirmedBody,
       ),
     'CHECKOUT_DELIVERY_REVOKED' => (
         title: strings.deliveryCancelledTitle,
-        body: strings.deliveryCancelledBody
+        body: strings.deliveryCancelledBody,
       ),
     'SUPPLIER_ORDER_CANCELLED' => (
         title: strings.supplierOrderCancelledTitle,
-        body: strings.supplierOrderCancelledBody
+        body: strings.supplierOrderCancelledBody,
       ),
     // Support (6 customer events).
     'ADMIN_SUPPORT_MESSAGE' => (
         title: strings.supportReplyTitle,
-        body: strings.supportReplyBody
+        body: strings.supportReplyBody,
       ),
     'ADMIN_SUPPORT_ASSIGNED' => (
         title: strings.supportAssignedTitle,
-        body: strings.supportAssignedBody
+        body: strings.supportAssignedBody,
       ),
     'ADMIN_SUPPORT_IN_PROGRESS' => (
         title: strings.supportWorkingTitle,
-        body: strings.supportWorkingBody
+        body: strings.supportWorkingBody,
       ),
     'ADMIN_SUPPORT_WAITING_CUSTOMER' => (
         title: strings.supportWaitingTitle,
-        body: strings.supportWaitingBody
+        body: strings.supportWaitingBody,
       ),
     'ADMIN_SUPPORT_RESOLVED' => (
         title: strings.supportResolvedTitle,
-        body: strings.supportResolvedBody
+        body: strings.supportResolvedBody,
       ),
     'ADMIN_SUPPORT_CLOSED' => (
         title: strings.supportClosedTitle,
-        body: strings.supportClosedBody
+        body: strings.supportClosedBody,
       ),
     // Refunds (4 customer events).
     'REFUND_INDEPENDENTLY_APPROVED' => (
         title: strings.refundApprovedTitle,
-        body: strings.refundApprovedBody
+        body: strings.refundApprovedBody,
       ),
     'RAZORPAY_REFUND_PROCESSED_CONFIRMED' => (
         title: strings.refundProcessedTitle,
-        body: strings.refundProcessedBody
+        body: strings.refundProcessedBody,
       ),
     'RAZORPAY_REFUND_PENDING' => (
         title: strings.refundPendingTitle,
-        body: strings.refundPendingBody
+        body: strings.refundPendingBody,
       ),
     'RAZORPAY_REFUND_MANUAL_REVIEW' => (
         title: strings.refundReviewTitle,
-        body: strings.refundReviewBody
+        body: strings.refundReviewBody,
       ),
     // Sourcing / product suggestions.
     'NEW' => (title: strings.sourcingNewTitle, body: strings.sourcingNewBody),
     'UNDER_REVIEW' => (
         title: strings.sourcingReviewTitle,
-        body: strings.sourcingReviewBody
+        body: strings.sourcingReviewBody,
       ),
     'SOURCED' => (
         title: strings.sourcingSourcedTitle,
-        body: strings.sourcingSourcedBody
+        body: strings.sourcingSourcedBody,
       ),
     'DECLINED' => (
         title: strings.sourcingDeclinedTitle,
-        body: strings.sourcingDeclinedBody
+        body: strings.sourcingDeclinedBody,
       ),
     'DUPLICATE' => (
         title: strings.sourcingDuplicateTitle,
-        body: strings.sourcingDuplicateBody
+        body: strings.sourcingDuplicateBody,
       ),
     _ => strings.language == SplyzoLanguage.english
         ? (title: field(notice, 'title'), body: field(notice, 'body'))
@@ -1110,6 +1208,7 @@ class NotificationsPage extends StatefulWidget {
 class _NotificationsPageState extends State<NotificationsPage> {
   String? cursor;
   final items = <Data>[];
+  final _seenCursors = <String>{};
   int _generation = 0;
   int? _epoch;
   @override
@@ -1121,11 +1220,12 @@ class _NotificationsPageState extends State<NotificationsPage> {
       _generation++;
       cursor = null;
       items.clear();
+      _seenCursors.clear();
     }
     return Scaffold(
       appBar: AppBar(title: Text(SplyzoLanguageScope.of(c).notifications)),
       body: SignedIn(
-        child: RemotePage<Data>(
+        child: RemotePage<CustomerPage>(
           key: ValueKey(s.epoch),
           beforeRefresh: () {
             // Invalidate any in-flight page load so a slow earlier
@@ -1133,19 +1233,25 @@ class _NotificationsPageState extends State<NotificationsPage> {
             _generation++;
             cursor = null;
             items.clear();
+            _seenCursors.clear();
           },
           load: () async {
             final generation = ++_generation;
             final requestedCursor = cursor;
-            final p = object(
+            final p = page(
               await s.api.call(
                 '/api/v2/me/notifications',
                 query: {if (requestedCursor != null) 'cursor': requestedCursor},
               ),
             );
             if (generation != _generation || _epoch != s.epoch) return p;
-            if (requestedCursor == null) items.clear();
-            for (final i in rows(p)) {
+            if (requestedCursor == null) {
+              items.clear();
+              _seenCursors.clear();
+            } else {
+              _seenCursors.add(requestedCursor);
+            }
+            for (final i in p.items) {
               if (!items.any((x) => x['id'] == i['id'])) items.add(i);
             }
             return p;
@@ -1153,15 +1259,17 @@ class _NotificationsPageState extends State<NotificationsPage> {
           builder: (p, reload) => ListView(
             padding: const EdgeInsets.all(22),
             children: [
-              if (items.isEmpty)
+              if (items.isEmpty && !p.capped)
                 EmptyState(
                   SplyzoLanguageScope.of(c).noUpdatesYet,
                   SplyzoLanguageScope.of(c).updatesHere,
                   icon: Icons.notifications_none_rounded,
                 ),
               ...items.map((n) {
-                final text =
-                    customerNotificationText(n, SplyzoLanguageScope.of(c));
+                final text = customerNotificationText(
+                  n,
+                  SplyzoLanguageScope.of(c),
+                );
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 12),
                   child: Panel(
@@ -1197,44 +1305,55 @@ class _NotificationsPageState extends State<NotificationsPage> {
                                 },
                           tonal: true,
                         ),
-                        Builder(builder: (context) {
-                          final target = customerDeepLinkTarget(
+                        Builder(
+                          builder: (context) {
+                            final target = customerDeepLinkTarget(
                               field(n, 'deepLink'),
                               object(n['payload']),
-                              SplyzoLanguageScope.of(context));
-                          if (target == null) return const SizedBox.shrink();
-                          final page = target.page;
-                          return Semantics(
-                            button: true,
-                            label:
-                                '${SplyzoLanguageScope.of(context).openUpdate}: ${target.label}',
-                            child: TextButton.icon(
-                              onPressed: () async {
-                                if (n['readAt'] == null) {
-                                  try {
-                                    await s.api.call(
-                                      '/api/v2/me/notifications/${n['id']}/read',
-                                      method: 'POST',
-                                      body: {},
-                                    );
-                                  } catch (_) {}
-                                }
-                                if (context.mounted) push(context, page);
-                              },
-                              icon: const Icon(Icons.arrow_forward_rounded),
-                              label: Text(target.label),
-                            ),
-                          );
-                        }),
+                              SplyzoLanguageScope.of(context),
+                            );
+                            if (target == null) return const SizedBox.shrink();
+                            final page = target.page;
+                            return Semantics(
+                              button: true,
+                              label:
+                                  '${SplyzoLanguageScope.of(context).openUpdate}: ${target.label}',
+                              child: TextButton.icon(
+                                onPressed: () async {
+                                  if (n['readAt'] == null) {
+                                    try {
+                                      await s.api.call(
+                                        '/api/v2/me/notifications/${n['id']}/read',
+                                        method: 'POST',
+                                        body: {},
+                                      );
+                                    } catch (_) {}
+                                  }
+                                  if (context.mounted) push(context, page);
+                                },
+                                icon: const Icon(Icons.arrow_forward_rounded),
+                                label: Text(target.label),
+                              ),
+                            );
+                          },
+                        ),
                       ],
                     ),
                   ),
                 );
               }),
-              if (p['nextCursor'] != null)
+              MoreItemsDisclosure(
+                show: p.capped ||
+                    (p.nextCursor != null &&
+                        (p.nextCursor == cursor ||
+                            _seenCursors.contains(p.nextCursor))),
+              ),
+              if (p.nextCursor != null &&
+                  p.nextCursor != cursor &&
+                  !_seenCursors.contains(p.nextCursor))
                 OutlinedButton(
                   onPressed: () {
-                    cursor = field(p, 'nextCursor');
+                    cursor = p.nextCursor;
                     reload();
                   },
                   child: Text(SplyzoLanguageScope.of(c).loadEarlierUpdates),
@@ -1263,9 +1382,11 @@ class _SupportContactActionsState extends State<SupportContactActions> {
     super.didChangeDependencies();
     _future ??= () async {
       try {
-        return object(await CustomerScope.of(context)
-            .api
-            .call('/api/v2/support/contact', authenticated: false));
+        return object(
+          await CustomerScope.of(
+            context,
+          ).api.call('/api/v2/support/contact', authenticated: false),
+        );
       } catch (_) {
         return <String, dynamic>{};
       }
@@ -1278,27 +1399,32 @@ class _SupportContactActionsState extends State<SupportContactActions> {
     return FutureBuilder<Data>(
       future: _future,
       builder: (context, snapshot) {
-        final data = snapshot.data ?? const <String, dynamic>{};
+        final data = snapshot.data ?? <String, dynamic>{};
         final phone = field(data, 'supportPhone');
         final whatsapp = field(data, 'supportWhatsapp');
         if (phone.isEmpty && whatsapp.isEmpty) {
           return snapshot.connectionState == ConnectionState.done
-              ? Text(strings.supportUnavailable,
-                  style: const TextStyle(color: muted, fontSize: 12))
+              ? Text(
+                  strings.supportUnavailable,
+                  style: const TextStyle(color: muted, fontSize: 12),
+                )
               : const SizedBox.shrink();
         }
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(strings.helpSupport,
-                style: const TextStyle(fontWeight: FontWeight.w800)),
+            Text(
+              strings.helpSupport,
+              style: const TextStyle(fontWeight: FontWeight.w800),
+            ),
             const SizedBox(height: 8),
             SplyzoContactActions(
               phone: phone.isEmpty ? null : phone,
               whatsapp: whatsapp.isEmpty ? null : whatsapp,
               whatsappMessage: widget.orderReference == null
                   ? null
-                  : 'Order ${widget.orderReference}',
+                  : SplyzoLanguageScope.of(context)
+                      .orderLine4(widget.orderReference),
             ),
           ],
         );
@@ -1331,32 +1457,36 @@ class _SupportPageState extends State<SupportPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Let’s sort it out.',
+                SplyzoLanguageScope.of(context).letSSortOut,
                 style: Theme.of(c).textTheme.headlineLarge,
               ),
               const SizedBox(height: 12),
-              const Text(
-                'Send a message to our support team and keep every update together.',
-                style: TextStyle(color: muted),
+              Text(
+                SplyzoLanguageScope.of(context).sendMessageSupportTeamKeepEvery,
+                style: const TextStyle(color: muted),
               ),
               const SizedBox(height: 18),
               const SupportContactActions(),
               const SizedBox(height: 22),
-              ActionButton('Create a support request', () async {
-                await Navigator.push(
-                  c,
-                  MaterialPageRoute(
-                    builder: (_) => NewSupportPage(orderId: orderId),
-                  ),
-                );
-                if (mounted) setState(() => _generation++);
-              }, icon: Icons.add),
-              const Section('Your conversations'),
+              ActionButton(
+                SplyzoLanguageScope.of(context).createSupportRequest,
+                () async {
+                  await Navigator.push(
+                    c,
+                    MaterialPageRoute(
+                      builder: (_) => NewSupportPage(orderId: orderId),
+                    ),
+                  );
+                  if (mounted) setState(() => _generation++);
+                },
+                icon: Icons.add,
+              ),
+              Section(SplyzoLanguageScope.of(context).conversations),
             ],
           ),
-          empty: const EmptyState(
-            'No support requests',
-            'We’re here whenever you need a hand.',
+          empty: EmptyState(
+            SplyzoLanguageScope.of(context).supportRequests,
+            SplyzoLanguageScope.of(c).weReHereWheneverNeedHand,
           ),
           itemBuilder: (p) => Padding(
             padding: const EdgeInsets.only(bottom: 12),
@@ -1399,15 +1529,18 @@ class _NewSupportPageState extends State<NewSupportPage> {
   Widget build(BuildContext c) {
     final api = CustomerScope.of(c).api;
     return Scaffold(
-      appBar: AppBar(title: const Text('New support request')),
+      appBar: AppBar(
+        title: Text(SplyzoLanguageScope.of(context).newSupportRequest),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(22),
         children: [
           TextField(
             controller: subject,
             maxLength: 250,
-            decoration: const InputDecoration(
-              label: RequiredLabel('Subject (8+ characters)'),
+            decoration: InputDecoration(
+              label:
+                  RequiredLabel(SplyzoLanguageScope.of(c).subject8Characters),
             ),
           ),
           const SizedBox(height: 16),
@@ -1415,16 +1548,16 @@ class _NewSupportPageState extends State<NewSupportPage> {
             controller: message,
             maxLines: 6,
             maxLength: 3000,
-            decoration: const InputDecoration(
-              label: RequiredLabel('Tell us how we can help (8+ characters)'),
+            decoration: InputDecoration(
+              label: RequiredLabel(SplyzoLanguageScope.of(c).tellUsHowWeHelp8),
             ),
           ),
           const SizedBox(height: 20),
-          ActionButton('Send request', () async {
+          ActionButton(SplyzoLanguageScope.of(context).sendRequest, () async {
             if (subject.text.trim().length < 8 ||
                 message.text.trim().length < 8) {
-              throw const CustomerProblem(
-                'Please add a subject and message of at least 8 characters each.',
+              throw const CustomerProblem.of(
+                CustomerProblemKind.pleaseAddSubjectAndMessageOfAt,
               );
             }
             final result = object(
@@ -1475,7 +1608,7 @@ class _ConversationPageState extends State<ConversationPage> {
   Widget build(BuildContext c) {
     final s = CustomerScope.of(c);
     return RemotePage<Data>(
-      title: 'Support conversation',
+      title: SplyzoLanguageScope.of(context).supportConversation,
       load: () async =>
           object(await s.api.call('/api/v2/support/cases/${widget.id}')),
       builder: (p, reload) => ListView(
@@ -1491,8 +1624,8 @@ class _ConversationPageState extends State<ConversationPage> {
           if ((loadedEarlier ? earlierCursor : p['previousCursor']) != null)
             ActionButton(
               loadingEarlier
-                  ? 'Loading earlier messages…'
-                  : 'Load earlier messages',
+                  ? SplyzoLanguageScope.of(context).loadingEarlierMessages
+                  : SplyzoLanguageScope.of(context).loadEarlierMessages,
               loadingEarlier
                   ? null
                   : () async {
@@ -1503,23 +1636,26 @@ class _ConversationPageState extends State<ConversationPage> {
                       final epoch = s.epoch;
                       setState(() => loadingEarlier = true);
                       try {
-                        final page = object(await s.api.call(
-                          '/api/v2/support/cases/${widget.id}',
-                          query: {'before': cursor},
-                        ));
+                        final page = object(
+                          await s.api.call(
+                            '/api/v2/support/cases/${widget.id}',
+                            query: {'before': cursor},
+                          ),
+                        );
                         if (!mounted || s.epoch != epoch) return;
                         if (field(page, 'id') != widget.id) {
-                          throw const CustomerProblem(
-                              'Could not verify the conversation.');
+                          throw const CustomerProblem.of(
+                            CustomerProblemKind.couldNotVerifyConversation,
+                          );
                         }
                         setState(() {
                           final seen = older.map((m) => m['id']).toSet();
                           older.insertAll(
-                              0,
-                              rows(page['messages']).where(
-                                (m) =>
-                                    m['internal'] != true && seen.add(m['id']),
-                              ));
+                            0,
+                            rows(page['messages']).where(
+                              (m) => m['internal'] != true && seen.add(m['id']),
+                            ),
+                          );
                           earlierCursor = page['previousCursor']?.toString();
                           loadedEarlier = true;
                         });
@@ -1530,9 +1666,11 @@ class _ConversationPageState extends State<ConversationPage> {
               tonal: true,
             ),
           ...[
-            ...older.where((m) => !rows(p['messages']).any(
-                  (current) => current['id'] == m['id'],
-                )),
+            ...older.where(
+              (m) => !rows(
+                p['messages'],
+              ).any((current) => current['id'] == m['id']),
+            ),
             ...rows(p['messages']),
           ].map(
             (m) => Padding(
@@ -1551,14 +1689,16 @@ class _ConversationPageState extends State<ConversationPage> {
               controller: text,
               maxLines: 3,
               maxLength: 3000,
-              decoration: const InputDecoration(
-                label: RequiredLabel('Your reply'),
+              decoration: InputDecoration(
+                label: RequiredLabel(SplyzoLanguageScope.of(c).reply),
               ),
             ),
             const SizedBox(height: 12),
-            ActionButton('Send reply', () async {
+            ActionButton(SplyzoLanguageScope.of(context).sendReply, () async {
               if (text.text.trim().length < 2) {
-                throw const CustomerProblem('Enter a message.');
+                throw const CustomerProblem.of(
+                  CustomerProblemKind.enterMessage,
+                );
               }
               await s.api.call(
                 '/api/v2/support/cases/${widget.id}/messages',
@@ -1593,11 +1733,13 @@ class ContentPage extends StatelessWidget {
       load: () async {
         try {
           final page = object(
-              await api.call('/api/v2/content/$slug', authenticated: false));
+            await api.call('/api/v2/content/$slug', authenticated: false),
+          );
           if (field(page, 'slug') != slug ||
               field(page, 'body').trim().isEmpty) {
-            throw const CustomerProblem(
-                'The published policy could not be read. Please try again.');
+            throw const CustomerProblem.of(
+              CustomerProblemKind.publishedPolicyCouldNotBeReadPlease,
+            );
           }
           return page;
         } on CustomerProblem catch (error) {
@@ -1611,37 +1753,53 @@ class ContentPage extends StatelessWidget {
         children: [
           if (p['unavailable'] == true)
             EmptyState(
-              'Policy unavailable',
-              'The published policy could not be found. Refresh to check again or contact support for the current terms.',
+              SplyzoLanguageScope.of(c).policyUnavailable,
+              SplyzoLanguageScope.of(c).publishedPolicyCouldNotFoundRefresh,
               icon: Icons.description_outlined,
-              action: ActionButton('Retry', reload),
+              action: ActionButton(
+                SplyzoLanguageScope.of(c).retry,
+                reload,
+              ),
             )
           else
             Panel(
-                child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Icon(Icons.description_outlined, color: accent, size: 28),
-                const SizedBox(height: 14),
-                SelectableText(field(p, 'title', title),
-                    style: Theme.of(c).textTheme.headlineSmall),
-                if (p['version'] != null || p['updatedAt'] != null) ...[
-                  const SizedBox(height: 8),
-                  Text(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(
+                    Icons.description_outlined,
+                    color: accent,
+                    size: 28,
+                  ),
+                  const SizedBox(height: 14),
+                  SelectableText(
+                    field(p, 'title', title),
+                    style: Theme.of(c).textTheme.headlineSmall,
+                  ),
+                  if (p['version'] != null || p['updatedAt'] != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
                       [
-                        if (p['version'] != null) 'Version ${p['version']}',
+                        if (p['version'] != null)
+                          SplyzoLanguageScope.of(c)
+                              .documentVersionLine(p['version']),
                         if (p['updatedAt'] != null)
-                          'Updated ${field(p, 'updatedAt').split('T').first}',
+                          SplyzoLanguageScope.of(c).updatedLine(
+                              field(p, 'updatedAt').split('T').first),
                       ].join(' · '),
-                      style: const TextStyle(color: muted, fontSize: 12)),
+                      style: const TextStyle(color: muted, fontSize: 12),
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  const Divider(),
+                  const SizedBox(height: 12),
+                  SelectableText(
+                    field(p, 'body'),
+                    style: const TextStyle(height: 1.8),
+                  ),
                 ],
-                const SizedBox(height: 16),
-                const Divider(),
-                const SizedBox(height: 12),
-                SelectableText(field(p, 'body'),
-                    style: const TextStyle(height: 1.8)),
-              ],
-            )),
+              ),
+            ),
         ],
       ),
     );
@@ -1652,19 +1810,23 @@ Future<List<Data>> _workspacePages(CustomerApi api, String path) async {
   final items = <Data>[];
   final seen = <String>{};
   String? cursor;
-  do {
-    final result = object(
-        await api.call(path, query: {if (cursor != null) 'cursor': cursor}));
-    if (result['items'] is! List) {
-      throw const CustomerProblem('Could not read your project or site list.');
+  for (var pageNo = 0; pageNo < 20; pageNo++) {
+    final result = page(
+      await api.call(path, query: {if (cursor != null) 'cursor': cursor}),
+    );
+    items.addAll(result.items);
+    if (!result.truncated) return items;
+    cursor = result.nextCursor;
+    if (cursor == null || !seen.add(cursor)) {
+      // Capped or repeated cursor: never present a partial list as complete.
+      throw const CustomerProblem.of(
+        CustomerProblemKind.couldNotLoadAllRecordsPleaseRetry,
+      );
     }
-    items.addAll(rows(result));
-    cursor = result['nextCursor']?.toString();
-    if (cursor != null && (cursor.isEmpty || !seen.add(cursor))) {
-      throw const CustomerProblem('Could not load all records. Please retry.');
-    }
-  } while (cursor != null);
-  return items;
+  }
+  throw const CustomerProblem.of(
+    CustomerProblemKind.couldNotLoadAllRecordsPleaseRetry,
+  );
 }
 
 class ProjectsPage extends StatelessWidget {
@@ -1673,7 +1835,9 @@ class ProjectsPage extends StatelessWidget {
   Widget build(BuildContext c) {
     final s = CustomerScope.of(c);
     return Scaffold(
-      appBar: AppBar(title: const Text('Projects & sites')),
+      appBar: AppBar(
+        title: Text(SplyzoLanguageScope.of(c).projectsSites2),
+      ),
       body: SignedIn(
         child: RemotePage<Data>(
           key: ValueKey(s.epoch),
@@ -1685,20 +1849,21 @@ class ProjectsPage extends StatelessWidget {
               s.api.addresses(),
             ]);
             if (epoch != s.epoch) {
-              throw const CustomerProblem(
-                  'Your session changed. Refresh to continue.');
+              throw const CustomerProblem.of(
+                CustomerProblemKind.yourSessionChangedRefreshToContinue,
+              );
             }
             return {
               'projects': result[0],
               'sites': result[1],
-              'addresses': result[2]
+              'addresses': result[2],
             };
           },
           builder: (data, reload) {
             final projects = rows(data['projects']);
             final sites = rows(data['sites']);
             final addresses = {
-              for (final a in rows(data['addresses'])) field(a, 'id'): a
+              for (final a in rows(data['addresses'])) field(a, 'id'): a,
             };
             final projectIds = projects.map((p) => field(p, 'id')).toSet();
             final independent = sites
@@ -1706,35 +1871,44 @@ class ProjectsPage extends StatelessWidget {
                 .toList();
             final epoch = s.epoch;
             Future<void> openSite({Data? site, String? projectId}) async {
-              await Navigator.of(c).push(MaterialPageRoute(
-                builder: (_) => NewSitePage(
+              await Navigator.of(c).push(
+                MaterialPageRoute(
+                  builder: (_) => NewSitePage(
                     projects: projects,
                     site: site,
-                    initialProjectId: projectId),
-              ));
+                    initialProjectId: projectId,
+                  ),
+                ),
+              );
               if (c.mounted && epoch == s.epoch) await reload();
             }
 
             Future<void> openProject([Data? project]) async {
-              await Navigator.of(c).push(MaterialPageRoute(
-                builder: (_) => _ProjectEditor(project: project),
-              ));
+              await Navigator.of(c).push(
+                MaterialPageRoute(
+                  builder: (_) => _ProjectEditor(project: project),
+                ),
+              );
               if (c.mounted && epoch == s.epoch) await reload();
             }
 
             Future<void> archive(Data record, bool project) async {
               if (!await confirm(
-                  c,
-                  project ? 'Archive this project?' : 'Deactivate this site?',
-                  project
-                      ? 'Its sites and past orders are preserved. Sites linked to an archived project cannot be selected at checkout.'
-                      : 'Past orders are preserved. This site will no longer appear at checkout.')) {
+                c,
+                project
+                    ? SplyzoLanguageScope.of(c).archiveThisProjectQuestion
+                    : SplyzoLanguageScope.of(c).deactivateThisSiteQuestion,
+                project
+                    ? SplyzoLanguageScope.of(c).itsSitesPastOrdersPreserved
+                    : SplyzoLanguageScope.of(c).pastOrdersPreservedSiteCheckout,
+              )) {
                 return;
               }
               if (!c.mounted || epoch != s.epoch) return;
               await s.api.call(
-                  '/api/v2/me/${project ? 'projects' : 'sites'}/${field(record, 'id')}',
-                  method: 'DELETE');
+                '/api/v2/me/${project ? 'projects' : 'sites'}/${field(record, 'id')}',
+                method: 'DELETE',
+              );
               if (c.mounted && epoch == s.epoch) await reload();
             }
 
@@ -1742,7 +1916,7 @@ class ProjectsPage extends StatelessWidget {
               final active = site['active'] == true;
               final address = addresses[site['addressId']];
               final available =
-                  site['addressAvailable'] != false && address != null;
+                  site['addressAvailable'] == true && address != null;
               final projectActive = project == null
                   ? site['projectId'] == null
                   : project['status'] == 'ACTIVE';
@@ -1752,63 +1926,102 @@ class ProjectsPage extends StatelessWidget {
                   key: ValueKey('workspace-site-${site['id']}'),
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                      color: SplyzoColors.mintSoft,
-                      borderRadius: BorderRadius.circular(12)),
+                    color: SplyzoColors.mintSoft,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(children: [
-                        const Icon(Icons.location_on_outlined,
-                            color: accent, size: 20),
-                        const SizedBox(width: 8),
-                        Expanded(
-                            child: Text(field(site, 'name'),
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.w700))),
-                      ]),
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.location_on_outlined,
+                            color: accent,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              field(site, 'name'),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                       const SizedBox(height: 8),
                       if (available)
                         Text(
-                            [
-                              field(address, 'label'),
-                              field(address, 'line1'),
-                              field(address, 'locality'),
-                              field(address, 'cityName'),
-                              field(address, 'postalCode')
-                            ].where((v) => v.isNotEmpty).join(', '),
-                            style: const TextStyle(color: muted, fontSize: 12))
+                          [
+                            field(address, 'label'),
+                            field(address, 'line1'),
+                            field(address, 'locality'),
+                            field(address, 'cityName'),
+                            field(address, 'postalCode'),
+                          ].where((v) => v.isNotEmpty).join(', '),
+                          style: const TextStyle(color: muted, fontSize: 12),
+                        )
                       else
-                        const Text(
-                            'Delivery address unavailable. Relink an address before checkout.',
-                            style: TextStyle(color: muted, fontSize: 12)),
-                      const SizedBox(height: 8),
-                      Wrap(spacing: 8, runSpacing: 4, children: [
-                        StatusPill(active ? 'ACTIVE' : 'ARCHIVED'),
                         Text(
+                          SplyzoLanguageScope.of(
+                            c,
+                          ).deliveryAddressUnavailableRelinkAddressCheckout,
+                          style: const TextStyle(color: muted, fontSize: 12),
+                        ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: [
+                          StatusPill(active ? 'ACTIVE' : 'ARCHIVED'),
+                          Text(
                             !active
-                                ? 'Not available at checkout'
+                                ? SplyzoLanguageScope.of(
+                                    c,
+                                  ).availableCheckout
                                 : !available
-                                    ? 'Address needs attention'
+                                    ? SplyzoLanguageScope.of(
+                                        c,
+                                      ).addressNeedsAttention
                                     : !projectActive
-                                        ? 'Project not active'
-                                        : 'Available at checkout',
-                            style: const TextStyle(color: muted, fontSize: 12)),
-                      ]),
+                                        ? SplyzoLanguageScope.of(c)
+                                            .projectActive
+                                        : SplyzoLanguageScope.of(
+                                            c,
+                                          ).availableCheckout2,
+                            style: const TextStyle(color: muted, fontSize: 12),
+                          ),
+                        ],
+                      ),
                       if (field(site, 'accessNotes').isNotEmpty) ...[
                         const SizedBox(height: 8),
-                        Text(field(site, 'accessNotes'),
-                            style: const TextStyle(color: muted, fontSize: 12)),
+                        Text(
+                          field(site, 'accessNotes'),
+                          style: const TextStyle(color: muted, fontSize: 12),
+                        ),
                       ],
-                      Wrap(spacing: 8, children: [
-                        TextButton(
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          TextButton(
                             onPressed: () => openSite(site: site),
                             child: Text(
-                                !available ? 'Relink address' : 'Edit site')),
-                        if (active)
-                          ActionButton(
-                              'Deactivate site', () => archive(site, false),
-                              tonal: true),
-                      ]),
+                              !available
+                                  ? SplyzoLanguageScope.of(
+                                      c,
+                                    ).relinkAddress
+                                  : SplyzoLanguageScope.of(c).editSite,
+                            ),
+                          ),
+                          if (active)
+                            ActionButton(
+                              SplyzoLanguageScope.of(c).deactivateSite,
+                              () => archive(site, false),
+                              tonal: true,
+                            ),
+                        ],
+                      ),
                     ],
                   ),
                 ),
@@ -1824,108 +2037,175 @@ class ProjectsPage extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(Icons.apartment_rounded,
-                          color: SplyzoColors.accentSoft, size: 30),
+                      const Icon(
+                        Icons.apartment_rounded,
+                        color: SplyzoColors.accentSoft,
+                        size: 30,
+                      ),
                       const SizedBox(height: 12),
-                      Text('Every site, organised.',
-                          style: Theme.of(c).textTheme.headlineSmall?.copyWith(
+                      Text(
+                        SplyzoLanguageScope.of(c).everySiteOrganised,
+                        style: Theme.of(c).textTheme.headlineSmall?.copyWith(
                               color: Colors.white,
-                              fontWeight: FontWeight.w800)),
+                              fontWeight: FontWeight.w800,
+                            ),
+                      ),
                       const SizedBox(height: 8),
-                      const Text(
-                          'Group your construction sites under a project, then link material orders to the right delivery location at checkout.',
-                          style: TextStyle(color: Colors.white70)),
+                      Text(
+                        SplyzoLanguageScope.of(
+                          c,
+                        ).groupConstructionSitesUnderProjectLink,
+                        style: const TextStyle(color: Colors.white70),
+                      ),
                       const SizedBox(height: 16),
-                      Wrap(spacing: 20, runSpacing: 10, children: [
-                        Text(
-                            '${projects.where((p) => p['status'] == 'ACTIVE').length} active projects',
+                      Wrap(
+                        spacing: 20,
+                        runSpacing: 10,
+                        children: [
+                          Text(
+                            SplyzoLanguageScope.of(c).activeProjectsLine(
+                              projects
+                                  .where((p) => p['status'] == 'ACTIVE')
+                                  .length,
+                            ),
                             style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w700)),
-                        Text(
-                            '${sites.where((p) => p['active'] == true).length} active sites',
+                              color: Colors.white,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Text(
+                            SplyzoLanguageScope.of(c).activeSitesLine(
+                              sites.where((p) => p['active'] == true).length,
+                            ),
                             style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w700)),
-                      ]),
+                              color: Colors.white,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
                     ],
                   ),
                 ),
                 const SizedBox(height: 16),
-                ActionButton('Create a project', () => openProject(),
-                    icon: Icons.add),
+                ActionButton(
+                  SplyzoLanguageScope.of(c).createProject,
+                  () => openProject(),
+                  icon: Icons.add,
+                ),
                 if (projects.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 12),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
                     child: Text(
-                        '1. Name your project.  2. Add a delivery site.  3. Select the site at checkout. Projects and sites are optional.',
-                        style: TextStyle(color: muted)),
+                      SplyzoLanguageScope.of(
+                        c,
+                      ).nameProjectAddDeliverySiteSelect,
+                      style: const TextStyle(color: muted),
+                    ),
                   ),
-                const Section('Your projects'),
+                Section(SplyzoLanguageScope.of(c).projects),
                 if (projects.isEmpty)
-                  const EmptyState('Start your first project',
-                      'Keep your materials organised by build or location.'),
+                  EmptyState(
+                    SplyzoLanguageScope.of(c).startFirstProject,
+                    SplyzoLanguageScope.of(c)
+                        .keepMaterialsOrganisedBuildLocation,
+                  ),
                 for (final project in projects)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 12),
                     child: Panel(
                       key: ValueKey('workspace-project-${project['id']}'),
                       child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(children: [
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
                               const Icon(Icons.folder_outlined, color: accent),
                               const SizedBox(width: 10),
                               Expanded(
-                                  child: Text(field(project, 'name'),
-                                      style: Theme.of(c)
-                                          .textTheme
-                                          .titleMedium
-                                          ?.copyWith(
-                                              fontWeight: FontWeight.w800))),
-                            ]),
-                            const SizedBox(height: 8),
-                            Wrap(spacing: 10, runSpacing: 4, children: [
+                                child: Text(
+                                  field(project, 'name'),
+                                  style: Theme.of(c)
+                                      .textTheme
+                                      .titleMedium
+                                      ?.copyWith(fontWeight: FontWeight.w800),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 10,
+                            runSpacing: 4,
+                            children: [
                               StatusPill(field(project, 'status')),
                               Text(
-                                  '${sites.where((site) => site['projectId'] == project['id']).length} sites',
-                                  style: const TextStyle(color: muted)),
-                            ]),
-                            if (field(project, 'reference').isNotEmpty)
-                              Text(field(project, 'reference'),
-                                  style: const TextStyle(color: muted)),
-                            for (final site in sites.where(
-                                (site) => site['projectId'] == project['id']))
-                              siteTile(site, project),
-                            const SizedBox(height: 8),
-                            Wrap(spacing: 8, runSpacing: 8, children: [
+                                SplyzoLanguageScope.of(c).sitesCountLine(sites
+                                    .where((site) =>
+                                        site['projectId'] == project['id'])
+                                    .length),
+                                style: const TextStyle(color: muted),
+                              ),
+                            ],
+                          ),
+                          if (field(project, 'reference').isNotEmpty)
+                            Text(
+                              field(project, 'reference'),
+                              style: const TextStyle(color: muted),
+                            ),
+                          for (final site in sites.where(
+                            (site) => site['projectId'] == project['id'],
+                          ))
+                            siteTile(site, project),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
                               if (project['status'] == 'ACTIVE')
                                 ActionButton(
-                                    'Add site',
-                                    () => openSite(
-                                        projectId: field(project, 'id')),
-                                    icon: Icons.add,
-                                    tonal: true),
+                                  SplyzoLanguageScope.of(c).addSite,
+                                  () =>
+                                      openSite(projectId: field(project, 'id')),
+                                  icon: Icons.add,
+                                  tonal: true,
+                                ),
                               TextButton(
-                                  onPressed: () => openProject(project),
-                                  child: const Text('Edit project')),
+                                onPressed: () => openProject(project),
+                                child: Text(
+                                  SplyzoLanguageScope.of(c).editProject,
+                                ),
+                              ),
                               if (project['status'] != 'ARCHIVED')
-                                ActionButton('Archive project',
-                                    () => archive(project, true),
-                                    tonal: true),
-                            ]),
-                          ]),
+                                ActionButton(
+                                  SplyzoLanguageScope.of(
+                                    c,
+                                  ).archiveProject,
+                                  () => archive(project, true),
+                                  tonal: true,
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                const Section('Independent sites'),
+                Section(SplyzoLanguageScope.of(c).independentSites),
                 if (independent.isEmpty)
-                  const Text(
-                      'Sites without a project appear here. You can shop without creating a project.',
-                      style: TextStyle(color: muted)),
+                  Text(
+                    SplyzoLanguageScope.of(
+                      c,
+                    ).sitesWithoutProjectAppearHereShop,
+                    style: const TextStyle(color: muted),
+                  ),
                 for (final site in independent) siteTile(site, null),
                 const SizedBox(height: 16),
-                ActionButton('Add a construction site', () => openSite(),
-                    icon: Icons.add, tonal: true),
+                ActionButton(
+                  SplyzoLanguageScope.of(c).addConstructionSite,
+                  () => openSite(),
+                  icon: Icons.add,
+                  tonal: true,
+                ),
               ],
             );
           },
@@ -1943,10 +2223,12 @@ class _ProjectEditor extends StatefulWidget {
 }
 
 class _ProjectEditorState extends State<_ProjectEditor> {
-  late final name =
-      TextEditingController(text: field(widget.project ?? {}, 'name'));
-  late final reference =
-      TextEditingController(text: field(widget.project ?? {}, 'reference'));
+  late final name = TextEditingController(
+    text: field(widget.project ?? {}, 'name'),
+  );
+  late final reference = TextEditingController(
+    text: field(widget.project ?? {}, 'reference'),
+  );
   late String status = field(widget.project ?? {}, 'status', 'ACTIVE');
   int? _epoch;
   @override
@@ -1963,55 +2245,88 @@ class _ProjectEditorState extends State<_ProjectEditor> {
     final existing = widget.project;
     return Scaffold(
       appBar: AppBar(
-          title: Text(existing == null ? 'New project' : 'Edit project')),
+        title: Text(
+          existing == null
+              ? SplyzoLanguageScope.of(context).newProject
+              : SplyzoLanguageScope.of(context).editProject,
+        ),
+      ),
       body: SafeArea(
-          child: ListView(padding: const EdgeInsets.all(20), children: [
-        Text(existing == null ? 'Start with a name' : 'Manage your project',
-            style: Theme.of(c).textTheme.headlineSmall),
-        const SizedBox(height: 8),
-        const Text(
-            'Keep related delivery locations together. Your previous orders are not changed.',
-            style: TextStyle(color: muted)),
-        const SizedBox(height: 20),
-        TextField(
-            controller: name,
-            maxLength: 200,
-            decoration: const InputDecoration(
-                label: RequiredLabel('Project name'),
-                hintText: 'e.g. Home renovation')),
-        const SizedBox(height: 12),
-        TextField(
-            controller: reference,
-            maxLength: 100,
-            decoration:
-                const InputDecoration(labelText: 'Reference (optional)')),
-        if (existing != null) ...[
-          const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
-            initialValue:
-                ['ACTIVE', 'ON_HOLD', 'COMPLETED', 'ARCHIVED'].contains(status)
+        child: ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            Text(
+              existing == null
+                  ? SplyzoLanguageScope.of(context).startName
+                  : SplyzoLanguageScope.of(context).manageProject,
+              style: Theme.of(c).textTheme.headlineSmall,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              SplyzoLanguageScope.of(
+                context,
+              ).keepRelatedDeliveryLocationsTogetherPrevious,
+              style: const TextStyle(color: muted),
+            ),
+            const SizedBox(height: 20),
+            TextField(
+              controller: name,
+              maxLength: 200,
+              decoration: InputDecoration(
+                label: RequiredLabel(SplyzoLanguageScope.of(c).projectName),
+                hintText: SplyzoLanguageScope.of(context).eGHomeRenovation,
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: reference,
+              maxLength: 100,
+              decoration: InputDecoration(
+                labelText: SplyzoLanguageScope.of(context).referenceOptional,
+              ),
+            ),
+            if (existing != null) ...[
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                initialValue: [
+                  'ACTIVE',
+                  'ON_HOLD',
+                  'COMPLETED',
+                  'ARCHIVED',
+                ].contains(status)
                     ? status
                     : null,
-            decoration: const InputDecoration(labelText: 'Project status'),
-            items: ['ACTIVE', 'ON_HOLD', 'COMPLETED', 'ARCHIVED']
-                .map((v) => DropdownMenuItem(value: v, child: Text(label(v))))
-                .toList(),
-            onChanged: (v) {
-              if (v != null) setState(() => status = v);
-            },
-          ),
-        ],
-        const SizedBox(height: 20),
-        ActionButton(
-            'Save project',
-            epoch != s.epoch
-                ? null
-                : () async {
-                    if (name.text.trim().isEmpty) {
-                      throw const CustomerProblem('Enter a project name.');
-                    }
-                    if (epoch != s.epoch) return;
-                    await s.api.call(
+                decoration: InputDecoration(
+                  labelText: SplyzoLanguageScope.of(context).projectStatus,
+                ),
+                items: ['ACTIVE', 'ON_HOLD', 'COMPLETED', 'ARCHIVED']
+                    .map(
+                      (v) => DropdownMenuItem(
+                        value: v,
+                        child: Text(
+                          SplyzoLanguageScope.of(context).statusLabel(v),
+                        ),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) setState(() => status = v);
+                },
+              ),
+            ],
+            const SizedBox(height: 20),
+            ActionButton(
+              SplyzoLanguageScope.of(context).saveProject,
+              epoch != s.epoch
+                  ? null
+                  : () async {
+                      if (name.text.trim().isEmpty) {
+                        throw const CustomerProblem.of(
+                          CustomerProblemKind.enterProjectName,
+                        );
+                      }
+                      if (epoch != s.epoch) return;
+                      await s.api.call(
                         existing == null
                             ? '/api/v2/me/projects'
                             : '/api/v2/me/projects/${field(existing, 'id')}',
@@ -2021,18 +2336,26 @@ class _ProjectEditorState extends State<_ProjectEditor> {
                           'reference': reference.text.trim().isEmpty
                               ? null
                               : reference.text.trim(),
-                          if (existing != null) 'status': status
-                        });
-                    if (c.mounted && epoch == s.epoch) Navigator.pop(c);
-                  }),
-      ])),
+                          if (existing != null) 'status': status,
+                        },
+                      );
+                      if (c.mounted && epoch == s.epoch) Navigator.pop(c);
+                    },
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
 
 class NewSitePage extends StatefulWidget {
-  const NewSitePage(
-      {super.key, required this.projects, this.site, this.initialProjectId});
+  const NewSitePage({
+    super.key,
+    required this.projects,
+    this.site,
+    this.initialProjectId,
+  });
   final List<Data> projects;
   final Data? site;
   final String? initialProjectId;
@@ -2041,10 +2364,12 @@ class NewSitePage extends StatefulWidget {
 }
 
 class _NewSitePageState extends State<NewSitePage> {
-  late final name =
-      TextEditingController(text: field(widget.site ?? {}, 'name'));
-  late final notes =
-      TextEditingController(text: field(widget.site ?? {}, 'accessNotes'));
+  late final name = TextEditingController(
+    text: field(widget.site ?? {}, 'name'),
+  );
+  late final notes = TextEditingController(
+    text: field(widget.site ?? {}, 'accessNotes'),
+  );
   late String? address = widget.site?['addressId']?.toString();
   late String? project =
       widget.site?['projectId']?.toString() ?? widget.initialProjectId;
@@ -2066,8 +2391,8 @@ class _NewSitePageState extends State<NewSitePage> {
         widget.projects.where((p) => p['status'] == 'ACTIVE').toList();
     return RemotePage<List<Data>>(
       title: widget.site == null
-          ? 'New construction site'
-          : 'Edit construction site',
+          ? SplyzoLanguageScope.of(context).newConstructionSite
+          : SplyzoLanguageScope.of(context).editConstructionSite,
       load: api.addresses,
       builder: (list, reload) {
         final selectedAddress =
@@ -2079,114 +2404,162 @@ class _NewSitePageState extends State<NewSitePage> {
           padding: const EdgeInsets.all(20),
           physics: const AlwaysScrollableScrollPhysics(),
           children: [
-            Text('Set up a delivery location',
-                style: Theme.of(c).textTheme.headlineSmall),
+            Text(
+              SplyzoLanguageScope.of(context).setUpDeliveryLocation,
+              style: Theme.of(c).textTheme.headlineSmall,
+            ),
             const SizedBox(height: 8),
-            const Text(
-                'Choose a saved address and optionally group the site under a project.',
-                style: TextStyle(color: muted)),
+            Text(
+              SplyzoLanguageScope.of(
+                context,
+              ).chooseSavedAddressOptionallyGroupSite,
+              style: const TextStyle(color: muted),
+            ),
             const SizedBox(height: 20),
             TextField(
-                controller: name,
-                maxLength: 200,
-                decoration: const InputDecoration(
-                    label: RequiredLabel('Site name'),
-                    hintText: 'e.g. Main house or Block A')),
+              controller: name,
+              maxLength: 200,
+              decoration: InputDecoration(
+                label: RequiredLabel(SplyzoLanguageScope.of(c).siteName),
+                hintText: SplyzoLanguageScope.of(context).eGMainHouseBlock,
+              ),
+            ),
             const SizedBox(height: 15),
             DropdownButtonFormField<String>(
               key: ValueKey('site-address-$selectedAddress'),
               initialValue: selectedAddress,
               isExpanded: true,
-              decoration: const InputDecoration(
-                  label: RequiredLabel('Delivery address')),
+              decoration: InputDecoration(
+                label:
+                    RequiredLabel(SplyzoLanguageScope.of(c).deliveryAddress2),
+              ),
               items: list
-                  .map((a) => DropdownMenuItem(
+                  .map(
+                    (a) => DropdownMenuItem(
                       value: field(a, 'id'),
-                      child: Text(field(a, 'label'),
-                          overflow: TextOverflow.ellipsis)))
+                      child: Text(
+                        field(a, 'label'),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  )
                   .toList(),
               onChanged: (v) => setState(() => address = v),
             ),
             if (address != null && selectedAddress == null)
-              const Padding(
-                  padding: EdgeInsets.only(top: 8),
-                  child: Text('Choose an available delivery address.',
-                      style: TextStyle(color: muted))),
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  SplyzoLanguageScope.of(
+                    context,
+                  ).chooseAvailableDeliveryAddress,
+                  style: const TextStyle(color: muted),
+                ),
+              ),
             TextButton(
               onPressed: () async {
                 await Navigator.of(c).push(
-                    MaterialPageRoute(builder: (_) => const AddressesPage()));
+                  MaterialPageRoute(builder: (_) => const AddressesPage()),
+                );
                 if (c.mounted && epoch == s.epoch) await reload();
               },
-              child: const Text('Manage delivery addresses'),
+              child: Text(
+                SplyzoLanguageScope.of(context).manageDeliveryAddresses,
+              ),
             ),
             const SizedBox(height: 10),
             DropdownButtonFormField<String>(
-              key:
-                  ValueKey('site-project-$selectedProject-$unavailableProject'),
+              key: ValueKey(
+                'site-project-$selectedProject-$unavailableProject',
+              ),
               initialValue: selectedProject ?? (unavailableProject ? null : ''),
               isExpanded: true,
-              decoration:
-                  const InputDecoration(labelText: 'Project (optional)'),
+              decoration: InputDecoration(
+                labelText: SplyzoLanguageScope.of(context).projectOptional,
+              ),
               items: [
-                const DropdownMenuItem(value: '', child: Text('No project')),
-                ...projects.map((p) => DropdownMenuItem(
+                DropdownMenuItem(
+                  value: '',
+                  child: Text(SplyzoLanguageScope.of(context).project),
+                ),
+                ...projects.map(
+                  (p) => DropdownMenuItem(
                     value: field(p, 'id'),
-                    child: Text(field(p, 'name'),
-                        overflow: TextOverflow.ellipsis))),
+                    child: Text(
+                      field(p, 'name'),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
               ],
               onChanged: (v) => setState(() => project = v == '' ? null : v),
             ),
             if (unavailableProject)
-              const Padding(
-                  padding: EdgeInsets.only(top: 8),
-                  child: Text(
-                      'The linked project is not active. Choose an active project or explicitly select No project.',
-                      style: TextStyle(color: muted))),
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  SplyzoLanguageScope.of(
+                    context,
+                  ).linkedProjectActiveChooseActiveProject,
+                  style: const TextStyle(color: muted),
+                ),
+              ),
             const SizedBox(height: 15),
             TextField(
-                controller: notes,
-                maxLength: 2000,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                    labelText: 'Vehicle access / unloading notes (optional)')),
+              controller: notes,
+              maxLength: 2000,
+              maxLines: 3,
+              decoration: InputDecoration(
+                labelText: SplyzoLanguageScope.of(
+                  context,
+                ).vehicleAccessUnloadingNotesOptional,
+              ),
+            ),
             if (widget.site != null)
               SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Active site'),
-                  subtitle:
-                      const Text('Allow selection at checkout when eligible.'),
-                  value: active,
-                  onChanged: (v) => setState(() => active = v)),
+                contentPadding: EdgeInsets.zero,
+                title: Text(SplyzoLanguageScope.of(context).activeSite),
+                subtitle: Text(
+                  SplyzoLanguageScope.of(
+                    context,
+                  ).allowSelectionCheckoutEligible,
+                ),
+                value: active,
+                onChanged: (v) => setState(() => active = v),
+              ),
             const SizedBox(height: 20),
             ActionButton(
-                'Save site',
-                epoch != s.epoch
-                    ? null
-                    : () async {
-                        if (name.text.trim().isEmpty ||
-                            selectedAddress == null ||
-                            unavailableProject) {
-                          throw const CustomerProblem(
-                              'Enter a site name, choose an available address and review its project.');
-                        }
-                        if (epoch != s.epoch) return;
-                        await api.call(
-                            widget.site == null
-                                ? '/api/v2/me/sites'
-                                : '/api/v2/me/sites/${field(widget.site!, 'id')}',
-                            method: widget.site == null ? 'POST' : 'PATCH',
-                            body: {
-                              'name': name.text.trim(),
-                              'addressId': selectedAddress,
-                              'projectId': project,
-                              'accessNotes': notes.text.trim().isEmpty
-                                  ? null
-                                  : notes.text.trim(),
-                              if (widget.site != null) 'active': active,
-                            });
-                        if (c.mounted && epoch == s.epoch) Navigator.pop(c);
-                      }),
+              SplyzoLanguageScope.of(context).saveSite,
+              epoch != s.epoch
+                  ? null
+                  : () async {
+                      if (name.text.trim().isEmpty ||
+                          selectedAddress == null ||
+                          unavailableProject) {
+                        throw const CustomerProblem.of(
+                          CustomerProblemKind
+                              .enterSiteNameChooseAvailableAddressAnd,
+                        );
+                      }
+                      if (epoch != s.epoch) return;
+                      await api.call(
+                        widget.site == null
+                            ? '/api/v2/me/sites'
+                            : '/api/v2/me/sites/${field(widget.site!, 'id')}',
+                        method: widget.site == null ? 'POST' : 'PATCH',
+                        body: {
+                          'name': name.text.trim(),
+                          'addressId': selectedAddress,
+                          'projectId': project,
+                          'accessNotes': notes.text.trim().isEmpty
+                              ? null
+                              : notes.text.trim(),
+                          if (widget.site != null) 'active': active,
+                        },
+                      );
+                      if (c.mounted && epoch == s.epoch) Navigator.pop(c);
+                    },
+            ),
           ],
         );
       },

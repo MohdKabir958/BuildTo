@@ -105,6 +105,17 @@ void main() {
       const SplyzoReferenceHome(),
       size: const Size(320, 680),
     );
+    // The section is below the fold in the lazy home list at 320px.
+    await tester.scrollUntilVisible(
+      find.text('Nearby Suppliers'),
+      150,
+      scrollable: find
+          .descendant(
+            of: find.byKey(const Key('reference-home-scroll')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
     expect(find.text('Nearby Suppliers'), findsOneWidget);
     final logo = find.byKey(const Key('splyzo-customer-appbar-logo'));
     expect(logo, findsOneWidget);
@@ -208,7 +219,7 @@ void main() {
         isFalse);
     expect(find.text('Browse all materials'), findsNothing);
     final searchBottom = tester.getBottomLeft(find.byType(TextField)).dy;
-    final firstGroupTop = tester.getTopLeft(find.text('Shop by category')).dy;
+    final firstGroupTop = tester.getTopLeft(find.text('Shop by Category')).dy;
     expect(firstGroupTop - searchBottom, inInclusiveRange(0, 20));
     await tester.enterText(find.byType(TextField), 'cement');
     await tester.testTextInput.receiveAction(TextInputAction.search);

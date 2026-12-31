@@ -12,12 +12,16 @@ import 'supplier_clerk_port.dart';
 import 'supplier_release_policy.dart';
 import '../onboarding/supplier_onboarding_flow.dart';
 import '../onboarding/supplier_registration_wizard.dart';
+import '../language/supplier_language_saver.dart';
 
 /// Opt-in staging experience. Android's official native Clerk UI authenticates,
 /// but only /me and /suppliers/:id/access can unlock a supplier workspace.
 class BuildToSupplierV21App extends StatefulWidget {
-  const BuildToSupplierV21App(
-      {super.key, this.controller, this.promptForLanguage});
+  const BuildToSupplierV21App({
+    super.key,
+    this.controller,
+    this.promptForLanguage,
+  });
   final SupplierAuthController? controller;
 
   /// First-launch language picker (customer pattern). Defaults on for the
@@ -47,9 +51,12 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
   String? _languageError;
   SplyzoLanguage? _languageRetry;
   int _languageGeneration = 0;
+  // Last language confirmed persisted; failures revert here, not to an
+  // optimistic pick that may itself have failed to save.
+  SplyzoLanguage _savedLanguage = SplyzoLanguage.english;
   bool get _pickerEnabled =>
       widget.promptForLanguage ?? (widget.controller == null);
-  static const _languageKey = 'splyzo_supplier_language';
+  static const _languageKey = supplierLanguageKey;
   Timer? _launchTimer;
   bool _launchArtworkPaintScheduled = false;
 
@@ -132,6 +139,7 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
           _languageReady = true;
           if (valid) {
             _language = SplyzoLanguage.fromCode(code);
+            _savedLanguage = _language;
             _needsLanguagePicker = false;
           } else {
             // First launch or corrupt saved value: ask before welcome,
@@ -194,7 +202,6 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
   }
 
   Future<void> _setLanguage(SplyzoLanguage language) async {
-    final previous = _language;
     final wasPicker = _needsLanguagePicker;
     final generation = ++_languageGeneration;
     setState(() {
@@ -204,19 +211,20 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
       _languageRetry = null;
     });
     try {
-      final prefs = await SharedPreferences.getInstance();
-      if (!await prefs.setString(_languageKey, language.code)) {
-        throw StateError('language save returned false');
-      }
+      // Serialized: a slow earlier write cannot overwrite this pick, and
+      // this write cannot be overwritten by an earlier one. Last pick wins.
+      await supplierLanguageSaver.save(language);
+      _savedLanguage = language;
       if (mounted && generation == _languageGeneration) {
         setState(() => _languageError = null);
       }
     } catch (error) {
       debugPrint('Splyzo language save failed: $error');
       // Revert to the language that is actually saved; a newer pick wins.
+      // The error banner (with retry) stays visible until dismissed/retried.
       if (mounted && generation == _languageGeneration) {
         setState(() {
-          _language = previous;
+          _language = _savedLanguage;
           _needsLanguagePicker = wasPicker;
           _languageRetry = language;
           _languageError = SplyzoStrings(language).languageSaveFailed;
@@ -231,12 +239,14 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
       return MaterialApp(
         debugShowCheckedModeBanner: false,
         home: Scaffold(
-            body: Center(
-                child: Semantics(
-                    label: SplyzoStrings(_language).loading,
-                    liveRegion: true,
-                    child: const ExcludeSemantics(
-                        child: CircularProgressIndicator())))),
+          body: Center(
+            child: Semantics(
+              label: SplyzoStrings(_language).loading,
+              liveRegion: true,
+              child: const ExcludeSemantics(child: CircularProgressIndicator()),
+            ),
+          ),
+        ),
       );
     }
     return SplyzoLanguageScope(
@@ -275,7 +285,9 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
                                 const BuildToLoadingIndicator(),
                               const SizedBox(height: 16),
                               Text(
-                                controller.resumeFailure ??
+                                controller.resumeFailureKind?.localized(
+                                      SplyzoStrings(_language),
+                                    ) ??
                                     SplyzoStrings(_language)
                                         .checkingAccountAccess,
                                 textAlign: TextAlign.center,
@@ -285,7 +297,8 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
                                 FilledButton(
                                   onPressed: controller.revalidateOnResume,
                                   child: Text(
-                                      SplyzoStrings(_language).retryConnection),
+                                    SplyzoStrings(_language).retryConnection,
+                                  ),
                                 ),
                                 TextButton(
                                   onPressed: controller.signOut,
@@ -327,27 +340,33 @@ class _BuildToSupplierV21AppState extends State<BuildToSupplierV21App>
                         borderRadius: BorderRadius.circular(14),
                         child: Padding(
                           padding: const EdgeInsets.all(14),
-                          child: Row(children: [
-                            const Icon(Icons.language_rounded,
-                                color: SplyzoColors.warning),
-                            const SizedBox(width: 10),
-                            Expanded(child: Text(_languageError!)),
-                            if (_languageRetry != null)
-                              TextButton(
-                                onPressed: () =>
-                                    unawaited(_setLanguage(_languageRetry!)),
-                                child: Text(SplyzoStrings(_languageRetry!)
-                                    .retryConnection),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.language_rounded,
+                                color: SplyzoColors.warning,
                               ),
-                            IconButton(
-                              tooltip: SplyzoStrings(_language).close,
-                              onPressed: () => setState(() {
-                                _languageError = null;
-                                _languageRetry = null;
-                              }),
-                              icon: const Icon(Icons.close_rounded),
-                            ),
-                          ]),
+                              const SizedBox(width: 10),
+                              Expanded(child: Text(_languageError!)),
+                              if (_languageRetry != null)
+                                TextButton(
+                                  onPressed: () =>
+                                      unawaited(_setLanguage(_languageRetry!)),
+                                  child: Text(
+                                    SplyzoStrings(_languageRetry!)
+                                        .retryConnection,
+                                  ),
+                                ),
+                              IconButton(
+                                tooltip: SplyzoStrings(_language).close,
+                                onPressed: () => setState(() {
+                                  _languageError = null;
+                                  _languageRetry = null;
+                                }),
+                                icon: const Icon(Icons.close_rounded),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -528,7 +547,7 @@ class _SupplierAccessView extends StatelessWidget {
       title: title,
       subtitle: description,
       icon: icon,
-      message: controller.notice,
+      message: controller.noticeKind?.localized(strings),
       email: controller.signedInEmail,
       actions: switch (stage) {
         SupplierAccessStage.signedOut ||
@@ -762,12 +781,20 @@ class _SupplierPicker extends StatelessWidget {
                       '${strings.supplierLabel} • ${member.supplierId.substring(member.supplierId.length - 8)}',
                     ),
                     subtitle: Text(
-                        '${strings.roleLabel}: ${member.role.name.toUpperCase()}'),
+                      '${strings.roleLabel}: ${strings.roleNameLabel(member.role.name)}',
+                    ),
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: controller.busy
                         ? null
                         : () => controller.selectSupplier(member.supplierId),
                   ),
+                ),
+                const SizedBox(height: 12),
+              ],
+              if (controller.account!.suppliersTruncated) ...[
+                Text(
+                  strings.moreListItemsExist,
+                  style: Theme.of(context).textTheme.bodySmall,
                 ),
                 const SizedBox(height: 12),
               ],
@@ -811,7 +838,7 @@ class _SupplierLanguagePicker extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       const Text(
-                        'Choose language\nभाषा चुनें\nBhasha chunein',
+                        SplyzoStrings.chooseLanguageAllLanguages,
                         textAlign: TextAlign.center,
                         style: TextStyle(
                             fontSize: 24, fontWeight: FontWeight.w800),
@@ -827,7 +854,9 @@ class _SupplierLanguagePicker extends StatelessWidget {
                             style: OutlinedButton.styleFrom(
                               minimumSize: const Size(48, 60),
                               textStyle: const TextStyle(
-                                  fontSize: 18, fontWeight: FontWeight.w700),
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                             child: Text(lang.label),
                           ),

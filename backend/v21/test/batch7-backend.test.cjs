@@ -66,7 +66,7 @@ test('COD child fields: due/obligation/status, dead child void, voided attempt n
 
 test('settings snapshot states: absent vs invalid vs valid',()=>{
  assert.equal(resolveSettingsSnapshot({city:'X'}).kind,'absent');
- assert.equal(resolveSettingsSnapshot(null).kind,'absent');
+ assert.equal(resolveSettingsSnapshot(null).kind,'invalid'); // non-object snapshot is corruption, fail closed
  assert.equal(resolveSettingsSnapshot({marketplaceSettings:{bogus:1}}).kind,'invalid');
  assert.equal(resolveSettingsSnapshot({marketplaceSettings:'junk'}).kind,'invalid');
  const valid=resolveSettingsSnapshot({marketplaceSettings:{version:2,codEnabled:true,
@@ -176,7 +176,7 @@ test('no hardcoded functional audit roles remain (actual access.role only)',()=>
 test('support/refund/supplier-order lists default to {items,nextCursor}',async()=>{
  const {customerCases}=require('../dist/support-service.js');
  const db={supportCase:{findMany:async()=>[]}};
- assert.deepEqual(await customerCases(db,id),{items:[],nextCursor:null});
+ assert.deepEqual(await customerCases(db,id),{items:[],nextCursor:null,hasMore:false,truncated:false});
  await assert.rejects(customerCases(db,id,undefined,undefined,undefined,'101'));
  await assert.rejects(customerCases(db,id,undefined,undefined,undefined,'abc'));
  await assert.rejects(customerCases(db,id,undefined,'false'));

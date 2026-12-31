@@ -8,6 +8,7 @@ const {createV21App}=require('../dist/app.js');
 const {InMemoryTestLimiter}=require('../dist/rateLimit.js');
 const {ApiError}=require('../dist/errors.js');
 
+require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();
 test.after(async()=>db.$disconnect());
 async function user(label){
@@ -50,8 +51,8 @@ test('A13: refund candidates and masked beneficiaries enforce independent FINANC
   const path='/api/v2/admin/finance/suppliers/'+supplier.id+'/beneficiaries';
   const beneficiary=await get(api,path,'fin');
   assert.equal(beneficiary.status,200,JSON.stringify(beneficiary.body));
-  assert.equal(beneficiary.body.data.length,1);
-  assert.equal(beneficiary.body.data[0].maskedBankAccount,'****9876');
+  assert.equal(beneficiary.body.data.items.length,1);
+  assert.equal(beneficiary.body.data.items[0].maskedBankAccount,'****9876');
   const serialized=JSON.stringify(beneficiary.body);
   for(const secret of ['PRIVATE_BANK_NAME','PRIVATE_ENCRYPTED_TOKEN','ABCD0000123','fa_','fav_']){
     assert(!serialized.includes(secret),'Leaked a sensitive bank field: '+secret);

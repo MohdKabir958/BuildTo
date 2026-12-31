@@ -5,6 +5,7 @@ const {randomUUID}=require('node:crypto');
 const {PrismaClient}=require('../../generated/buildto-v21');
 const {executeIdempotently}=require('../dist/idempotency.js');
 const {publishOutbox,claimOutbox,acknowledgeOutbox,rejectOutbox,processOutboxBatch}=require('../dist/outbox.js');
+require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();
 test.after(async()=>db.$disconnect());
 

@@ -4,13 +4,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:customer_app/v21/customer_api.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 import 'customer_fixture.dart';
 
 void main() {
   test('exact money, unit quantities and empty envelopes', () {
     expect(money('123456789012345'), '₹12,34,56,78,90,123.45');
-    expect(price('390.50'), '₹390.50');
-    expect(price('1.2345'), '₹1.2345');
+    expect(price('390.50', const SplyzoStrings(SplyzoLanguage.english)),
+        '₹390.50');
+    expect(price('1.2345', const SplyzoStrings(SplyzoLanguage.english)),
+        '₹1.2345');
     expect(
       estimatedLinePaise({'unitPrice': '1.2345', 'quantity': '10.125'}),
       BigInt.from(1250),
@@ -22,6 +25,20 @@ void main() {
     expect(rows(null), isEmpty);
     expect(rows({'items': []}), isEmpty);
     expect(() => scaled('1e3', 3), throwsFormatException);
+  });
+  test('zero or invalid price is never a bare rupee zero', () {
+    const en = SplyzoStrings(SplyzoLanguage.english);
+    const hi = SplyzoStrings(SplyzoLanguage.hindi);
+    expect(price('0', en), 'Price unavailable');
+    expect(price(0, en), 'Price unavailable');
+    expect(price(null, en), 'Price unavailable');
+    expect(price('not-a-price', en), 'Price unavailable');
+    expect(price('-5', en), 'Price unavailable');
+    expect(price('0', hi), isNot('Price unavailable'));
+    expect(price('0', hi), contains(RegExp(r'[\u0900-\u097F]')));
+    expect(hasUsablePrice('0'), isFalse);
+    expect(hasUsablePrice('0.01'), isTrue);
+    expect(hasUsablePrice(null), isFalse);
   });
   test('origin and image boundaries reject credential leakage', () {
     for (final s in [
@@ -67,6 +84,73 @@ void main() {
       );
     },
   );
+  test('Batch8 page shape: truncated flags and allPages cursor walk', () async {
+    // Capped list: truncated with no cursor must not read as complete.
+    final capped = page({
+      'items': [
+        {'id': id(1)}
+      ],
+      'nextCursor': null,
+      'hasMore': true,
+      'truncated': true,
+    });
+    expect(capped.truncated, isTrue);
+    expect(capped.nextCursor, isNull);
+    expect(
+      page({'items': [], 'nextCursor': null, 'hasMore': false}).truncated,
+      isFalse,
+    );
+    expect(
+      () => page({'items': [], 'nextCursor': null, 'truncated': 'yes'}),
+      throwsA(isA<CustomerProblem>()),
+    );
+    CustomerApi apiWith(Object? Function(http.Request) respond) => CustomerApi(
+          origin: Uri.parse('https://api.splyzo.test'),
+          token: () async => 'fixture-token',
+          client: MockClient((request) async => http.Response(
+                jsonEncode({'data': respond(request)}),
+                200,
+              )),
+        );
+    final walked = apiWith((request) {
+      final cursor = request.url.queryParameters['cursor'];
+      return cursor == null
+          ? {
+              'items': [
+                {'id': id(1)}
+              ],
+              'nextCursor': id(1),
+              'hasMore': true,
+              'truncated': true,
+            }
+          : {
+              'items': [
+                {'id': id(2)}
+              ],
+              'nextCursor': null,
+              'hasMore': false,
+              'truncated': false,
+            };
+    });
+    addTearDown(walked.close);
+    expect(
+      (await walked.allPages('/api/v2/me/addresses')).map((row) => row['id']),
+      [id(1), id(2)],
+    );
+    final cappedApi = apiWith((_) => {
+          'items': [
+            {'id': id(1)}
+          ],
+          'nextCursor': null,
+          'hasMore': true,
+          'truncated': true,
+        });
+    addTearDown(cappedApi.close);
+    await expectLater(
+      cappedApi.allPages('/api/v2/me/addresses'),
+      throwsA(isA<CustomerProblem>()),
+    );
+  });
   test('daily deal checkout sends exact selected ids', () async {
     final f = CustomerFixture();
     addTearDown(f.dispose);
@@ -174,7 +258,7 @@ void main() {
         requests.add(request);
         return requests.length == 1
             ? http.Response('{"error":{"code":"INVALID_SESSION"}}', 401)
-            : http.Response('{"data":{"version":4}}', 200);
+            : http.Response('{"data":{"version":4,"items":[]}}', 200);
       }),
     )..onUnauthorized = () => fail('A recovered session must stay signed in');
     addTearDown(api.close);

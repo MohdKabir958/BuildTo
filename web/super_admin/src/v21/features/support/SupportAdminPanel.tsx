@@ -4,7 +4,9 @@ import {Headphones,RefreshCw,ShieldAlert} from 'lucide-react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
 import {ContentAdminPanel} from './ContentAdminPanel';
-import {asPage,mergePage,TruncationBanner} from '../../lib/pagination';
+import {asPage,cappedPage,mergePage,TruncationBanner} from '../../lib/pagination';
+import {decimalsEqual} from '../../lib/precision';
+import {humanEnumLabel as human} from '../../lib/labels';
 type Case={id:string;publicNumber:string;orderId:string|null;subject:string;priority:string;status:string;createdAt:string;resolvedAt:string|null};
 type Message={id:string;authorId:string;body:string;internal:boolean;createdAt:string};
 type ReplacementLine={orderItemId:string;sku:string;name:string;unitCode:string;quantity:string;minSellableQty:string;maxSellableQty:string;sellableQty?:string;segregatedQty?:string};
@@ -30,7 +32,7 @@ export function SupportAdminPanel({initialId}:{initialId?:string}={}){
  const [cases,setCases]=useState<Case[]>([]);
  const [returns,setReturns]=useState<Return[]>([]);
  const [reviews,setReviews]=useState<Review[]>([]);
- const [reviewStatus,setReviewStatus]=useState<'PENDING'|'PUBLISHED'>('PENDING');
+ const [reviewStatus,setReviewStatus]=useState<'PENDING'|'PUBLISHED'|'HIDDEN'|'REJECTED'>('PENDING');
  const [detailId,setDetailId]=useState(initialId??'');
  const selectedCase=useRef(initialId??'');
  const saveLock=useRef(false);
@@ -49,7 +51,8 @@ export function SupportAdminPanel({initialId}:{initialId?:string}={}){
  const [queueLoading,setQueueLoading]=useState<Record<Tab,boolean>>({cases:true,returns:true,reviews:true});
  const [queueErrors,setQueueErrors]=useState<Partial<Record<Tab,string>>>({});
  const [caseCursor,setCaseCursor]=useState<string|null>(null);
- const [truncated,setTruncated]=useState<{returns:boolean;reviews:boolean}>({returns:false,reviews:false});
+ type Cap={truncated:boolean;maybe:boolean};
+ const [truncated,setTruncated]=useState<{cases:Cap;returns:Cap;reviews:Cap}>({cases:{truncated:false,maybe:false},returns:{truncated:false,maybe:false},reviews:{truncated:false,maybe:false}});
  const [paging,setPaging]=useState(false);
  const load=useCallback(async(signal?:AbortSignal)=>{
   setLoading(true);setError('');setQueueErrors({});setQueueLoading({cases:true,returns:true,reviews:true});
@@ -59,20 +62,22 @@ export function SupportAdminPanel({initialId}:{initialId?:string}={}){
   };
   await Promise.all([
    run('cases',async()=>{
-    const response=await api.get<Case[]|{items:Case[];nextCursor:string|null}>('/api/v2/admin/support/cases?page=true',signal);
-    const data=response.data, items=Array.isArray(data)?data:data.items;
-    if(!Array.isArray(items))throw new Error('Invalid case queue');
-    if(!signal?.aborted){setCases(items);setCaseCursor(Array.isArray(data)?null:data.nextCursor);}
+    const response=await api.get<unknown>('/api/v2/admin/support/cases?page=true',signal);
+    const page=cappedPage<Case>(response.data,100);
+    // Banner only when no cursor can page further; a cursor means
+    // "Load more" is the honest path, not a truncation warning.
+    if(!signal?.aborted){setCases(page.items);setCaseCursor(page.nextCursor);
+     setTruncated(old=>({...old,cases:page.nextCursor?{truncated:false,maybe:false}:page}));}
    }),
    run('returns',async()=>{
     const response=await api.get<unknown>('/api/v2/admin/returns',signal);
-    const page=asPage<Return>(response.data);
-    if(!signal?.aborted){setReturns(page.items);setTruncated(old=>({...old,returns:page.nextCursor!==null}));}
+    const page=cappedPage<Return>(response.data,100);
+    if(!signal?.aborted){setReturns(page.items);setTruncated(old=>({...old,returns:page}));}
    }),
    run('reviews',async()=>{
     const response=await api.get<unknown>('/api/v2/admin/reviews?status='+reviewStatus,signal);
-    const page=asPage<Review>(response.data);
-    if(!signal?.aborted){setReviews(page.items);setTruncated(old=>({...old,reviews:page.nextCursor!==null}));}
+    const page=cappedPage<Review>(response.data,100);
+    if(!signal?.aborted){setReviews(page.items);setTruncated(old=>({...old,reviews:page}));}
    })
   ]);
   if(!signal?.aborted)setLoading(false);
@@ -81,9 +86,14 @@ export function SupportAdminPanel({initialId}:{initialId?:string}={}){
   if(!caseCursor||paging||loading||busy)return;
   setPaging(true);setError('');
   try{
-   const response=await api.get<{items:Case[];nextCursor:string|null}>('/api/v2/admin/support/cases?page=true&cursor='+encodeURIComponent(caseCursor));
-   if(!Array.isArray(response.data.items))throw new Error('Invalid case page');
-   setCases(old=>{const merged=mergePage(old,response.data,caseCursor);setCaseCursor(merged.nextCursor);return merged.items;});
+   const response=await api.get<{items:Case[];nextCursor:string|null;truncated?:boolean;hasMore?:boolean}>('/api/v2/admin/support/cases?page=true&cursor='+encodeURIComponent(caseCursor));
+   if(!Array.isArray(response.data.items)||!(typeof response.data.nextCursor==='string'||response.data.nextCursor===null))
+    throw new Error('Invalid case page');
+   // Repeated cursor = contract break, not end-of-list (no silent cap).
+   if(response.data.nextCursor===caseCursor)throw new Error('Invalid case page');
+   setCases(old=>{const merged=mergePage(old,asPage(response.data),caseCursor);setCaseCursor(merged.nextCursor);
+    setTruncated(prev=>({...prev,cases:{truncated:merged.truncated&&!merged.nextCursor,maybe:false}}));
+    return merged.items;});
   }catch(e){setError(show(e));}finally{setPaging(false);}
  }
  const loadDetail=useCallback(async(id:string,signal?:AbortSignal)=>{
@@ -196,18 +206,18 @@ export function SupportAdminPanel({initialId}:{initialId?:string}={}){
    {error&&<p role="alert" className="mt-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
    {notice&&<p role="status" className="mt-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</p>}
    {queueLoading[tab]?<p role="status" className="mt-5 text-sm">Loading selected queue…</p>:queueErrors[tab]?<p role="alert" className="mt-5 text-sm">{queueErrors[tab]} <button type="button" disabled={loading||paging} onClick={()=>void load()} className="underline">Retry</button></p>:<>
-    {tab==='cases'&&<div className="mt-4 space-y-3">{cases.map(c=><article key={c.id} className="rounded-xl border border-slate-200 p-4"><div className="flex flex-wrap justify-between gap-2">
-     <div><b className="text-sm">{c.publicNumber} · {c.subject}</b><p className="mt-1 text-xs text-slate-500">{c.priority} · {c.status} · {asDate(c.createdAt)}</p></div>
+    {tab==='cases'&&<div className="mt-4 space-y-3">{truncated.cases.truncated&&<TruncationBanner maybe={truncated.cases.maybe} shown={cases.length} label="support cases"/>}{cases.map(c=><article key={c.id} className="rounded-xl border border-slate-200 p-4"><div className="flex flex-wrap justify-between gap-2">
+     <div><b className="text-sm">{c.publicNumber} · {c.subject}</b><p className="mt-1 text-xs text-slate-500">{human(c.priority)} · {human(c.status)} · {asDate(c.createdAt)}</p></div>
      <button type="button" className="rounded-lg border px-3 py-2 text-xs font-bold" disabled={busy} onClick={()=>selectCase(c.id)}>Open conversation</button>
     </div></article>)}{cases.length===0&&<p className="py-5 text-sm text-slate-500">No open support cases.</p>}{caseCursor&&<button type="button" disabled={paging||loading||busy} className="v21-outline-button" onClick={()=>void moreCases()}>Load more support cases</button>}</div>}
-    {tab==='returns'&&<div className="mt-4 space-y-3">{truncated.returns&&<TruncationBanner shown={returns.length} label="return claims"/>}{returns.map(r=><article key={r.id} className="rounded-xl border border-slate-200 p-4">
-     <div className="flex flex-wrap justify-between gap-3"><div><b className="text-sm">Return {r.id.slice(0,8)}… · {r.status}</b><p className="mt-2 text-sm">{r.reason}</p><p className="mt-1 text-xs text-slate-500">Received / requested: {r.items.map(i=>(i.receivedQuantity??'unverified')+' / '+i.quantity).join(', ')} · {r.financialStatus}</p></div>
-      <div className="flex flex-wrap gap-2">{['REQUESTED','UNDER_REVIEW'].includes(r.status)&&(['REVIEW','APPROVE','REJECT'] as const).map(decision=><button key={decision} type="button" className="rounded-lg border px-3 py-2 text-xs font-bold" onClick={()=>setPending({kind:'returns',id:r.id,decision,note:''})}>{decision}</button>)}{r.status==='RECEIVED'&&r.items.some(i=>i.receivedQuantity==null||Number(i.receivedQuantity)!==Number(i.quantity)||!i.receiptCondition?.trim())&&<button type="button" disabled={busy} className="rounded-lg border px-3 py-2 text-sm font-bold" onClick={()=>setPending({kind:'returns',id:r.id,decision:'RECOVER_RECEIPT',note:''})}>Reopen incomplete receipt</button>}</div>
+    {tab==='returns'&&<div className="mt-4 space-y-3">{truncated.returns.truncated&&<TruncationBanner maybe={truncated.returns.maybe} shown={returns.length} label="return claims"/>}{returns.map(r=><article key={r.id} className="rounded-xl border border-slate-200 p-4">
+     <div className="flex flex-wrap justify-between gap-3"><div><b className="text-sm">Return {r.id.slice(0,8)}… · {human(r.status)}</b><p className="mt-2 text-sm">{r.reason}</p><p className="mt-1 text-xs text-slate-500">Received / requested: {r.items.map(i=>(i.receivedQuantity??'unverified')+' / '+i.quantity).join(', ')} · {human(r.financialStatus)}</p></div>
+      <div className="flex flex-wrap gap-2">{['REQUESTED','UNDER_REVIEW'].includes(r.status)&&(['REVIEW','APPROVE','REJECT'] as const).map(decision=><button key={decision} type="button" className="rounded-lg border px-3 py-2 text-xs font-bold" onClick={()=>setPending({kind:'returns',id:r.id,decision,note:''})}>{human(decision)}</button>)}{r.status==='RECEIVED'&&r.items.some(i=>i.receivedQuantity==null||!decimalsEqual(i.receivedQuantity,i.quantity)||!i.receiptCondition?.trim())&&<button type="button" disabled={busy} className="rounded-lg border px-3 py-2 text-sm font-bold" onClick={()=>setPending({kind:'returns',id:r.id,decision:'RECOVER_RECEIPT',note:''})}>Reopen incomplete receipt</button>}</div>
      </div></article>)}{returns.length===0&&<p className="py-5 text-sm text-slate-500">No return claims awaiting support.</p>}</div>}
-    {tab==='reviews'&&<div className="mt-4 space-y-3"><label className="text-sm font-semibold">Review status <select disabled={busy||loading} value={reviewStatus} onChange={e=>{setReviews([]);setPending(null);setReviewStatus(e.target.value==='PUBLISHED'?'PUBLISHED':'PENDING');}} className="rounded-lg border p-2"><option value="PENDING">Pending</option><option value="PUBLISHED">Published</option></select></label>{truncated.reviews&&<TruncationBanner shown={reviews.length} label="supplier reviews"/>}{reviews.map(r=><article key={r.id} className="rounded-xl border border-slate-200 p-4">
+    {tab==='reviews'&&<div className="mt-4 space-y-3"><label className="text-sm font-semibold">Review status <select disabled={busy||loading} value={reviewStatus} onChange={e=>{setReviews([]);setPending(null);setReviewStatus(e.target.value as typeof reviewStatus);}} className="rounded-lg border p-2"><option value="PENDING">Pending</option><option value="PUBLISHED">Published</option><option value="HIDDEN">Hidden</option><option value="REJECTED">Rejected</option></select></label>{truncated.reviews.truncated&&<TruncationBanner maybe={truncated.reviews.maybe} shown={reviews.length} label="supplier reviews"/>}{reviews.map(r=><article key={r.id} className="rounded-xl border border-slate-200 p-4">
      <p className="text-sm font-bold">{r.rating} / 5 · Supplier {r.supplierId.slice(0,8)}…</p>
      <p className="mt-2 whitespace-pre-wrap text-sm">{r.comment||'No written comment.'}</p>
-     <div className="mt-3 flex flex-wrap gap-2">{(r.status==='PUBLISHED'?['HIDE']:['PUBLISH','REJECT']).map(decision=><button type="button" key={decision} onClick={()=>setPending({kind:'reviews',id:r.id,decision,note:''})} className="rounded-lg border px-3 py-2 text-xs font-bold">{decision==='PUBLISH'?'Publish review':decision==='HIDE'?'Hide review':'Reject review'}</button>)}</div>
+      <div className="mt-3 flex flex-wrap gap-2">{(r.status==='PUBLISHED'?['HIDE']:r.status==='HIDDEN'?['PUBLISH']:r.status==='REJECTED'?[]:['PUBLISH','REJECT']).map(decision=><button type="button" key={decision} onClick={()=>setPending({kind:'reviews',id:r.id,decision,note:''})} className="rounded-lg border px-3 py-2 text-xs font-bold">{decision==='PUBLISH'?'Publish review':decision==='HIDE'?'Hide review':'Reject review'}</button>)}</div>
     </article>)}{reviews.length===0&&<p className="py-5 text-sm text-slate-500">No reviews in this status.</p>}</div>}
    </>}
    <p className="mt-4 text-xs text-slate-500">Support cases load in pages of 100. Returns and reviews show up to 100 entries. Counts refer to loaded records, not platform-wide totals.</p>
@@ -215,10 +225,10 @@ export function SupportAdminPanel({initialId}:{initialId?:string}={}){
   {detailId&&tab==='cases'&&<section aria-label="Support conversation" className="v21-surface rounded-[24px] border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
    <div className="flex justify-between gap-2"><h3 className="font-extrabold">{detail?.publicNumber||'Loading conversation…'}</h3><button type="button" className="text-sm font-bold text-[#174C86]" disabled={busy} onClick={()=>selectCase('')}>Close</button></div>
    {detail&&detail.id===detailId&&<>
-    <h4 className="mt-3 text-sm font-bold">{detail.subject} · {detail.status}</h4>
+    <h4 className="mt-3 text-sm font-bold">{detail.subject} · {human(detail.status)}</h4>
     {detail.publicNumber.startsWith('SUP-SH-')&&<p role="status" className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">All-rejected handover review: verify carrier custody and physical stock disposition, and record the authorized next step. Generic case status changes never authorize shipment allocation. Only explicit shipment disposition can allocate fresh replacement stock; neither action issues a refund or settlement.</p>}
     {detail.shipmentReview&&<section aria-label="Shipment disposition" className="mt-3 space-y-2 rounded-xl border p-3 text-sm">
-      <p className="font-bold">Shipment disposition: {detail.shipmentReview.disposition.replace(/_/g,' ')}</p>
+      <p className="font-bold">Shipment disposition: {human(detail.shipmentReview.disposition)}</p>
       <p className="break-all">Shipment: {detail.shipmentReview.shipmentId}</p>
       <p className="break-all">Original warehouse: {detail.shipmentReview.warehouseId??'Unavailable'}</p>
       {detail.shipmentReview.items.map(i=><p key={i.orderItemId} className="break-all">Rejected item {i.orderItemId}: {i.quantity}</p>)}
@@ -231,7 +241,7 @@ export function SupportAdminPanel({initialId}:{initialId?:string}={}){
       <h4 className="font-bold">Authorized replacement shipment</h4>
       <p>Shipment number: {detail.shipmentReview.replacement.shipmentNumber}</p>
       <p>Warehouse: {detail.shipmentReview.replacement.warehouseName??'Name unavailable'}</p>
-      <p>Current status: {detail.shipmentReview.replacement.status.replace(/_/g,' ')}</p>
+      <p>Current status: {human(detail.shipmentReview.replacement.status)}</p>
       {detail.shipmentReview.replacement.items.map(i=><div key={i.orderItemId} className="rounded-lg bg-slate-50 p-3">
        <p className="font-semibold break-words">{i.name} ({i.sku})</p><p>Replacement quantity: {i.quantity} {i.unitCode}</p>
        {canCancelReplacement(detail.shipmentReview?.replacement)&&<p>Allowed sellable quantity: {i.minSellableQty} to {i.maxSellableQty} {i.unitCode}</p>}
@@ -251,7 +261,7 @@ export function SupportAdminPanel({initialId}:{initialId?:string}={}){
       <textarea id="support-message" rows={3} maxLength={3000} minLength={2} required disabled={busy} value={responseText} onChange={e=>setResponseText(e.target.value)} className="w-full rounded-lg border p-3 text-sm"/>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={internal} disabled={busy} onChange={e=>setInternal(e.target.checked)}/>Internal note only (never shown to the customer)</label>
       <button type="submit" disabled={busy||responseText.trim().length<2} className="rounded-lg bg-[#174C86] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Save {internal?'internal note':'public reply'}</button></form>
-     <div className="mt-4 flex flex-wrap gap-2">{(['ASSIGNED','IN_PROGRESS','WAITING_CUSTOMER','RESOLVED','CLOSED'] as const).filter(s=>s!==detail.status&&(s!=='CLOSED'||detail.status==='RESOLVED')&&(detail.status!=='RESOLVED'||s==='CLOSED'||s==='IN_PROGRESS')).map(status=><button type="button" key={status} onClick={()=>setPending({kind:'cases',id:detail.id,decision:status,note:''})} className="rounded-lg border px-3 py-2 text-xs font-semibold">{status.replace(/_/g,' ')}</button>)}</div>
+     <div className="mt-4 flex flex-wrap gap-2">{(['ASSIGNED','IN_PROGRESS','WAITING_CUSTOMER','RESOLVED','CLOSED'] as const).filter(s=>s!==detail.status&&(s!=='CLOSED'||detail.status==='RESOLVED')&&(detail.status!=='RESOLVED'||s==='CLOSED'||s==='IN_PROGRESS')).map(status=><button type="button" key={status} onClick={()=>setPending({kind:'cases',id:detail.id,decision:status,note:''})} className="rounded-lg border px-3 py-2 text-xs font-semibold">{human(status)}</button>)}</div>
     </>}
    </>}
    {Object.values(lockedAttempts).filter(a=>a.caseId===detailId).map(a=><div key={a.replacement.id} className="mt-3 rounded-lg border border-amber-300 p-3 text-sm"><p>Cancellation outcome uncertain for {a.replacement.shipmentNumber}. The confirmed decision remains locked in this session.</p><button type="button" disabled={busy||Boolean(cancellation)} onClick={()=>{setPending(null);setCancellation(a);}} className="mt-2 rounded-lg border px-3 py-2 font-bold">Reopen exact cancellation attempt</button></div>)}
@@ -275,7 +285,7 @@ export function SupportAdminPanel({initialId}:{initialId?:string}={}){
   </div>}
   {pending&&<div role="dialog" aria-modal="true" aria-label="Confirm support decision" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
    <form onSubmit={confirm} className="w-full max-w-lg rounded-xl bg-white p-6 shadow-xl">
-    <div className="flex items-center gap-2"><ShieldAlert size={18} className="text-[#174C86]"/><h3 className="font-extrabold">Confirm {pending.decision}</h3></div>
+    <div className="flex items-center gap-2"><ShieldAlert size={18} className="text-[#174C86]"/><h3 className="font-extrabold">Confirm {human(pending.decision)}</h3></div>
     <p className="mt-3 text-sm text-slate-600">{pending.kind==='shipment'?'Confirm physical custody and exact rejected quantities. Replacement consumes fresh eligible stock in the original warehouse; an undelivered outcome does not move stock or money. This decision is immutable.':pending.kind==='returns'?(pending.decision==='RECOVER_RECEIPT'?'Reopen only after reviewing the missing physical evidence. The supplier must record actual quantities and condition. Existing refunds and credit notes block recovery. No stock or money is changed.':'Return approval is NOT a refund, credit note, payment or stock adjustment.'):pending.kind==='reviews'?'Review moderation is recorded and independent of the supplier.':'A resolution note is customer-visible; internal notes belong in the conversation.'}</p>
     {pending.kind!=='reviews'&&<label className="mt-4 block text-sm font-semibold">Reason / customer-visible note
      <textarea value={pending.note} onChange={e=>setPending({...pending,note:e.target.value})} rows={3} minLength={pending.kind==='returns'||pending.kind==='shipment'?12:8} maxLength={pending.kind==='returns'||pending.kind==='shipment'?500:3000}

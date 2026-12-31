@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'customer_api.dart';
 import 'customer_design.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 
 class ReturnTerms extends StatelessWidget {
   const ReturnTerms({super.key, required this.policy, this.saved = false});
@@ -12,38 +13,64 @@ class ReturnTerms extends StatelessWidget {
     if (policy.isEmpty ||
         policy['returnsAllowed'] is! bool ||
         policy['exchangeAllowed'] is! bool) {
-      return Text(saved
-          ? 'Return terms were not recorded for this item. Contact support for help.'
-          : 'Return terms are not confirmed. Contact support before buying.');
+      return Text(
+        saved
+            ? SplyzoLanguageScope.of(context).returnTermsWereRecordedItemContact
+            : SplyzoLanguageScope.of(
+                context,
+              ).returnTermsConfirmedContactSupportBuying,
+      );
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(saved ? 'Return terms at purchase' : 'Return and exchange terms',
-            style: const TextStyle(fontWeight: FontWeight.w700)),
+        Text(
+          saved
+              ? SplyzoLanguageScope.of(context).returnTermsPurchase
+              : SplyzoLanguageScope.of(context).returnExchangeTerms,
+          style: const TextStyle(fontWeight: FontWeight.w700),
+        ),
         if (field(policy, 'title').isNotEmpty) Text(field(policy, 'title')),
-        Text(policy['returnsAllowed'] == true
-            ? 'Returns allowed subject to the conditions below'
-            : 'Standard returns not allowed under these terms'),
-        Text(policy['exchangeAllowed'] == true
-            ? 'Exchange available subject to conditions'
-            : 'Standard exchange not offered'),
+        Text(
+          policy['returnsAllowed'] == true
+              ? SplyzoLanguageScope.of(
+                  context,
+                ).returnsAllowedSubjectConditionsBelow
+              : SplyzoLanguageScope.of(
+                  context,
+                ).standardReturnsAllowedUnderTheseTerms,
+        ),
+        Text(
+          policy['exchangeAllowed'] == true
+              ? SplyzoLanguageScope.of(
+                  context,
+                ).exchangeAvailableSubjectConditions
+              : SplyzoLanguageScope.of(context).standardExchangeOffered,
+        ),
         if (policy['windowDays'] != null &&
             (policy['returnsAllowed'] == true ||
                 policy['exchangeAllowed'] == true))
-          Text('Window: ${policy['windowDays']} days'),
+          Text(
+            SplyzoLanguageScope.of(
+              context,
+            ).windowDaysLine(policy['windowDays']),
+          ),
         for (final pair in [
-          ('Conditions', 'conditions'),
-          ('Exclusions', 'exclusions'),
-          ('How to get help', 'supportInstructions')
+          (SplyzoLanguageScope.of(context).conditions, 'conditions'),
+          (SplyzoLanguageScope.of(context).exclusions, 'exclusions'),
+          (SplyzoLanguageScope.of(context).howGetHelp, 'supportInstructions'),
         ])
           if (field(policy, pair.$2).isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Text('${pair.$1}: ${field(policy, pair.$2)}'),
             ),
-        const Text('Contact support for damaged or incorrect materials.',
-            style: TextStyle(color: muted, fontSize: 12)),
+        Text(
+          SplyzoLanguageScope.of(
+            context,
+          ).contactSupportDamagedIncorrectMaterials,
+          style: const TextStyle(color: muted, fontSize: 12),
+        ),
       ],
     );
   }
@@ -67,9 +94,12 @@ class _OfferReturnTermsState extends State<OfferReturnTerms> {
   Future<Data> load() async {
     final api = CustomerScope.of(context).api;
     if (!await api.supports('returns.policy-admin')) return {};
-    return object(await api.call(
+    return object(
+      await api.call(
         '/api/v2/catalog/listings/${widget.listingId}/return-policy',
-        authenticated: false));
+        authenticated: false,
+      ),
+    );
   }
 
   @override
@@ -77,7 +107,7 @@ class _OfferReturnTermsState extends State<OfferReturnTerms> {
         future: request,
         builder: (context, snapshot) {
           if (snapshot.connectionState != ConnectionState.done) {
-            return const Text('Checking return terms…');
+            return Text(SplyzoLanguageScope.of(context).checkingReturnTerms);
           }
           if (snapshot.hasError) {
             return TextButton(
@@ -87,13 +117,16 @@ class _OfferReturnTermsState extends State<OfferReturnTerms> {
                   request = next;
                 });
               },
-              child: const Text('Could not load return terms. Try again'),
+              child: Text(
+                SplyzoLanguageScope.of(context).couldLoadReturnTermsTryAgain,
+              ),
             );
           }
           return ReturnTerms(
-              policy: snapshot.data?['status'] == 'REVIEWED'
-                  ? object(snapshot.data?['policy'])
-                  : {});
+            policy: snapshot.data?['status'] == 'REVIEWED'
+                ? object(snapshot.data?['policy'])
+                : {},
+          );
         },
       );
 }

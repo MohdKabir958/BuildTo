@@ -4,6 +4,7 @@ import 'customer_catalog.dart';
 import 'customer_design.dart';
 import 'customer_deals.dart';
 import 'customer_workspace.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 
 class HomeFeedSection extends StatelessWidget {
   const HomeFeedSection({super.key, required this.kind, required this.title});
@@ -15,11 +16,13 @@ class HomeFeedSection extends StatelessWidget {
     final address = session.address?['id']?.toString();
     if (!session.signedIn || address == null) {
       return _FeedNotice(
-          title: title,
-          message:
-              'Choose a delivery location to see available materials and offers.',
-          actionLabel: 'Choose location',
-          action: () => push(context, const AddressesPage()));
+        title: title,
+        message: SplyzoLanguageScope.of(
+          context,
+        ).chooseDeliveryLocationSeeAvailableMaterials,
+        actionLabel: SplyzoLanguageScope.of(context).chooseLocation,
+        action: () => push(context, const AddressesPage()),
+      );
     }
     return _HomeFeed(
       key: ValueKey('${session.addressScope}|$kind|${session.homeAreaId}'),
@@ -31,11 +34,12 @@ class HomeFeedSection extends StatelessWidget {
 }
 
 class _FeedNotice extends StatelessWidget {
-  const _FeedNotice(
-      {required this.title,
-      required this.message,
-      required this.actionLabel,
-      required this.action});
+  const _FeedNotice({
+    required this.title,
+    required this.message,
+    required this.actionLabel,
+    required this.action,
+  });
   final String title, message, actionLabel;
   final VoidCallback action;
   @override
@@ -49,11 +53,12 @@ class _FeedNotice extends StatelessWidget {
             Panel(
               padding: 12,
               child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(message, style: const TextStyle(color: muted)),
-                    TextButton(onPressed: action, child: Text(actionLabel)),
-                  ]),
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(message, style: const TextStyle(color: muted)),
+                  TextButton(onPressed: action, child: Text(actionLabel)),
+                ],
+              ),
             ),
           ],
         ),
@@ -89,17 +94,19 @@ class _HomeFeedState extends State<_HomeFeed> {
     final api = session.api;
     final area = session.homeAreaId;
     if (!await api.supports(capability)) return {'unsupported': true};
-    final areas = rows(await api.call(
+    // allPages fails loudly on a capped list, so a single shown area is
+    // only auto-selected when the list is known complete.
+    final areas = await api.allPages(
       '/api/v2/me/addresses/${widget.address}/areas',
-    ));
+    );
     final selected = areas.any((a) => a['id'] == area)
         ? area
         : areas.length == 1
             ? field(areas.single, 'id')
             : null;
     if (selected == null) return {'areas': areas};
-    final page = await homeFeed(api, widget.kind, widget.address, selected);
-    return {'areas': areas, 'area': selected, 'page': page};
+    final feed = await homeFeed(api, widget.kind, widget.address, selected);
+    return {'areas': areas, 'area': selected, 'feed': feed};
   }
 
   void reload() {
@@ -117,20 +124,28 @@ class _HomeFeedState extends State<_HomeFeed> {
         if (snapshot.connectionState != ConnectionState.done) {
           return Padding(
             padding: const EdgeInsets.all(12),
-            child: Text('Loading ${widget.title.toLowerCase()}…'),
+            child: Text(
+              SplyzoLanguageScope.of(
+                context,
+              ).loadingLine(widget.title.toLowerCase()),
+            ),
           );
         }
         if (snapshot.data?['unsupported'] == true && !snapshot.hasError) {
           return _FeedNotice(
-              title: widget.title,
-              message: 'This section is not available on the current service.',
-              actionLabel: 'Refresh',
-              action: reload);
+            title: widget.title,
+            message: SplyzoLanguageScope.of(
+              context,
+            ).sectionAvailableCurrentService,
+            actionLabel: SplyzoLanguageScope.of(context).refresh,
+            action: reload,
+          );
         }
         final result = snapshot.data ?? {};
         final areas = rows(result['areas']);
         final selected = result['area']?.toString();
-        final products = rows(result['page']);
+        final feed = result['feed'] as CustomerPage?;
+        final products = feed?.items ?? const <Data>[];
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -139,24 +154,34 @@ class _HomeFeedState extends State<_HomeFeed> {
             if (widget.kind == 'best-selling' &&
                 !snapshot.hasError &&
                 selected != null)
-              const Text(
-                  'Based on verified delivered orders in the last 30 days.'),
+              Text(
+                SplyzoLanguageScope.of(
+                  context,
+                ).basedVerifiedDeliveredOrdersLastDays,
+              ),
             if (snapshot.hasError)
               TextButton(
-                  onPressed: reload,
-                  child: const Text('Could not load. Try again'))
+                onPressed: reload,
+                child: Text(
+                  SplyzoLanguageScope.of(context).couldLoadTryAgain,
+                ),
+              )
             else ...[
               if (areas.length > 1)
                 DropdownButton<String>(
                   isExpanded: true,
                   value: selected,
-                  hint: const Text('Choose delivery area'),
+                  hint: Text(
+                    SplyzoLanguageScope.of(context).chooseDeliveryArea,
+                  ),
                   items: [
                     for (final a in areas)
                       DropdownMenuItem(
                         value: field(a, 'id'),
-                        child: Text(field(a, 'name'),
-                            overflow: TextOverflow.ellipsis),
+                        child: Text(
+                          field(a, 'name'),
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                   ],
                   onChanged: (value) {
@@ -164,18 +189,25 @@ class _HomeFeedState extends State<_HomeFeed> {
                   },
                 ),
               if (areas.isEmpty)
-                const Text('No verified delivery area for this address.')
+                Text(
+                  SplyzoLanguageScope.of(context).verifiedDeliveryAreaAddress,
+                )
               else if (selected != null) ...[
-                if (products.isEmpty)
+                if (products.isEmpty && feed?.capped != true)
                   Text(
-                      'No ${widget.title.toLowerCase()} available for this area right now.')
-                else
+                    SplyzoLanguageScope.of(
+                      context,
+                    ).availableAreaRightNowLine(widget.title.toLowerCase()),
+                  )
+                else if (products.isNotEmpty)
                   FeedProducts(
-                      kind: widget.kind,
-                      address: widget.address,
-                      area: selected,
-                      products: products.take(4).toList()),
-                if (products.isNotEmpty)
+                    kind: widget.kind,
+                    address: widget.address,
+                    area: selected,
+                    products: products.take(4).toList(),
+                  ),
+                MoreItemsDisclosure(show: feed?.capped == true),
+                if (products.isNotEmpty || feed?.nextCursor != null)
                   TextButton(
                     onPressed: () => push(
                       context,
@@ -186,9 +218,16 @@ class _HomeFeedState extends State<_HomeFeed> {
                         area: selected,
                       ),
                     ),
-                    child: Text('See all ${widget.title.toLowerCase()}'),
+                    child: Text(
+                      SplyzoLanguageScope.of(
+                        context,
+                      ).seeLine(widget.title.toLowerCase()),
+                    ),
                   ),
-                TextButton(onPressed: reload, child: const Text('Refresh')),
+                TextButton(
+                  onPressed: reload,
+                  child: Text(SplyzoLanguageScope.of(context).refresh),
+                ),
               ],
             ],
           ],
@@ -198,22 +237,24 @@ class _HomeFeedState extends State<_HomeFeed> {
   }
 }
 
-Future<Data> homeFeed(
+Future<CustomerPage> homeFeed(
   CustomerApi api,
   String kind,
   String address,
   String area, {
   String? cursor,
 }) async =>
-    object(await api.call(
-      '/api/v2/me/home/$kind',
-      query: {
-        'addressId': address,
-        'areaId': area,
-        'limit': '12',
-        if (cursor != null) 'cursor': cursor,
-      },
-    ));
+    page(
+      await api.call(
+        '/api/v2/me/home/$kind',
+        query: {
+          'addressId': address,
+          'areaId': area,
+          'limit': '12',
+          if (cursor != null) 'cursor': cursor,
+        },
+      ),
+    );
 
 class HomeFeedPage extends StatefulWidget {
   const HomeFeedPage({
@@ -238,11 +279,16 @@ class _HomeFeedPageState extends State<HomeFeedPage> {
     if (!session.signedIn || session.address?['id'] != widget.address) {
       return Scaffold(
         appBar: AppBar(title: Text(widget.title)),
-        body: const Center(
-            child: Text('Delivery address changed. Open this section again.')),
+        body: Center(
+          child: Text(
+            SplyzoLanguageScope.of(
+              context,
+            ).deliveryAddressChangedOpenSectionAgain,
+          ),
+        ),
       );
     }
-    return RemotePage<Data>(
+    return RemotePage<CustomerPage>(
       title: widget.title,
       key: ValueKey('${session.addressScope}|${widget.area}|$cursor'),
       load: () => homeFeed(
@@ -252,40 +298,49 @@ class _HomeFeedPageState extends State<HomeFeedPage> {
         widget.area,
         cursor: cursor,
       ),
-      builder: (data, reload) => ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          FeedProducts(
+      builder: (data, reload) {
+        final repeatedCursor = data.nextCursor != null &&
+            (data.nextCursor == cursor || previous.contains(data.nextCursor));
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            FeedProducts(
               kind: widget.kind,
               address: widget.address,
               area: widget.area,
-              products: rows(data)),
-          if (previous.isNotEmpty)
-            OutlinedButton(
-              onPressed: () => setState(() => cursor = previous.removeLast()),
-              child: const Text('Previous page'),
+              products: data.items,
             ),
-          if (data['nextCursor'] != null)
-            OutlinedButton(
-              onPressed: () => setState(() {
-                previous.add(cursor);
-                cursor = field(data, 'nextCursor');
-              }),
-              child: const Text('More materials'),
-            ),
-        ],
-      ),
+            MoreItemsDisclosure(show: data.capped || repeatedCursor),
+            if (previous.isNotEmpty)
+              OutlinedButton(
+                onPressed: () => setState(() => cursor = previous.removeLast()),
+                child: Text(SplyzoLanguageScope.of(context).previousPage),
+              ),
+            if (data.nextCursor != null && !repeatedCursor)
+              OutlinedButton(
+                onPressed: () => setState(() {
+                  previous.add(cursor);
+                  cursor = data.nextCursor;
+                }),
+                child: Text(
+                  SplyzoLanguageScope.of(context).moreMaterials,
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 }
 
 class FeedProducts extends StatelessWidget {
-  const FeedProducts(
-      {super.key,
-      required this.kind,
-      required this.address,
-      required this.area,
-      required this.products});
+  const FeedProducts({
+    super.key,
+    required this.kind,
+    required this.address,
+    required this.area,
+    required this.products,
+  });
   final String kind, address, area;
   final List<Data> products;
 
@@ -293,10 +348,15 @@ class FeedProducts extends StatelessWidget {
   Widget build(BuildContext context) {
     if (kind != 'deals') {
       return ProductGrid(
-          products: products, empty: 'No materials available right now.');
+        products: products,
+        empty: SplyzoLanguageScope.of(context).noMaterialsAvailableRightNow,
+      );
     }
     if (products.isEmpty) {
-      return const EmptyState('No deals right now', 'Check again later.');
+      return EmptyState(
+        SplyzoLanguageScope.of(context).dealsRightNow,
+        SplyzoLanguageScope.of(context).checkAgainLater,
+      );
     }
     return Column(
       children: [

@@ -14,13 +14,13 @@ import 'supplier_inventory_repository.dart';
 enum StockActionResult { saved, refresh }
 
 enum _StockDirection {
-  add('Add stock', 'RECEIPT', false),
-  damaged('Remove damaged stock', 'DAMAGE', true),
-  correctAdd('Correct stock: increase', 'ADJUSTMENT', false),
-  correctRemove('Correct stock: decrease', 'ADJUSTMENT', true);
+  add('RECEIPT', false),
+  damaged('DAMAGE', true),
+  correctAdd('ADJUSTMENT', false),
+  correctRemove('ADJUSTMENT', true);
 
-  const _StockDirection(this.label, this.kind, this.decrease);
-  final String label, kind;
+  const _StockDirection(this.kind, this.decrease);
+  final String kind;
   final bool decrease;
 }
 
@@ -47,7 +47,9 @@ class _StockAttempt {
   final int fromVersion, toVersion;
 
   Future<void> submit(
-      SupplierInventoryRepository repository, String supplierId) async {
+    SupplierInventoryRepository repository,
+    String supplierId,
+  ) async {
     if (to != null) {
       await repository.transfer(
         supplierId: supplierId,
@@ -134,10 +136,15 @@ class _SupplierStockActionPageState extends State<SupplierStockActionPage> {
   }
 
   SupplierStockBalance? _balance(
-          CatalogListing? product, SupplierWarehouse? warehouse) =>
+    CatalogListing? product,
+    SupplierWarehouse? warehouse,
+  ) =>
       widget.balances
-          .where((row) =>
-              row.listingId == product?.id && row.warehouseId == warehouse?.id)
+          .where(
+            (row) =>
+                row.listingId == product?.id &&
+                row.warehouseId == warehouse?.id,
+          )
           .firstOrNull;
 
   String _productLabel(CatalogListing item) =>
@@ -150,12 +157,14 @@ class _SupplierStockActionPageState extends State<SupplierStockActionPage> {
       useSafeArea: true,
       showDragHandle: true,
       builder: (_) => CatalogSearchSheet(
-        title: 'Choose a product',
+        title: SplyzoLanguageScope.of(context).chooseProduct,
         selected: _product?.id,
         options: [
           for (final item in widget.listings)
             CatalogSearchOption(
-                item.id, '${_productLabel(item)} • ${item.sku}'),
+              item.id,
+              '${_productLabel(item)} • ${item.sku}',
+            ),
         ],
       ),
     );
@@ -168,18 +177,20 @@ class _SupplierStockActionPageState extends State<SupplierStockActionPage> {
 
   String? _validateQuantity(String? value) {
     try {
-      final quantity =
-          exactStockQuantity((value ?? '').trim(), allowZero: false);
+      final quantity = exactStockQuantity(
+        (value ?? '').trim(),
+        allowZero: false,
+      );
       final available = _balance(_product, _from)?.availableQty;
       if ((widget.transfer || _direction.decrease) &&
           available != null &&
           catalogScaled(quantity, whole: 15, scale: 3) >
               catalogScaled(available, whole: 15, scale: 3, positive: false)) {
-        return 'Only $available is available here.';
+        return SplyzoLanguageScope.of(context).availableHereLine2(available);
       }
       return null;
     } on FormatException {
-      return 'Enter a quantity greater than zero (up to 3 decimal places).';
+      return SplyzoLanguageScope.of(context).enterQuantityGreaterThanZero3;
     }
   }
 
@@ -194,17 +205,31 @@ class _SupplierStockActionPageState extends State<SupplierStockActionPage> {
     final leave = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: Text(locked ? 'Leave this stock entry?' : 'Discard changes?'),
-        content: Text(locked
-            ? 'Check your stock history before making another entry. Do not assume this entry was not saved.'
-            : 'The details you entered have not been saved.'),
+        title: Text(
+          locked
+              ? SplyzoLanguageScope.of(context).leaveStockEntry
+              : SplyzoLanguageScope.of(context).discardChanges,
+        ),
+        content: Text(
+          locked
+              ? SplyzoLanguageScope.of(
+                  context,
+                ).checkStockHistoryMakingAnotherEntry
+              : SplyzoLanguageScope.of(context).detailsEnteredBeenSaved,
+        ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(dialog, false),
-              child: const Text('Stay here')),
+            onPressed: () => Navigator.pop(dialog, false),
+            child: Text(context.splyzo.stayHere),
+          ),
           FilledButton(
-              onPressed: () => Navigator.pop(dialog, true),
-              child: Text(locked ? 'Close and refresh' : 'Discard')),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text(
+              locked
+                  ? SplyzoLanguageScope.of(context).closeRefresh
+                  : context.splyzo.discard,
+            ),
+          ),
         ],
       ),
     );
@@ -221,11 +246,12 @@ class _SupplierStockActionPageState extends State<SupplierStockActionPage> {
         _from == null ||
         (widget.transfer && (_to == null || _from!.id == _to!.id))) {
       setState(
-          () => _notice = 'Choose a product and the correct warehouse(s).');
+        () => _notice = context.splyzo.chooseProductAndCorrectWarehouseS,
+      );
       return;
     }
     if (!valid) {
-      setState(() => _notice = 'Check the highlighted fields.');
+      setState(() => _notice = context.splyzo.checkHighlightedFields);
       return;
     }
     final candidate = _StockAttempt(
@@ -243,7 +269,7 @@ class _SupplierStockActionPageState extends State<SupplierStockActionPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: const Text('Check stock change'),
+        title: Text(context.splyzo.checkStockChange),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -251,23 +277,35 @@ class _SupplierStockActionPageState extends State<SupplierStockActionPage> {
             children: [
               Text(_productLabel(candidate.listing)),
               const SizedBox(height: 8),
-              Text(widget.transfer ? 'Move stock' : candidate.direction.label),
               Text(
-                  'Quantity: ${candidate.quantity} ${candidate.listing.unitCode.toLowerCase()}'),
-              Text('From: ${candidate.from.name}'),
-              if (candidate.to != null) Text('To: ${candidate.to!.name}'),
+                widget.transfer
+                    ? SplyzoLanguageScope.of(context).moveStock
+                    : SplyzoLanguageScope.of(context)
+                        .stockDirectionLabel(candidate.direction.name),
+              ),
+              Text(
+                context.splyzo.stockQuantityLine(
+                  candidate.quantity,
+                  candidate.listing.unitCode.toLowerCase(),
+                ),
+              ),
+              Text(context.splyzo.fromLine(candidate.from.name)),
+              if (candidate.to != null)
+                Text(context.splyzo.toLine(candidate.to!.name)),
               const SizedBox(height: 8),
-              Text('Reason: ${candidate.reason}'),
+              Text(context.splyzo.reasonLine(candidate.reason)),
             ],
           ),
         ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(dialog, false),
-              child: const Text('Go back')),
+            onPressed: () => Navigator.pop(dialog, false),
+            child: Text(context.splyzo.goBack),
+          ),
           FilledButton(
-              onPressed: () => Navigator.pop(dialog, true),
-              child: const Text('Save stock entry')),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text(context.splyzo.saveStockEntry),
+          ),
         ],
       ),
     );
@@ -304,8 +342,8 @@ class _SupplierStockActionPageState extends State<SupplierStockActionPage> {
         _busy = false;
         _retryAllowed = retry;
         _notice = retry
-            ? 'We could not confirm whether this entry was saved. Retry the same entry, or check stock history before making another change.'
-            : 'This entry could not be confirmed. Close and refresh your stock before trying again.';
+            ? SplyzoLanguageScope.of(context).stockEntryUnconfirmedRetry
+            : SplyzoLanguageScope.of(context).stockEntryUnconfirmedClose;
       });
     }
   }
@@ -320,7 +358,11 @@ class _SupplierStockActionPageState extends State<SupplierStockActionPage> {
       },
       child: Scaffold(
         appBar: AppBar(
-          title: Text(widget.transfer ? 'Move stock' : 'Update stock'),
+          title: Text(
+            widget.transfer
+                ? SplyzoLanguageScope.of(context).moveStock
+                : SplyzoLanguageScope.of(context).updateStock,
+          ),
           leading: IconButton(
             tooltip: context.splyzo.back,
             onPressed: _busy ? null : () => unawaited(_leave()),
@@ -340,9 +382,13 @@ class _SupplierStockActionPageState extends State<SupplierStockActionPage> {
                           ScrollViewKeyboardDismissBehavior.onDrag,
                       padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
                       children: [
-                        const BuildToSectionHeading(
-                          title: '1. Product and warehouse',
-                          subtitle: 'Choose where you want to change stock.',
+                        BuildToSectionHeading(
+                          title: SplyzoLanguageScope.of(
+                            context,
+                          ).productWarehouse,
+                          subtitle: SplyzoLanguageScope.of(
+                            context,
+                          ).chooseWhereWantChangeStock,
                         ),
                         const SizedBox(height: 12),
                         BuildToCard(
@@ -361,12 +407,17 @@ class _SupplierStockActionPageState extends State<SupplierStockActionPage> {
                                           .toString(),
                                       fit: BoxFit.contain,
                                       errorBuilder: (_, __, ___) => const Icon(
-                                          Icons.inventory_2_outlined),
+                                        Icons.inventory_2_outlined,
+                                      ),
                                     ),
                                   ),
-                            title: Text(_product == null
-                                ? 'Choose product'
-                                : _productLabel(_product!)),
+                            title: Text(
+                              _product == null
+                                  ? SplyzoLanguageScope.of(
+                                      context,
+                                    ).chooseProduct2
+                                  : _productLabel(_product!),
+                            ),
                             trailing: const Icon(Icons.chevron_right),
                             onTap: _locked
                                 ? null
@@ -379,15 +430,18 @@ class _SupplierStockActionPageState extends State<SupplierStockActionPage> {
                           initialValue: _from?.id,
                           isExpanded: true,
                           decoration: InputDecoration(
-                              labelText: widget.transfer
-                                  ? 'From warehouse'
-                                  : 'Warehouse'),
+                            labelText: widget.transfer
+                                ? SplyzoLanguageScope.of(context).warehouse
+                                : SplyzoLanguageScope.of(context).warehouse2,
+                          ),
                           items: [
                             for (final warehouse in widget.warehouses)
                               DropdownMenuItem(
                                 value: warehouse.id,
-                                child: Text(warehouse.name,
-                                    overflow: TextOverflow.ellipsis),
+                                child: Text(
+                                  warehouse.name,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
                           ],
                           onChanged: _locked
@@ -406,15 +460,20 @@ class _SupplierStockActionPageState extends State<SupplierStockActionPage> {
                             key: ValueKey('stock-destination-${_from?.id}'),
                             initialValue: _to?.id,
                             isExpanded: true,
-                            decoration: const InputDecoration(
-                                labelText: 'To warehouse'),
+                            decoration: InputDecoration(
+                              labelText: SplyzoLanguageScope.of(
+                                context,
+                              ).warehouse3,
+                            ),
                             items: [
                               for (final warehouse in widget.warehouses)
                                 if (warehouse.id != _from?.id)
                                   DropdownMenuItem(
                                     value: warehouse.id,
-                                    child: Text(warehouse.name,
-                                        overflow: TextOverflow.ellipsis),
+                                    child: Text(
+                                      warehouse.name,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   ),
                             ],
                             onChanged: _locked
@@ -429,25 +488,43 @@ class _SupplierStockActionPageState extends State<SupplierStockActionPage> {
                         ],
                         if (_product != null && _from != null) ...[
                           const SizedBox(height: 8),
-                          Text(balance == null
-                              ? 'Available stock will be checked when you save.'
-                              : 'Available here: ${balance.availableQty} ${_product!.unitCode.toLowerCase()}'),
+                          Text(
+                            balance == null
+                                ? SplyzoLanguageScope.of(
+                                    context,
+                                  ).availableStockCheckedSave
+                                : SplyzoLanguageScope.of(
+                                    context,
+                                  ).availableHereLine(
+                                    balance.availableQty,
+                                    _product!.unitCode.toLowerCase(),
+                                  ),
+                          ),
                         ],
                         const SizedBox(height: 24),
-                        const BuildToSectionHeading(title: '2. Stock change'),
+                        BuildToSectionHeading(
+                          title: SplyzoLanguageScope.of(context).stockChange,
+                        ),
                         const SizedBox(height: 12),
                         if (!widget.transfer) ...[
                           DropdownButtonFormField<_StockDirection>(
                             initialValue: _direction,
                             isExpanded: true,
-                            decoration: const InputDecoration(
-                                labelText: 'What do you want to do?'),
+                            decoration: InputDecoration(
+                              labelText: SplyzoLanguageScope.of(
+                                context,
+                              ).whatWant,
+                            ),
                             items: [
                               for (final direction in _StockDirection.values)
                                 DropdownMenuItem(
-                                    value: direction,
-                                    child: Text(direction.label,
-                                        overflow: TextOverflow.ellipsis)),
+                                  value: direction,
+                                  child: Text(
+                                    SplyzoLanguageScope.of(context)
+                                        .stockDirectionLabel(direction.name),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
                             ],
                             onChanged: _locked
                                 ? null
@@ -463,9 +540,10 @@ class _SupplierStockActionPageState extends State<SupplierStockActionPage> {
                           controller: _quantity,
                           enabled: !_locked,
                           keyboardType: const TextInputType.numberWithOptions(
-                              decimal: true),
+                            decimal: true,
+                          ),
                           decoration: InputDecoration(
-                            labelText: 'Quantity',
+                            labelText: SplyzoLanguageScope.of(context).quantity,
                             suffixText: _product?.unitCode.toLowerCase(),
                             hintText: 'e.g. 10',
                           ),
@@ -479,21 +557,28 @@ class _SupplierStockActionPageState extends State<SupplierStockActionPage> {
                           enabled: !_locked,
                           maxLines: 2,
                           maxLength: 300,
-                          decoration: const InputDecoration(
-                            labelText: 'Reason for change',
-                            hintText: 'e.g. New delivery from wholesaler',
+                          decoration: InputDecoration(
+                            labelText: SplyzoLanguageScope.of(
+                              context,
+                            ).reasonChange,
+                            hintText: SplyzoLanguageScope.of(
+                              context,
+                            ).eGNewDeliveryWholesaler,
                             alignLabelWithHint: true,
                           ),
                           validator: (value) => (value ?? '').trim().isEmpty
-                              ? 'Enter a reason.'
+                              ? SplyzoLanguageScope.of(context).enterReason
                               : null,
                           onChanged: (_) => setState(() => _notice = null),
                         ),
                         if (_notice != null)
                           BuildToCard(
-                            child: Text(_notice!,
-                                style: const TextStyle(
-                                    color: BuildToPalette.danger)),
+                            child: Text(
+                              _notice!,
+                              style: const TextStyle(
+                                color: BuildToPalette.danger,
+                              ),
+                            ),
                           ),
                       ],
                     ),
@@ -509,23 +594,32 @@ class _SupplierStockActionPageState extends State<SupplierStockActionPage> {
                         BuildToPrimaryButton(
                           key: const Key('stock-action-review'),
                           label: _attempt == null
-                              ? 'Review stock change'
+                              ? SplyzoLanguageScope.of(
+                                  context,
+                                ).reviewStockChange
                               : _retryAllowed
-                                  ? 'Retry same entry'
-                                  : 'Close and refresh',
+                                  ? SplyzoLanguageScope.of(context)
+                                      .retrySameEntry
+                                  : SplyzoLanguageScope.of(context)
+                                      .closeRefresh,
                           busy: _busy,
                           onPressed: _busy
                               ? null
-                              : () => unawaited(_attempt == null
-                                  ? _review()
-                                  : _retryAllowed
-                                      ? _send()
-                                      : _leave()),
+                              : () => unawaited(
+                                    _attempt == null
+                                        ? _review()
+                                        : _retryAllowed
+                                            ? _send()
+                                            : _leave(),
+                                  ),
                         ),
                         if (_attempt != null && _retryAllowed && !_busy)
                           TextButton(
-                              onPressed: () => unawaited(_leave()),
-                              child: const Text('Close and refresh')),
+                            onPressed: () => unawaited(_leave()),
+                            child: Text(
+                              SplyzoLanguageScope.of(context).closeRefresh,
+                            ),
+                          ),
                       ],
                     ),
                   ),

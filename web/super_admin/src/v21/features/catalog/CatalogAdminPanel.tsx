@@ -3,7 +3,7 @@ import type {FormEvent} from 'react';
 import {Layers3,PackageCheck,RefreshCw} from 'lucide-react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
-import {asPage,mergePage,TruncationBanner} from '../../lib/pagination';
+import {asPage,assertNotRepeatedCursor,cappedPage,mergePage,TruncationBanner} from '../../lib/pagination';
 import {CategorySetupPanel} from './CategorySetupPanel';
 import {ProductSetupPanel} from './ProductSetupPanel';
 import {GalleryAdminPanel} from './GalleryAdminPanel';
@@ -35,10 +35,11 @@ export function CatalogAdminPanel(){
  const [sourcingSupported,setSourcingSupported]=useState(false);
  const [brands,setBrands]=useState<Brand[]>([]);
  const [products,setProducts]=useState<Product[]>([]);
- const [listingsTruncated,setListingsTruncated]=useState(false);
+ const [listingsTruncated,setListingsTruncated]=useState<{truncated:boolean;maybe:boolean}>({truncated:false,maybe:false});
  const [listings,setListings]=useState<Listing[]>([]);
  const [units,setUnits]=useState<Unit[]>([]);
  const [page,setPage]=useState<Record<'categories'|'brands'|'products',string|null>>({categories:null,brands:null,products:null});
+ const [capped,setCapped]=useState<Record<'categories'|'brands'|'products',{truncated:boolean;maybe:boolean}>>({categories:{truncated:false,maybe:false},brands:{truncated:false,maybe:false},products:{truncated:false,maybe:false}});
  const [loading,setLoading]=useState(true);
  const [pendingSections,setPendingSections]=useState<string[]>(['categories','brands','products','listings','units','system']);
  const [failureDetails,setFailureDetails]=useState<Record<string,string>>({});
@@ -68,16 +69,18 @@ export function CatalogAdminPanel(){
    }}finally{if(!signal?.aborted)setPendingSections(old=>old.filter(x=>x!==kind));}
   };
   const pageRead=async<T,>(kind:'categories'|'brands'|'products',apply:(items:T[])=>void)=>{
-   const r=await api.get<Page<T>>('/api/v2/admin/catalog/'+kind+'?limit=50',signal);
-   if(!Array.isArray(r.data.items))throw new Error('Invalid catalog page');
-   if(!signal?.aborted){apply(r.data.items);setPage(old=>({...old,[kind]:r.data.nextCursor}));}
+   const r=await api.get<unknown>('/api/v2/admin/catalog/'+kind+'?limit=50',signal);
+   const page=cappedPage<T>(r.data,50);
+   if(!signal?.aborted){apply(page.items);setPage(old=>({...old,[kind]:page.nextCursor}));
+    setCapped(old=>({...old,[kind]:page.nextCursor?{truncated:false,maybe:false}:page}));}
   };
   await Promise.all([
    run('categories',()=>pageRead<Category>('categories',setCategories)),
    run('brands',()=>pageRead<Brand>('brands',setBrands)),
    run('products',()=>pageRead<Product>('products',setProducts)),
-   run('listings',async()=>{const r=await api.get<unknown>('/api/v2/admin/catalog/listings/pending',signal);const page=asPage<Listing>(r.data);if(!signal?.aborted){setListings(page.items);setListingsTruncated(page.nextCursor!==null);}}),
-   run('units',async()=>{const r=await api.get<Unit[]>('/api/v2/catalog/units',signal);if(!Array.isArray(r.data))throw new Error('Invalid units');if(!signal?.aborted)setUnits(r.data);}),
+   // Pending listings is a cursor page (legacy bare cap still tolerated).
+   run('listings',async()=>{const r=await api.get<unknown>('/api/v2/admin/catalog/listings/pending',signal);const page=cappedPage<Listing>(r.data,100);if(!signal?.aborted){setListings(page.items);setListingsTruncated(page);}}),
+   run('units',async()=>{const all:Unit[]=[];let cursor:string|null=null;const seen=new Set<string>();do{const r:{data:unknown}=await api.get<unknown>('/api/v2/catalog/units'+(cursor?'?cursor='+encodeURIComponent(cursor):''),signal);const page=asPage<Unit>(r.data);if(page.items.some((u:Unit)=>!u||typeof u.code!=='string'||typeof u.name!=='string'))throw new Error('Invalid units');all.push(...page.items);cursor=page.nextCursor;if(page.truncated&&!cursor)throw new Error('Units list is truncated and cannot be paged further');if(cursor&&seen.has(cursor))throw new Error('Invalid units pagination');if(cursor)seen.add(cursor);if(all.length>10000)throw new Error('Units list too large');}while(cursor);if(!signal?.aborted)setUnits(all);}),
    run('system',async()=>{const r=await api.get<{apiVersion?:unknown;capabilities?:unknown}>('/api/v2/system',signal);if(!signal?.aborted){
     const caps=r.data?.apiVersion==='v2'&&Array.isArray(r.data.capabilities)?r.data.capabilities:[];
     setSetupSupported(caps.includes('catalog.category-setup'));setProductSetupSupported(caps.includes('catalog.product-setup'));setGallerySupported(caps.includes('catalog.gallery-admin'));setOfferModerationSupported(caps.includes('catalog.offer-moderation'));setSourcingSupported(caps.includes('catalog.sourcing-admin'));
@@ -91,12 +94,14 @@ export function CatalogAdminPanel(){
   if(!page[kind]||busy)return;
   setBusy(true);setError('');
   try{
-   const next=await api.get<Page<Category|Brand|Product>>('/api/v2/admin/catalog/'+kind+'?limit=50&cursor='+encodeURIComponent(page[kind]!));
-   if(!Array.isArray(next.data.items))throw new Error('Invalid page');
+   const nextRaw=await api.get<unknown>('/api/v2/admin/catalog/'+kind+'?limit=50&cursor='+encodeURIComponent(page[kind]!));
+   const next={data:cappedPage<Category|Brand|Product>(nextRaw.data,50)};
    const requested=page[kind]!;
+   assertNotRepeatedCursor(next.data.nextCursor,requested);
    const apply=<T extends {id:string}>(setter:(fn:(prev:T[])=>T[])=>void)=>{
     setter(prev=>{const merged=mergePage(prev,next.data as unknown as Page<T>,requested);
-     setPage(p=>({...p,[kind]:merged.nextCursor}));return merged.items;});
+     setPage(p=>({...p,[kind]:merged.nextCursor}));
+     setCapped(p=>({...p,[kind]:{truncated:merged.truncated&&!merged.nextCursor,maybe:false}}));return merged.items;});
    };
    if(kind==='categories')apply<Category>(setCategories);
    if(kind==='brands')apply<Brand>(setBrands);
@@ -167,20 +172,20 @@ export function CatalogAdminPanel(){
      {tab==='products'&&<table className={table}><thead><tr className="border-b text-xs uppercase text-slate-500"><th className="pb-2">Product</th><th>Category / brand</th><th>Status</th><th className="text-right">Action</th></tr></thead><tbody>
       {products.map(p=><tr key={p.id} className="border-b border-slate-100"><td className="py-3"><b>{p.name}</b><span className="block text-xs text-slate-500">{p.code} · HSN {p.hsnCode||'not set'}</span></td><td>{p.categoryName} / {p.brandName||'Unbranded'}</td><td>{p.active?'Published':'Inactive'}</td><td className="text-right"><button type="button" onClick={()=>setConfirm({kind:'product',id:p.id,name:p.name,active:p.active})} className="rounded-lg border px-3 py-2 text-xs font-semibold">{p.active?'Deactivate':'Publish'}</button></td></tr>)}</tbody></table>}
      {tab==='listings'&&offerModerationSupported&&<OfferModerationPanel/>}
-     {tab==='listings'&&!offerModerationSupported&&listingsTruncated&&<TruncationBanner shown={listings.length} label="pending listings"/>}
+     {tab==='listings'&&!offerModerationSupported&&listingsTruncated.truncated&&<TruncationBanner maybe={listingsTruncated.maybe} shown={listings.length} label="pending listings"/>}
      {tab==='listings'&&!offerModerationSupported&&<table className={table}><thead><tr className="border-b text-xs uppercase text-slate-500"><th className="pb-2">Listing</th><th>Exact unit price</th><th>Version</th><th className="text-right">Moderation</th></tr></thead><tbody>
       {listings.map(l=><tr key={l.id} className="border-b border-slate-100"><td className="py-3"><b>{l.sku}</b><span className="block text-xs text-slate-500">Supplier {l.supplierId.slice(0,8)}… · {l.unitCode}</span></td><td>INR {l.unitPrice} / {l.unitCode}</td><td>{l.version}</td><td className="space-x-2 text-right">{(['APPROVE','REJECT'] as const).map(decision=><button type="button" key={decision} className="rounded-lg border px-3 py-2 text-xs font-bold" onClick={()=>setConfirm({kind:'listing',id:l.id,name:l.sku,version:l.version,decision})}>{decision==='APPROVE'?'Approve':'Reject'}</button>)}</td></tr>)}</tbody></table>}
      {((tab==='brands'&&brands.length===0)||(tab==='products'&&products.length===0)||(tab==='listings'&&!offerModerationSupported&&listings.length===0))&&
       <p className="py-6 text-sm text-slate-500">No entries in this section.</p>}
     </div>
-    {tab!=='sourcing'&&tab!=='gallery'&&tab!=='listings'&&(tab!=='categories'||!setupSupported)&&page[tab]&&<button type="button" onClick={()=>void more(tab)} disabled={busy} className="mt-3 rounded-lg border px-4 py-2 text-sm font-semibold disabled:opacity-50">Load more {tab}</button>}
+    {(tab==='categories'||tab==='brands'||tab==='products')&&capped[tab].truncated&&!page[tab]&&<TruncationBanner maybe={capped[tab].maybe} shown={tab==='categories'?categories.length:tab==='brands'?brands.length:products.length} label={tab}/>}{tab!=='sourcing'&&tab!=='gallery'&&tab!=='listings'&&(tab!=='categories'||!setupSupported)&&page[tab]&&<button type="button" onClick={()=>void more(tab)} disabled={busy} className="mt-3 rounded-lg border px-4 py-2 text-sm font-semibold disabled:opacity-50">Load more {tab}</button>}
    </>}
   </section>
   {tab==='products'&&!catalogDenied&&!pendingSections.includes('products')&&!pendingSections.includes('units')&&!failed.includes('products')&&!failed.includes('units')&&<form onSubmit={conversion} className="v21-surface rounded-[24px] border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
    <div className="flex items-center gap-2"><PackageCheck size={18}/><h3 className="font-bold">Exact product unit conversion</h3></div>
    <p className="mt-2 text-xs text-slate-500">This only converts units for a product that already exists, such as bag to kg.</p>
    <div className="mt-4 grid gap-3 sm:grid-cols-4">
-    <label className="text-xs font-bold">Product<select className={fieldClass+' mt-1'} required value={conversionProduct} onChange={e=>setConversionProduct(e.target.value)}><option value="">Choose</option>{products.map(p=><option value={p.id} key={p.id}>{p.name}</option>)}</select></label>
+    <label className="text-xs font-bold">Product<select className={fieldClass+' mt-1'} required value={conversionProduct} onChange={e=>setConversionProduct(e.target.value)}><option value="">Choose</option>{products.map(p=><option value={p.id} key={p.id}>{p.name}</option>)}</select>{(page.products||capped.products.truncated)&&<span role="status" className="mt-1 block text-xs font-semibold text-amber-900">Showing the first {products.length} products. {capped.products.maybe?'More may exist':'More exist'} — load more products in the Products tab to reach them.</span>}</label>
     <label className="text-xs font-bold">From<select className={fieldClass+' mt-1'} required value={fromUnit} onChange={e=>setFromUnit(e.target.value)}><option value="">Choose</option>{units.map(u=><option value={u.code} key={u.code}>{u.name} ({u.code})</option>)}</select></label>
     <label className="text-xs font-bold">To<select className={fieldClass+' mt-1'} required value={toUnit} onChange={e=>setToUnit(e.target.value)}><option value="">Choose</option>{units.map(u=><option value={u.code} key={u.code}>{u.name} ({u.code})</option>)}</select></label>
     <label className="text-xs font-bold">Exact multiplier<input className={fieldClass+' mt-1'} required pattern="[0-9]+(\.[0-9]{1,9})?" value={multiplier} onChange={e=>setMultiplier(e.target.value)}/></label>

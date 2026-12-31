@@ -4,6 +4,7 @@ import {record,uuid,code,requiredString,boolean,requireNonemptyPatch} from './ca
 import {requireAdminPermission} from './permissions';
 import {serializable} from './transaction';
 import {activeCategoryIds} from './catalog-visibility';
+import {normalizeIdentityText,sqlNormalizedIdentity} from './whitespace';
 type Tx=Prisma.TransactionClient;
 export const productSetupSelect={id:true,code:true,name:true,categoryId:true,brandId:true,familyId:true,optionKey:true,optionLabel:true,netWeightKg:true,physicalIdentityLocked:true,description:true,hsnCode:true,specification:true,active:true} as const;
 export function productSetupDTO(p:Prisma.ProductGetPayload<{select:typeof productSetupSelect}>){return {...p,netWeightKg:p.netWeightKg?.toString()??null};}
@@ -20,8 +21,25 @@ export async function validateFamily(tx:Tx,familyId:string,categoryId:string,bra
 export async function validateOption(tx:Tx,familyId:string|null,key:string|null,label:string|null,id?:string){
  if(!familyId){if(key!==null||label!==null)throw new ApiError(422,'INVALID_OPTION','Standalone products cannot have family option keys or labels.');return;}
  if(!key||!label)throw new ApiError(422,'INVALID_OPTION','Family options require a unique key and label.');
- if(await tx.product.findFirst({where:{familyId,...(id?{id:{not:id}}:{}),OR:[{optionKey:{equals:key,mode:'insensitive'}},{optionLabel:{equals:label,mode:'insensitive'}}]},select:{id:true}}))throw new ApiError(409,'DUPLICATE_OPTION','This family already has that option key or label (including archived options).');
+ // optionKey is an ASCII slug (case-only variance), but optionLabel is
+ // free text: Prisma insensitive equals missed NBSP/fullwidth/format-
+ // char variants ('50 kg Bag' vs '50\u00A0kg Bag\u2061'), minting a
+ // duplicate option. Compare both sides identity-normalized in SQL.
+ const duplicates=await tx.$queryRaw<{id:string}[]>`SELECT id FROM "Product"
+  WHERE "familyId"=${familyId}::uuid
+   AND (${id??null}::uuid IS NULL OR id<>${id??null}::uuid)
+   AND (lower("optionKey")=lower(${key})
+    OR ${sqlNormalizedIdentity(Prisma.sql`"optionLabel"`)}
+       =${sqlNormalizedIdentity(Prisma.sql`${label}`)})
+  LIMIT 1`;
+ if(duplicates.length)throw new ApiError(409,'DUPLICATE_OPTION','This family already has that option key or label (including archived options).');
 }
+// A CHOICE value that is only an invisible/whitespace/fullwidth variant
+// of a defined choice is that choice; store the canonical spelling.
+const canonicalChoice=(choices:unknown,value:unknown)=>
+ typeof value==='string'&&Array.isArray(choices)?choices.find(
+  c=>typeof c==='string'&&normalizeIdentityText(c).toLowerCase()===
+   normalizeIdentityText(value).toLowerCase()):undefined;
 const plain=(v:Prisma.JsonValue|Prisma.InputJsonObject)=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,Prisma.JsonValue>:{};
 // Definitions are direct-category rules, not inferred inherited schemas.
 // Archived and pre-existing legacy values are retained, not silently erased.
@@ -51,7 +69,7 @@ export async function validateTypedSpecs(tx:Tx,categoryId:string,input:Prisma.In
    case 'BOOLEAN':valid=typeof value==='boolean';break;
    case 'INTEGER':valid=typeof value==='number'&&Number.isSafeInteger(value);break;
    case 'DECIMAL':valid=typeof value==='number'&&Number.isFinite(value)&&Math.abs(value)<=1e12;break;
-   case 'CHOICE':valid=typeof value==='string'&&Array.isArray(def.choices)&&def.choices.includes(value);break;
+   case 'CHOICE':{const c=canonicalChoice(def.choices,value);valid=c!==undefined;if(c!==undefined)out[key]=c;break;}
   }
   if(!valid)throw new ApiError(422,'INVALID_TYPED_SPECIFICATION','Invalid '+def.label+' ('+def.valueType+').');
  }
@@ -66,7 +84,7 @@ export async function validateTypedSpecs(tx:Tx,categoryId:string,input:Prisma.In
     case 'BOOLEAN':valid=typeof value==='boolean';break;
     case 'INTEGER':valid=typeof value==='number'&&Number.isSafeInteger(value);break;
     case 'DECIMAL':valid=typeof value==='number'&&Number.isFinite(value)&&Math.abs(value)<=1e12;break;
-    case 'CHOICE':valid=typeof value==='string'&&Array.isArray(def.choices)&&def.choices.includes(value);break;
+    case 'CHOICE':valid=canonicalChoice(def.choices,value)!==undefined;break;
    }
    if(!valid)throw new ApiError(422,'INVALID_TYPED_SPECIFICATION','Invalid '+def.label+' ('+def.valueType+').');
   }

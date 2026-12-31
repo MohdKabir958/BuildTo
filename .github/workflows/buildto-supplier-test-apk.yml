@@ -5,6 +5,10 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/buildto-supplier-test-apk.yml'
+      - 'scripts/qa/verify_apk_signer.sh'
+      - 'scripts/qa/verify_apk_signer_test.sh'
+      - 'scripts/qa/prepare_staging_signing.sh'
+      - 'scripts/qa/prepare_staging_signing_test.sh'
       - 'apps/vendor_app/**'
       - 'packages/**'
       - 'branding/**'
@@ -20,6 +24,21 @@ jobs:
     timeout-minutes: 55
     env:
       CI: 'true'
+      # Expected staging signer SHA-256 fingerprint (the single signer;
+      # extra signers are rejected). Precedence: the per-app variable
+      # SPLYZO_SUPPLIER_STAGING_SIGNER_SHA256 wins; otherwise the shared
+      # SPLYZO_STAGING_SIGNER_SHA256 pins both apps from one shared
+      # staging keystore. While both are unset, the signer is UNPINNED:
+      # ephemeral CI debug key, labelled UNPINNED in the artifact
+      # name/README/summary, identity not verified. Setting a variable
+      # alone does not create a stable signer: pin only once a shared
+      # staging keystore signs these builds, otherwise the (correct)
+      # mismatch check fails every run. A set-but-blank/malformed pin
+      # fails; only truly unset is UNPINNED.
+      EXPECTED_SIGNER_SHA256: ${{ vars.SPLYZO_SUPPLIER_STAGING_SIGNER_SHA256 || vars.SPLYZO_STAGING_SIGNER_SHA256 }}
+      # Name of the variable that actually supplied the pin, so labels
+      # never claim the wrong variable was checked.
+      EXPECTED_SIGNER_VARIABLE: ${{ vars.SPLYZO_SUPPLIER_STAGING_SIGNER_SHA256 && 'SPLYZO_SUPPLIER_STAGING_SIGNER_SHA256' || 'SPLYZO_STAGING_SIGNER_SHA256' }}
       GROZO_AUTH_MODE: clerk-test
       GRADLE_OPTS: '-Dorg.gradle.project.disableFirebase=true'
       # Publishable key is public by design. Override in repo Variables for future rebuilds.
@@ -35,6 +54,10 @@ jobs:
           flutter-version: '3.44.9'
           channel: stable
           cache: true
+      - name: Test APK signer gate (shell fixtures, fail-closed paths)
+        run: |
+          bash scripts/qa/verify_apk_signer_test.sh
+          bash scripts/qa/prepare_staging_signing_test.sh
       - name: Resolve supplier Flutter packages from lockfile
         working-directory: apps/vendor_app
         run: flutter pub get --enforce-lockfile
@@ -50,8 +73,25 @@ jobs:
           set -euo pipefail
           cd apps/vendor_app
           dart run flutter_launcher_icons
+      # Shared staging keystore wiring: decodes the secret keystore
+      # (mode 600, runner temp) when Kabir has set the four
+      # SPLYZO_STAGING_* secrets + pin variable; otherwise the build
+      # stays on the ephemeral debug key and is labelled UNPINNED.
+      # Partial secrets / pin-without-keystore / keystore-without-pin
+      # fail here, before building. See prepare_staging_signing.sh.
+      - name: Prepare shared staging signing (UNPINNED until secrets+pin set)
+        env:
+          SPLYZO_STAGING_KEYSTORE_BASE64: ${{ secrets.SPLYZO_STAGING_KEYSTORE_BASE64 }}
+          SPLYZO_STAGING_KEYSTORE_PASSWORD: ${{ secrets.SPLYZO_STAGING_KEYSTORE_PASSWORD }}
+          SPLYZO_STAGING_KEY_ALIAS: ${{ secrets.SPLYZO_STAGING_KEY_ALIAS }}
+          SPLYZO_STAGING_KEY_PASSWORD: ${{ secrets.SPLYZO_STAGING_KEY_PASSWORD }}
+        run: bash scripts/qa/prepare_staging_signing.sh
       - name: Compile supplier V2.1 staging APK with native Clerk bridge
         working-directory: apps/vendor_app
+        env:
+          SPLYZO_STAGING_KEYSTORE_PASSWORD: ${{ secrets.SPLYZO_STAGING_KEYSTORE_PASSWORD }}
+          SPLYZO_STAGING_KEY_ALIAS: ${{ secrets.SPLYZO_STAGING_KEY_ALIAS }}
+          SPLYZO_STAGING_KEY_PASSWORD: ${{ secrets.SPLYZO_STAGING_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           sed -i 's#^vendor.applicationId=.*#vendor.applicationId=in.buildto.supplier.staging#' ../../branding/android.properties
@@ -73,25 +113,66 @@ jobs:
           cp build/app/outputs/flutter-apk/app-arm64-v8a-profile.apk \
             ../../build/splyzo-supplier-test/Splyzo-Supplier-Staging-ARM64.apk
           mkdir -p ../../build/splyzo-supplier-test/symbols-${GITHUB_SHA}
+          # Per-arch symbols: this is an ARM64-only build, so the ARM64 symbol
+          # file itself must exist and be non-empty (any-arch is not enough).
+          test -n "$(find build/symbols -maxdepth 1 -name '*arm64*.symbols' -size +0c -print -quit)" || { echo 'ARM64 symbols missing/empty in build/symbols (expected app.android-arm64.symbols)'; if [ -d build/symbols ]; then ls -la build/symbols; else echo 'build/symbols directory missing'; fi; exit 1; }
           cp -r build/symbols/. ../../build/splyzo-supplier-test/symbols-${GITHUB_SHA}/
+          test -n "$(find ../../build/splyzo-supplier-test/symbols-${GITHUB_SHA} -maxdepth 1 -name '*arm64*.symbols' -size +0c -print -quit)" || { echo 'copied ARM64 symbols missing in artifact'; exit 1; }
+      - name: Verify APK signer (fail-closed; UNPINNED until pinned)
+        id: signer
+        run: >-
+          bash scripts/qa/verify_apk_signer.sh
+          build/splyzo-supplier-test/Splyzo-Supplier-Staging-ARM64.apk
+          "$EXPECTED_SIGNER_SHA256"
+          "$EXPECTED_SIGNER_VARIABLE"
       - name: SHA256 checksum, provenance and installation instructions
+        env:
+          SIGNER: ${{ steps.signer.outputs.signer_sha256 }}
+          SIGNER_STATUS: ${{ steps.signer.outputs.signer_status }}
+          SIGNER_VARIABLE: ${{ steps.signer.outputs.signer_variable }}
         run: |
           set -euo pipefail
           cd build/splyzo-supplier-test
           sha256sum *.apk > SHA256SUMS.txt
+          find symbols-${GITHUB_SHA} -type f -exec sha256sum {} + >> SHA256SUMS.txt
+          test -s SHA256SUMS.txt
           SIZE_BYTES=$(stat -c%s Splyzo-Supplier-Staging-ARM64.apk)
-          SIZE_MB=$((SIZE_BYTES / 1048576))
-          echo "APK size: ${SIZE_MB} MB (${SIZE_BYTES} bytes)"
-          if [ "$SIZE_MB" -gt 80 ]; then echo "APK over 80 MB ceiling"; exit 1; fi
-          SIGNER=$(keytool -printcert -jarfile Splyzo-Supplier-Staging-ARM64.apk 2>/dev/null | grep -m1 'SHA256:' || echo 'SHA256: unavailable')
+          # Byte-accurate ceiling: 80 MiB exactly. Integer-MB truncation used
+          # to let an 80.9 MiB APK pass under an "80 MB" limit.
+          SIZE_LIMIT_BYTES=83886080
+          SIZE_MIB=$(awk -v b="$SIZE_BYTES" 'BEGIN { printf "%.2f", b/1048576 }')
+          echo "APK size: ${SIZE_BYTES} bytes (${SIZE_MIB} MiB), limit ${SIZE_LIMIT_BYTES} bytes (80 MiB)"
+          if [ "$SIZE_BYTES" -gt "$SIZE_LIMIT_BYTES" ]; then echo "APK over 80 MiB ceiling: ${SIZE_BYTES} > ${SIZE_LIMIT_BYTES} bytes"; exit 1; fi
+          # Signer gate already ran as its own fail-closed step above
+          # (scripts/qa/verify_apk_signer.sh); its outputs label this
+          # artifact PINNED or UNPINNED. No signer claim is made here
+          # beyond what that step proved.
+          # No masking: a missing/malformed signer output must fail here,
+          # never label an artifact with an empty or invented signer.
+          if ! printf '%s' "$SIGNER" | grep -Eq '^[0-9A-F]{64}$'; then
+            echo "Signer output missing/malformed: '${SIGNER}'; refusing to label artifact."; exit 1
+          fi
+          if ! printf '%s' "$SIGNER_VARIABLE" | grep -Eq '^[A-Z][A-Z0-9_]*$'; then
+            echo "Signer variable output missing/malformed: '${SIGNER_VARIABLE}'; refusing to label artifact."; exit 1
+          fi
+          if [ "$SIGNER_STATUS" = "UNPINNED" ]; then
+            SIGNER_NOTE="UNPINNED - signer identity NOT verified against a pinned fingerprint (repo variable ${SIGNER_VARIABLE} unset); ephemeral CI debug key, staging only, uninstall before reinstall"
+            SIGNING_NOTE="DEBUG-signed with an ephemeral CI key (UNPINNED signer): uninstall previous build before reinstall. Test only, not production."
+          elif [ "$SIGNER_STATUS" = "PINNED" ]; then
+            SIGNER_NOTE="PINNED - signer matches repo variable ${SIGNER_VARIABLE}"
+            SIGNING_NOTE="Signed with the pinned staging signer (see signer SHA-256 below). Test only, not production."
+          else
+            echo "Unknown signer status '${SIGNER_STATUS}'; refusing to label artifact."; exit 1
+          fi
           CLERK_HOST=$(printf '%s' "${STAGING_CLERK_PUBLISHABLE_KEY#pk_test_}" | base64 -d 2>/dev/null | tr -d '$' || echo unknown)
           cat > README-INSTALL.txt <<EOF
           Splyzo Supplier Android V2.1 - ARM64 test APK (NOT Play Store releases)
           Source branch: ${GITHUB_REF_NAME}
           Commit: ${GITHUB_SHA}
-          Flutter: 3.44.9, profile build DEBUG-signed (ephemeral CI key): uninstall previous build before reinstall. ARM64 only.
-          APK size MB: ${SIZE_MB}
-          Signer ${SIGNER}
+          Flutter: 3.44.9, profile build, ARM64 only. ${SIGNING_NOTE}
+          APK size: ${SIZE_BYTES} bytes (${SIZE_MIB} MiB), limit 83886080 bytes (80 MiB)
+          Signer SHA-256: ${SIGNER} (${SIGNER_NOTE})
+          Artifact retention: 14 days from this run, then GitHub deletes the APK and symbols. Download and keep the symbols with the build record if you need them longer.
           Clerk test instance host: ${CLERK_HOST}
           Symbols in symbols-${GITHUB_SHA}/ in this artifact.
           
@@ -112,15 +193,15 @@ jobs:
           
           Download the artifact ZIP from this GitHub Actions run, unzip, and
           tap the selected APK on a 64-bit Android phone. Grant install-from-
-          this-source permission when Android prompts. Debug-signed for QA.
+          this-source permission when Android prompts. QA build; see signer status above.
           Check SHA256SUMS.txt if transferring or distributing the APK.
           
-          These APKs do not require Google Play registration. Do not share
+          This APK does not require Google Play registration. Do not share
           staging account secrets, OTPs, supplier banking or private data.
           EOF
       - uses: actions/upload-artifact@v4
         with:
-          name: Splyzo-Supplier-Clerk-Staging-ARM64
+          name: Splyzo-Supplier-Clerk-Staging-ARM64-${{ steps.signer.outputs.signer_status }}
           path: build/splyzo-supplier-test/
           if-no-files-found: error
           retention-days: 14

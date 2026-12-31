@@ -3,7 +3,8 @@ import type {FormEvent} from 'react';
 import {AlertCircle,ArrowRight,Building2,CheckCircle2,ClipboardCheck,FileCheck2,FileWarning,RefreshCw,Search,ShieldAlert,ShieldCheck,XCircle} from 'lucide-react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
-import {mergePage} from '../../lib/pagination';
+import {assertNotRepeatedCursor,cappedPage,mergePage,TruncationBanner} from '../../lib/pagination';
+import {humanEnumLabel as statusLabel} from '../../lib/labels';
 
 type Approval='DRAFT'|'PENDING'|'UNDER_REVIEW'|'CHANGES_REQUESTED'|'APPROVED'|'REJECTED'|'SUSPENDED';
 type Supplier={
@@ -21,7 +22,6 @@ type Detail=Supplier&{
  reviewPolicy?:{stagingTestWithoutDocuments:boolean;supplierFeedback?:boolean};
  applicantCorrectionNote?:string|null;
 };
-type Page={items:Supplier[];nextCursor:string|null};
 type Review={type:'supplier'|'document';decision:string;documentId?:string;reason:string;supplierFeedback?:string};
 
 const STATUSES:readonly Approval[]=['PENDING','UNDER_REVIEW','CHANGES_REQUESTED','APPROVED','REJECTED','SUSPENDED'];
@@ -47,7 +47,6 @@ export const supplierReviewMessage=(error:unknown):string=>{
  return error.message;
 };
 const message=supplierReviewMessage;
-const statusLabel=(value:string)=>value.replace(/_/g,' ').toLowerCase().replace(/\b\w/g,c=>c.toUpperCase());
 const decisionLabel=(v:string)=>v==='CHANGES_REQUESTED'?'Sudhaar maango (Ask correction)':statusLabel(v);
 const statusColor=(value:string)=>value==='APPROVED'||value==='VERIFIED'
  ?'border-emerald-200 bg-emerald-50 text-emerald-800'
@@ -81,6 +80,7 @@ export function SupplierPanel({currentAdminId,initialId}:{currentAdminId:string;
  const [search,setSearch]=useState('');
  const [items,setItems]=useState<Supplier[]>([]);
  const [cursor,setCursor]=useState<string|null>(null);
+ const [capped,setCapped]=useState<{truncated:boolean;maybe:boolean}>({truncated:false,maybe:false});
  const [selectedId,setSelectedId]=useState(initialId??'');
  const [detail,setDetail]=useState<Detail|null>(null);
  const [busy,setBusy]=useState(false);
@@ -115,12 +115,12 @@ export function SupplierPanel({currentAdminId,initialId}:{currentAdminId:string;
    const query=new URLSearchParams({limit:'25'});
    if(status!=='ALL')query.set('status',status);
    if(next)query.set('cursor',next);
-   const response=await api.get<Page>('/api/v2/admin/suppliers?'+query,signal);
-   if(!Array.isArray(response.data.items)||!(response.data.nextCursor===null||typeof response.data.nextCursor==='string'))
-    throw new Error('Invalid supplier list response');
+   const response=await api.get<unknown>('/api/v2/admin/suppliers?'+query,signal);
+   const page=cappedPage<Supplier>(response.data,25);
    if(!signal?.aborted){
-    if(reset){setItems(response.data.items);setCursor(response.data.nextCursor);}
-    else setItems(old=>{const merged=mergePage(old,response.data,next??null);setCursor(merged.nextCursor);return merged.items;});
+    if(reset){setItems(page.items);setCursor(page.nextCursor);
+     setCapped(page.nextCursor?{truncated:false,maybe:false}:page);}
+    else{assertNotRepeatedCursor(page.nextCursor,next??null);setItems(old=>{const merged=mergePage(old,page,next??null);setCursor(merged.nextCursor);setCapped({truncated:merged.truncated&&!merged.nextCursor,maybe:false});return merged.items;});}
    }
   }catch(e){if(!signal?.aborted)setError(message(e));}
   finally{if(!signal?.aborted)setLoading(false);}
@@ -210,8 +210,8 @@ export function SupplierPanel({currentAdminId,initialId}:{currentAdminId:string;
       <td className="px-4 py-4"><span className={`inline-flex rounded-full border px-3 py-1 text-xs font-bold ${statusColor(s.approval)}`}>{statusLabel(s.approval)}</span></td>
       <td className="px-5 py-4 text-right"><button type="button" className="v21-outline-button ml-auto" onClick={()=>{setSelectedId(s.id);setReview(null);}}>View details <ArrowRight size={16}/></button></td>
      </tr>)}</tbody>
-    </table>{filteredItems.length===0&&!loading&&<p className="px-5 py-8 text-sm text-slate-500">{search?'No suppliers match this search.':'No suppliers match this approval status.'}</p>}
-    {cursor&&<button type="button" disabled={loading} onClick={()=>void load(false,cursor)} className="mt-4 rounded-lg border px-4 py-2 text-sm font-semibold disabled:opacity-50">Load more</button>}
+    </table>{filteredItems.length===0&&!loading&&<p className="px-5 py-8 text-sm text-slate-500">{search?(cursor?'No loaded suppliers match this search. More applications are not loaded yet — load more below.':'No suppliers match this search.'):'No suppliers match this approval status.'}</p>}
+    {capped.truncated&&!cursor&&<TruncationBanner maybe={capped.maybe} shown={items.length} label="supplier applications"/>}{cursor&&<><TruncationBanner shown={items.length} label="supplier applications"/>{search.trim()&&<p role="status" className="mt-2 text-xs font-semibold text-amber-900">Search above only checks the {items.length} loaded applications, not the full queue.</p>}<button type="button" disabled={loading} onClick={()=>void load(false,cursor)} className="mt-4 rounded-lg border px-4 py-2 text-sm font-semibold disabled:opacity-50">Load more applications</button></>}
     </div>}
    </div>
   </section>
@@ -247,8 +247,8 @@ export function SupplierPanel({currentAdminId,initialId}:{currentAdminId:string;
     {detail.applicantCorrectionNote&&<div className="mt-6 rounded-xl border border-slate-200 p-4 text-sm"><h4 className="font-bold">Applicant correction note</h4><p className="mt-2 whitespace-pre-wrap">{detail.applicantCorrectionNote}</p></div>}
     <h4 className="mt-7 text-sm font-extrabold uppercase tracking-wide text-slate-700">Business details</h4>
     <dl className="mt-4 grid gap-3 rounded-2xl border border-slate-100 bg-slate-50/70 p-5 text-sm sm:grid-cols-2">
-     <div><dt className="text-slate-500">Approval</dt><dd className="font-bold">{detail.approval}</dd></div>
-     <div><dt className="text-slate-500">GST registration</dt><dd className="font-bold">{detail.gstRegistration}</dd></div>
+     <div><dt className="text-slate-500">Approval</dt><dd className="font-bold">{statusLabel(detail.approval)}</dd></div>
+     <div><dt className="text-slate-500">GST registration</dt><dd className="font-bold">{statusLabel(detail.gstRegistration)}</dd></div>
      <div><dt className="text-slate-500">GSTIN supplied</dt><dd className="font-bold">{detail.gstin||'Not registered'}</dd></div>
      <div><dt className="text-slate-500">Contact email</dt><dd className="mt-1 font-bold">{detail.contactEmail||'Not provided'}</dd></div>
      <div><dt className="text-slate-500">Phone number</dt><dd className="mt-1 font-bold">{detail.contactPhone||'Not provided'}</dd></div>
@@ -266,7 +266,7 @@ export function SupplierPanel({currentAdminId,initialId}:{currentAdminId:string;
       <ul className="mt-3 space-y-3">{detail.documents.map(d=><li key={d.id} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
        <div className="flex flex-wrap justify-between gap-3"><div>
         <p className="flex items-center gap-2 font-bold text-[#173251]"><FileCheck2 size={18}/>{statusLabel(d.documentType)} <span className={`rounded-full border px-2 py-0.5 text-[11px] ${statusColor(d.status)}`}>{statusLabel(d.status)}</span></p>
-        <p className="text-xs text-slate-500">{d.mimeType} · {d.sizeBytes} bytes · Digest {d.digestAvailable?'recorded':'missing'} · {d.status}</p>
+        <p className="text-xs text-slate-500">{d.mimeType.replace('application/','').replace('image/','').toUpperCase()} · {d.sizeBytes} bytes · Digest {d.digestAvailable?'recorded':'missing'} · {statusLabel(d.status)}</p>
         {!self&&d.downloadPath&&<button type="button" disabled={downloading!==null} onClick={()=>void download(d)} className="mt-2 rounded-lg border px-3 py-2 text-xs font-bold">{downloading===d.id?'Downloading…':'Download private document'}</button>}
         {d.expiresAt&&<p className="text-xs text-slate-500">Expires: {date(d.expiresAt)}</p>}
         {d.reviewNote&&<p className="mt-2 text-sm text-slate-600">Review note: {d.reviewNote}</p>}

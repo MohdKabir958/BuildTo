@@ -4,47 +4,231 @@ on:
     branches: [main]
     paths:
       - 'packages/splyzo_ui/**'
+      - 'packages/kraveo_ui/**'
+      - 'packages/grozo_clerk/**'
       - 'apps/vendor_app/lib/**'
       - 'apps/vendor_app/test/**'
       - 'apps/customer_app/lib/**'
       - 'apps/customer_app/test/**'
+      - 'web/landing/**'
+      - 'branding/brand.json'
       - '.github/workflows/splyzo-ui-guard.yml'
       - 'scripts/qa/**'
   pull_request:
     paths:
       - 'packages/splyzo_ui/**'
+      - 'packages/kraveo_ui/**'
+      - 'packages/grozo_clerk/**'
       - 'apps/vendor_app/lib/**'
       - 'apps/vendor_app/test/**'
       - 'apps/customer_app/lib/**'
       - 'apps/customer_app/test/**'
+      - 'web/landing/**'
+      - 'branding/brand.json'
       - '.github/workflows/splyzo-ui-guard.yml'
       - 'scripts/qa/**'
 permissions:
   contents: read
   pull-requests: write
+# One run per PR (or branch); a newer push supersedes the older guard run.
+concurrency:
+  group: splyzo-ui-guard-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 jobs:
+  # Each job below is independent (no `needs:`), so one job's failure never
+  # skips another. In particular the hard-coded-text ratchet is its own job:
+  # it always runs, instead of sitting as the last step after the tests
+  # where an earlier test failure silently skipped it.
+  # Failure comments: pull_request events only, one comment per job updated
+  # in place via its marker (scripts/qa/guard_failure_comment.py), so
+  # re-runs do not spam the PR; on success the same comment is marked
+  # resolved so it never stays stale after the job goes green.
   brand-colours:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: No hard-coded brand colours outside splyzo_ui (vendor zero, customer ratchet)
+      - name: CI script tests (signer gate fixtures, failure-comment upsert)
         run: |
-          # Vendor fully migrated: any hard-coded colour fails.
-          if grep -RInE 'Color\(0x[0-9A-Fa-f]{6,8}\)' apps/vendor_app/lib; then
-            echo 'Use packages/splyzo_ui tokens, do not hard-code brand colours.'
-            exit 1
-          fi
-          # Customer skin migrated in Batch 4: zero hard-coded colours.
-          if grep -RInE 'Color\(0x[0-9A-Fa-f]{6,8}\)' apps/customer_app/lib; then
-            echo 'Use packages/splyzo_ui tokens, do not hard-code brand colours.'
-            exit 1
-          fi
-      - name: No hard-coded vendor tooltip/semantics labels (customer tooltips counted in ratchet below)
+          bash scripts/qa/verify_apk_signer_test.sh
+          bash scripts/qa/prepare_staging_signing_test.sh
+          python3 scripts/qa/guard_failure_comment_test.py
+      - name: No hard-coded brand colours or vendor tooltip labels
+        id: brand
+        continue-on-error: true
         run: |
-          if grep -RInE "tooltip: '[^$]" apps/vendor_app/lib; then
-            echo 'Localize tooltip/semantics via context.splyzo strings.'
-            exit 1
+          set +e
+          log=/tmp/guard-brand.log
+          : > "$log"
+          status=0
+          # Vendor and customer skins fully migrated: any hard-coded
+          # colour fails; use packages/splyzo_ui tokens instead.
+          for app in vendor_app customer_app; do
+            if grep -RInE 'Color\(0x[0-9A-Fa-f]{6,8}\)' "apps/$app/lib" >> "$log"; then
+              echo "Hard-coded colour in apps/$app/lib; use splyzo_ui tokens." | tee -a "$log"
+              status=1
+            fi
+          done
+          if grep -RInE "tooltip: '[^$]" apps/vendor_app/lib >> "$log"; then
+            echo 'Localize tooltip/semantics via context.splyzo strings.' | tee -a "$log"
+            status=1
           fi
+          cat "$log"
+          exit "$status"
+      - name: Comment failure on PR (updated in place)
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && (failure() || steps.brand.outcome == 'failure') }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          python3 scripts/qa/guard_failure_comment.py
+          --marker brand-colours
+          --title "brand-colours job failed"
+          --log "Hard-coded colours / tooltip labels=/tmp/guard-brand.log"
+      - name: Resolve stale failure comment on PR
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.brand.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          python3 scripts/qa/guard_failure_comment.py
+          --marker brand-colours
+          --title "brand-colours job failed"
+          --resolve
+      - name: Fail job if brand checks failed
+        if: ${{ !cancelled() && steps.brand.outcome == 'failure' }}
+        run: exit 1
+
+  ratchet:
+    name: Hard-coded UI text ratchet
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Hard-coded UI text ratchet (per-app ceilings, only shrink)
+        id: ratchet
+        continue-on-error: true
+        run: |
+          set +e
+          log=/tmp/guard-ratchet.log
+          : > "$log"
+          python3 scripts/qa/dart_literals.py --self-test 2>&1 | tee -a "$log"
+          status=${PIPESTATUS[0]}
+          if [ "$status" -eq 0 ]; then
+            # Ceilings equal the exact actual counts (2026-12-30:
+            # customer 0, vendor 0, kraveo 0, splyzo 0 after the full
+            # body-string localization burn; scanner also covers the
+            # kraveo_ui/splyzo_ui packages). Slack fails, growth fails,
+            # and widening versus the base guard file fails: only
+            # ever lower these, in the same change that lowers the
+            # actual count.
+            base_sha="${{ github.event.pull_request.base.sha || github.event.before }}"
+            base_arg=""
+            if [ -n "$base_sha" ] && [ "$base_sha" != "0000000000000000000000000000000000000000" ]; then
+              if git show "$base_sha:.github/workflows/splyzo-ui-guard.yml" > /tmp/base-guard.yml 2>/dev/null; then
+                base_arg="--base-guard /tmp/base-guard.yml"
+              else
+                echo "ERROR: base guard file unreadable at $base_sha; widening cannot be checked" | tee -a "$log"
+                exit 1
+              fi
+            fi
+            python3 scripts/qa/dart_literals.py $base_arg customer=0 vendor=0 kraveo=0 splyzo=0 2>&1 | tee -a "$log"
+            status=${PIPESTATUS[0]}
+          fi
+          exit "$status"
+      - name: Comment failure on PR (updated in place)
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && (failure() || steps.ratchet.outcome == 'failure') }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          python3 scripts/qa/guard_failure_comment.py
+          --marker ratchet
+          --title "hard-coded UI text ratchet failed"
+          --log "Ratchet (self-test + ceilings)=/tmp/guard-ratchet.log"
+      - name: Resolve stale failure comment on PR
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.ratchet.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          python3 scripts/qa/guard_failure_comment.py
+          --marker ratchet
+          --title "hard-coded UI text ratchet failed"
+          --resolve
+      - name: Fail job if ratchet failed
+        if: ${{ !cancelled() && steps.ratchet.outcome == 'failure' }}
+        run: exit 1
+
+  landing:
+    name: Landing palette, contrast and build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: web/landing/package-lock.json
+      - name: Landing Fresh Green palette and AA contrast
+        id: palette
+        continue-on-error: true
+        run: |
+          set +e
+          node web/landing/scripts/check-palette.mjs 2>&1 | tee /tmp/guard-landing-palette.log
+          exit "${PIPESTATUS[0]}"
+      - name: Landing build
+        id: landing-build
+        continue-on-error: true
+        working-directory: web/landing
+        run: |
+          set +e
+          log=/tmp/guard-landing-build.log
+          : > "$log"
+          npm ci 2>&1 | tee -a "$log"
+          status=${PIPESTATUS[0]}
+          if [ "$status" -eq 0 ]; then
+            npm run build 2>&1 | tee -a "$log"
+            status=${PIPESTATUS[0]}
+          fi
+          exit "$status"
+      - name: Comment failure on PR (updated in place)
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && (failure() || steps.palette.outcome == 'failure' || steps.landing-build.outcome == 'failure') }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          python3 scripts/qa/guard_failure_comment.py
+          --marker landing
+          --title "landing palette/build job failed"
+          --log "Palette and contrast=/tmp/guard-landing-palette.log"
+          --log "Landing build=/tmp/guard-landing-build.log"
+      - name: Resolve stale failure comment on PR
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.palette.outcome == 'success' && steps.landing-build.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          python3 scripts/qa/guard_failure_comment.py
+          --marker landing
+          --title "landing palette/build job failed"
+          --resolve
+      - name: Fail job if landing checks failed
+        if: ${{ !cancelled() && (steps.palette.outcome == 'failure' || steps.landing-build.outcome == 'failure') }}
+        run: exit 1
+
   package-tests:
     runs-on: ubuntu-latest
     steps:
@@ -54,28 +238,96 @@ jobs:
           flutter-version: '3.44.9'
           channel: stable
           cache: true
-      - name: splyzo_ui tests (contrast, translation, accessibility)
+      # Each suite captures pub get + analyze + test into its own log and
+      # runs even if an earlier suite failed (continue-on-error), so one
+      # PR comment can report analyze and test failures together. The job
+      # is failed explicitly at the end if any suite failed.
+      - name: splyzo_ui analyze and tests (contrast, translation, accessibility)
+        id: splyzo
+        continue-on-error: true
         working-directory: packages/splyzo_ui
         run: |
-          flutter pub get --enforce-lockfile
-          flutter analyze --no-fatal-infos
-          flutter test -r expanded > /tmp/guard-test.log 2>&1 || { tail -80 /tmp/guard-test.log; { echo 'Batch7 guard failure:'; grep -E '\[E\]|Some tests failed' /tmp/guard-test.log | head -60; echo ---TAIL---; tail -80 /tmp/guard-test.log; } > /tmp/fail.txt; GH_TOKEN=${{ github.token }} gh pr comment ${{ github.event.pull_request.number }} --body-file /tmp/fail.txt || true; exit 1; }
-          tail -20 /tmp/guard-test.log
+          set +e
+          log=/tmp/guard-splyzo.log
+          : > "$log"
+          # No --enforce-lockfile here: splyzo_ui is a library package with
+          # no committed pubspec.lock (only the apps commit locks, and they
+          # keep --enforce-lockfile below), so enforcing fails outright.
+          flutter pub get 2>&1 | tee -a "$log"
+          status=${PIPESTATUS[0]}
+          if [ "$status" -eq 0 ]; then
+            flutter analyze --no-fatal-infos 2>&1 | tee -a "$log"
+            analyze=${PIPESTATUS[0]}
+            flutter test -r expanded 2>&1 | tee -a "$log"
+            test_status=${PIPESTATUS[0]}
+            [ "$analyze" -ne 0 ] && status=$analyze
+            [ "$test_status" -ne 0 ] && status=$test_status
+          fi
+          exit "$status"
       - name: vendor analyze and tests
+        id: vendor
+        continue-on-error: true
         working-directory: apps/vendor_app
         run: |
-          flutter pub get --enforce-lockfile
-          flutter analyze --no-fatal-infos
-          flutter test -r expanded > /tmp/guard-test.log 2>&1 || { tail -80 /tmp/guard-test.log; { echo 'Batch7 guard failure:'; grep -E '\[E\]|Some tests failed' /tmp/guard-test.log | head -60; echo ---TAIL---; tail -80 /tmp/guard-test.log; } > /tmp/fail.txt; GH_TOKEN=${{ github.token }} gh pr comment ${{ github.event.pull_request.number }} --body-file /tmp/fail.txt || true; exit 1; }
-          tail -20 /tmp/guard-test.log
+          set +e
+          log=/tmp/guard-vendor.log
+          : > "$log"
+          flutter pub get --enforce-lockfile 2>&1 | tee -a "$log"
+          status=${PIPESTATUS[0]}
+          if [ "$status" -eq 0 ]; then
+            flutter analyze --no-fatal-infos 2>&1 | tee -a "$log"
+            analyze=${PIPESTATUS[0]}
+            flutter test -r expanded 2>&1 | tee -a "$log"
+            test_status=${PIPESTATUS[0]}
+            [ "$analyze" -ne 0 ] && status=$analyze
+            [ "$test_status" -ne 0 ] && status=$test_status
+          fi
+          exit "$status"
       - name: customer analyze and tests
+        id: customer
+        continue-on-error: true
         working-directory: apps/customer_app
         run: |
-          flutter pub get --enforce-lockfile
-          flutter analyze --no-fatal-infos
-          flutter test -r expanded > /tmp/guard-test.log 2>&1 || { tail -80 /tmp/guard-test.log; { echo 'Batch7 guard failure:'; grep -E '\[E\]|Some tests failed' /tmp/guard-test.log | head -60; echo ---TAIL---; tail -80 /tmp/guard-test.log; } > /tmp/fail.txt; GH_TOKEN=${{ github.token }} gh pr comment ${{ github.event.pull_request.number }} --body-file /tmp/fail.txt || true; exit 1; }
-          tail -20 /tmp/guard-test.log
-      - name: Hard-coded UI text ratchet (per-app AST-style ceilings, only shrink)
-        run: |
-          python3 scripts/qa/dart_literals.py --self-test
-          python3 scripts/qa/dart_literals.py customer=473 vendor=599
+          set +e
+          log=/tmp/guard-customer.log
+          : > "$log"
+          flutter pub get --enforce-lockfile 2>&1 | tee -a "$log"
+          status=${PIPESTATUS[0]}
+          if [ "$status" -eq 0 ]; then
+            flutter analyze --no-fatal-infos 2>&1 | tee -a "$log"
+            analyze=${PIPESTATUS[0]}
+            flutter test -r expanded 2>&1 | tee -a "$log"
+            test_status=${PIPESTATUS[0]}
+            [ "$analyze" -ne 0 ] && status=$analyze
+            [ "$test_status" -ne 0 ] && status=$test_status
+          fi
+          exit "$status"
+      - name: Comment failure on PR (updated in place)
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && (failure() || steps.splyzo.outcome == 'failure' || steps.vendor.outcome == 'failure' || steps.customer.outcome == 'failure') }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          python3 scripts/qa/guard_failure_comment.py
+          --marker package-tests
+          --title "package-tests job failed (analyze and/or tests)"
+          --log "splyzo_ui analyze+tests=/tmp/guard-splyzo.log"
+          --log "vendor analyze+tests=/tmp/guard-vendor.log"
+          --log "customer analyze+tests=/tmp/guard-customer.log"
+      - name: Resolve stale failure comment on PR
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.splyzo.outcome == 'success' && steps.vendor.outcome == 'success' && steps.customer.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          python3 scripts/qa/guard_failure_comment.py
+          --marker package-tests
+          --title "package-tests job failed (analyze and/or tests)"
+          --resolve
+      - name: Fail job if any suite failed
+        if: ${{ !cancelled() && (steps.splyzo.outcome == 'failure' || steps.vendor.outcome == 'failure' || steps.customer.outcome == 'failure') }}
+        run: exit 1

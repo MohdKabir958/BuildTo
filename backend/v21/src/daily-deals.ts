@@ -4,7 +4,7 @@ import {record,uuid,quantity,rupeePrice} from './catalog-validation';
 import {checkedQuantity} from './checkout-validation';
 import {requireAdminPermission} from './permissions';
 import {serializable} from './transaction';
-import {orderableAddressCtes} from './home-eligibility';
+import {orderableAddressCtes,priceableListingSql} from './home-eligibility';
 import {activeCategoryIds,visibleProductWhere} from './catalog-visibility';
 type Tx=Prisma.TransactionClient;
 const invalid=(message:string)=>new ApiError(400,'INVALID_DAILY_DEAL',message);
@@ -32,9 +32,21 @@ function dto(d:ListingDailyDeal){
  startsAt:d.startsAt.toISOString(),endsAt:d.endsAt.toISOString(),reviewStatus:d.reviewStatus,reviewedByUserId:d.reviewedByUserId,
  reviewedAt:d.reviewedAt?.toISOString()??null,revokedByUserId:d.revokedByUserId,revokedAt:d.revokedAt?.toISOString()??null,updatedAt:d.updatedAt.toISOString()};
 }
+/** Audit before/after is a strict whitelist of deal terms only: reviewer/
+ * revoker identities and any future row field stay out of the audit log. */
+export function dailyDealAuditState(d:ListingDailyDeal){
+ return {id:d.id,listingId:d.listingId,areaId:d.areaId,saleUnitCode:d.saleUnitCode,
+  packSize:d.packSize.toString(),taxRateBps:d.taxRateBps,taxInclusive:d.taxInclusive,
+  referencePrice:d.referencePrice.toString(),dealPrice:d.dealPrice.toString(),
+  maxOrderQty:d.maxOrderQty.toString(),
+  globalQtyLimit:d.globalQtyLimit?.toString()??null,
+  perCustomerQtyLimit:d.perCustomerQtyLimit?.toString()??null,
+  startsAt:d.startsAt.toISOString(),endsAt:d.endsAt.toISOString(),
+  reviewStatus:d.reviewStatus};
+}
 async function audit(tx:Tx,userId:string,role:string,row:ListingDailyDeal,action:string,before?:ListingDailyDeal){
- await tx.auditEvent.create({data:{actorUserId:userId,actorRole:role,entityType:'ListingDailyDeal',entityId:row.id,action,
- ...(before?{beforeState:dto(before)}:{}),afterState:dto(row)}});
+ await tx.auditEvent.create({data:{actorUserId:userId,actorRole:'ADMIN_'+role,entityType:'ListingDailyDeal',entityId:row.id,action,
+ ...(before?{beforeState:dailyDealAuditState(before)}:{}),afterState:dailyDealAuditState(row)}});
 }
 async function exactListing(tx:Tx,listingId:string,now:Date){
  await tx.$queryRaw`SELECT id FROM "SupplierListing" WHERE id=${listingId}::uuid FOR UPDATE`;
@@ -100,7 +112,9 @@ export async function listDailyDeals(db:PrismaClient,userId:string,cursor:unknow
  return serializable(db,async tx=>{
   await manager(tx,userId);
   const rows=await tx.listingDailyDeal.findMany({where:{...(after?{id:{gt:after}}:{}),...(typeof status==='string'?{reviewStatus:status}:{})},include:{listing:{select:{sku:true,product:{select:{name:true}},supplier:{select:{displayName:true}}}},area:{select:{name:true,city:{select:{name:true}}}}},orderBy:{id:'asc'},take:limit+1});
-  return {items:rows.slice(0,limit).map(r=>({...dto(r),listingLabel:r.listing.product.name+' · '+r.listing.supplier.displayName+' · '+r.listing.sku,areaLabel:r.area?r.area.city.name+' / '+r.area.name:null})),nextCursor:rows.length>limit?rows[limit-1].id:null};
+  const page=rows.slice(0,limit),hasMore=rows.length>limit;
+  return {items:page.map(r=>({...dto(r),listingLabel:r.listing.product.name+' · '+r.listing.supplier.displayName+' · '+r.listing.sku,areaLabel:r.area?r.area.city.name+' / '+r.area.name:null})),
+   nextCursor:hasMore&&page.length?page[page.length-1].id:null,hasMore,truncated:hasMore};
  });
 }
 type Cursor={end:Date;id:string};
@@ -113,19 +127,19 @@ function cursor(value:unknown,addressId:string,areaId:string|null):Cursor|null{
   return {end:timestamp(o.end),id:uuid(o.id,'cursor')};
  }catch{throw invalid('Invalid cursor.');}
 }
-type DealRow={id:string;listingId:string;productId:string;areaId:string;rateId:string;minimumPaise:bigint;stock:Prisma.Decimal;globalRemaining:Prisma.Decimal|null;customerRemaining:Prisma.Decimal|null;availableQty:Prisma.Decimal;endsAt:Date};
+type DealRow={id:string;listingId:string;productId:string;areaId:string;rateId:string;minimumPaise:bigint;deliveryFeePaise:bigint;freeAbovePaise:bigint|null;optionCount:number;offerCount:number;supplierCount:number;stock:Prisma.Decimal;globalRemaining:Prisma.Decimal|null;customerRemaining:Prisma.Decimal|null;availableQty:Prisma.Decimal;endsAt:Date};
 export async function dailyDealFeed(db:PrismaClient,userId:string,addressInput:unknown,areaInput:unknown,cursorInput:unknown,limit:number,now=new Date()){
  const addressId=uuid(addressInput,'addressId').toLowerCase(),areaId=areaInput===undefined?null:uuid(areaInput,'areaId').toLowerCase(),after=cursor(cursorInput,addressId,areaId);
  return serializable(db,async tx=>{
   if(!await tx.address.findFirst({where:{id:addressId,userId,deletedAt:null},select:{id:true}}))throw new ApiError(404,'NOT_FOUND','Delivery address not found.');
   const ids=await activeCategoryIds(tx);
-  if(!ids.length)return {addressId,areaId,items:[],nextCursor:null};
+  if(!ids.length)return {addressId,areaId,items:[],nextCursor:null,hasMore:false,truncated:false};
   // Rank all matched flat rates exactly like checkout before applying a
   // scoped deal or optional chosen-area filter. Never advertise a deal that
   // checkout would select a different area for.
   const rows=await tx.$queryRaw<DealRow[]>`
   WITH ${orderableAddressCtes(userId,addressId,areaId,now)}, candidates AS (
-   SELECT d.id,d."listingId",l."productId",r."areaId",r."rateId",r."minimumPaise",d."endsAt",l."minOrderQty",l."stepQty",l."maxOrderQty",d."maxOrderQty" AS "dealMax",d."dealPrice",d."taxInclusive",d."taxRateBps",
+   SELECT d.id,d."listingId",l."productId",l."supplierId",p."familyId",r."areaId",r."rateId",r."minimumPaise",r."deliveryFeePaise",r."freeAbovePaise",d."endsAt",l."minOrderQty",l."stepQty",l."maxOrderQty",d."maxOrderQty" AS "dealMax",d."dealPrice",d."taxInclusive",d."taxRateBps",
     stock.qty AS stock,
     CASE WHEN d."globalQtyLimit" IS NULL THEN NULL ELSE GREATEST(d."globalQtyLimit"-used.total,0) END AS "globalRemaining",
     CASE WHEN d."perCustomerQtyLimit" IS NULL THEN NULL ELSE GREATEST(d."perCustomerQtyLimit"-used.own,0) END AS "customerRemaining"
@@ -145,8 +159,47 @@ export async function dailyDealFeed(db:PrismaClient,userId:string,addressInput:u
   ), orderable AS (
    SELECT *, "minOrderQty"+floor((cap-"minOrderQty")/"stepQty")*"stepQty" AS "availableQty" FROM capped WHERE cap>="minOrderQty"
     AND round("minOrderQty"*"dealPrice"*100)>0
+  ), family_products AS (
+   SELECT p.id,p."familyId" FROM "Product" p LEFT JOIN "ProductFamily" f ON f.id=p."familyId"
+   WHERE p.active AND p."categoryId" IN (${Prisma.join(ids.map(id=>Prisma.sql`${id}::uuid`))})
+    AND (p."familyId" IS NULL OR f.active)
+  ), family_offers AS (
+   SELECT l.id,l."productId",l."supplierId" FROM "SupplierListing" l JOIN family_products p ON p.id=l."productId"
+   JOIN open_rates r ON r."supplierId"=l."supplierId"
+   JOIN "UnitOfMeasure" u ON u.code=l."unitCode" AND u.active
+   WHERE l.active AND l.status='APPROVED' AND l."publishedAt"<=${now} AND l."deletedAt" IS NULL
+    AND l."minOrderQty">0 AND l."minOrderQty"<'Infinity'::numeric
+    AND l."packSize">0 AND l."packSize"<'Infinity'::numeric
+    AND l."stepQty">0 AND l."stepQty"<'Infinity'::numeric
+    AND (l."maxOrderQty" IS NULL OR l."maxOrderQty">=l."minOrderQty")
+    AND l."unitPrice">0 AND l."unitPrice"<'Infinity'::numeric
+    ${priceableListingSql(now)}
+    AND (SELECT SUM(b."onHandQty"-b."reservedQty") FROM "InventoryBalance" b JOIN "Warehouse" w ON w.id=b."warehouseId" AND w.active AND w."supplierId"=l."supplierId" WHERE b."listingId"=l.id)>=l."minOrderQty"
   )
-  SELECT id,"listingId","productId","areaId","rateId","minimumPaise",stock,"globalRemaining","customerRemaining","availableQty","endsAt"
+  SELECT id,"listingId","productId","areaId","rateId","minimumPaise","deliveryFeePaise","freeAbovePaise",
+   CASE WHEN "familyId" IS NULL THEN 1 ELSE
+    (SELECT COUNT(*)::int FROM (
+      SELECT p.id FROM family_products p
+       JOIN family_offers e ON e."productId"=p.id
+       WHERE p."familyId"=orderable."familyId"
+      UNION SELECT orderable."productId") opts) END AS "optionCount",
+   -- Truthful card meta (same semantics as address-catalog/featured):
+   -- optionCount/offerCount/supplierCount count every address-eligible
+   -- family option/offer/supplier from family_offers, with the deal
+   -- product/listing/supplier itself always counted once (UNION/+1)
+   -- even if a family_offers condition would exclude it. Without the
+   -- forced deal product, optionCount could be 0 while offerCount is 1,
+   -- giving requiresOfferSelection=false and canAdd=false: a dead card.
+   -- eligibleOffers below carries only the deal offer, so
+   -- offersTruncated is offerCount>1, never a hardcoded false.
+   ((SELECT COUNT(DISTINCT e.id)::int FROM family_offers e
+     WHERE e."productId"=orderable."productId"
+      AND e.id<>orderable."listingId")+1) AS "offerCount",
+   (SELECT COUNT(DISTINCT x."supplierId")::int FROM (
+     SELECT e."supplierId" FROM family_offers e
+      WHERE e."productId"=orderable."productId"
+     UNION SELECT orderable."supplierId") x) AS "supplierCount",
+   stock,"globalRemaining","customerRemaining","availableQty","endsAt"
    FROM orderable WHERE (${after?.end??null}::timestamptz IS NULL OR ("endsAt",id)>(${after?.end??null}::timestamptz,${after?.id??null}::uuid))
    ORDER BY "endsAt",id LIMIT ${limit+1}`;
   const page=rows.slice(0,limit);
@@ -155,16 +208,41 @@ export async function dailyDealFeed(db:PrismaClient,userId:string,addressInput:u
   const items=page.map(r=>{
    const d=byId.get(r.id);if(!d)throw new ApiError(503,'DEALS_UNAVAILABLE','Deal changed. Retry.');
    const l=d.listing,p=l.product,imageId=p.gallery[0]?.imageId??p.images[0]?.id??null;
+   // Card invariant: the deal itself is one option/offer/supplier, so
+   // counts never drop below 1 and canAdd/requiresOfferSelection can
+   // never both be false for a live deal card.
+   const optionCount=Math.max(1,r.optionCount),
+    offerCount=Math.max(1,r.offerCount),
+    supplierCount=Math.max(1,r.supplierCount);
    return {id:d.id,dailyDealId:d.id,listingId:l.id,listingVersion:l.version,productId:p.id,supplierId:l.supplierId,supplierName:l.supplier.displayName,
     name:p.name,brand:p.brand,familyId:p.familyId,optionKey:p.optionKey,optionLabel:p.optionLabel,netWeightKg:p.netWeightKg?.toString()??null,
     imageUrl:imageId?'/api/v2/catalog/images/'+imageId:null,areaId:r.areaId,rateId:r.rateId,unitCode:d.saleUnitCode,packSize:d.packSize.toString(),
     referencePrice:d.referencePrice.toString(),dealPrice:d.dealPrice.toString(),discountPercent:d.referencePrice.minus(d.dealPrice).mul(100).div(d.referencePrice).floor().toNumber(),
     taxInclusive:d.taxInclusive,taxRateBps:d.taxRateBps,minOrderQty:l.minOrderQty.toString(),stepQty:l.stepQty.toString(),maxOrderQty:r.availableQty.toString(),
     dealMaxOrderQty:d.maxOrderQty.toString(),globalRemaining:r.globalRemaining?.toString()??null,customerRemaining:r.customerRemaining?.toString()??null,
-    supplierMinimumPaise:r.minimumPaise.toString(),startsAt:d.startsAt.toISOString(),endsAt:d.endsAt.toISOString(),timezone:'Asia/Kolkata',
-    canAdd:true,storeStatus:'OPEN',stockStatus:'SUFFICIENT',serviceability:'SERVICEABLE',deliveryMode:'FLAT',eta:null,requiresDeliveryConfirmation:true};
+    supplierMinimumPaise:r.minimumPaise.toString(),minimumPaise:r.minimumPaise.toString(),
+    deliveryFeePaise:r.deliveryFeePaise.toString(),freeAbovePaise:r.freeAbovePaise?.toString()??null,
+    optionCount,offerCount,
+    supplierCount,offersTruncated:offerCount>1,
+    requiresOfferSelection:optionCount>1||offerCount>1,
+    offerMeta:[{listingId:l.id,supplierName:l.supplier.displayName,
+     deliveryFeePaise:r.deliveryFeePaise.toString(),minimumPaise:r.minimumPaise.toString(),
+     freeAbovePaise:r.freeAbovePaise?.toString()??null}],
+    eligibleOffers:[{listingId:l.id,supplierId:l.supplierId,supplierName:l.supplier.displayName,
+     deliveryFeePaise:r.deliveryFeePaise.toString(),minimumPaise:r.minimumPaise.toString(),
+     freeAbovePaise:r.freeAbovePaise?.toString()??null,listingVersion:l.version,
+     unitCode:d.saleUnitCode,packSize:d.packSize.toString(),
+     minOrderQty:l.minOrderQty.toString(),maxOrderQty:r.availableQty.toString(),
+     stepQty:l.stepQty.toString(),unitPrice:d.dealPrice.toString(),
+     // Deal eligibility excludes tier-priced listings (NOT EXISTS tier
+     // above), so the deal offer truthfully carries no price tiers.
+     taxInclusive:d.taxInclusive,taxRateBps:d.taxRateBps,priceTiers:[],priceTiersTruncated:false,
+     deliveryMode:'FLAT',stockStatus:'SUFFICIENT'}],
+    startsAt:d.startsAt.toISOString(),endsAt:d.endsAt.toISOString(),timezone:'Asia/Kolkata',
+    canAdd:optionCount===1&&offerCount===1,storeStatus:'OPEN',stockStatus:'SUFFICIENT',serviceability:'SERVICEABLE',deliveryMode:'FLAT',eta:null,requiresDeliveryConfirmation:true};
   });
-  const last=page[page.length-1];
-  return {addressId,areaId,items,nextCursor:rows.length>limit&&last?Buffer.from(JSON.stringify({addressId,areaId,end:last.endsAt.toISOString(),id:last.id})).toString('base64url'):null};
+  const last=page[page.length-1],hasMore=rows.length>limit;
+  return {addressId,areaId,items,hasMore,truncated:hasMore,
+   nextCursor:hasMore&&last?Buffer.from(JSON.stringify({addressId,areaId,end:last.endsAt.toISOString(),id:last.id})).toString('base64url'):null};
  });
 }

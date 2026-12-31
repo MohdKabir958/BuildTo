@@ -8,6 +8,7 @@ const {ApiError}=require('../dist/errors.js');
 const {InMemoryTestLimiter}=require('../dist/rateLimit.js');
 const {createV21App}=require('../dist/app.js');
 
+require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();
 test.after(async()=>db.$disconnect());
 const id=()=>randomUUID(),sub=()=> 'user_'+id().replaceAll('-');
@@ -113,7 +114,7 @@ test('customer return is strictly owned, validates decimal quantities and media,
  assert.equal(again.body.replayed,true);
  assert.equal(again.body.data.id,st.returnId);
  assert.equal((await send('post',returns(),'customer',{...requestBody,reason:'New reason, same key'},k)).status,409);
- assert.equal((await send('get',returns(),'customer')).body.data.length,1);
+ assert.equal((await send('get',returns(),'customer')).body.data.items.length,1);
  assert.equal((await send('get',returns(),'outsider')).status,404);
  assert.equal((await send('get',sup()+'/orders/'+st.child.id+'/returns','viewer')).status,200);
  assert.equal((await send('get',sup()+'/orders/'+st.child.id+'/returns','outsider')).status,404);
@@ -259,12 +260,12 @@ test('reviews are delivered-customer-only, private until independently published
  st.reviewId=first.body.data.id;
  assert.equal(first.body.data.status,'PENDING');
  assert.equal((await send('post',reviews(),'customer',body)).status,409);
- assert.equal((await send('get',sup()+'/reviews')).body.data.length,0);
+ assert.equal((await send('get',sup()+'/reviews')).body.data.items.length,0);
  assert.equal((await send('get',reviews(),'outsider')).status,404);
- assert.equal((await send('get',reviews(),'customer')).body.data.length,1);
- assert.equal((await send('get',sup()+'/reviews/manage','viewer')).body.data.length,1);
+ assert.equal((await send('get',reviews(),'customer')).body.data.items.length,1);
+ assert.equal((await send('get',sup()+'/reviews/manage','viewer')).body.data.items.length,1);
  assert.equal((await send('get','/api/v2/admin/reviews','supplierStaff')).status,403);
- assert.equal((await send('get','/api/v2/admin/reviews','supportAdmin')).body.data.length,1);
+ assert.equal((await send('get','/api/v2/admin/reviews','supportAdmin')).body.data.items.length,1);
 });
 test('supplier-admin conflict cannot publish; independent moderation publishes and can hide',async()=>{
  const path='/api/v2/admin/reviews/'+st.reviewId+'/moderate';
@@ -274,12 +275,12 @@ test('supplier-admin conflict cannot publish; independent moderation publishes a
  assert.equal(publish.body.data.review.status,'PUBLISHED');
  const publicReview=await send('get',sup()+'/reviews');
  assert.equal(publicReview.status,200,JSON.stringify(publicReview.body));
- assert.equal(publicReview.body.data.length,1);
- assert.equal(publicReview.body.data[0].customerId,undefined,'Public reviews must not expose customer identity');
- assert.equal(publicReview.body.data[0].supplierOrderId,undefined,'Public reviews must not expose private supplier order references');
+ assert.equal(publicReview.body.data.items.length,1);
+ assert.equal(publicReview.body.data.items[0].customerId,undefined,'Public reviews must not expose customer identity');
+ assert.equal(publicReview.body.data.items[0].supplierOrderId,undefined,'Public reviews must not expose private supplier order references');
  assert.equal((await send('post',path,'supportAdmin',{decision:'PUBLISH'})).body.data.replayed,true);
  const hide=await send('post',path,'supportAdmin',{decision:'HIDE'});
  assert.equal(hide.status,200,JSON.stringify(hide.body));
- assert.equal((await send('get',sup()+'/reviews')).body.data.length,0);
- assert.equal((await send('get','/api/v2/admin/reviews','supportAdmin')).body.data.length,0);
+ assert.equal((await send('get',sup()+'/reviews')).body.data.items.length,0);
+ assert.equal((await send('get','/api/v2/admin/reviews','supportAdmin')).body.data.items.length,0);
 });

@@ -3,7 +3,8 @@ import {ApiError} from './errors';
 import {record,uuid,code,requiredString,boolean,integer} from './catalog-validation';
 import {requireAdminPermission} from './permissions';
 import {serializable} from './transaction';
-import {sniffProductPhoto} from './catalog-photos';
+import {normalizeIdentityText,sqlNormalizedIdentity} from './whitespace';
+import {sanitizeCatalogPhoto} from './catalog-photos';
 type Tx=Prisma.TransactionClient;
 export const categorySetupSelect={id:true,parentId:true,slug:true,name:true,displayOrder:true,popularOrder:true,imageId:true,active:true,createdAt:true} as const;
 export function categorySetupDTO(c:Prisma.CategoryGetPayload<{select:typeof categorySetupSelect}>){return {...c,createdAt:c.createdAt.toISOString()};}
@@ -19,7 +20,7 @@ async function lockCategory(tx:Tx,id:string){
 export async function validateCategoryGraph(tx:Tx,id:string|null,parentId:string|null,name:string,slug:string,checkParent:boolean){
  await tx.$executeRaw`SELECT pg_advisory_xact_lock(541922,1101)`;
  const duplicates=await tx.$queryRaw<{id:string}[]>`SELECT id FROM "Category" WHERE (${id}::uuid IS NULL OR id<>${id}::uuid)
- AND (slug=${slug} OR ("parentId" IS NOT DISTINCT FROM ${parentId}::uuid AND lower(regexp_replace(trim(name),'\\s+',' ','g'))=lower(regexp_replace(trim(${name}),'\\s+',' ','g')))) LIMIT 1`;
+ AND (slug=${slug} OR ("parentId" IS NOT DISTINCT FROM ${parentId}::uuid AND ${sqlNormalizedIdentity(Prisma.sql`name`)}=${sqlNormalizedIdentity(Prisma.sql`${name}`)})) LIMIT 1`;
  if(duplicates.length)throw new ApiError(409,'DUPLICATE_CATEGORY','A category with this slug or sibling name already exists (including archived categories).');
  if(!parentId||!checkParent)return;
  const ancestors=await tx.$queryRaw<{id:string;active:boolean}[]>`WITH RECURSIVE a AS (SELECT id,"parentId",active FROM "Category" WHERE id=${parentId}::uuid UNION SELECT c.id,c."parentId",c.active FROM "Category" c JOIN a ON c.id=a."parentId") SELECT id,active FROM a`;
@@ -62,8 +63,11 @@ export async function saveCategoryDefinition(db:PrismaClient,userId:string,id:st
  let choices:string[]|null=null;
  if(type==='CHOICE'){
   if(!Array.isArray(o.choices)||!o.choices.length||o.choices.length>50)throw new ApiError(400,'INVALID_SPEC_CHOICES','Provide 1–50 choices.');
-  choices=o.choices.map(x=>requiredString(x,'choice',160));
-  if(new Set(choices.map(x=>x.toLowerCase())).size!==choices.length)throw new ApiError(400,'DUPLICATE_SPEC_CHOICE','Choices must be unique.');
+  choices=o.choices.map(x=>normalizeIdentityText(requiredString(x,'choice',160)));
+  if(choices.some(x=>!x))throw new ApiError(400,'INVALID_SPEC_CHOICES','Choices must be visible text.');
+  // Identity-normalized: 'Bag', 'Bag\u2061' and fullwidth/NBSP variants
+  // are one choice, not two (case-only comparison let them both in).
+  if(new Set(choices.map(x=>normalizeIdentityText(x).toLowerCase())).size!==choices.length)throw new ApiError(400,'DUPLICATE_SPEC_CHOICE','Choices must be unique.');
  }else if(o.choices!=null)throw new ApiError(400,'INVALID_SPEC_CHOICES','Only choice specifications accept choices.');
  const data={label,valueType:type,unitLabel,choices:choices??Prisma.DbNull,required:boolean(o.required,'required'),active:boolean(o.active,'active'),displayOrder:integer(o.displayOrder,'displayOrder',0,1000000)};
  return serializable(db,async tx=>{
@@ -78,10 +82,11 @@ export async function saveCategoryDefinition(db:PrismaClient,userId:string,id:st
 }
 export async function uploadCategoryImage(db:PrismaClient,userId:string,id:string,body:unknown,declared:string){
  if(!Buffer.isBuffer(body)||!body.length)throw new ApiError(415,'UNSUPPORTED_IMAGE','Choose a supported image file.');
- const mimeType=sniffProductPhoto(body,declared);
+ await requireAdminPermission(db,userId,'CATALOG_APPROVE'); // before decode; manager() re-checks in tx
+ const {mimeType,bytes:safeBytes}=await sanitizeCatalogPhoto(body,declared);
  return serializable(db,async tx=>{
   const access=await manager(tx,userId);const old=await lockCategory(tx,id);
-  const image=await tx.catalogImage.create({data:{mimeType,bytes:body,uploadedByUserId:userId,reviewStatus:'APPROVED'},select:{id:true}});
+  const image=await tx.catalogImage.create({data:{mimeType,bytes:safeBytes,uploadedByUserId:userId,reviewStatus:'APPROVED'},select:{id:true}});
   await tx.category.update({where:{id},data:{imageId:image.id}});
   await audit(tx,userId,id,'CATEGORY_IMAGE_REPLACED',{imageId:old.imageId},{imageId:image.id},access.role);return detail(tx,id);
  });

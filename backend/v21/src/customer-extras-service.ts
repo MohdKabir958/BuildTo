@@ -2,22 +2,30 @@ import {Prisma,PrismaClient} from '../../generated/buildto-v21';
 import {ApiError} from './errors';
 import {serializable} from './transaction';
 import {isUuid} from './permissions';
+import {parsePageQuery,pageResult,keysetWhere,type PageQuery} from './pagination';
 
-export async function customerWishlist(db:PrismaClient,userId:string){
- const rows=await db.wishlistItem.findMany({where:{customerId:userId},
-  orderBy:{createdAt:'desc'},take:100,
+export async function customerWishlist(db:PrismaClient,userId:string,q?:PageQuery){
+ const {limit,cursor}=parsePageQuery(q,'Wishlist',100);
+ const anchor=cursor?await db.wishlistItem.findFirst({
+  where:{customerId:userId,listingId:isUuid(cursor)?cursor:''},
+  select:{listingId:true,createdAt:true}}):null;
+ if(cursor&&!anchor)throw new ApiError(404,'NOT_FOUND','Wishlist cursor not found.');
+ const rows=await db.wishlistItem.findMany({where:{customerId:userId,
+  ...(anchor?{OR:[{createdAt:{lt:anchor.createdAt}},
+   {createdAt:anchor.createdAt,listingId:{lt:anchor.listingId}}]}:{})},
+  orderBy:[{createdAt:'desc'},{listingId:'desc'}],take:limit+1,
   select:{listingId:true,createdAt:true,listing:{
    select:{sku:true,unitPrice:true,unitCode:true,status:true,active:true,deletedAt:true,
     product:{select:{id:true,name:true,active:true,category:{select:{active:true}}}},
     supplier:{select:{id:true,displayName:true,approval:true,suspendedAt:true}}}
   }}});
- return rows.map(x=>({listingId:x.listingId,addedAt:x.createdAt.toISOString(),
+ return pageResult(rows,limit,x=>({listingId:x.listingId,addedAt:x.createdAt.toISOString(),
   productId:x.listing.product.id,productName:x.listing.product.name,
   supplierId:x.listing.supplier.id,supplierName:x.listing.supplier.displayName,
   sku:x.listing.sku,unitPrice:null,priceStatus:'ADDRESS_REQUIRED',canAdd:false,unitCode:x.listing.unitCode,
   available:x.listing.status==='APPROVED'&&x.listing.active&&!x.listing.deletedAt&&
     x.listing.product.active&&x.listing.product.category.active&&
-    x.listing.supplier.approval==='APPROVED'&&!x.listing.supplier.suspendedAt}));
+    x.listing.supplier.approval==='APPROVED'&&!x.listing.supplier.suspendedAt}),x=>x.listingId);
 }
 export async function saveWishlist(db:PrismaClient,userId:string,listingId:string){
  if(!isUuid(listingId))throw new ApiError(404,'NOT_FOUND','Listing not found.');
@@ -64,10 +72,12 @@ export async function customerNotifications(db:PrismaClient,userId:string,cursor
   orderBy:[{createdAt:'desc'},{id:'desc'}],take:limit+1});
  const page=items.slice(0,limit);
  const unreadCount=await db.notification.count({where:{userId,readAt:null}});
+ const hasMore=items.length>limit;
  return {unreadCount,items:page.map((x:any)=>({...x,createdAt:x.createdAt.toISOString(),
   readAt:x.readAt?.toISOString()??null})),
-  nextCursor:items.length>limit
-   ?page[page.length-1].createdAt.toISOString()+'|'+page[page.length-1].id:null};
+  nextCursor:hasMore
+   ?page[page.length-1].createdAt.toISOString()+'|'+page[page.length-1].id:null,
+  hasMore,truncated:hasMore};
 }
 export async function markCustomerNotificationRead(db:PrismaClient,userId:string,notificationId:string){
  if(!isUuid(notificationId))throw new ApiError(404,'NOT_FOUND','Notification not found.');

@@ -2,6 +2,8 @@ import {Prisma,PrismaClient} from '../../generated/buildto-v21';
 import {ApiError} from './errors';
 import {requireAdminPermission,isUuid} from './permissions';
 import {serializable} from './transaction';
+import {parsePageQuery,pageResult,keysetWhere,type PageQuery} from './pagination';
+import {assertDeepLink} from './notification-links';
 
 const STATES=['DRAFT','PENDING','UNDER_REVIEW','CHANGES_REQUESTED','APPROVED','REJECTED','SUSPENDED'] as const;
 type State=typeof STATES[number];
@@ -70,17 +72,35 @@ async function notifyUsers(tx:Prisma.TransactionClient,userIds:string[],title:st
  if(!unique.length)return;
  await tx.notification.createMany({data:unique.map(userId=>({
   userId,kind:'SYSTEM' as const,title,body,
-  deepLink:'/supplier-applications/'+supplierId,payload:{supplierId,eventType,...(decision?{decision}:{})}}))});
+  deepLink:assertDeepLink('/supplier-applications/'+supplierId),payload:{supplierId,eventType,...(decision?{decision}:{})}}))});
 }
 async function notifyAdmins(tx:Prisma.TransactionClient,title:string,body:string,supplierId:string){
- const admins=await tx.adminMembership.findMany({
-  where:{active:true,revokedAt:null,role:{in:['OWNER','OPERATIONS']}},select:{userId:true},take:100});
- await notifyUsers(tx,admins.map(a=>a.userId),title,body,supplierId);
+ // Keyset until exhausted: a take cap silently dropped admins past it.
+ let cursor:string|null=null;
+ for(;;){
+  const admins:{userId:string}[]=await tx.adminMembership.findMany({
+   where:{active:true,revokedAt:null,role:{in:['OWNER','OPERATIONS']},
+    user:{status:'ACTIVE',deletedAt:null},...(cursor?{userId:{gt:cursor}}:{})},
+   select:{userId:true},orderBy:{userId:'asc'},take:100});
+  await notifyUsers(tx,admins.map(a=>a.userId),title,body,supplierId);
+  if(admins.length<100)break;
+  cursor=admins[admins.length-1].userId;
+ }
 }
 async function notifyOwners(tx:Prisma.TransactionClient,supplierId:string,title:string,body:string,decision?:string){
- const owners=await tx.supplierMember.findMany({
-  where:{supplierId,role:'OWNER',revokedAt:null},select:{userId:true},take:20});
- await notifyUsers(tx,owners.map(o=>o.userId),title,body,supplierId,'SUPPLIER_APPLICATION_DECISION',decision);
+ let cursor:string|null=null;
+ for(;;){
+  const owners:{userId:string}[]=await tx.supplierMember.findMany({
+   // No active:true here: an applicant OWNER member stays inactive until
+   // approval, and CHANGES_REQUESTED/REJECTED notices must still reach
+   // them. Revoked members and inactive/deleted users stay excluded.
+   where:{supplierId,role:'OWNER',revokedAt:null,
+    user:{status:'ACTIVE',deletedAt:null},...(cursor?{userId:{gt:cursor}}:{})},
+   select:{userId:true},orderBy:{userId:'asc'},take:100});
+  await notifyUsers(tx,owners.map(o=>o.userId),title,body,supplierId,'SUPPLIER_APPLICATION_DECISION',decision);
+  if(owners.length<100)break;
+  cursor=owners[owners.length-1].userId;
+ }
 }
 export async function submitSupplierApplication(db:PrismaClient,actor:string,input:unknown){
  const d=obj(input);only(d,['slug','legalName','displayName','contactEmail','contactPhone','gstRegistration','gstin','billingAddress']);
@@ -136,11 +156,16 @@ export async function submitSupplierApplication(db:PrismaClient,actor:string,inp
   throw e;
  }
 }
-export async function ownSupplierApplications(db:PrismaClient,actor:string){
- const rows=await db.supplier.findMany({where:{members:{some:{userId:actor,role:'OWNER'}}},
-  orderBy:{createdAt:'desc'},take:50,
+export async function ownSupplierApplications(db:PrismaClient,actor:string,q?:PageQuery){
+ const {limit,cursor}=parsePageQuery(q,'Supplier application',50);
+ const scope={members:{some:{userId:actor,role:'OWNER' as const}}};
+ const anchor=cursor?await db.supplier.findFirst({where:{...scope,id:uuid(cursor)},
+  select:{id:true,createdAt:true}}):null;
+ if(cursor&&!anchor)throw new ApiError(404,'NOT_FOUND','Application cursor not found.');
+ const rows=await db.supplier.findMany({where:{...scope,...keysetWhere('createdAt','desc',anchor)},
+  orderBy:[{createdAt:'desc'},{id:'desc'}],take:limit+1,
   select:{id:true,slug:true,legalName:true,displayName:true,approval:true,gstRegistration:true,gstin:true,verifiedAt:true,suspendedAt:true,createdAt:true,updatedAt:true}});
- return rows.map(summary);
+ return pageResult(rows,limit,summary);
 }
 export async function attachSupplierDocument(db:PrismaClient,actor:string,id:string,input:unknown){
  uuid(id);const d=obj(input);only(d,['mediaId','documentType']);

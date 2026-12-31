@@ -2,16 +2,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'clerk_sessions.dart';
 import '../widgets/brand.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 
 /// Business authorization happens only after [onContinue] checks the backend.
 class ClerkEntryScreen extends StatefulWidget {
-  const ClerkEntryScreen(
-      {super.key,
-      required this.appName,
-      this.onContinue,
-      this.onApply,
-      this.preview = false,
-      this.client});
+  const ClerkEntryScreen({
+    super.key,
+    required this.appName,
+    this.onContinue,
+    this.onApply,
+    this.preview = false,
+    this.client,
+  });
   final String appName;
   final Future<void> Function()? onContinue;
   final VoidCallback? onApply;
@@ -36,8 +38,11 @@ class _ClerkEntryScreenState extends State<ClerkEntryScreen> {
       await client.initialize();
     } catch (_) {
       if (mounted)
-        setState(() => message =
-            'Secure sign-in could not connect. Check your internet and retry.');
+        setState(
+          () => message = SplyzoLanguageScope.of(
+            context,
+          ).secureSignCouldConnectCheckInternet,
+        );
     }
   }
 
@@ -52,11 +57,16 @@ class _ClerkEntryScreenState extends State<ClerkEntryScreen> {
     } on PlatformException catch (error) {
       if (mounted)
         setState(
-            () => message = error.message ?? 'Secure sign-in is unavailable.');
+          () => message = error.message ??
+              SplyzoLanguageScope.of(context).secureSignUnavailable,
+        );
     } catch (_) {
       if (mounted)
-        setState(() => message =
-            'Splyzo could not verify access. Check the connection and your account permissions, then retry.');
+        setState(
+          () => message = SplyzoLanguageScope.of(
+            context,
+          ).splyzoCouldVerifyAccessCheckConnection,
+        );
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -68,94 +78,143 @@ class _ClerkEntryScreenState extends State<ClerkEntryScreen> {
       });
   @override
   Widget build(BuildContext context) => Scaffold(
-          body: SafeArea(
-              child: Center(
-                  child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 480),
-        child: ListView(
-            shrinkWrap: true,
-            padding: const EdgeInsets.all(28),
-            children: [
-              const KBrandMark(height: 72),
-              const SizedBox(height: 16),
-              Text(widget.appName,
-                  style: Theme.of(context).textTheme.headlineLarge),
-              const SizedBox(height: 16),
-              Text(
-                  widget.preview
-                      ? 'Clerk test authentication preview'
-                      : 'Secure Splyzo account',
-                  style: Theme.of(context).textTheme.titleLarge),
-              const SizedBox(height: 12),
-              Text(widget.preview
-                  ? 'Test sign-in on this phone. A staging backend is not configured, so shopping, store operations and deliveries are unavailable in this preview.'
-                  : 'Sign in or create an account. Store and delivery access require separate Splyzo approval.'),
-              if (widget.preview)
-                const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 12),
-                    child: Text(
-                        'Clerk: development instance • Backend: unconfigured • Test signing • Firebase push: unconfigured')),
-              if (widget.preview)
-                const Text(
-                    'Rotate the exposed Clerk secret before testing. Use only synthetic test accounts.'),
-              const SizedBox(height: 24),
-              ValueListenableBuilder<ClerkIdentity>(
-                  valueListenable: client.identity,
-                  builder: (context, state, _) => Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Text(
-                                state.signedIn
-                                    ? 'Signed in with Clerk${state.email == null ? '' : ': ${state.email}'}'
-                                    : 'Not signed in',
-                                key: const ValueKey('clerk-session-state')),
-                            const SizedBox(height: 16),
-                            FilledButton(
-                                onPressed: busy
-                                    ? null
-                                    : () => _authenticate('signInOrUp'),
-                                child: Text(busy
-                                    ? 'Please wait…'
-                                    : 'Continue with Clerk')),
-                            TextButton(
-                                onPressed:
-                                    busy ? null : () => _authenticate('signUp'),
-                                child: const Text('Create an account')),
-                            TextButton(
-                                onPressed:
-                                    busy ? null : () => _authenticate('signIn'),
-                                child:
-                                    const Text('Sign in or recover password')),
-                            if (state.signedIn && widget.onContinue != null)
-                              OutlinedButton(
-                                  onPressed: busy
-                                      ? null
-                                      : () => _run(widget.onContinue!),
-                                  child: const Text('Verify Splyzo access')),
-                            if (state.signedIn && widget.onApply != null)
-                              OutlinedButton(
-                                  onPressed: busy ? null : widget.onApply,
-                                  child:
-                                      const Text('Apply for partner approval')),
-                            if (state.signedIn)
-                              TextButton(
-                                  onPressed: busy
-                                      ? null
-                                      : () => _run(() async {
-                                            final revoked =
-                                                await client.signOut();
-                                            if (mounted)
-                                              setState(() => message = revoked
-                                                  ? 'Signed out.'
-                                                  : 'Signed out on this phone. Remote sign-out could not be confirmed; check your Clerk account sessions when online.');
-                                          }),
-                                  child:
-                                      const Text('Sign out / change account')),
-                          ])),
-              if (message != null)
-                Padding(
-                    padding: const EdgeInsets.only(top: 16),
-                    child: Text(message!)),
-            ]),
-      ))));
+        body: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: ListView(
+                shrinkWrap: true,
+                padding: const EdgeInsets.all(28),
+                children: [
+                  const KBrandMark(height: 72),
+                  const SizedBox(height: 16),
+                  Text(
+                    widget.appName,
+                    style: Theme.of(context).textTheme.headlineLarge,
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    widget.preview
+                        ? SplyzoLanguageScope.of(
+                            context,
+                          ).clerkTestAuthenticationPreview
+                        : SplyzoLanguageScope.of(context).secureSplyzoAccount,
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    widget.preview
+                        ? SplyzoLanguageScope.of(
+                            context,
+                          ).testSignPhoneStagingBackendConfigured
+                        : SplyzoLanguageScope.of(
+                            context,
+                          ).signCreateAccountStoreDeliveryAccess,
+                  ),
+                  if (widget.preview)
+                    Padding(
+                      padding: EdgeInsets.symmetric(vertical: 12),
+                      child: Text(
+                        SplyzoLanguageScope.of(
+                          context,
+                        ).clerkDevelopmentInstanceBackendUnconfigured,
+                      ),
+                    ),
+                  if (widget.preview)
+                    Text(
+                      SplyzoLanguageScope.of(
+                        context,
+                      ).rotateExposedClerkSecretTestingUse,
+                    ),
+                  const SizedBox(height: 24),
+                  ValueListenableBuilder<ClerkIdentity>(
+                    valueListenable: client.identity,
+                    builder: (context, state, _) => Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          state.signedIn
+                              ? SplyzoLanguageScope.of(context).signedClerkLine(
+                                  state.email == null ? '' : ': ${state.email}',
+                                )
+                              : SplyzoLanguageScope.of(context).signed,
+                          key: const ValueKey('clerk-session-state'),
+                        ),
+                        const SizedBox(height: 16),
+                        FilledButton(
+                          onPressed:
+                              busy ? null : () => _authenticate('signInOrUp'),
+                          child: Text(
+                            busy
+                                ? SplyzoLanguageScope.of(context).pleaseWait
+                                : SplyzoLanguageScope.of(context).continueClerk,
+                          ),
+                        ),
+                        TextButton(
+                          onPressed:
+                              busy ? null : () => _authenticate('signUp'),
+                          child: Text(
+                            SplyzoLanguageScope.of(context).createAccount3,
+                          ),
+                        ),
+                        TextButton(
+                          onPressed:
+                              busy ? null : () => _authenticate('signIn'),
+                          child: Text(
+                            SplyzoLanguageScope.of(context).signRecoverPassword,
+                          ),
+                        ),
+                        if (state.signedIn && widget.onContinue != null)
+                          OutlinedButton(
+                            onPressed:
+                                busy ? null : () => _run(widget.onContinue!),
+                            child: Text(
+                              SplyzoLanguageScope.of(context)
+                                  .verifySplyzoAccess,
+                            ),
+                          ),
+                        if (state.signedIn && widget.onApply != null)
+                          OutlinedButton(
+                            onPressed: busy ? null : widget.onApply,
+                            child: Text(
+                              SplyzoLanguageScope.of(context)
+                                  .applyPartnerApproval,
+                            ),
+                          ),
+                        if (state.signedIn)
+                          TextButton(
+                            onPressed: busy
+                                ? null
+                                : () => _run(() async {
+                                      final revoked = await client.signOut();
+                                      if (mounted)
+                                        setState(
+                                          () => message = revoked
+                                              ? SplyzoLanguageScope.of(
+                                                  context,
+                                                ).signedOut
+                                              : SplyzoLanguageScope.of(
+                                                  context,
+                                                ).signedOutPhoneRemoteSignOut,
+                                        );
+                                    }),
+                            child: Text(
+                              SplyzoLanguageScope.of(context)
+                                  .signOutChangeAccount,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (message != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 16),
+                      child: Text(message!),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
 }

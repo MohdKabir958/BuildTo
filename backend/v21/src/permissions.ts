@@ -1,5 +1,6 @@
 import type {PrismaClient} from '../../generated/buildto-v21';
 import {ApiError} from './errors';
+import {parsePageQuery,type PageQuery} from './pagination';
 
 export type SupplierAction='SUPPLIER_READ'|'CATALOG_WRITE'|'INVENTORY_WRITE'|'ORDERS_FULFILL'|'FINANCE_READ'|'INVOICE_ISSUE'|'MEMBERS_MANAGE'|'DELIVERY_MANAGE'|'RFQ_QUOTE';
 export type AdminAction='ADMIN_READ'|'SUPPLIER_APPROVE'|'CATALOG_APPROVE'|'FINANCE_MANAGE'|'SUPPORT_MANAGE'|'TEAM_MANAGE'|'AUDIT_READ'|'SERVICE_AREA_MANAGE'|'PROMOTION_MANAGE'|'RETURN_POLICY_MANAGE';
@@ -62,18 +63,25 @@ export async function requireAdminPermission(
     throw new ApiError(403,'PERMISSION_DENIED','Insufficient administrator permission.');
   return {role};
 }
-export async function listOwnMemberships(db:MembershipDb,userId:string) {
-  const [admin,suppliers]=await Promise.all([
+export async function listOwnMemberships(db:MembershipDb,userId:string,q?:PageQuery) {
+  const {limit,cursor}=parsePageQuery(q,'Membership',100);
+  if(cursor&&!isUuid(cursor))throw new ApiError(400,'INVALID_CURSOR','Invalid membership cursor.');
+  const [admin,rows]=await Promise.all([
     db.adminMembership.findUnique({where:{userId},select:{role:true,active:true,revokedAt:true}}),
     db.supplierMember.findMany({
-      where:{userId,active:true,revokedAt:null,supplier:{approval:'APPROVED',suspendedAt:null}},
+      where:{userId,active:true,revokedAt:null,
+        supplier:{approval:'APPROVED',suspendedAt:null},
+        ...(cursor?{supplierId:{gt:cursor}}:{})},
       select:{supplierId:true,role:true},
       orderBy:{supplierId:'asc'},
-      take:100,
+      take:limit+1,
     }),
   ]);
+  const suppliers=rows.slice(0,limit),hasMore=rows.length>limit;
   return {
     adminRole:admin?.active&&!admin.revokedAt?admin.role:null,
     suppliers:suppliers.map(x=>({supplierId:x.supplierId,role:x.role})),
+    suppliersNextCursor:hasMore&&suppliers.length?suppliers[suppliers.length-1].supplierId:null,
+    suppliersTruncated:hasMore,hasMore,
   };
 }

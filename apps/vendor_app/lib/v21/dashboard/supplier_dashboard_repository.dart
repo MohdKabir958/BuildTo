@@ -1,5 +1,6 @@
 import '../api/supplier_v21_api.dart';
 import '../api/supplier_v21_models.dart';
+import '../catalog/supplier_catalog_models.dart';
 import 'supplier_dashboard_models.dart';
 
 /// Composes the EXISTING authenticated supplier-owned V2.1 GET endpoints.
@@ -33,15 +34,16 @@ class SupplierDashboardRepository {
       if (canReadInvitations) client.get('$base/rfqs'),
     ]);
 
-    // Backend default pagination {items, nextCursor}; legacy bare arrays
-    // are one exhausted page. Counts are honest lower bounds ("N+") while
-    // a nextCursor remains — never presented as exact totals.
+    // Batch 8 pagination {items, nextCursor, hasMore, truncated}; legacy
+    // bare arrays are one page, bounded only at the old 100-row cap.
+    // Counts are honest lower bounds ("N+") while more rows exist —
+    // never presented as exact totals.
     ({Object? items, bool more}) page(Object? data) {
-      if (data is List) return (items: data, more: data.length == 100);
-      if (data is Map<String, dynamic>) {
-        return (items: data['items'], more: data['nextCursor'] != null);
+      if (data is List<dynamic>) {
+        return (items: data, more: data.length >= 100);
       }
-      return (items: data, more: false);
+      final parsed = supplierPageItems(data);
+      return (items: parsed.items, more: parsed.truncated);
     }
 
     final orderPage = page(responses[0].data);
@@ -79,8 +81,9 @@ class SupplierDashboardRepository {
       refreshedAt: DateTime.now().toUtc(),
       awaitingAcceptance: DashboardCount(
         orders
-            .where((order) =>
-                order.status == DashboardOrderStatus.pendingAcceptance)
+            .where(
+              (order) => order.status == DashboardOrderStatus.pendingAcceptance,
+            )
             .length,
         bounded: orderLimit,
       ),

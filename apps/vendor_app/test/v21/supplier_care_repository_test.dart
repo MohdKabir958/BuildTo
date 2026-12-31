@@ -40,6 +40,17 @@ Map<String, Object?> reviewDto() => {
     };
 http.Response ok(Object? data) =>
     http.Response(jsonEncode({'data': data}), 200);
+
+/// Batch 8 cursor-page envelope for list endpoints.
+Map<String, Object?> paged(Object? items,
+        {String? nextCursor, bool truncated = false}) =>
+    {
+      'items': items,
+      'nextCursor': nextCursor,
+      'hasMore': truncated,
+      'truncated': truncated,
+    };
+
 SupplierCareRepository repo(http.Client client) =>
     SupplierCareRepository(SupplierV21Api(
       origin: Uri.parse('https://buildto-v21-staging.onrender.com'),
@@ -52,7 +63,7 @@ void main() {
     final service = repo(MockClient((req) async {
       expect(req.url.path, '/api/v2/suppliers/$supplier/orders/$order/returns');
       expect(req.headers['Authorization'], 'Bearer verified-clerk-token');
-      return ok([returnDto()]);
+      return ok(paged([returnDto()]));
     }));
     final items = await service.returns(supplier, order);
     expect(items.single.status, SupplierReturnStatus.approved);
@@ -138,7 +149,7 @@ void main() {
   test('supplier reviews are read-only and moderation-aware', () async {
     final service = repo(MockClient((req) async {
       expect(req.url.path, '/api/v2/suppliers/$supplier/reviews/manage');
-      return ok([reviewDto()]);
+      return ok(paged([reviewDto()]));
     }));
     final reviews = await service.reviews(supplier);
     expect(reviews.single.status, SupplierReviewStatus.pending);

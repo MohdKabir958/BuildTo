@@ -7,6 +7,7 @@ const {PrismaClient}=require('../../generated/buildto-v21');
 const {createV21App}=require('../dist/app.js');
 const {InMemoryTestLimiter}=require('../dist/rateLimit.js');
 const {ApiError}=require('../dist/errors.js');
+require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();
 test.after(async()=>db.$disconnect());
 async function user(label){return db.user.create({data:{
@@ -74,14 +75,16 @@ test('T01/T02 category setup: authorized graph, images, typed rules, archive and
  assert.equal((await send('put',p+'/specifications/strength',{...definition,label:'Strength',valueType:'DECIMAL',unitLabel:'Pa',choices:null})).status,409);
  assert.equal((await send('put',p+'/specifications/grade',{...definition,valueType:'TEXT',choices:null})).status,409);
  assert.equal((await send('put',p+'/specifications/grade',{...edited,active:false})).status,200);
- const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aW4sAAAAASUVORK5CYII=','base64');
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=','base64'); // real decodable 1x1 PNG: uploads are decoded/re-encoded, magic bytes alone no longer pass
  assert.equal((await api.post(p+'/image').set('Authorization','Bearer denied').set('Content-Type','image/png').send(png)).status,403);
  assert.equal((await api.post(p+'/image').set('Authorization','Bearer catalog').set('Content-Type','image/png').send(Buffer.from('not png'))).status,415);
  const upload=await api.post(p+'/image').set('Authorization','Bearer catalog').set('Content-Type','image/png').send(png);assert.equal(upload.status,201,JSON.stringify(upload.body));
  const imageId=upload.body.data.imageId;
  const pub=await api.get('/api/v2/catalog/images/'+imageId);assert.equal(pub.status,200);
  const loaded=await get(api,p,'catalog');assert.equal(loaded.status,200);assert.equal(loaded.body.data.parentId,b.id);assert.equal(loaded.body.data.popularOrder,2);assert.equal(loaded.body.data.imageId,imageId);assert.equal(loaded.body.data.allowedUnits[0].active,true);assert.equal(loaded.body.data.attributeDefinitions.find(x=>x.key==='grade').active,false);assert.equal(loaded.body.data.attributeDefinitions.find(x=>x.key==='grade').label,'Material grade');assert.deepEqual(loaded.body.data.attributeDefinitions.find(x=>x.key==='grade').choices,['A','B']);
- assert.equal((await get(api,p+'/image','catalog')).body.data.dataUrl,'data:image/png;base64,'+png.toString('base64'));
+ const preview=(await get(api,p+'/image','catalog')).body.data.dataUrl;
+ assert(preview.startsWith('data:image/png;base64,')); // re-encoded server-side (EXIF stripped), not raw upload bytes
+ assert.deepEqual([...Buffer.from(preview.split(',')[1],'base64').subarray(0,8)],[137,80,78,71,13,10,26,10]);
  for(const [method,url,body] of [['get',p,undefined],['patch',p,{name:'Denied'}],['put',p+'/units',{unitCodes:[]}],['put',p+'/specifications/grade',definition]])assert.equal((await send(method,url,body,'denied')).status,403);
  assert.equal((await get(api,p+'/image','denied')).status,403);
  assert.equal((await send('put',p+'/units',{unitCodes:[]})).status,200);
@@ -157,7 +160,7 @@ test('Admin gallery preserves order, privacy, ownership and stale-write protecti
  const product=await db.product.create({data:{code:'GALLERY-'+tag.toUpperCase(),name:'Gallery cement',categoryId:category.id,active:true}});
  const other=await db.product.create({data:{code:'OTHER-GALLERY-'+tag.toUpperCase(),name:'Other gallery cement',categoryId:category.id,active:true}});
  const path='/api/v2/admin/catalog/products/'+product.id+'/gallery';
- const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aW4sAAAAASUVORK5CYII=','base64');
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=','base64'); // real decodable 1x1 PNG: uploads are decoded/re-encoded, magic bytes alone no longer pass
  const upload=(p=path,who='catalog')=>api.post(p).set('Authorization','Bearer '+who).set('Content-Type','image/png').send(png);
  const save=(expectedImageIds,imageIds,who='catalog')=>api.put(path).set('Authorization','Bearer '+who).send({expectedImageIds,imageIds});
  assert.equal((await get(api,path,'finance')).status,403);assert.equal((await upload(path,'finance')).status,403);
@@ -229,7 +232,7 @@ test('Admin supplier offer moderation supports status pages and version-checked 
  await db.supplierMember.delete({where:{supplierId_userId:{supplierId:supplier.id,userId:catalog.id}}});
  assert.equal((await review('SUSPEND',approved.version)).status,200);
  const suspended=(await list('SUSPENDED')).find(x=>x.id===row.id);assert(suspended&&!suspended.active);
- assert.equal((await api.get('/api/v2/catalog/listings?productId='+product.id)).body.data.some(x=>x.id===row.id),false);
+ assert.equal((await api.get('/api/v2/catalog/listings?productId='+product.id)).body.data.items.some(x=>x.id===row.id),false);
  assert.equal((await review('APPROVE',suspended.version)).status,200);
  const restored=(await list('APPROVED')).find(x=>x.id===row.id);assert(restored?.active);
  assert.equal((await review('SUSPEND',restored.version)).status,200);

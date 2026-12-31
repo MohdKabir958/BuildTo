@@ -31,7 +31,7 @@ abstract final class SplyzoColors {
   static const freshGradient = LinearGradient(
     colors: <Color>[
       primaryDark,
-      Color(0xFF1B7A3D)
+      Color(0xFF1B7A3D),
     ], // white text AA at both ends
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
@@ -135,8 +135,10 @@ abstract final class SplyzoTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(SplyzoSpace.fieldRadius),
-          borderSide:
-              const BorderSide(color: SplyzoColors.orangeDark, width: 1.6),
+          borderSide: const BorderSide(
+            color: SplyzoColors.orangeDark,
+            width: 1.6,
+          ),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(SplyzoSpace.fieldRadius),
@@ -177,8 +179,10 @@ abstract final class SplyzoTheme {
       chipTheme: ChipThemeData(
         backgroundColor: Colors.white,
         selectedColor: SplyzoColors.primaryText,
-        labelStyle:
-            const TextStyle(color: SplyzoColors.primaryText, fontSize: 13),
+        labelStyle: const TextStyle(
+          color: SplyzoColors.primaryText,
+          fontSize: 13,
+        ),
         secondaryLabelStyle: const TextStyle(color: Colors.white, fontSize: 13),
         checkmarkColor: Colors.white,
         side: const BorderSide(color: SplyzoColors.border),

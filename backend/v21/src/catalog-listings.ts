@@ -10,6 +10,7 @@ import {publishOutbox} from './outbox';
 import {executeIdempotently} from './idempotency';
 import {activeCategoryIds,visibleProductWhere} from './catalog-visibility';
 import {validateTypedSpecs} from './product-setup';
+import {parsePageQuery,pageResult,keysetWhere,type PageQuery} from './pagination';
 
 type Tx=Prisma.TransactionClient;
 const serial=serializable;
@@ -19,9 +20,9 @@ const select={
  taxRateBps:true,taxInclusive:true,status:true,active:true,version:true,publishedAt:true,deletedAt:true,
  priceTiers:{where:{effectiveUntil:null},select:{
    minQty:true,pricePerUnit:true,effectiveFrom:true,effectiveUntil:true
- },orderBy:{minQty:'asc' as const}},
+ },orderBy:[{minQty:'asc' as const},{effectiveFrom:'desc' as const},{id:'asc' as const}]}, // complete tiers
  product:{select:{name:true,imageUrl:true}},
-} as const;
+} satisfies Prisma.SupplierListingSelect;
 const knownUnits:Record<string,{name:string,dimension:'COUNT'|'MASS'|'LENGTH'|'AREA'|'VOLUME'}>={
  BAG:{name:'Bag',dimension:'COUNT'},PIECE:{name:'Piece',dimension:'COUNT'},
  BOX:{name:'Box',dimension:'COUNT'},BUNDLE:{name:'Bundle',dimension:'COUNT'},
@@ -100,13 +101,17 @@ async function casUpdate(tx:Tx,id:string,version:number,data:Prisma.SupplierList
  if(updated.count!==1)throw new ApiError(409,'LISTING_VERSION_CONFLICT','Refresh the listing and retry with the current version.');
 }
 
-export async function ownListings(db:PrismaClient,actorId:string,supplierId:string) {
+export async function ownListings(db:PrismaClient,actorId:string,supplierId:string,q?:PageQuery) {
  uuid(supplierId,'supplierId');
  await requireSupplierPermission(db,actorId,supplierId,'SUPPLIER_READ');
+ const {limit,cursor}=parsePageQuery(q,'Listing',100);
+ const anchor=cursor?await db.supplierListing.findFirst({
+  where:{supplierId,deletedAt:null,id:uuid(cursor,'cursor')},select:{id:true,createdAt:true}}):null;
+ if(cursor&&!anchor)throw new ApiError(404,'NOT_FOUND','Listing cursor not found.');
  const rows=await db.supplierListing.findMany({
-  where:{supplierId,deletedAt:null},select,orderBy:{createdAt:'desc'},take:100,
- });
- return rows.map(listingDTO);
+  where:{supplierId,deletedAt:null,...keysetWhere('createdAt','desc',anchor)},
+  select,orderBy:[{createdAt:'desc'},{id:'desc'}],take:limit+1});
+ return pageResult(rows,limit,listingDTO);
 }
 export async function ownApprovedListings(db:PrismaClient,actorId:string,supplierId:string,cursor?:string){
  uuid(supplierId,'supplierId');if(cursor)uuid(cursor,'cursor');
@@ -266,11 +271,16 @@ export async function replacePriceTiers(db:PrismaClient,actorId:string,supplierI
   return listingDTO(await findListing(tx,supplierId,id));
  });
 }
-export async function pendingListings(db:PrismaClient,actor:string) {
+export async function pendingListings(db:PrismaClient,actor:string,q?:PageQuery) {
  await requireAdminPermission(db,actor,'CATALOG_APPROVE');
- const rows=await db.supplierListing.findMany({where:{status:'PENDING',deletedAt:null},
-  select,orderBy:{updatedAt:'asc'},take:100});
- return rows.map(listingDTO);
+ const {limit,cursor}=parsePageQuery(q,'Pending listing',100);
+ const anchor=cursor?await db.supplierListing.findFirst({
+  where:{status:'PENDING',deletedAt:null,id:uuid(cursor,'cursor')},select:{id:true,updatedAt:true}}):null;
+ if(cursor&&!anchor)throw new ApiError(404,'NOT_FOUND','Listing cursor not found.');
+ const rows=await db.supplierListing.findMany({
+  where:{status:'PENDING',deletedAt:null,...keysetWhere('updatedAt','asc',anchor)},
+  select,orderBy:[{updatedAt:'asc'},{id:'asc'}],take:limit+1});
+ return pageResult(rows,limit,listingDTO);
 }
 export async function reviewListing(db:PrismaClient,actor:string,id:string,payload:unknown) {
  uuid(id,'listingId');

@@ -3,12 +3,13 @@ import type {FormEvent} from 'react';
 import {FileClock,RefreshCw} from 'lucide-react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
+import {assertNotRepeatedCursor,cappedPage,mergePage,TruncationBanner} from '../../lib/pagination';
+import {humanEnumLabel,roleLabel} from '../../lib/labels';
 
 type AuditRow={
   id:string;createdAt:string;actorRole:string|null;actorUserId:string|null;
   action:string;entityType:string;entityId:string;
 };
-type Page={items:AuditRow[];nextCursor:string|null};
 const input='rounded-lg border border-slate-300 px-3 py-2 text-sm';
 const message=(e:unknown)=>e instanceof V21ApiError
   ?e.status===403?'Only platform owners and auditors may inspect the audit trail.':e.message
@@ -18,6 +19,7 @@ export function AuditPanel(){
   const api=useV21Api();
   const [items,setItems]=useState<AuditRow[]>([]);
   const [cursor,setCursor]=useState<string|null>(null);
+  const [capped,setCapped]=useState<{truncated:boolean;maybe:boolean}>({truncated:false,maybe:false});
   const [entityType,setEntityType]=useState('');
   const [action,setAction]=useState('');
   const [applied,setApplied]=useState({entityType:'',action:''});
@@ -30,13 +32,22 @@ export function AuditPanel(){
     if(applied.action)q.set('action',applied.action);
     if(next)q.set('cursor',next);
     try{
-      const response=await api.get<Page>('/api/v2/admin/audit?'+q.toString(),signal);
-      if(!Array.isArray(response.data.items)||
-        !(typeof response.data.nextCursor==='string'||response.data.nextCursor===null))
-        throw new Error('Invalid audit API response.');
+      const response=await api.get<unknown>('/api/v2/admin/audit?'+q.toString(),signal);
+      const page=cappedPage<AuditRow>(response.data,25);
       if(!signal?.aborted){
-        setItems(old=>reset?response.data.items:[...old,...response.data.items]);
-        setCursor(response.data.nextCursor);
+        if(reset){
+          setItems(page.items);
+          setCursor(page.nextCursor);
+          setCapped(page.nextCursor?{truncated:false,maybe:false}:page);
+        }else{
+          // Repeated cursor: error and retain rows/cursor, never silently
+          // present a truncated trail as complete.
+          assertNotRepeatedCursor(page.nextCursor,next??null);
+          setItems(old=>{const merged=mergePage(old,page,next??null);
+            setCursor(merged.nextCursor);
+            setCapped({truncated:merged.truncated&&!merged.nextCursor,maybe:false});
+            return merged.items;});
+        }
       }
     }catch(e){if(!signal?.aborted)setError(message(e));}
     finally{if(!signal?.aborted)setLoading(false);}
@@ -79,13 +90,13 @@ export function AuditPanel(){
           <th scope="col">Entity</th><th scope="col">Actor</th></tr></thead>
         <tbody>{items.map(item=><tr key={item.id} className="border-b border-slate-100 align-top">
           <td className="py-3 pr-4 whitespace-nowrap">{new Date(item.createdAt).toLocaleString('en-IN')}</td>
-          <td className="py-3 pr-4 font-semibold">{item.action}</td>
-          <td className="py-3 pr-4">{item.entityType}<span className="block break-all font-mono text-xs text-slate-500">{item.entityId}</span></td>
-          <td className="py-3">{item.actorRole||'System'}<span className="block break-all font-mono text-xs text-slate-500">{item.actorUserId||'No staff actor'}</span></td>
+          <td className="py-3 pr-4 font-semibold">{humanEnumLabel(item.action)}</td>
+          <td className="py-3 pr-4">{humanEnumLabel(item.entityType)}<span className="block break-all font-mono text-xs text-slate-500">{item.entityId}</span></td>
+          <td className="py-3">{item.actorRole?roleLabel(item.actorRole):'System'}<span className="block break-all font-mono text-xs text-slate-500">{item.actorUserId||'No staff actor'}</span></td>
         </tr>)}</tbody>
       </table>
     </div>}
-    {cursor&&<div className="mt-5 flex justify-center">
+    {capped.truncated&&!cursor&&<TruncationBanner maybe={capped.maybe} shown={items.length} label="audit events"/>}{cursor&&<div className="mt-5 flex justify-center">
       <button type="button" disabled={loading} onClick={()=>void load(false,cursor)}
         className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold disabled:opacity-50">Load older events</button>
     </div>}

@@ -8,16 +8,31 @@ void paintAiravata(Canvas c) {
   // ears
   mirrored(c, (c) {
     fill(c, blob([36, 24, 12, 16, 2, 42, 8, 70, 30, 72, 38, 52]), Hue.mist);
-    fill(c, blob([33, 32, 17, 28, 11, 44, 15, 62, 29, 63, 34, 50]), Hue.roseSoft);
+    fill(
+      c,
+      blob([33, 32, 17, 28, 11, 44, 15, 62, 29, 63, 34, 50]),
+      Hue.roseSoft,
+    );
   });
   // shoulders + gold cloth
   fill(c, blob([16, 106, 20, 88, 50, 80, 80, 88, 84, 106]), Hue.snow);
   fill(c, poly([22, 106, 50, 91, 78, 106, 67, 106, 50, 98, 33, 106]), Hue.gold);
   // head
-  fill(c, blob([24, 40, 34, 16, 66, 16, 76, 40, 70, 64, 50, 72, 30, 64]), Hue.snow);
+  fill(
+    c,
+    blob([24, 40, 34, 16, 66, 16, 76, 40, 70, 64, 50, 72, 30, 64]),
+    Hue.snow,
+  );
   // tusks
   mirrored(c, (c) {
-    line(c, Path()..moveTo(36, 62)..cubicTo(30, 80, 16, 80, 13, 64), Hue.cream, 5.5);
+    line(
+      c,
+      Path()
+        ..moveTo(36, 62)
+        ..cubicTo(30, 80, 16, 80, 13, 64),
+      Hue.cream,
+      5.5,
+    );
   });
   // trunk
   final trunk = Path()
@@ -27,7 +42,14 @@ void paintAiravata(Canvas c) {
     ..close();
   fill(c, trunk, Hue.mist);
   for (final y in const [60.0, 69.0, 78.0]) {
-    line(c, Path()..moveTo(43, y)..quadraticBezierTo(50, y + 3.5, 57, y), Hue.white.withValues(alpha: .85), 1.8);
+    line(
+      c,
+      Path()
+        ..moveTo(43, y)
+        ..quadraticBezierTo(50, y + 3.5, 57, y),
+      Hue.white.withValues(alpha: .85),
+      1.8,
+    );
   }
   // gold forehead cloth
   final cap = Path()
@@ -48,7 +70,9 @@ void paintAiravata(Canvas c) {
 void paintNandi(Canvas c) {
   // horns
   mirrored(c, (c) {
-    final h = Path()..moveTo(33, 36)..cubicTo(14, 40, 8, 26, 14, 8);
+    final h = Path()
+      ..moveTo(33, 36)
+      ..cubicTo(14, 40, 8, 26, 14, 8);
     line(c, h, Hue.goldDeep, 9);
     line(c, h, Hue.sandSoft, 4.5);
   });
@@ -60,21 +84,51 @@ void paintNandi(Canvas c) {
   // bust
   fill(c, blob([20, 106, 24, 88, 50, 82, 76, 88, 80, 106]), Hue.snow);
   // head
-  fill(c, blob([28, 30, 50, 22, 72, 30, 69, 52, 64, 72, 50, 80, 36, 72, 31, 52]), Hue.snow);
+  fill(
+    c,
+    blob([28, 30, 50, 22, 72, 30, 69, 52, 64, 72, 50, 80, 36, 72, 31, 52]),
+    Hue.snow,
+  );
   // forehead curl
-  line(c, Path()..moveTo(43, 30)..quadraticBezierTo(50, 38, 57, 30), Hue.mist, 3.2);
+  line(
+    c,
+    Path()
+      ..moveTo(43, 30)
+      ..quadraticBezierTo(50, 38, 57, 30),
+    Hue.mist,
+    3.2,
+  );
   // muzzle
   oval(c, 50, 69, 15.5, 10.5, Hue.roseSoft);
   mirrored(c, (c) => oval(c, 44, 68.5, 2, 3, Hue.terracottaDeep));
-  line(c, Path()..addArc(Rect.fromCircle(center: const Offset(50, 76.5), radius: 4.2), 0, math.pi * 2), Hue.goldDeep, 1.8);
+  line(
+    c,
+    Path()
+      ..addArc(
+        Rect.fromCircle(center: const Offset(50, 76.5), radius: 4.2),
+        0,
+        math.pi * 2,
+      ),
+    Hue.goldDeep,
+    1.8,
+  );
   // calm closed eyes
   mirrored(c, (c) {
-    final p = Path()..moveTo(34, 48)..quadraticBezierTo(40, 54, 46, 48);
+    final p = Path()
+      ..moveTo(34, 48)
+      ..quadraticBezierTo(40, 54, 46, 48);
     line(c, p, Hue.ink, 2.6);
     blush(c, 35.5, 57, 4.5, Hue.terracotta);
   });
   // collar with bell
-  line(c, Path()..moveTo(26, 92)..quadraticBezierTo(50, 104, 74, 92), Hue.terracotta, 5);
+  line(
+    c,
+    Path()
+      ..moveTo(26, 92)
+      ..quadraticBezierTo(50, 104, 74, 92),
+    Hue.terracotta,
+    5,
+  );
   dot(c, 50, 98, 5, Hue.gold);
   rrect(c, 48.6, 99, 51.4, 103.5, 1.4, Hue.goldDeep);
 }
@@ -94,14 +148,29 @@ void paintKamadhenu(Canvas c) {
   at(c, 24, 47, -82, (c) => fill(c, drop(22, 16), const Color(0xFFC98A5E)));
   // horns
   mirrored(c, (c) {
-    line(c, Path()..moveTo(37, 31)..quadraticBezierTo(30, 19, 36, 12), Hue.gold, 6.5);
+    line(
+      c,
+      Path()
+        ..moveTo(37, 31)
+        ..quadraticBezierTo(30, 19, 36, 12),
+      Hue.gold,
+      6.5,
+    );
   });
   // bust
   fill(c, blob([20, 106, 24, 88, 50, 82, 76, 88, 80, 106]), Hue.cream);
   // head
-  fill(c, blob([30, 30, 50, 24, 70, 30, 69, 52, 64, 72, 50, 80, 36, 72, 31, 52]), Hue.cream);
+  fill(
+    c,
+    blob([30, 30, 50, 24, 70, 30, 69, 52, 64, 72, 50, 80, 36, 72, 31, 52]),
+    Hue.cream,
+  );
   // patch over one eye
-  fill(c, blob([33, 34, 46, 28, 54, 34, 46, 56, 36, 56, 30, 46]), const Color(0xFFC98A5E));
+  fill(
+    c,
+    blob([33, 34, 46, 28, 54, 34, 46, 56, 36, 56, 30, 46]),
+    const Color(0xFFC98A5E),
+  );
   fill(c, blob([44, 28, 50, 20, 57, 28, 50, 34]), const Color(0xFFC98A5E));
   // muzzle
   oval(c, 50, 68, 16, 11, Hue.roseSoft);
@@ -113,7 +182,14 @@ void paintKamadhenu(Canvas c) {
     blush(c, 33, 57, 4.5, Hue.rose);
   });
   // bell
-  line(c, Path()..moveTo(26, 92)..quadraticBezierTo(50, 104, 74, 92), Hue.teal, 5);
+  line(
+    c,
+    Path()
+      ..moveTo(26, 92)
+      ..quadraticBezierTo(50, 104, 74, 92),
+    Hue.teal,
+    5,
+  );
   dot(c, 50, 98, 5, Hue.gold);
   rrect(c, 48.6, 99, 51.4, 103.5, 1.4, Hue.goldDeep);
 }
@@ -127,7 +203,17 @@ void paintSharabha(Canvas c) {
   });
   // mane - alternating feather spikes
   for (var i = 0; i < 12; i++) {
-    at(c, 50, 54, i * 30.0, (c) => fill(c, drop(i.isEven ? 42 : 36, 15), i.isEven ? Hue.terracotta : Hue.amber));
+    at(
+      c,
+      50,
+      54,
+      i * 30.0,
+      (c) => fill(
+        c,
+        drop(i.isEven ? 42 : 36, 15),
+        i.isEven ? Hue.terracotta : Hue.amber,
+      ),
+    );
   }
   dot(c, 50, 54, 29, Hue.terracottaDeep);
   // ears
@@ -137,7 +223,14 @@ void paintSharabha(Canvas c) {
   mirrored(c, (c) {
     oval(c, 41, 65, 9, 7, Hue.cream);
     eye(c, 41, 49, 5);
-    line(c, Path()..moveTo(32, 40)..lineTo(46, 45), Hue.terracottaDeep, 2.8);
+    line(
+      c,
+      Path()
+        ..moveTo(32, 40)
+        ..lineTo(46, 45),
+      Hue.terracottaDeep,
+      2.8,
+    );
   });
   // beak
   final beak = Path()
@@ -155,7 +248,13 @@ void paintYali(Canvas c) {
   // mane
   for (var i = 0; i < 10; i++) {
     final a = i * math.pi / 5;
-    dot(c, 50 + math.sin(a) * 31, 52 - math.cos(a) * 31, 13, i.isEven ? Hue.terracotta : Hue.terracottaDeep);
+    dot(
+      c,
+      50 + math.sin(a) * 31,
+      52 - math.cos(a) * 31,
+      13,
+      i.isEven ? Hue.terracotta : Hue.terracottaDeep,
+    );
   }
   dot(c, 50, 52, 32, Hue.terracotta);
   // ears
@@ -167,7 +266,15 @@ void paintYali(Canvas c) {
   dot(c, 50, 52, 24, Hue.goldSoft);
   // tusks
   mirrored(c, (c) {
-    fill(c, Path()..moveTo(38, 66)..cubicTo(28, 68, 25, 78, 29, 85)..cubicTo(33, 79, 38, 76, 44, 74)..close(), Hue.white);
+    fill(
+      c,
+      Path()
+        ..moveTo(38, 66)
+        ..cubicTo(28, 68, 25, 78, 29, 85)
+        ..cubicTo(33, 79, 38, 76, 44, 74)
+        ..close(),
+      Hue.white,
+    );
   });
   // trunk
   final trunk = Path()
@@ -178,6 +285,13 @@ void paintYali(Canvas c) {
   dot(c, 68, 78, 1.8, Hue.terracottaDeep);
   mirrored(c, (c) {
     bead(c, 40.5, 46, 4.2);
-    line(c, Path()..moveTo(32, 37)..lineTo(46, 42), Hue.terracottaDeep, 2.8);
+    line(
+      c,
+      Path()
+        ..moveTo(32, 37)
+        ..lineTo(46, 42),
+      Hue.terracottaDeep,
+      2.8,
+    );
   });
 }

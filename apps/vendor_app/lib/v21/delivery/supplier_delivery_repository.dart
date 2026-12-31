@@ -52,13 +52,21 @@ class SupplierDeliveryRepository {
   }
 
   Future<Map<String, dynamic>> availability(
-      String supplierId, String kind, int page) async {
-    final response = await client
-        .get(_availability(supplierId, kind), query: {'page': page.toString()});
+    String supplierId,
+    String kind,
+    int page,
+  ) async {
+    final response = await client.get(
+      _availability(supplierId, kind),
+      query: {'page': page.toString()},
+    );
     final data = catalogObject(response.data);
-    final rows = catalogList(data['items'], catalogObject,
-        (Map<String, dynamic> row) => catalogId(row['id']),
-        max: 50);
+    final rows = catalogList(
+      data['items'],
+      catalogObject,
+      (Map<String, dynamic> row) => catalogId(row['id']),
+      max: 50,
+    );
     for (final row in rows) {
       if (row['supplierId'] != supplierId ||
           !['DRAFT', 'APPROVED', 'REJECTED'].contains(row['reviewStatus'])) {
@@ -72,12 +80,21 @@ class SupplierDeliveryRepository {
     return {'items': rows, 'nextPage': next};
   }
 
-  Future<void> submitAvailability(String supplierId, String kind,
-      Map<String, Object?> body, String key) async {
-    final row = catalogObject((await client.request(
-            'POST', _availability(supplierId, kind),
-            body: body, idempotencyKey: key))
-        .data);
+  Future<void> submitAvailability(
+    String supplierId,
+    String kind,
+    Map<String, Object?> body,
+    String key,
+  ) async {
+    final row = catalogObject(
+      (await client.request(
+        'POST',
+        _availability(supplierId, kind),
+        body: body,
+        idempotencyKey: key,
+      ))
+          .data,
+    );
     catalogId(row['id']);
     if (row['supplierId'] != supplierId ||
         !['DRAFT', 'APPROVED', 'REJECTED'].contains(row['reviewStatus'])) {
@@ -88,32 +105,64 @@ class SupplierDeliveryRepository {
   String _checkoutDelivery(String supplierId) =>
       '/api/v2/suppliers/${catalogId(supplierId)}/checkout-delivery';
 
-  Future<Map<String, dynamic>> checkoutRequests(String supplierId,
-      {String? cursor}) async {
-    final result = await client.get(_checkoutDelivery(supplierId),
-        query: {if (cursor != null) 'cursor': catalogId(cursor)});
+  Future<Map<String, dynamic>> checkoutRequests(
+    String supplierId, {
+    String? cursor,
+  }) async {
+    final result = await client.get(
+      _checkoutDelivery(supplierId),
+      query: {if (cursor != null) 'cursor': catalogId(cursor)},
+    );
     final data = result.requireObject();
-    final items = catalogList(data['items'], catalogObject,
-        (Map<String, dynamic> row) => catalogId(row['quoteId']),
-        max: 50);
+    final items = catalogList(
+      data['items'],
+      catalogObject,
+      (Map<String, dynamic> row) => catalogId(row['quoteId']),
+      max: 50,
+    );
+    for (final row in items) {
+      catalogObject(row['location']);
+      final lines = row['items'];
+      if (lines is! List<dynamic> || lines.length > 100) {
+        throw const FormatException('Invalid checkout request lines');
+      }
+      for (final raw in lines) {
+        final line = catalogObject(raw);
+        catalogString(line['name'], max: 240);
+        final quantity = line['quantity'];
+        if (quantity is String) {
+          catalogString(quantity, max: 40);
+        } else if (quantity is! num || !quantity.isFinite) {
+          throw const FormatException('Invalid checkout request quantity');
+        }
+        catalogString(line['unitCode'], max: 20);
+      }
+      if (row['confirmation'] != null) catalogObject(row['confirmation']);
+    }
     return {
       'items': items,
       'nextCursor':
-          data['nextCursor'] == null ? null : catalogId(data['nextCursor'])
+          data['nextCursor'] == null ? null : catalogId(data['nextCursor']),
     };
   }
 
   Future<void> confirmCheckout(
-      String supplierId, String quoteId, DateTime from, DateTime until) async {
+    String supplierId,
+    String quoteId,
+    DateTime from,
+    DateTime until,
+  ) async {
     if (!from.isAfter(DateTime.now()) || !until.isAfter(from)) {
       throw const FormatException('Choose a future delivery window');
     }
-    final result = await client.request('POST',
-        '${_checkoutDelivery(supplierId)}/${catalogId(quoteId)}/confirm',
-        body: {
-          'deliveryFrom': from.toUtc().toIso8601String(),
-          'deliveryUntil': until.toUtc().toIso8601String()
-        });
+    final result = await client.request(
+      'POST',
+      '${_checkoutDelivery(supplierId)}/${catalogId(quoteId)}/confirm',
+      body: {
+        'deliveryFrom': from.toUtc().toIso8601String(),
+        'deliveryUntil': until.toUtc().toIso8601String(),
+      },
+    );
     final data = result.requireObject();
     if (data['supplierId'] != supplierId ||
         data['revokedAt'] != null ||
@@ -126,36 +175,61 @@ class SupplierDeliveryRepository {
 
   Future<void> revokeCheckout(String supplierId, String quoteId) async {
     final result = await client.request(
-        'POST', '${_checkoutDelivery(supplierId)}/${catalogId(quoteId)}/revoke',
-        body: {});
+      'POST',
+      '${_checkoutDelivery(supplierId)}/${catalogId(quoteId)}/revoke',
+      body: {},
+    );
     final data = result.requireObject();
     if (data['supplierId'] != supplierId || data['revokedAt'] == null) {
       throw const FormatException('Revocation was not confirmed');
     }
   }
 
-  Future<List<SupplierCity>> cities() async {
-    final result = await client.get('/api/v2/delivery/cities');
-    return deliveryRows(
-        result.data, SupplierCity.parse, (SupplierCity city) => city.id,
-        max: 300);
-  }
+  Future<List<SupplierCity>> cities() async => supplierAllPages(
+        (cursor) async => (await client.get(
+          '/api/v2/delivery/cities',
+          query: cursor == null ? null : {'cursor': cursor},
+        ))
+            .data,
+        (data) => deliveryPageRows(
+          data,
+          SupplierCity.parse,
+          (SupplierCity city) => city.id,
+        ),
+        maxItems: 1000,
+      );
 
   Future<List<SupplierArea>> areas(String cityId) async {
     final validCity = catalogId(cityId);
-    final result = await client
-        .get('/api/v2/delivery/areas', query: {'cityId': validCity});
-    return deliveryRows(
-        result.data,
+    return supplierAllPages(
+      (cursor) async => (await client.get(
+        '/api/v2/delivery/areas',
+        query: {'cityId': validCity, if (cursor != null) 'cursor': cursor},
+      ))
+          .data,
+      (data) => deliveryPageRows(
+        data,
         (raw) => SupplierArea.parse(raw, validCity),
-        (SupplierArea area) => area.id);
+        (SupplierArea area) => area.id,
+      ),
+      maxItems: 1000,
+    );
   }
 
-  Future<List<SupplierCoverage>> coverage(String supplierId) async {
-    final result = await client.get(_scope(supplierId));
-    return deliveryRows(result.data, SupplierCoverage.parse,
-        (SupplierCoverage coverage) => coverage.areaId);
-  }
+  Future<List<SupplierCoverage>> coverage(String supplierId) async =>
+      supplierAllPages(
+        (cursor) async => (await client.get(
+          _scope(supplierId),
+          query: cursor == null ? null : {'cursor': cursor},
+        ))
+            .data,
+        (data) => deliveryPageRows(
+          data,
+          SupplierCoverage.parse,
+          (SupplierCoverage coverage) => coverage.areaId,
+        ),
+        maxItems: 1000,
+      );
 
   Future<void> setCoverage({
     required String supplierId,
@@ -165,8 +239,10 @@ class SupplierDeliveryRepository {
   }) async {
     final value = deliveryPaise(minimumPaise);
     final response = await client.request(
-        'PUT', '${_scope(supplierId)}/areas/${catalogId(areaId)}',
-        body: {'active': active, 'minimumPaise': value});
+      'PUT',
+      '${_scope(supplierId)}/areas/${catalogId(areaId)}',
+      body: {'active': active, 'minimumPaise': value},
+    );
     final result = catalogObject(response.data);
     if (catalogId(result['supplierId']) != supplierId ||
         catalogId(result['areaId']) != areaId ||
@@ -177,10 +253,15 @@ class SupplierDeliveryRepository {
   }
 
   Future<void> configureFreightRate(
-      String supplierId, String areaId, Map<String, Object?> tariff) async {
+    String supplierId,
+    String areaId,
+    Map<String, Object?> tariff,
+  ) async {
     final response = await client.request(
-        'PUT', '${_scope(supplierId)}/areas/${catalogId(areaId)}/freight-rate',
-        body: tariff);
+      'PUT',
+      '${_scope(supplierId)}/areas/${catalogId(areaId)}/freight-rate',
+      body: tariff,
+    );
     final result = catalogObject(response.data);
     catalogId(result['id']);
     if (result['quoteRequired'] != true) {
@@ -203,12 +284,14 @@ class SupplierDeliveryRepository {
     }
     if (freeAbovePaise != null) deliveryPaise(freeAbovePaise);
     final response = await client.request(
-        'PUT', '${_scope(supplierId)}/areas/${catalogId(areaId)}/flat-rate',
-        body: {
-          'baseFeePaise': baseFeePaise,
-          'handlingFeePaise': handlingFeePaise,
-          'freeAbovePaise': freeAbovePaise,
-        });
+      'PUT',
+      '${_scope(supplierId)}/areas/${catalogId(areaId)}/flat-rate',
+      body: {
+        'baseFeePaise': baseFeePaise,
+        'handlingFeePaise': handlingFeePaise,
+        'freeAbovePaise': freeAbovePaise,
+      },
+    );
     final result = catalogObject(response.data);
     if (catalogId(result['supplierId']) != supplierId ||
         catalogId(result['areaId']) != areaId ||

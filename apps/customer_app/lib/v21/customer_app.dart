@@ -32,10 +32,12 @@ class SplyzoLaunchArtwork extends StatelessWidget {
             ClipRect(
               child: ImageFiltered(
                 imageFilter: ui.ImageFilter.blur(sigmaX: 28, sigmaY: 28),
-                child: Image.asset(asset,
-                    fit: BoxFit.cover,
-                    excludeFromSemantics: true,
-                    errorBuilder: (_, __, ___) => const SizedBox.expand()),
+                child: Image.asset(
+                  asset,
+                  fit: BoxFit.cover,
+                  excludeFromSemantics: true,
+                  errorBuilder: (_, __, ___) => const SizedBox.expand(),
+                ),
               ),
             ),
             Image.asset(
@@ -48,14 +50,19 @@ class SplyzoLaunchArtwork extends StatelessWidget {
                   return child;
                 }
                 return Center(
-                    child: Image.asset('assets/images/splyzo_appbar_logo.webp',
-                        width: 180, fit: BoxFit.contain));
+                  child: Image.asset(
+                    'assets/images/splyzo_appbar_logo.webp',
+                    width: 180,
+                    fit: BoxFit.contain,
+                  ),
+                );
               },
               errorBuilder: (context, error, stack) {
                 onPainted();
                 return const Center(child: Text('Splyzo'));
               },
-              semanticLabel: 'Splyzo — Your building needs, just nearby.',
+              semanticLabel:
+                  SplyzoLanguageScope.of(context).splyzoBuildingNeedsJustNearby,
             ),
           ],
         ),
@@ -69,6 +76,7 @@ class SplyzoCustomerApp extends StatefulWidget {
     this.promptForLocation,
     this.showLaunchArtwork,
     this.promptForLanguage,
+    this.languageSaver,
   });
   final CustomerSession? session;
   final bool? promptForLocation;
@@ -77,6 +85,9 @@ class SplyzoCustomerApp extends StatefulWidget {
   /// First-launch language picker. Defaults on for the real app
   /// (no injected session), matching [promptForLocation].
   final bool? promptForLanguage;
+
+  /// Injectable for tests; defaults to SharedPreferences persistence.
+  final SerializedLanguageSaver? languageSaver;
   @override
   State<SplyzoCustomerApp> createState() => _SplyzoCustomerAppState();
 }
@@ -99,7 +110,21 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
   bool needsLanguagePicker = false;
   bool _languageChosen = false;
   int _languageGeneration = 0;
+
+  /// Last language confirmed persisted. Save failures revert here, not
+  /// to an optimistic pick that may itself have failed to save (so a
+  /// double-pick double-fail returns to the saved language).
+  SplyzoLanguage _savedLanguage = SplyzoLanguage.english;
   SplyzoLanguage? _failedLanguage;
+  late final SerializedLanguageSaver _languageSaver = widget.languageSaver ??
+      SerializedLanguageSaver((next) async {
+        final prefs = await SharedPreferences.getInstance();
+        final saved = await prefs.setString(
+          'splyzo_customer_language',
+          next.code,
+        );
+        if (!saved) throw StateError('language save returned false');
+      });
   bool get _pickerEnabled =>
       widget.promptForLanguage ?? (widget.session == null);
 
@@ -121,6 +146,7 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
         languageReady = true;
         if (valid) {
           language = SplyzoLanguage.fromCode(saved);
+          _savedLanguage = language;
           needsLanguagePicker = false;
         } else {
           // First launch (or a corrupt saved value): ask, don't silently
@@ -133,15 +159,15 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
         setState(() {
           languageReady = true;
           needsLanguagePicker = _pickerEnabled && !_languageChosen;
-          languageError =
-              const SplyzoStrings(SplyzoLanguage.english).languageLoadFailed;
+          languageError = const SplyzoStrings(
+            SplyzoLanguage.english,
+          ).languageLoadFailed;
         });
       }
     }
   }
 
   Future<void> setLanguage(SplyzoLanguage next) async {
-    final previous = language;
     final wasPicker = needsLanguagePicker;
     final generation = ++_languageGeneration;
     _languageChosen = true;
@@ -153,15 +179,14 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
       needsLanguagePicker = false;
     });
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final saved =
-          await prefs.setString('splyzo_customer_language', next.code);
-      if (!saved) throw StateError('language save returned false');
+      // Serialized: a slow earlier save cannot overwrite this choice.
+      await _languageSaver.save(next);
+      _savedLanguage = next;
     } catch (_) {
       // A newer choice wins: never revert over it.
       if (mounted && generation == _languageGeneration) {
         setState(() {
-          language = previous;
+          language = _savedLanguage;
           // First-launch failure keeps the picker open for retry.
           needsLanguagePicker = wasPicker;
           _failedLanguage = next;
@@ -203,8 +228,8 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
                 '.invalid',
                 '.example',
               ].any(origin.host.endsWith)) {
-            throw const CustomerProblem(
-              'This build is not configured for production.',
+            throw const CustomerProblem.of(
+              CustomerProblemKind.thisBuildIsNotConfiguredForProduction,
             );
           }
         }
@@ -219,12 +244,15 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
         );
       }
       session!.addListener(changed);
-      unawaited(session!.start().whenComplete(() {
-        if (mounted) setState(() => startupReady = true);
-      }));
+      unawaited(
+        session!.start().whenComplete(() {
+          if (mounted) setState(() => startupReady = true);
+        }),
+      );
     } catch (_) {
-      setupError =
-          'Secure customer services are not configured for this build.';
+      setupError = SplyzoLanguageScope.stringsOf(
+        context,
+      ).secureCustomerServicesNotConfigured;
     }
   }
 
@@ -298,16 +326,16 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
       final choice = await showDialog<DeliveryLocationChoice>(
         context: navigator!.overlay!.context,
         barrierDismissible: false,
-        builder: (_) => DeliveryLocationDialog(
-          api: scope.api,
-          signedIn: scope.signedIn,
-        ),
+        builder: (_) =>
+            DeliveryLocationDialog(api: scope.api, signedIn: scope.signedIn),
       );
       if (!mounted || choice == null || scope.epoch != originalEpoch) return;
       if (choice.savedAddresses) {
-        await nav.currentState?.push<void>(MaterialPageRoute(
-          builder: (_) => const AddressesPage(returnOnSelection: true),
-        ));
+        await nav.currentState?.push<void>(
+          MaterialPageRoute(
+            builder: (_) => const AddressesPage(returnOnSelection: true),
+          ),
+        );
         return;
       }
       final draft = choice.draft;
@@ -319,7 +347,7 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
           if (mounted) {
             final c = nav.currentState?.overlay?.context;
             if (c != null && c.mounted) {
-              notice(c, 'Sign in to save your delivery address.');
+              notice(c, context.splyzo.signInToSaveYourDeliveryAddress);
             }
           }
           return;
@@ -335,9 +363,11 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
       }
       final currentNav = nav.currentState;
       if (currentNav == null) return;
-      await currentNav.push<void>(MaterialPageRoute(
-        builder: (_) => AddressEditor(initialLocation: draft),
-      ));
+      await currentNav.push<void>(
+        MaterialPageRoute(
+          builder: (_) => AddressEditor(initialLocation: draft),
+        ),
+      );
     } finally {
       locationFlowActive = false;
     }
@@ -397,7 +427,8 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
                 child: showLaunchArtwork
                     ? SplyzoLaunchArtwork(
                         key: const ValueKey('launch'),
-                        onPainted: launchArtworkPainted)
+                        onPainted: launchArtworkPainted,
+                      )
                     : const SizedBox.expand(key: ValueKey('ready')),
               ),
             ),
@@ -408,8 +439,10 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
           ? Scaffold(
               body: SafeArea(
                 child: EmptyState(
-                  'Let’s get connected',
-                  setupError ?? 'Please check the app configuration.',
+                  SplyzoLanguageScope.of(context).letSGetConnected,
+                  setupError ??
+                      SplyzoLanguageScope.of(context)
+                          .pleaseCheckAppConfiguration,
                 ),
               ),
             )
@@ -422,54 +455,68 @@ class _SplyzoCustomerAppState extends State<SplyzoCustomerApp>
       language: language,
       onLanguageChanged: setLanguage,
       child: needsLanguagePicker && !showLaunchArtwork
-          ? Stack(children: [
-              app,
-              Positioned.fill(
-                child: _LanguagePicker(
-                  onPick: setLanguage,
-                  error: languageError,
-                  onRetry: _failedLanguage == null
-                      ? null
-                      : () => setLanguage(_failedLanguage!),
+          ? Stack(
+              children: [
+                app,
+                Positioned.fill(
+                  child: _LanguagePicker(
+                    onPick: setLanguage,
+                    error: languageError,
+                    onRetry: _failedLanguage == null
+                        ? null
+                        : () => setLanguage(_failedLanguage!),
+                  ),
                 ),
-              ),
-            ])
+              ],
+            )
           : languageError == null
               ? app
-              : Stack(children: [
-                  app,
-                  Positioned(
-                    left: 16,
-                    right: 16,
-                    bottom: 84,
-                    child: Material(
-                      color: SplyzoColors.dangerTint,
-                      borderRadius: BorderRadius.circular(12),
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(languageError!,
+              : Stack(
+                  children: [
+                    app,
+                    Positioned(
+                      left: 16,
+                      right: 16,
+                      bottom: 84,
+                      child: Material(
+                        color: SplyzoColors.dangerTint,
+                        borderRadius: BorderRadius.circular(12),
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  languageError!,
                                   style: const TextStyle(
-                                      color: SplyzoColors.danger)),
-                            ),
-                            if (_failedLanguage != null)
-                              TextButton(
-                                key: const Key('language-save-retry'),
-                                onPressed: () => setLanguage(_failedLanguage!),
-                                child: Text(SplyzoStrings(language).retry),
+                                    color: SplyzoColors.danger,
+                                  ),
+                                ),
                               ),
-                          ],
+                              if (_failedLanguage != null)
+                                TextButton(
+                                  key: const Key('language-save-retry'),
+                                  onPressed: () =>
+                                      setLanguage(_failedLanguage!),
+                                  child: Text(SplyzoStrings(language).retry),
+                                ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ]),
+                  ],
+                ),
+    );
+    // The picker/error Stack sits outside MaterialApp, so it needs an
+    // explicit Directionality at the app root.
+    final directed = Directionality(
+      textDirection: TextDirection.ltr,
+      child: scoped,
     );
     return session == null
-        ? scoped
-        : CustomerScope(session: session!, child: scoped);
+        ? directed
+        : CustomerScope(session: session!, child: directed);
   }
 }
 
@@ -497,7 +544,7 @@ class _LanguagePicker extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       const Text(
-                        'Choose language\nभाषा चुनें\nBhasha chunein',
+                        SplyzoStrings.chooseLanguageAllLanguages,
                         textAlign: TextAlign.center,
                         style: TextStyle(
                             fontSize: 24, fontWeight: FontWeight.w800),
@@ -506,16 +553,17 @@ class _LanguagePicker extends StatelessWidget {
                         const SizedBox(height: 16),
                         Semantics(
                           liveRegion: true,
-                          child: Text(error!,
-                              textAlign: TextAlign.center,
-                              style:
-                                  const TextStyle(color: SplyzoColors.danger)),
+                          child: Text(
+                            error!,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(color: SplyzoColors.danger),
+                          ),
                         ),
                         if (onRetry != null)
                           TextButton(
                             key: const Key('language-picker-retry'),
                             onPressed: onRetry,
-                            child: const Text('Retry / फिर कोशिश करें'),
+                            child: const Text(SplyzoStrings.retryAllLanguages),
                           ),
                       ],
                       const SizedBox(height: 24),
@@ -529,7 +577,9 @@ class _LanguagePicker extends StatelessWidget {
                             style: OutlinedButton.styleFrom(
                               minimumSize: const Size(48, 60),
                               textStyle: const TextStyle(
-                                  fontSize: 18, fontWeight: FontWeight.w700),
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                             child: Text(lang.label),
                           ),
@@ -597,8 +647,12 @@ class _CustomerShellState extends State<CustomerShell> {
               ),
               child: Row(
                 children: [
-                  _referenceTab(0, Icons.home_outlined, Icons.home_rounded,
-                      SplyzoLanguageScope.of(c).home),
+                  _referenceTab(
+                    0,
+                    Icons.home_outlined,
+                    Icons.home_rounded,
+                    SplyzoLanguageScope.of(c).home,
+                  ),
                   _referenceTab(
                     1,
                     Icons.grid_view_outlined,

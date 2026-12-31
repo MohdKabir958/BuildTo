@@ -28,7 +28,16 @@ void main() {
       token: () async => 'verified-clerk-token',
       httpClient: MockClient((request) async {
         paths.add(request.url.path);
-        return http.Response(jsonEncode({'data': <Object>[]}), 200);
+        return http.Response(
+            jsonEncode({
+              'data': {
+                'items': <Object>[],
+                'nextCursor': null,
+                'hasMore': false,
+                'truncated': false,
+              }
+            }),
+            200);
       }),
     );
     await tester.pumpWidget(MaterialApp(

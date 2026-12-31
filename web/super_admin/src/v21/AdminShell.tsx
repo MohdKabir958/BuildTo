@@ -9,6 +9,7 @@ import {SECTIONS} from './navigation';
 import {fetchPublicRelease,validateApiOrigin} from './publicRelease';
 import type {PublicRelease} from './publicRelease';
 import {canViewSection} from './auth/roles';
+import {roleLabel} from './lib/labels';
 import {TeamPanel} from './features/team/TeamPanel';
 import {SupplierPanel} from './features/suppliers/SupplierPanel';
 import {CatalogAdminPanel} from './features/catalog/CatalogAdminPanel';
@@ -118,7 +119,7 @@ export function AdminShell({apiBaseUrl,administrator,onSignOut}:Props) {
           <LockKeyhole className="mt-0.5 shrink-0 text-amber-300" size={18} aria-hidden="true"/>
           <div>
             <p className="text-xs font-bold text-white">{administrator?'Verified admin session':'Staging preview only'}</p>
-            <p className="mt-1 text-xs leading-relaxed text-slate-300">{administrator?administrator.displayName+' · '+administrator.role+' · Permissions enforced by the server.':'Clerk sign-in is required before any private module is enabled. Preview loads no private data.'}</p>
+            <p className="mt-1 text-xs leading-relaxed text-slate-300">{administrator?administrator.displayName+' · '+roleLabel(administrator.role)+' · Permissions enforced by the server.':'Clerk sign-in is required before any private module is enabled. Preview loads no private data.'}</p>
           </div>
         </div>
       </div>
@@ -154,13 +155,15 @@ export function AdminShell({apiBaseUrl,administrator,onSignOut}:Props) {
           </div>
           <div className="flex items-center gap-2">
             <button type="button" aria-label="Find workspace module" onClick={()=>{setMobileOpen(false);setQuery('');setQuickOpen(true);}} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 px-3 text-xs font-semibold"><Command size={16}/><span className="hidden sm:inline">Find module</span></button>
-            {administrator&&<AdminInbox role={administrator.role} onOpen={openDeepLink}/>}
-            {administrator&&<span className="hidden rounded-full border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 sm:inline-flex">{administrator.role}</span>}
+            {administrator&&<AdminInbox administratorId={administrator.id} role={administrator.role} onOpen={openDeepLink}/>}
+            {administrator&&<span className="hidden rounded-full border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 sm:inline-flex">{roleLabel(administrator.role)}</span>}
             <span className="flex items-center gap-2 rounded-full border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800" title="Production is disabled"><span className="h-2 w-2 rounded-full bg-amber-500" aria-hidden="true"/>Staging</span>
             {administrator&&onSignOut&&<button type="button" onClick={onSignOut} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"><LogOut size={15}/>Sign out</button>}
           </div>
         </header>
-        <main id="main-content" className="mx-auto max-w-[1480px] px-4 py-7 sm:px-8 sm:py-9">
+        {/* Keyed by administrator id+role: panel state from a previous
+            admin never survives an in-place identity swap. */}
+        <main key={administrator?administrator.id+':'+administrator.role:'preview'} id="main-content" className="mx-auto max-w-[1480px] px-4 py-7 sm:px-8 sm:py-9">
           <div className="mb-7 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/70 pb-5">
             <p className="text-sm text-slate-500">{current.caption}</p>
             <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -241,7 +244,7 @@ function Overview({onNavigate,connection,administrator}:{onNavigate:(id:SectionI
       <div className="rounded-2xl border border-slate-200 bg-white p-6">
         <div className="flex items-center gap-3"><CircleHelp size={20} className="text-[#174C86]"/><h3 className="font-bold">{administrator?'Your permissions':'Secure admin sign-in'}</h3></div>
         <p className="mt-4 text-sm leading-6 text-slate-500">{administrator
-          ?'You are signed in as '+administrator.displayName+' ('+administrator.role+'). Modules outside your role stay hidden, and the server rejects actions your role cannot perform.'
+          ?'You are signed in as '+administrator.displayName+' ('+roleLabel(administrator.role)+'). Modules outside your role stay hidden, and the server rejects actions your role cannot perform.'
           :'Clerk sign-in is checked against the database-backed admin membership before any module opens. Until then, this preview intentionally exposes no admin data, management buttons or financial actions.'}</p>
       </div>
     </section>
@@ -254,7 +257,7 @@ function ModulePlaceholder({section,administrator}:{section:Section;administrato
     <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-[#EAF1FA] text-[#174C86]"><Icon size={29}/></div>
     <h2 className="mt-5 text-xl font-extrabold">{section.label}</h2>
     <p className="mx-auto mt-3 max-w-lg text-sm leading-7 text-slate-600">{section.caption}. {administrator
-      ?'Your '+administrator.role+' role does not have permission for this module. Ask an owner to grant access if you need it; no data was loaded.'
+      ?'Your '+roleLabel(administrator.role)+' role does not have permission for this module. Ask an owner to grant access if you need it; no data was loaded.'
       :'Sign in with an approved administrator account to open this module. No administrator data is loaded in this preview.'}</p>
     <span className="mt-6 inline-flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-4 py-2 text-xs font-bold text-slate-600"><Building2 size={15}/> {administrator?'Permission required':'Sign-in required'}</span>
     <a href="https://buildto-v21-staging.onrender.com/ready" target="_blank" rel="noreferrer" className="mx-auto mt-7 flex w-fit items-center gap-1 text-sm font-semibold text-[#174C86] underline-offset-4 hover:underline">Staging API readiness <ExternalLink size={14}/></a>

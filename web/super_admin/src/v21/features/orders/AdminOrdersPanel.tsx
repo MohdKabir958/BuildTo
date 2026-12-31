@@ -2,11 +2,11 @@ import {useCallback,useEffect,useState} from 'react';
 import {ClipboardList,RefreshCw,Search,ShieldCheck} from 'lucide-react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
-import {mergePage} from '../../lib/pagination';
+import {assertNotRepeatedCursor,cappedPage,mergePage,TruncationBanner} from '../../lib/pagination';
+import {humanEnumLabel} from '../../lib/labels';
 
 type Order={id:string;publicNumber:string;status:string;currency:string;totalPaise:string;placedAt:string;
  supplierOrders:{id:string;supplierId:string;supplierName:string;status:string}[]};
-type OrderPage={asOf:string;items:Order[];nextCursor:string|null;note:string};
 type Detail=Omit<Order,'supplierOrders'>&{
  subtotalPaise:string;discountPaise:string;taxPaise:string;deliveryPaise:string;executionAllowed:false;
  privacy:string;payments:{id:string;status:string;paymentMethod:string;amountPaise:string;capturedPaise:string;verifiedAt:string|null;createdAt:string}[];
@@ -34,6 +34,7 @@ export function AdminOrdersPanel({initialId}:{initialId?:string}={}){
  const [search,setSearch]=useState('');
  const [items,setItems]=useState<Order[]>([]);
  const [cursor,setCursor]=useState<string|null>(null);
+ const [capped,setCapped]=useState<{truncated:boolean;maybe:boolean}>({truncated:false,maybe:false});
  const [loading,setLoading]=useState(true);
  const [detailId,setDetailId]=useState(initialId??'');
  const [detail,setDetail]=useState<Detail|null>(null);
@@ -50,12 +51,12 @@ export function AdminOrdersPanel({initialId}:{initialId?:string}={}){
   if(search)q.set('number',search);
   if(next)q.set('cursor',next);
   try{
-   const response=await api.get<OrderPage>('/api/v2/admin/orders?'+q,signal);
-   if(!Array.isArray(response.data.items)||!(response.data.nextCursor===null||typeof response.data.nextCursor==='string'))
-    throw new Error('Invalid order list response');
+   const response=await api.get<unknown>('/api/v2/admin/orders?'+q,signal);
+   const page=cappedPage<Order>(response.data,25);
    if(!signal?.aborted){
-    if(reset){setItems(response.data.items);setCursor(response.data.nextCursor);}
-    else setItems(old=>{const merged=mergePage(old,response.data,next??null);setCursor(merged.nextCursor);return merged.items;});
+    if(reset){setItems(page.items);setCursor(page.nextCursor);
+     setCapped(page.nextCursor?{truncated:false,maybe:false}:page);}
+    else{assertNotRepeatedCursor(page.nextCursor,next??null);setItems(old=>{const merged=mergePage(old,page,next??null);setCursor(merged.nextCursor);setCapped({truncated:merged.truncated&&!merged.nextCursor,maybe:false});return merged.items;});}
    }
   }catch(e){if(!signal?.aborted)setError(msg(e));}
   finally{if(!signal?.aborted)setLoading(false);}
@@ -97,7 +98,7 @@ export function AdminOrdersPanel({initialId}:{initialId?:string}={}){
     <h2 className="text-xl font-extrabold tracking-tight text-[#173251]">Platform orders</h2><p className="text-sm text-slate-500">Cross-supplier oversight. Only owner/operations can cancel a supplier order still waiting for acceptance (backend-enforced). Customer contacts, shipping addresses and provider secrets stay hidden.</p>
    </div></div><button type="button" onClick={()=>void load(true)} disabled={loading} className="rounded-lg border px-4 py-2 text-sm font-bold disabled:opacity-50"><RefreshCw size={16} className="mr-2 inline"/>Refresh</button></div>
    <div className="mt-5 grid gap-3 sm:grid-cols-3">
-    <label className="text-sm font-bold">Order status<select value={status} onChange={e=>setStatus(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm">{STATES.map(x=><option key={x} value={x}>{x.replace(/_/g,' ')}</option>)}</select></label>
+    <label className="text-sm font-bold">Order status<select value={status} onChange={e=>setStatus(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm">{STATES.map(x=><option key={x} value={x}>{x==='ALL'?'All':humanEnumLabel(x)}</option>)}</select></label>
     <form className="sm:col-span-2" onSubmit={e=>{e.preventDefault();setSearch(number.trim());}}>
      <label htmlFor="order-number" className="block text-sm font-bold">Exact public order number</label>
      <div className="mt-1 flex gap-2"><input id="order-number" value={number} onChange={e=>setNumber(e.target.value)} className="min-w-0 flex-1 rounded-lg border border-slate-300 p-2 text-sm" placeholder="Order reference" maxLength={40}/>
@@ -110,33 +111,33 @@ export function AdminOrdersPanel({initialId}:{initialId?:string}={}){
    {loading&&items.length===0?<p role="status" className="mt-5 text-sm">Loading orders…</p>:
     <div className="mt-6 overflow-x-auto"><table className="w-full min-w-[650px] text-left text-sm"><thead><tr className="border-b text-xs uppercase text-slate-500"><th className="pb-3">Order</th><th>Placed</th><th>State</th><th>Amount (not payment confirmation)</th><th className="text-right">Details</th></tr></thead><tbody>
      {items.map(o=><tr key={o.id} className="border-b border-slate-100"><td className="py-4 font-bold">{o.publicNumber}<p className="text-xs font-normal text-slate-500">{o.supplierOrders.length} supplier group(s) shown</p></td>
-      <td>{time(o.placedAt)}</td><td>{o.status.replace(/_/g,' ')}</td><td className="font-semibold">{rupees(o.totalPaise)}</td>
+      <td>{time(o.placedAt)}</td><td>{humanEnumLabel(o.status)}</td><td className="font-semibold">{rupees(o.totalPaise)}</td>
       <td className="text-right"><button className="rounded-lg border px-3 py-2 font-bold" type="button" onClick={()=>setDetailId(o.id)}>Inspect</button></td>
      </tr>)}</tbody></table>
      {items.length===0&&!loading&&<p className="py-7 text-sm text-slate-500">No orders match the current filters.</p>}
-     {cursor&&<button type="button" disabled={loading} onClick={()=>void load(false,cursor)} className="mt-3 rounded-lg border px-4 py-2 text-sm font-bold disabled:opacity-50">Load older orders</button>}
+     {capped.truncated&&!cursor&&<TruncationBanner maybe={capped.maybe} shown={items.length} label="orders"/>}{cursor&&<button type="button" disabled={loading} onClick={()=>void load(false,cursor)} className="mt-3 rounded-lg border px-4 py-2 text-sm font-bold disabled:opacity-50">Load older orders</button>}
     </div>}
   </section>
   {detailId&&<section aria-label="Order detail" className="v21-surface rounded-[24px] border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
    <div className="flex justify-between gap-3"><h3 className="text-xl font-extrabold tracking-tight text-[#173251]">Order details</h3><button type="button" className="text-sm font-semibold text-[#174C86]" onClick={()=>{setDetailId('');setDetail(null);}}>Close</button></div>
    {detailLoading?<p role="status" className="mt-4">Loading order record…</p>:detail&&<>
-    <div className="mt-4 flex flex-wrap gap-4 text-sm"><p><b>{detail.publicNumber}</b> · {detail.status}</p><p>Quoted total: <b>{rupees(detail.totalPaise)}</b></p></div>
+    <div className="mt-4 flex flex-wrap gap-4 text-sm"><p><b>{detail.publicNumber}</b> · {humanEnumLabel(detail.status)}</p><p>Quoted total: <b>{rupees(detail.totalPaise)}</b></p></div>
     <p className="mt-3 flex items-center gap-2 rounded-lg bg-slate-50 p-3 text-xs text-slate-600"><ShieldCheck size={16}/>Totals are order commitments, not bank deposits. No impersonation is available; the only order change here is cancelling a supplier order still waiting for acceptance.</p>
     <h4 className="mt-6 font-bold">Payment attempts and captured funds</h4>
     {detail.payments.length===0?<p className="mt-2 text-sm text-slate-500">No payment attempts recorded.</p>:
-     <div className="mt-3 space-y-3">{detail.payments.map(p=><div key={p.id} className="rounded-xl border border-slate-200 p-4 text-sm"><b>{p.paymentMethod} · {p.status}</b>
+     <div className="mt-3 space-y-3">{detail.payments.map(p=><div key={p.id} className="rounded-xl border border-slate-200 p-4 text-sm"><b>{humanEnumLabel(p.paymentMethod)} · {humanEnumLabel(p.status)}</b>
       <p className="mt-1 text-xs text-slate-600">Attempted {rupees(p.amountPaise)} · Captured {rupees(p.capturedPaise)} · Verified {time(p.verifiedAt)}</p></div>)}</div>}
     <h4 className="mt-6 font-bold">Supplier fulfillment</h4>
     {detail.supplierOrders.map(s=><article key={s.id} className="mt-3 rounded-xl border border-slate-200 p-4">
-     <div className="flex justify-between gap-2 text-sm"><b>{s.supplierName}</b><span>{s.status.replace(/_/g,' ')}</span></div>
+     <div className="flex justify-between gap-2 text-sm"><b>{s.supplierName}</b><span>{humanEnumLabel(s.status)}</span></div>
      <p className="mt-1 text-xs text-slate-500">Supplier order amount: {rupees(s.totalPaise)}{s.deliveryPaise!==undefined?' · Delivery/freight in this order: '+rupees(s.deliveryPaise):''}</p>
      {s.status==='PENDING_ACCEPTANCE'&&s.shipments.length===0
       ?<button type="button" disabled={cancelling} onClick={()=>{setCancelTarget({id:s.id,supplierName:s.supplierName});setCancelReason('');setError('');}} className="mt-3 rounded-lg border border-rose-300 px-3 py-2 text-xs font-bold text-rose-700 disabled:opacity-50">Cancel this supplier order</button>
       :<><button type="button" disabled aria-describedby={'cancel-why-'+s.id} className="mt-3 rounded-lg border px-3 py-2 text-xs font-bold opacity-50">Cancel this supplier order</button>
-        <p id={'cancel-why-'+s.id} className="mt-1 text-xs text-slate-500">Admin cancel is only available while the supplier order is waiting for acceptance and nothing is shipped (current: {s.status.replace(/_/g,' ')}). Accepted/shipped orders use the return/refund flow.</p></>}
+        <p id={'cancel-why-'+s.id} className="mt-1 text-xs text-slate-500">Admin cancel is only available while the supplier order is waiting for acceptance and nothing is shipped (current: {humanEnumLabel(s.status)}). Accepted/shipped orders use the return/refund flow.</p></>}
      <ul className="mt-3 divide-y">{s.items.map(item=><li key={item.id} className="py-2 text-sm"><span className="font-semibold">{item.name}</span><span className="ml-2 text-slate-500">{item.quantity} {item.unitCode} · {rupees(item.lineTotalPaise)}</span></li>)}</ul>
      <h5 className="mt-3 text-sm font-bold">Shipments</h5>
-     {s.shipments.length===0?<p className="text-xs text-slate-500">No shipment planned.</p>:s.shipments.map(sh=><p key={sh.id} className="mt-2 text-xs text-slate-600">{sh.number} · {sh.status} · Delivered {time(sh.deliveredAt)}{sh.exceptionApproved?' · independently approved exception':''}</p>)}
+     {s.shipments.length===0?<p className="text-xs text-slate-500">No shipment planned.</p>:s.shipments.map(sh=><p key={sh.id} className="mt-2 text-xs text-slate-600">{sh.number} · {humanEnumLabel(sh.status)} · Delivered {time(sh.deliveredAt)}{sh.exceptionApproved?' · independently approved exception':''}</p>)}
     </article>)}
    </>}
   </section>}

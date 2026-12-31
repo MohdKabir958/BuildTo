@@ -3,13 +3,13 @@ import type {FormEvent} from 'react';
 import {Banknote,Landmark,RefreshCw} from 'lucide-react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
-import {mergePage} from '../../lib/pagination';
+import {assertNotRepeatedCursor,cappedPage,mergePage,TruncationBanner} from '../../lib/pagination';
+import {humanEnumLabel} from '../../lib/labels';
 
 type Choice={id:string;displayName:string;approval:string;suspended:boolean};
-type Page<T>={items:T[];nextCursor:string|null};
 type Order={supplierOrderId:string;totalPaise:string;platformFeePaise:string;codVerifiedPaise:string;fundingType:string;disputed:boolean;allocatedToActiveSettlement:boolean};
 type Settlement={id:string;settlementKey:string;status:string;payablePaise:string;grossPaise:string;commissionPaise:string;createdAt:string;periodStart:string;periodEnd:string;payoutState:string;approvedById:string|null;lines:{supplierOrderId:string;netPaise:string}[]};
-type SupplierFinance={orders:Order[];settlements:Settlement[];bankingReconciled:false};
+type SupplierFinance={orders:Order[];settlements:Settlement[];bankingReconciled:false;ordersTruncated?:boolean;settlementsTruncated?:boolean;truncated?:boolean};
 type Receipt={id:string;receiptNumber:string;supplierId:string;supplierOrderId:string;collectedPaise:string;currency:string;status:string;receivedAt:string;dispute?:{reason:string|null;reviewerId:string|null;recordedAt:string|null}|null};
 type Journal={id:string;referenceKey:string;eventType:string;postedAt:string|null;balanced:boolean;debitPaise:string;creditPaise:string;lines:{lineNumber:number;accountCode:string;currency:string;debitPaise:string;creditPaise:string;memo:string}[]};
 type Action={kind:'approve'|'cancel'|'codVerify'|'codDispute'|'codResolve'|'commission';id:string;label:string;reference:string;resolution?:string};
@@ -33,6 +33,8 @@ export function FinanceOperationsPanel({initialCodId}:{initialCodId?:string}={})
  const [receipts,setReceipts]=useState<Receipt[]>([]);
  const [codStatus,setCodStatus]=useState<'RECORDED'|'DISPUTED'>('RECORDED');
  const [codCursor,setCodCursor]=useState<string|null>(null);
+ const [supplierCapped,setSupplierCapped]=useState<{truncated:boolean;maybe:boolean}>({truncated:false,maybe:false});
+ const [codCapped,setCodCapped]=useState<{truncated:boolean;maybe:boolean}>({truncated:false,maybe:false});
  const [loading,setLoading]=useState(true);
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
@@ -49,13 +51,16 @@ export function FinanceOperationsPanel({initialCodId}:{initialCodId?:string}={})
   setLoading(true);setError('');
   try{
    const [choice,cod]=await Promise.all([
-    api.get<Page<Choice>>('/api/v2/admin/finance/suppliers?limit=25',signal),
-    api.get<Page<Receipt>>('/api/v2/admin/finance/cod?limit=25&status='+codStatus,signal)
+    api.get<unknown>('/api/v2/admin/finance/suppliers?limit=25',signal),
+    api.get<unknown>('/api/v2/admin/finance/cod?limit=25&status='+codStatus,signal)
    ]);
-   if(!Array.isArray(choice.data.items)||!Array.isArray(cod.data.items))throw new Error('Invalid finance response');
+   const supplierPage=cappedPage<Choice>(choice.data,25);
+   const codPage=cappedPage<Receipt>(cod.data,25);
    if(!signal?.aborted){
-    setSuppliers(choice.data.items);setSupplierCursor(choice.data.nextCursor);
-    setReceipts(cod.data.items);setCodCursor(cod.data.nextCursor);
+    setSuppliers(supplierPage.items);setSupplierCursor(supplierPage.nextCursor);
+    setSupplierCapped(supplierPage.nextCursor?{truncated:false,maybe:false}:supplierPage);
+    setReceipts(codPage.items);setCodCursor(codPage.nextCursor);
+    setCodCapped(codPage.nextCursor?{truncated:false,maybe:false}:codPage);
    }
   }catch(e){if(!signal?.aborted)setError(err(e));}
   finally{if(!signal?.aborted)setLoading(false);}
@@ -83,14 +88,16 @@ export function FinanceOperationsPanel({initialCodId}:{initialCodId?:string}={})
  }
  async function moreSuppliers(){
   if(!supplierCursor||busy)return;setBusy(true);
-  try{const x=await api.get<Page<Choice>>('/api/v2/admin/finance/suppliers?limit=25&cursor='+encodeURIComponent(supplierCursor));
-   setSuppliers(old=>{const merged=mergePage(old,x.data,supplierCursor);setSupplierCursor(merged.nextCursor);return merged.items;});
+  try{const x=await api.get<unknown>('/api/v2/admin/finance/suppliers?limit=25&cursor='+encodeURIComponent(supplierCursor));
+   const supplierPage=cappedPage<Choice>(x.data,25);
+   assertNotRepeatedCursor(supplierPage.nextCursor,supplierCursor);setSuppliers(old=>{const merged=mergePage(old,supplierPage,supplierCursor);setSupplierCursor(merged.nextCursor);setSupplierCapped({truncated:merged.truncated&&!merged.nextCursor,maybe:false});return merged.items;});
   }catch(e){setError(err(e));}finally{setBusy(false);}
  }
  async function moreCod(){
   if(!codCursor||busy)return;setBusy(true);
-  try{const x=await api.get<Page<Receipt>>('/api/v2/admin/finance/cod?limit=25&status='+codStatus+'&cursor='+encodeURIComponent(codCursor));
-   setReceipts(old=>{const merged=mergePage(old,x.data,codCursor);setCodCursor(merged.nextCursor);return merged.items;});
+  try{const x=await api.get<unknown>('/api/v2/admin/finance/cod?limit=25&status='+codStatus+'&cursor='+encodeURIComponent(codCursor));
+   const codPage=cappedPage<Receipt>(x.data,25);
+   assertNotRepeatedCursor(codPage.nextCursor,codCursor);setReceipts(old=>{const merged=mergePage(old,codPage,codCursor);setCodCursor(merged.nextCursor);setCodCapped({truncated:merged.truncated&&!merged.nextCursor,maybe:false});return merged.items;});
   }catch(e){setError(err(e));}finally{setBusy(false);}
  }
  function draft(e:FormEvent<HTMLFormElement>){
@@ -101,7 +108,7 @@ export function FinanceOperationsPanel({initialCodId}:{initialCodId?:string}={})
   // A draft remains ON_HOLD. Backend validates capture, invoice, handover, returns and commission atomically.
   void save(()=>api.write('POST','/api/v2/admin/finance/settlements/drafts',{
    supplierId,settlementKey:settlementKey.trim(),supplierOrderIds:selected,periodStart,periodEnd
-  },{idempotencyKey:crypto.randomUUID()}),'ON_HOLD settlement proposal created. Independent bank-statement attestation is still required.');
+  },{idempotencyKey:crypto.randomUUID()}),'On-hold settlement proposal created. Independent bank-statement attestation is still required.');
  }
  function confirm(e:FormEvent<HTMLFormElement>){
   e.preventDefault();if(!action)return;
@@ -139,13 +146,14 @@ export function FinanceOperationsPanel({initialCodId}:{initialCodId?:string}={})
    {notice&&<p role="status" className="mt-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</p>}
    {loading?<p role="status" className="mt-5">Loading finance evidence…</p>:<>
     {tab==='settlements'&&<>
-     <label className="mt-5 block text-sm font-bold">Supplier<select value={supplierId} onChange={e=>setSupplierId(e.target.value)} className={field+' mt-2'}><option value="">Choose supplier</option>{suppliers.map(s=><option key={s.id} value={s.id}>{s.displayName} · {s.approval}{s.suspended?' (suspended)':''}</option>)}</select></label>
-     {supplierCursor&&<button type="button" disabled={busy} onClick={()=>void moreSuppliers()} className="mt-2 rounded-lg border px-3 py-2 text-xs font-semibold">Load more suppliers</button>}
+     <label className="mt-5 block text-sm font-bold">Supplier<select value={supplierId} onChange={e=>setSupplierId(e.target.value)} className={field+' mt-2'}><option value="">Choose supplier</option>{suppliers.map(s=><option key={s.id} value={s.id}>{s.displayName} · {humanEnumLabel(s.approval)}{s.suspended?' (suspended)':''}</option>)}</select></label>
+     {supplierCapped.truncated&&!supplierCursor&&<TruncationBanner maybe={supplierCapped.maybe} shown={suppliers.length} label="suppliers"/>}{supplierCursor&&<button type="button" disabled={busy} onClick={()=>void moreSuppliers()} className="mt-2 rounded-lg border px-3 py-2 text-xs font-semibold">Load more suppliers</button>}
      {supplierId&&finance&&<>
       <div className="mt-5 grid gap-4 sm:grid-cols-2"><section className="rounded-xl bg-slate-50 p-4"><p className="text-xs font-bold text-slate-600">Delivered supplier orders</p><p className="mt-1 text-2xl font-black">{finance.orders.length}</p><p className="text-xs text-slate-500">Only the latest 100 records from the supplier finance endpoint</p></section>
        <section className="rounded-xl bg-slate-50 p-4"><p className="text-xs font-bold text-slate-600">Settlements on record</p><p className="mt-1 text-2xl font-black">{finance.settlements.length}</p><p className="text-xs text-slate-500">Payout status never implies bank statement reconciliation</p></section></div>
+      {finance.ordersTruncated&&<TruncationBanner shown={finance.orders.length} label="delivered orders for this supplier"/>}{finance.settlementsTruncated&&<TruncationBanner shown={finance.settlements.length} label="settlements for this supplier"/>}{finance.truncated&&!finance.ordersTruncated&&!finance.settlementsTruncated&&<p role="status" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs font-semibold text-amber-900">Supplier finance history is truncated — counts here are not totals.</p>}
       <form onSubmit={draft} className="mt-5 space-y-4 rounded-xl border border-slate-200 p-4">
-       <h3 className="font-extrabold">Prepare ON_HOLD settlement draft</h3>
+       <h3 className="font-extrabold">Prepare on-hold settlement draft</h3>
        <p className="text-xs text-slate-500">Only capture-evidenced, undisputed and currently unallocated delivered orders appear. The backend performs additional invoice, stock and verified handover eligibility checks.</p>
        {eligible.length===0?<p className="text-sm text-slate-500">No candidate orders for a new online-funded settlement.</p>:<div className="max-h-52 space-y-2 overflow-y-auto">{eligible.map(o=><label key={o.supplierOrderId} className="flex items-center justify-between gap-3 border-b pb-2 text-sm">
         <span className="flex items-center gap-2"><input type="checkbox" checked={selected.includes(o.supplierOrderId)} onChange={e=>setSelected(old=>e.target.checked?[...old,o.supplierOrderId]:old.filter(id=>id!==o.supplierOrderId))}/>Order {o.supplierOrderId.slice(0,8)}…</span>
@@ -157,7 +165,7 @@ export function FinanceOperationsPanel({initialCodId}:{initialCodId?:string}={})
       </form>
       <h3 className="mt-6 font-extrabold">Existing settlement proposals</h3>
       {finance.settlements.map(s=><article key={s.id} className="mt-3 rounded-xl border border-slate-200 p-4"><div className="flex flex-wrap justify-between gap-3"><div>
-       <b className="text-sm">{s.settlementKey} · {s.status}</b><p className="mt-1 text-xs text-slate-500">Payable {money(s.payablePaise)} · {s.payoutState}</p>
+       <b className="text-sm">{s.settlementKey} · {humanEnumLabel(s.status)}</b><p className="mt-1 text-xs text-slate-500">Payable {money(s.payablePaise)} · {humanEnumLabel(s.payoutState)}</p>
        <p className="mt-1 text-xs text-slate-500">Order line(s): {s.lines.length} · {s.periodStart.slice(0,10)} to {s.periodEnd.slice(0,10)}</p>
       </div>{s.status==='ON_HOLD'&&<div className="flex gap-2">
        <button type="button" onClick={()=>setAction({kind:'approve',id:s.id,label:s.settlementKey,reference:''})} className="rounded-lg border px-3 py-2 text-xs font-bold">Attest bank evidence</button>
@@ -167,18 +175,18 @@ export function FinanceOperationsPanel({initialCodId}:{initialCodId?:string}={})
     </>}
     {tab==='cod'&&<>
      <div className="mt-5 flex items-center gap-2"><Banknote size={18}/><p className="text-sm font-semibold">Recorded, supplier-held COD receipts awaiting independent finance verification</p></div>
-     <label className="mt-3 block text-sm font-bold">Receipt status<select disabled={busy} className={field+' mt-1'} value={codStatus} onChange={e=>{setReceipts([]);setCodCursor(null);setAction(null);setCodStatus(e.target.value as 'RECORDED'|'DISPUTED');}}><option value="RECORDED">Awaiting verification</option><option value="DISPUTED">Disputed — investigation required</option></select></label>
+     <label className="mt-3 block text-sm font-bold">Receipt status<select disabled={busy} className={field+' mt-1'} value={codStatus} onChange={e=>{setReceipts([]);setCodCursor(null);setCodCapped({truncated:false,maybe:false});setAction(null);setCodStatus(e.target.value as 'RECORDED'|'DISPUTED');}}><option value="RECORDED">Awaiting verification</option><option value="DISPUTED">Disputed — investigation required</option></select></label>
      {initialCodId&&!receipts.some(c=>c.id===initialCodId)&&<p role="status" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Opened from a notification for COD receipt {initialCodId}. It is not in this queue page — check the other receipt status or load more receipts.</p>}
      <div className="mt-3 space-y-3">{receipts.map(c=><article key={c.id} aria-current={c.id===initialCodId||undefined} className={'flex flex-wrap justify-between gap-3 rounded-xl border p-4 '+(c.id===initialCodId?'border-[#174C86] bg-[#f2f7ff] ring-1 ring-[#174C86]':'')}>
-      <div><b className="text-sm">{c.receiptNumber} · {money(c.collectedPaise)}</b><p className="mt-1 text-xs text-slate-500">Supplier {c.supplierId.slice(0,8)}… · Recorded {new Date(c.receivedAt).toLocaleString()} · {c.status}</p></div>
+      <div><b className="text-sm">{c.receiptNumber} · {money(c.collectedPaise)}</b><p className="mt-1 text-xs text-slate-500">Supplier {c.supplierId.slice(0,8)}… · Recorded {new Date(c.receivedAt).toLocaleString()} · {humanEnumLabel(c.status)}</p></div>
       {c.status==='DISPUTED'?<div className="min-w-0 basis-full space-y-1 text-sm"><p><b>Reason:</b> {c.dispute?.reason??'No reason recorded (legacy dispute)'}</p><p className="break-all"><b>Review owner:</b> {c.dispute?.reviewerId??'Finance team — assignment required'}</p><p><b>Next action:</b> Finance must reconcile the receipt and delivery evidence with the supplier. If the original amount is independently confirmed, resolve using a new evidence reference. If the amount differs, leave disputed.</p><button type="button" disabled={busy} onClick={()=>setAction({kind:'codResolve',id:c.id,label:c.receiptNumber,reference:'',resolution:''})} className="v21-outline-button mt-2">Resolve with verified evidence</button></div>:<div className="flex flex-wrap gap-2"><button type="button" onClick={()=>setAction({kind:'codVerify',id:c.id,label:c.receiptNumber,reference:''})} className="rounded-lg border px-3 py-2 text-xs font-semibold">Verify evidence</button>
        <button type="button" onClick={()=>setAction({kind:'codDispute',id:c.id,label:c.receiptNumber,reference:''})} className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700">Dispute</button></div>}
      </article>)}{receipts.length===0&&<p className="text-sm text-slate-500">No receipts in the selected queue.</p>}</div>
-     {codCursor&&<button type="button" onClick={()=>void moreCod()} disabled={busy} className="mt-3 rounded-lg border px-4 py-2 text-sm">Load more receipts</button>}
+     {codCapped.truncated&&!codCursor&&<TruncationBanner maybe={codCapped.maybe} shown={receipts.length} label="COD receipts"/>}{codCursor&&<button type="button" onClick={()=>void moreCod()} disabled={busy} className="mt-3 rounded-lg border px-4 py-2 text-sm">Load more receipts</button>}
     </>}
     {tab==='journals'&&<>
      <form className="mt-5 flex items-end gap-3" onSubmit={lookUp}><label htmlFor="journal-ref" className="flex-1 text-sm font-bold">Immutable journal ID<input id="journal-ref" value={journalId} required onChange={e=>setJournalId(e.target.value)} className={field+' mt-2'}/></label><button className="rounded-lg bg-[#174C86] px-4 py-2 text-sm font-bold text-white">Read journal</button></form>
-     {journal&&<div className="mt-5 rounded-xl border p-4"><h3 className="font-extrabold">{journal.referenceKey} · {journal.eventType}</h3>
+     {journal&&<div className="mt-5 rounded-xl border p-4"><h3 className="font-extrabold">{journal.referenceKey} · {humanEnumLabel(journal.eventType)}</h3>
       <p className="mt-2 text-sm">Posted {journal.postedAt||'not posted'} · <b>{journal.balanced?'Balanced':'NOT BALANCED'}</b> · Debit {money(journal.debitPaise)} / Credit {money(journal.creditPaise)}</p>
       <ul className="mt-3 divide-y">{journal.lines.map(line=><li key={line.lineNumber} className="flex flex-wrap justify-between gap-3 py-3 text-xs"><span>{line.lineNumber}. {line.accountCode}</span><span>Dr {money(line.debitPaise)} / Cr {money(line.creditPaise)}</span></li>)}</ul>
      </div>}
@@ -186,7 +194,7 @@ export function FinanceOperationsPanel({initialCodId}:{initialCodId?:string}={})
    </>}
   </section>
   {action&&<div role="dialog" aria-modal="true" aria-label="Confirm financial review" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4">
-   <form onSubmit={confirm} className="w-full max-w-lg rounded-xl bg-white p-6 shadow-xl"><h3 className="text-lg font-black">Confirm financial review</h3><p className="mt-3 text-sm text-slate-700">{action.label} · {action.kind}. A separate authorized finance reviewer is required for independent attestations. This UI does not execute a bank transfer.</p>
+   <form onSubmit={confirm} className="w-full max-w-lg rounded-xl bg-white p-6 shadow-xl"><h3 className="text-lg font-black">Confirm financial review</h3><p className="mt-3 text-sm text-slate-700">{action.label} · {humanEnumLabel(action.kind)}. A separate authorized finance reviewer is required for independent attestations. This UI does not execute a bank transfer.</p>
     {(action.kind==='approve'||action.kind==='cancel'||action.kind==='codVerify'||action.kind==='codDispute'||action.kind==='codResolve')&&<label className="mt-4 block text-sm font-bold">{action.kind==='approve'?'External bank statement reference':action.kind==='cancel'?'Audit reason':action.kind==='codDispute'?'Dispute reason (no personal or bank details)':'Independent COD evidence reference'}
      <input value={action.reference} onChange={e=>setAction({...action,reference:e.target.value})} required minLength={(action.kind==='codVerify'||action.kind==='codResolve')?8:12} maxLength={120} className={field+' mt-2'} autoFocus/></label>}
     {action.kind==='codResolve'&&<label className="mt-4 block text-sm font-bold">Resolution reason<textarea className={field+' mt-2'} required minLength={12} maxLength={300} value={action.resolution??''} onChange={e=>setAction({...action,resolution:e.target.value})}/></label>}

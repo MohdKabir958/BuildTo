@@ -33,21 +33,34 @@ int stockVersion(Object? value) {
   return value;
 }
 
-List<T> inventoryRecords<T>(
+SupplierListPage<T> inventoryPageRecords<T>(
   Object? value,
   T Function(Object?) parse,
   String Function(T) identity, {
   int limit = 200,
 }) {
-  if (value is! List<dynamic> || value.length > limit) {
+  final page = supplierPageItems(value);
+  if (page.items.length > limit) {
     throw const FormatException('Invalid bounded inventory response');
   }
-  final rows = value.map(parse).toList(growable: false);
+  final rows = page.items.map(parse).toList(growable: false);
   if (rows.map(identity).toSet().length != rows.length) {
     throw const FormatException('Duplicate inventory record');
   }
-  return List.unmodifiable(rows);
+  return (
+    items: List.unmodifiable(rows),
+    truncated: page.truncated,
+    nextCursor: page.nextCursor,
+  );
 }
+
+List<T> inventoryRecords<T>(
+  Object? value,
+  T Function(Object?) parse,
+  String Function(T) identity, {
+  int limit = 200,
+}) =>
+    inventoryPageRecords(value, parse, identity, limit: limit).items;
 
 class SupplierWarehouse {
   const SupplierWarehouse({
@@ -153,9 +166,8 @@ class SupplierStockMovement {
       warehouseId: catalogId(data['warehouseId']),
       kind: kind,
       delta: delta,
-      reason: data['reason'] == null
-          ? 'System movement'
-          : catalogString(data['reason'], max: 300),
+      reason:
+          data['reason'] == null ? '' : catalogString(data['reason'], max: 300),
       createdAt: date,
     );
   }

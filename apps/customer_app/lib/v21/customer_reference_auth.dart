@@ -3,7 +3,7 @@ import 'package:splyzo_ui/splyzo_ui.dart';
 
 import 'customer_api.dart';
 import 'customer_design.dart';
-import 'customer_session.dart';
+import 'customer_session.dart' show CustomerNoticeText;
 import 'customer_reference_home.dart';
 import 'customer_workspace.dart';
 
@@ -31,37 +31,30 @@ class _SplyzoReferenceAuthScreenState extends State<SplyzoReferenceAuthScreen> {
     if (widget.signUp && !agreed) {
       notice(
         context,
-        'Please accept the Terms & Conditions to create an account.',
+        SplyzoLanguageScope.of(context)
+            .pleaseAcceptTermsConditionsCreateAccount,
       );
       return;
     }
     setState(() => busy = true);
     final s = CustomerScope.of(context);
     try {
-      if (s.auth is NativeCustomerIdentity) {
-        final native = s.auth as NativeCustomerIdentity;
-        await native.initialize();
-        final authenticated = await native.sessions.authenticate(
-          mode: mode ?? (widget.signUp ? 'signUp' : 'signIn'),
-        );
-        if (authenticated) await s.restore();
-      } else {
-        // Real test seam: fakes use their own sign-in implementation.
-        await s.signIn();
-      }
+      await s.signIn(mode: mode ?? (widget.signUp ? 'signUp' : 'signIn'));
       if (!mounted) return;
       if (s.signedIn) {
         if (Navigator.of(context).canPop()) Navigator.of(context).pop();
+      } else if (s.authProblem != null) {
+        notice(context, s.authProblem!.localizedMessage(context.splyzo));
       } else if (s.authNotice != null) {
-        notice(context, s.authNotice!);
+        notice(context, s.authNotice!.localized(context.splyzo));
       }
     } catch (error) {
       if (mounted) {
         notice(
           context,
           error is CustomerProblem
-              ? error.message
-              : 'Secure sign-in could not open. Please try again.',
+              ? error.localizedMessage(context.splyzo)
+              : context.splyzo.secureSignInCouldNotOpenPlease,
         );
       }
     } finally {
@@ -76,8 +69,11 @@ class _SplyzoReferenceAuthScreenState extends State<SplyzoReferenceAuthScreen> {
   }) =>
       Semantics(
         button: true,
-        label:
-            '$label. Opens secure ${widget.signUp ? 'registration' : 'sign-in'}',
+        label: SplyzoLanguageScope.of(context).opensSecureLine(
+            label,
+            widget.signUp
+                ? SplyzoLanguageScope.of(context).registration
+                : SplyzoLanguageScope.of(context).sign),
         child: Material(
           color: SplyzoColors.mintSoft,
           borderRadius: BorderRadius.circular(18),
@@ -193,7 +189,10 @@ class _SplyzoReferenceAuthScreenState extends State<SplyzoReferenceAuthScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              signUp ? 'Create Account' : 'Welcome Back',
+                              signUp
+                                  ? SplyzoLanguageScope.of(context)
+                                      .createAccount2
+                                  : SplyzoLanguageScope.of(context).welcomeBack,
                               style: const TextStyle(
                                 fontFamily: 'packages/kraveo_ui/Bricolage',
                                 fontWeight: FontWeight.w800,
@@ -206,8 +205,10 @@ class _SplyzoReferenceAuthScreenState extends State<SplyzoReferenceAuthScreen> {
                             const SizedBox(height: 6),
                             Text(
                               signUp
-                                  ? 'Sign up to order building materials from trusted suppliers.'
-                                  : 'Login to continue shopping building materials.',
+                                  ? SplyzoLanguageScope.of(context)
+                                      .signUpOrderBuildingMaterialsTrusted
+                                  : SplyzoLanguageScope.of(context)
+                                      .loginContinueShoppingBuildingMaterials,
                               style: const TextStyle(
                                 fontSize: 13,
                                 height: 1.45,
@@ -223,35 +224,35 @@ class _SplyzoReferenceAuthScreenState extends State<SplyzoReferenceAuthScreen> {
                   if (signUp) ...[
                     _credential(
                       icon: Icons.person_outline_rounded,
-                      label: 'Full Name',
+                      label: SplyzoLanguageScope.of(context).fullName,
                     ),
                     const SizedBox(height: 12),
                     _credential(
                       icon: Icons.phone_android_rounded,
-                      label: 'Mobile Number',
+                      label: SplyzoLanguageScope.of(context).mobileNumber2,
                     ),
                     const SizedBox(height: 12),
                     _credential(
                       icon: Icons.mail_outline_rounded,
-                      label: 'Email',
+                      label: SplyzoLanguageScope.of(context).email,
                     ),
                     const SizedBox(height: 12),
                   ] else
                     _credential(
                       icon: Icons.phone_android_rounded,
-                      label: 'Mobile Number or Email',
+                      label: SplyzoLanguageScope.of(context).mobileNumberEmail,
                     ),
                   const SizedBox(height: 14),
                   _credential(
                     icon: Icons.lock_outline_rounded,
-                    label: 'Password',
+                    label: SplyzoLanguageScope.of(context).password,
                     obscured: true,
                   ),
                   if (signUp) ...[
                     const SizedBox(height: 12),
                     _credential(
                       icon: Icons.lock_outline_rounded,
-                      label: 'Confirm Password',
+                      label: SplyzoLanguageScope.of(context).confirmPassword,
                       obscured: true,
                     ),
                     const SizedBox(height: 14),
@@ -274,9 +275,9 @@ class _SplyzoReferenceAuthScreenState extends State<SplyzoReferenceAuthScreen> {
                             child: Wrap(
                               crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
-                                const Text(
-                                  'I agree to the ',
-                                  style: TextStyle(
+                                Text(
+                                  SplyzoLanguageScope.of(context).agree,
+                                  style: const TextStyle(
                                     fontSize: 11.5,
                                     color: SplyzoReferenceColors.navy,
                                   ),
@@ -284,14 +285,16 @@ class _SplyzoReferenceAuthScreenState extends State<SplyzoReferenceAuthScreen> {
                                 InkWell(
                                   onTap: () => push(
                                     context,
-                                    const ContentPage(
+                                    ContentPage(
                                       'terms-and-conditions',
-                                      'Terms & Conditions',
+                                      SplyzoLanguageScope.of(context)
+                                          .termsConditions,
                                     ),
                                   ),
-                                  child: const Text(
-                                    'Terms & Conditions',
-                                    style: TextStyle(
+                                  child: Text(
+                                    SplyzoLanguageScope.of(context)
+                                        .termsConditions,
+                                    style: const TextStyle(
                                       color: SplyzoReferenceColors.orange,
                                       decoration: TextDecoration.underline,
                                       fontWeight: FontWeight.w600,
@@ -299,9 +302,9 @@ class _SplyzoReferenceAuthScreenState extends State<SplyzoReferenceAuthScreen> {
                                     ),
                                   ),
                                 ),
-                                const Text(
-                                  ' and ',
-                                  style: TextStyle(
+                                Text(
+                                  SplyzoLanguageScope.of(context).andWord,
+                                  style: const TextStyle(
                                     fontSize: 11.5,
                                     color: SplyzoReferenceColors.navy,
                                   ),
@@ -309,14 +312,16 @@ class _SplyzoReferenceAuthScreenState extends State<SplyzoReferenceAuthScreen> {
                                 InkWell(
                                   onTap: () => push(
                                     context,
-                                    const ContentPage(
+                                    ContentPage(
                                       'privacy-policy',
-                                      'Privacy Policy',
+                                      SplyzoLanguageScope.of(context)
+                                          .privacyPolicy2,
                                     ),
                                   ),
-                                  child: const Text(
-                                    'Privacy Policy',
-                                    style: TextStyle(
+                                  child: Text(
+                                    SplyzoLanguageScope.of(context)
+                                        .privacyPolicy2,
+                                    style: const TextStyle(
                                       color: SplyzoReferenceColors.orange,
                                       decoration: TextDecoration.underline,
                                       fontWeight: FontWeight.w600,
@@ -339,9 +344,9 @@ class _SplyzoReferenceAuthScreenState extends State<SplyzoReferenceAuthScreen> {
                         style: TextButton.styleFrom(
                           foregroundColor: SplyzoReferenceColors.orange,
                         ),
-                        child: const Text(
-                          'Forgot Password?',
-                          style: TextStyle(fontSize: 13),
+                        child: Text(
+                          SplyzoLanguageScope.of(context).forgotPassword,
+                          style: const TextStyle(fontSize: 13),
                         ),
                       ),
                     ),
@@ -370,7 +375,9 @@ class _SplyzoReferenceAuthScreenState extends State<SplyzoReferenceAuthScreen> {
                               ),
                             )
                           : Text(
-                              signUp ? 'Sign Up' : 'Login',
+                              signUp
+                                  ? SplyzoLanguageScope.of(context).signUp
+                                  : SplyzoLanguageScope.of(context).login,
                               style: const TextStyle(
                                 fontSize: 20,
                                 fontWeight: FontWeight.w800,
@@ -379,20 +386,22 @@ class _SplyzoReferenceAuthScreenState extends State<SplyzoReferenceAuthScreen> {
                     ),
                   ),
                   const SizedBox(height: 26),
-                  const Row(
+                  Row(
                     children: [
-                      Expanded(child: Divider(color: SplyzoColors.accentSoft)),
+                      const Expanded(
+                          child: Divider(color: SplyzoColors.accentSoft)),
                       Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 9),
+                        padding: const EdgeInsets.symmetric(horizontal: 9),
                         child: Text(
-                          'or continue with',
-                          style: TextStyle(
+                          SplyzoLanguageScope.of(context).orContinueWith,
+                          style: const TextStyle(
                             fontSize: 12.5,
                             color: SplyzoReferenceColors.secondary,
                           ),
                         ),
                       ),
-                      Expanded(child: Divider(color: SplyzoColors.accentSoft)),
+                      const Expanded(
+                          child: Divider(color: SplyzoColors.accentSoft)),
                     ],
                   ),
                   const SizedBox(height: 18),
@@ -423,8 +432,8 @@ class _SplyzoReferenceAuthScreenState extends State<SplyzoReferenceAuthScreen> {
                     children: [
                       Text(
                         signUp
-                            ? 'Already have an account? '
-                            : 'Don’t have an account? ',
+                            ? SplyzoLanguageScope.of(context).alreadyAccount
+                            : SplyzoLanguageScope.of(context).donTAccount,
                         style: const TextStyle(
                           fontSize: 13.5,
                           color: SplyzoReferenceColors.navy,
@@ -439,7 +448,9 @@ class _SplyzoReferenceAuthScreenState extends State<SplyzoReferenceAuthScreen> {
                           ),
                         ),
                         child: Text(
-                          signUp ? 'Login' : 'Sign Up',
+                          signUp
+                              ? SplyzoLanguageScope.of(context).login
+                              : SplyzoLanguageScope.of(context).signUp,
                           style: const TextStyle(
                             fontSize: 13.5,
                             fontWeight: FontWeight.w800,
@@ -452,7 +463,8 @@ class _SplyzoReferenceAuthScreenState extends State<SplyzoReferenceAuthScreen> {
                   const SizedBox(height: 8),
                   Center(
                     child: Text(
-                      'Credentials and verification are handled by secure Clerk sign-in.',
+                      SplyzoLanguageScope.of(context)
+                          .credentialsVerificationHandledSecureClerkSign,
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         color: SplyzoReferenceColors.secondary.withValues(

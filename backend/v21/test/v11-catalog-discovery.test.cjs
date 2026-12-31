@@ -1,6 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),{randomUUID}=require('node:crypto'),request=require('supertest');
 const {PrismaClient}=require('../../generated/buildto-v21'),{createV21App}=require('../dist/app'),{InMemoryTestLimiter}=require('../dist/rateLimit');
+require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();test.after(()=>db.$disconnect());const k=()=>randomUUID();
 const api=request(createV21App({db,allowedOrigins:[],proxyHops:0,limiter:new InMemoryTestLimiter(),log:()=>{}}));
 const f={};
@@ -46,11 +47,11 @@ test('parent includes descendants, approved category image is served and hidden 
  assert(r.body.data.items.some(x=>x.id===f.a.id));assert(r.body.data.items.some(x=>x.id===f.b.id));assert(!r.body.data.items.some(x=>x.id===f.hidden.id));
  assert.equal((await api.get(path+'/products?categoryId='+f.hiddenRoot.id)).body.data.items.length,0);
  assert.equal((await api.get(path+'/products/'+f.hidden.id)).status,404);
- assert.equal((await api.get(path+'/listings?productId='+f.hidden.id)).body.data.length,0);
+ assert.equal((await api.get(path+'/listings?productId='+f.hidden.id)).body.data.items.length,0);
  assert.equal((await api.get(path+'/images/'+f.privateImage.id)).status,404);
  const categories=await api.get(path+'/categories');assert.equal(categories.status,200);
- assert(categories.body.data.some(x=>x.id===f.leaf.id&&x.imageUrl===path+'/images/'+f.image.id));
- assert(!categories.body.data.some(x=>x.id===f.hiddenLeaf.id));
+ assert(categories.body.data.items.some(x=>x.id===f.leaf.id&&x.imageUrl===path+'/images/'+f.image.id));
+ assert(!categories.body.data.items.some(x=>x.id===f.hiddenLeaf.id));
  assert.equal((await api.get(path+'/images/'+f.image.id)).status,200);
 });
 test('product detail counts physical options separately from sellers and never advertises stockless or future price',async()=>{

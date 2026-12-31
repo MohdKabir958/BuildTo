@@ -19,20 +19,6 @@ String shortOrderNumber(Data order) {
       : '${number.substring(0, 9)}…${number.substring(number.length - 7)}';
 }
 
-String customerPaymentLabel(String status, String orderStatus) =>
-    switch (status) {
-      'NOT_STARTED' =>
-        orderStatus == 'CANCELLED' ? 'No payment made' : 'Payment required',
-      'NOT_CAPTURED' => 'Payment not completed',
-      'PENDING' || 'AUTHORIZED' => 'Payment being verified',
-      'CAPTURED_NEEDS_REVIEW' => 'Payment under review',
-      'CAPTURED' => 'Paid',
-      'COD_DUE' => 'Cash on delivery',
-      'COD_RECORDED_UNVERIFIED' => 'Cash payment being verified',
-      'COD_VERIFIED' => 'Cash payment confirmed',
-      _ => status.isEmpty ? 'Payment status unavailable' : label(status),
-    };
-
 /// COD cash row for one supplier child: pay / recorded / verified /
 /// no-cash-due, localised, exact BigInt money. Hidden when the child
 /// carries no COD fields at all.
@@ -90,8 +76,10 @@ class CodChildRow extends StatelessWidget {
           Icon(icon, size: 18, color: green),
           const SizedBox(width: 8),
           Expanded(
-            child:
-                Text(text, style: const TextStyle(fontWeight: FontWeight.w700)),
+            child: Text(
+              text,
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
           ),
         ],
       ),
@@ -116,16 +104,17 @@ class OrdersPage extends StatelessWidget {
               style: Theme.of(context).textTheme.headlineLarge,
             ),
             const SizedBox(height: 10),
-            const Text(
-              'Every order. Every shipment. All in one place.',
-              style: TextStyle(color: muted),
+            Text(
+              SplyzoLanguageScope.of(context).everyOrderEveryShipmentOnePlace,
+              style: const TextStyle(color: muted),
             ),
             const SizedBox(height: 24),
           ],
         ),
-        empty: const EmptyState(
-          'Your first order awaits',
-          'Orders placed from your cart or an accepted quotation will appear here.',
+        empty: EmptyState(
+          SplyzoLanguageScope.of(context).firstOrderAwaits,
+          SplyzoLanguageScope.of(context)
+              .ordersPlacedCartAcceptedQuotationAppear,
         ),
         itemBuilder: (o) => Padding(
           padding: const EdgeInsets.only(bottom: 14),
@@ -138,17 +127,12 @@ class OrdersPage extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      const Icon(
-                        Icons.inventory_2_outlined,
-                        color: accent,
-                      ),
+                      const Icon(Icons.inventory_2_outlined, color: accent),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
                           shortOrderNumber(o),
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w800,
-                          ),
+                          style: const TextStyle(fontWeight: FontWeight.w800),
                         ),
                       ),
                       const Icon(Icons.arrow_forward_rounded, size: 18),
@@ -160,8 +144,12 @@ class OrdersPage extends StatelessWidget {
                     runSpacing: 8,
                     children: [
                       StatusPill(field(o, 'status')),
-                      Text(customerPaymentLabel(
-                          field(o, 'paymentStatus'), field(o, 'status'))),
+                      Text(
+                        SplyzoLanguageScope.of(context).paymentStatusLabel(
+                          field(o, 'paymentStatus'),
+                          field(o, 'status'),
+                        ),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 18),
@@ -169,14 +157,18 @@ class OrdersPage extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          '${rows(o['suppliers']).length} supplier orders',
+                          SplyzoLanguageScope.of(
+                            context,
+                          ).supplierOrdersLine(rows(o['suppliers']).length),
                           style: const TextStyle(color: muted, fontSize: 12),
                         ),
                       ),
                       Text(
                         money(o['totalPaise']),
                         style: const TextStyle(
-                            fontSize: 21, fontWeight: FontWeight.w800),
+                          fontSize: 21,
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                     ],
                   ),
@@ -190,13 +182,15 @@ class OrdersPage extends StatelessWidget {
   }
 }
 
-Future<void> launchCustomerPayment(Data payment) async {
+Future<void> launchCustomerPayment(Data payment, SplyzoStrings strings) async {
   if (kIsWeb) {
-    throw const CustomerProblem('Open the Android app to use secure checkout.');
+    throw const CustomerProblem.of(
+      CustomerProblemKind.openAndroidAppToUseSecureCheckout,
+    );
   }
   if (payment['providerOrderId'] == null || field(payment, 'keyId').isEmpty) {
-    throw const CustomerProblem(
-      'Payment not confirmed yet. Check status before trying again.',
+    throw const CustomerProblem.of(
+      CustomerProblemKind.paymentNotConfirmedYetCheckStatusBefore,
     );
   }
   final result = Completer<void>();
@@ -218,15 +212,15 @@ Future<void> launchCustomerPayment(Data payment) async {
       'amount': int.parse(field(payment, 'amountPaise')),
       'currency': 'INR',
       'name': 'Splyzo',
-      'description': 'Construction materials',
+      'description': strings.constructionMaterials,
       'theme': {'color': '#152A3A'},
     }),
     (_, st) {
       if (!result.isCompleted) {
         sdk.clear();
         result.completeError(
-          const CustomerProblem(
-            'Unable to open secure payment. Refresh your order before retrying.',
+          const CustomerProblem.of(
+            CustomerProblemKind.unableToOpenSecurePaymentRefreshYour,
           ),
         );
       }
@@ -268,7 +262,7 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
     final s = CustomerScope.of(context);
     final api = s.api;
     return RemotePage<Data>(
-      title: 'Order details',
+      title: SplyzoLanguageScope.of(context).orderDetails,
       load: () => api.order(widget.id),
       builder: (o, refresh) {
         reload = refresh;
@@ -290,14 +284,14 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
         final codEnabled =
             settings['codEnabled'] == true && codLimitValid && !codOverLimit;
         final codReason = settings['codEnabled'] != true
-            ? 'Cash on delivery is not available right now.'
+            ? SplyzoLanguageScope.of(context).cashDeliveryAvailableRightNow
             : !codLimitValid
-                ? 'Cash on delivery is not available right now.'
+                ? SplyzoLanguageScope.of(context).cashDeliveryAvailableRightNow
                 : codOverLimit
-                    ? 'Cash on delivery is available only up to '
-                        '${money(codLimit)}. Pay online for this order.'
+                    ? SplyzoLanguageScope.of(context)
+                        .cashDeliveryAvailableOnlyUpToLine(money(codLimit))
                     : null;
-        if (!codEnabled && method == 'COD') method = 'UPI';
+        final effectiveMethod = !codEnabled && method == 'COD' ? 'UPI' : method;
         return ListView(
           padding: const EdgeInsets.all(22),
           physics: const AlwaysScrollableScrollPhysics(),
@@ -308,28 +302,36 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.inventory_2_outlined,
-                          color: accent, size: 22),
+                      const Icon(
+                        Icons.inventory_2_outlined,
+                        color: accent,
+                        size: 22,
+                      ),
                       const SizedBox(width: 10),
                       Expanded(
-                        child: Text(shortOrderNumber(o),
-                            key: const Key('order-display-reference'),
-                            style: Theme.of(context)
-                                .textTheme
-                                .titleMedium
-                                ?.copyWith(fontWeight: FontWeight.w800)),
+                        child: Text(
+                          shortOrderNumber(o),
+                          key: const Key('order-display-reference'),
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleMedium
+                              ?.copyWith(fontWeight: FontWeight.w800),
+                        ),
                       ),
                       IconButton(
-                        tooltip: 'Full order reference',
+                        tooltip: SplyzoLanguageScope.of(
+                          context,
+                        ).fullOrderReference,
                         onPressed: () => showDialog<void>(
                           context: context,
                           builder: (c) => AlertDialog(
-                            title: const Text('Order reference'),
+                            title: Text(context.splyzo.orderReference),
                             content: SelectableText(field(o, 'publicNumber')),
                             actions: [
                               TextButton(
-                                  onPressed: () => Navigator.pop(c),
-                                  child: const Text('Close'))
+                                onPressed: () => Navigator.pop(c),
+                                child: Text(context.splyzo.close),
+                              ),
                             ],
                           ),
                         ),
@@ -345,13 +347,23 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                   const SizedBox(height: 14),
                   const Divider(height: 1),
                   const SizedBox(height: 12),
-                  Text(customerPaymentLabel(payStatus, orderStatus),
-                      style: const TextStyle(
-                          color: muted, fontWeight: FontWeight.w600)),
+                  Text(
+                    SplyzoLanguageScope.of(
+                      context,
+                    ).paymentStatusLabel(payStatus, orderStatus),
+                    style: const TextStyle(
+                      color: muted,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                   const SizedBox(height: 4),
-                  Text(money(o['totalPaise']),
-                      style: const TextStyle(
-                          fontSize: 25, fontWeight: FontWeight.w800)),
+                  Text(
+                    money(o['totalPaise']),
+                    style: const TextStyle(
+                      fontSize: 25,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -360,57 +372,71 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
               'AUTHORIZED',
               'CAPTURED_NEEDS_REVIEW',
             ].contains(payStatus))
-              const Padding(
-                padding: EdgeInsets.only(top: 12),
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
                 child: Text(
-                  'Payment is being verified. Refresh this order before starting another payment.',
-                  style: TextStyle(color: muted, fontSize: 12),
+                  context.splyzo.paymentIsBeingVerifiedRefreshThisOrder,
+                  style: const TextStyle(color: muted, fontSize: 12),
                 ),
               ),
             if (payStatus == 'PENDING' && field(o, 'status') == 'PLACED') ...[
               const SizedBox(height: 16),
-              ActionButton('Resume existing payment', () async {
-                final attempts = rows(
-                  await api.call('/api/v2/orders/${widget.id}/payments'),
-                );
-                final active = attempts
-                    .where((p) => ['CREATED', 'PENDING'].contains(p['status']))
-                    .toList();
-                if (active.isEmpty) {
-                  throw const CustomerProblem(
-                    'No active payment window was found. Refresh this order for its latest status.',
+              ActionButton(
+                SplyzoLanguageScope.of(context).resumeExistingPayment,
+                () async {
+                  final strings = SplyzoLanguageScope.of(context);
+                  final attempts = rows(
+                    await api.call('/api/v2/orders/${widget.id}/payments'),
                   );
-                }
-                if (active.length != 1) {
-                  throw const CustomerProblem(
-                    'Payment status is unclear. Contact support before paying again.',
+                  final active = attempts
+                      .where(
+                        (p) => ['CREATED', 'PENDING'].contains(p['status']),
+                      )
+                      .toList();
+                  if (active.isEmpty) {
+                    throw const CustomerProblem.of(
+                      CustomerProblemKind.noActivePaymentWindowWasFoundRefresh,
+                    );
+                  }
+                  if (active.length != 1) {
+                    throw const CustomerProblem.of(
+                      CustomerProblemKind
+                          .paymentStatusIsUnclearContactSupportBefore,
+                    );
+                  }
+                  final payment = object(
+                    await api.call(
+                      '/api/v2/orders/${widget.id}/payments/${field(active.single, 'id')}/resume',
+                      method: 'POST',
+                      body: {},
+                    ),
                   );
-                }
-                final payment = object(await api.call(
-                  '/api/v2/orders/${widget.id}/payments/${field(active.single, 'id')}/resume',
-                  method: 'POST',
-                  body: {},
-                ));
-                if (!context.mounted) return;
-                await launchCustomerPayment(payment);
-                if (context.mounted) refresh();
-              }, icon: Icons.lock_outline),
+                  if (!context.mounted) return;
+                  await launchCustomerPayment(payment, strings);
+                  if (context.mounted) refresh();
+                },
+                icon: Icons.lock_outline,
+              ),
             ],
             if (canPay) ...[
-              const Section('Complete your order'),
+              Section(SplyzoLanguageScope.of(context).completeOrder),
               DropdownButtonFormField<String>(
                 isExpanded: true,
-                initialValue: method,
+                initialValue: effectiveMethod,
                 decoration: InputDecoration(
                   label: RequiredLabel(
-                      SplyzoLanguageScope.of(context).paymentMethod),
+                    SplyzoLanguageScope.of(context).paymentMethod,
+                  ),
                 ),
                 items: [
                   const DropdownMenuItem(value: 'UPI', child: Text('UPI')),
-                  const DropdownMenuItem(value: 'CARD', child: Text('Card')),
-                  const DropdownMenuItem(
+                  DropdownMenuItem(
+                    value: 'CARD',
+                    child: Text(SplyzoLanguageScope.of(context).card),
+                  ),
+                  DropdownMenuItem(
                     value: 'NET_BANKING',
-                    child: Text('Net banking'),
+                    child: Text(SplyzoLanguageScope.of(context).netBanking),
                   ),
                   DropdownMenuItem(
                     value: 'COD',
@@ -418,8 +444,9 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                     child: Text(
                       codEnabled
                           ? SplyzoLanguageScope.of(context).cashOnDelivery
-                          : '${SplyzoLanguageScope.of(context).cashOnDelivery} '
-                              '(not available)',
+                          : SplyzoLanguageScope.of(context).availableLine(
+                              SplyzoLanguageScope.of(context).cashOnDelivery,
+                            ),
                     ),
                   ),
                 ],
@@ -430,20 +457,27 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
               ),
               if (!codEnabled && codReason != null) ...[
                 const SizedBox(height: 8),
-                Text(codReason,
-                    style: const TextStyle(color: muted, fontSize: 12)),
+                Text(
+                  codReason,
+                  style: const TextStyle(color: muted, fontSize: 12),
+                ),
               ],
               const SizedBox(height: 12),
               ActionButton(
-                method == 'COD'
+                effectiveMethod == 'COD'
                     ? SplyzoLanguageScope.of(context).cashOnDelivery
                     : SplyzoLanguageScope.of(context).payOnline,
                 () async {
-                  if (method == 'COD' && !codEnabled) {
-                    throw CustomerProblem(codReason ??
-                        'Cash on delivery is not available right now.');
+                  final strings = SplyzoLanguageScope.of(context);
+                  if (effectiveMethod == 'COD' && !codEnabled) {
+                    throw CustomerProblem(
+                      codReason ??
+                          SplyzoLanguageScope.of(
+                            context,
+                          ).cashDeliveryAvailableRightNow,
+                    );
                   }
-                  if (method == 'COD') {
+                  if (effectiveMethod == 'COD') {
                     await api.call(
                       '/api/v2/orders/${widget.id}/cod',
                       method: 'POST',
@@ -457,22 +491,24 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                     await api.call(
                       '/api/v2/orders/${widget.id}/payments',
                       method: 'POST',
-                      body: {'paymentMethod': method},
+                      body: {'paymentMethod': effectiveMethod},
                       key: paymentKey,
                     ),
                   );
-                  await launchCustomerPayment(p);
+                  await launchCustomerPayment(p, strings);
                   if (!context.mounted) return;
                   refresh();
                   notice(
                     context,
-                    'Payment window closed. Your server-confirmed payment status is shown on this order.',
+                    SplyzoLanguageScope.of(
+                      context,
+                    ).paymentWindowClosedServerConfirmedPayment,
                   );
                 },
                 icon: Icons.lock_outline,
               ),
             ],
-            const Section('Materials & suppliers'),
+            Section(SplyzoLanguageScope.of(context).materialsSuppliers),
             ...suppliers.asMap().entries.map((entry) {
               final child = entry.value;
               return Padding(
@@ -487,7 +523,9 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                             child: Text(
                               field(child, 'supplierName').isNotEmpty
                                   ? field(child, 'supplierName')
-                                  : 'Supplier order ${entry.key + 1}',
+                                  : SplyzoLanguageScope.of(
+                                      context,
+                                    ).supplierOrderLine(entry.key + 1),
                               style: const TextStyle(
                                 fontWeight: FontWeight.w800,
                               ),
@@ -497,42 +535,53 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                         ],
                       ),
                       const SizedBox(height: 10),
-                      Builder(builder: (context) {
-                        final strings = SplyzoLanguageScope.of(context);
-                        final window = object(child['deliveryWindow']);
-                        final human = splyzoHumanDeliveryWindow(
-                          DateTime.tryParse(field(window, 'deliveryFrom')),
-                          DateTime.tryParse(field(window, 'deliveryUntil')),
-                          strings,
-                        );
-                        return Text(
-                          human == null
-                              ? '${strings.deliveryTime}: ${strings.waitingSupplier}'
-                              : '${strings.deliveryTime}: $human',
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        );
-                      }),
+                      Builder(
+                        builder: (context) {
+                          final strings = SplyzoLanguageScope.of(context);
+                          final window = object(child['deliveryWindow']);
+                          final human = splyzoHumanDeliveryWindow(
+                            DateTime.tryParse(field(window, 'deliveryFrom')),
+                            DateTime.tryParse(field(window, 'deliveryUntil')),
+                            strings,
+                          );
+                          return Text(
+                            human == null
+                                ? '${strings.deliveryTime}: ${strings.waitingSupplier}'
+                                : '${strings.deliveryTime}: $human',
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          );
+                        },
+                      ),
                       const SizedBox(height: 10),
-                      Builder(builder: (context) {
-                        final strings = SplyzoLanguageScope.of(context);
-                        final contact = object(child['supplierContact']);
-                        final phone = field(contact, 'phone');
-                        if (phone.isEmpty) {
-                          return Text(strings.supplierNumberAfterAccept,
-                              style:
-                                  const TextStyle(color: muted, fontSize: 12));
-                        }
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(strings.supplierContact,
+                      Builder(
+                        builder: (context) {
+                          final strings = SplyzoLanguageScope.of(context);
+                          final contact = object(child['supplierContact']);
+                          final phone = field(contact, 'phone');
+                          if (phone.isEmpty) {
+                            return Text(
+                              strings.supplierNumberAfterAccept,
+                              style: const TextStyle(
+                                color: muted,
+                                fontSize: 12,
+                              ),
+                            );
+                          }
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                strings.supplierContact,
                                 style: const TextStyle(
-                                    fontWeight: FontWeight.w700)),
-                            const SizedBox(height: 6),
-                            SplyzoContactActions(phone: phone),
-                          ],
-                        );
-                      }),
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              SplyzoContactActions(phone: phone),
+                            ],
+                          );
+                        },
+                      ),
                       CodChildRow(child),
                       const SizedBox(height: 14),
                       ...rows(child['items']).map(
@@ -559,23 +608,32 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                                       ),
                                     ),
                                     TextButton(
-                                        onPressed: () => showDialog<void>(
-                                            context: context,
-                                            builder: (c) => AlertDialog(
-                                                    title: Text(field(i, 'name')),
-                                                    content: SingleChildScrollView(
-                                                        child: ReturnTerms(
-                                                            policy: object(i[
-                                                                'returnPolicySnapshot']),
-                                                            saved: true)),
-                                                    actions: [
-                                                      TextButton(
-                                                          onPressed: () =>
-                                                              Navigator.pop(c),
-                                                          child: const Text(
-                                                              'Close'))
-                                                    ])),
-                                        child: const Text('Return terms')),
+                                      onPressed: () => showDialog<void>(
+                                        context: context,
+                                        builder: (c) => AlertDialog(
+                                          title: Text(field(i, 'name')),
+                                          content: SingleChildScrollView(
+                                            child: ReturnTerms(
+                                              policy: object(
+                                                i['returnPolicySnapshot'],
+                                              ),
+                                              saved: true,
+                                            ),
+                                          ),
+                                          actions: [
+                                            TextButton(
+                                              onPressed: () => Navigator.pop(c),
+                                              child: Text(
+                                                SplyzoLanguageScope.of(
+                                                  context,
+                                                ).close,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      child: Text(context.splyzo.returnTerms),
+                                    ),
                                   ],
                                 ),
                               ),
@@ -587,7 +645,11 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                       if (child['freightSnapshot'] != null) ...[
                         const Divider(),
                         Text(
-                          'Quoted freight: ${money(object(child['freightSnapshot'])['amountPaise'])}',
+                          SplyzoLanguageScope.of(context).quotedFreightLine(
+                            money(
+                              object(child['freightSnapshot'])['amountPaise'],
+                            ),
+                          ),
                           style: const TextStyle(fontSize: 12, color: muted),
                         ),
                       ],
@@ -596,7 +658,7 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                         'PARTIALLY_DELIVERED',
                       ].contains(child['status']))
                         ActionButton(
-                          'Request a return',
+                          SplyzoLanguageScope.of(context).requestReturn,
                           () async => push(
                             context,
                             ReturnEditor(order: o, supplier: child),
@@ -608,10 +670,11 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                 ),
               );
             }),
-            if (suppliers.any((s) =>
-                s['status'] == 'DELIVERED' && s['reviewStatus'] == null)) ...[
+            if (suppliers.any(
+              (s) => s['status'] == 'DELIVERED' && s['reviewStatus'] == null,
+            )) ...[
               ActionButton(
-                'Review a supplier',
+                SplyzoLanguageScope.of(context).reviewSupplier,
                 () async => push(
                   context,
                   ReviewPage(orderId: widget.id, suppliers: suppliers),
@@ -623,14 +686,14 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
             ],
             if (!['PLACED', 'CANCELLED'].contains(orderStatus))
               ActionButton(
-                'Track shipments',
+                SplyzoLanguageScope.of(context).trackShipments,
                 () async => push(context, ShipmentsPage(widget.id)),
                 icon: Icons.local_shipping_outlined,
                 tonal: true,
               ),
-            const Section('Price breakdown'),
-            Panel(child: totals(o)),
-            const Section('Delivery address'),
+            Section(SplyzoLanguageScope.of(context).priceBreakdown),
+            Panel(child: totals(context, o)),
+            Section(SplyzoLanguageScope.of(context).deliveryAddress2),
             Panel(child: Text(addressText(object(o['addressSnapshot'])))),
             const SizedBox(height: 18),
             Section(SplyzoLanguageScope.of(context).helpSupport),
@@ -643,7 +706,8 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                 whatsapp: field(settings, 'supportWhatsapp').isEmpty
                     ? null
                     : field(settings, 'supportWhatsapp'),
-                whatsappMessage: 'Order ${field(o, 'publicNumber')}',
+                whatsappMessage: SplyzoLanguageScope.of(context)
+                    .orderLine4(field(o, 'publicNumber')),
               ),
               const SizedBox(height: 12),
             ] else ...[
@@ -668,8 +732,10 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
                         ? () async {
                             final ok = await confirm(
                               context,
-                              'Cancel this order?',
-                              'Only eligible unpaid orders can be cancelled here. Active payment sessions must be reconciled first.',
+                              SplyzoLanguageScope.of(context)
+                                  .cancelThisOrderQuestion,
+                              SplyzoLanguageScope.of(context)
+                                  .onlyEligibleUnpaidOrdersCanBe,
                             );
                             if (!ok) return;
                             await api.call(
@@ -686,85 +752,99 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
             ),
             const SizedBox(height: 10),
             if (['FULFILLED', 'CLOSED', 'CANCELLED'].contains(orderStatus))
-              ActionButton('Review items for reorder', () async {
-                // Atomic server reorder replaces the WHOLE cart or leaves
-                // it unchanged — no client preview/rollback dance.
-                final addressId = s.address?['id']?.toString() ?? '';
-                if (addressId.isEmpty) {
-                  throw const CustomerProblem(
-                      'Choose your delivery address first, then reorder.');
-                }
-                final epoch = s.epoch;
-                final addressEpoch = s.addressEpoch;
-                bool scopeCurrent() =>
-                    s.epoch == epoch && s.addressEpoch == addressEpoch;
-                final items = <String>[
-                  for (final child in suppliers)
-                    for (final item in rows(child['items']))
-                      '• ${field(item, 'name', 'Material')} — '
-                          '${field(item, 'quantity')} ${field(item, 'unitCode')}',
-                ];
-                if (items.isEmpty) {
-                  throw const CustomerProblem(
-                      'This order has no items to reorder.');
-                }
-                Future<bool> confirmReplace(Data cart,
-                    {bool changed = false}) async {
-                  final strings = SplyzoLanguageScope.of(context);
-                  final currentCount = rows(cart).length;
-                  return await showDialog<bool>(
-                        context: context,
-                        builder: (d) => AlertDialog(
-                          title: Text(strings.reorderReplaceTitle),
-                          content: SingleChildScrollView(
-                            child: Text('${items.join('\n')}\n\n'
+              ActionButton(
+                SplyzoLanguageScope.of(context).reviewItemsReorder,
+                () async {
+                  // Atomic server reorder replaces the WHOLE cart or leaves
+                  // it unchanged — no client preview/rollback dance.
+                  final addressId = s.address?['id']?.toString() ?? '';
+                  if (addressId.isEmpty) {
+                    throw const CustomerProblem.of(
+                      CustomerProblemKind
+                          .chooseYourDeliveryAddressFirstThenReorder,
+                    );
+                  }
+                  final epoch = s.epoch;
+                  final addressEpoch = s.addressEpoch;
+                  bool scopeCurrent() =>
+                      s.epoch == epoch && s.addressEpoch == addressEpoch;
+                  final items = <String>[
+                    for (final child in suppliers)
+                      for (final item in rows(child['items']))
+                        '• ${field(item, 'name', 'Material')} — '
+                            '${field(item, 'quantity')} ${field(item, 'unitCode')}',
+                  ];
+                  if (items.isEmpty) {
+                    throw const CustomerProblem.of(
+                      CustomerProblemKind.thisOrderHasNoItemsToReorder,
+                    );
+                  }
+                  Future<bool> confirmReplace(
+                    Data cart, {
+                    bool changed = false,
+                  }) async {
+                    final strings = SplyzoLanguageScope.of(context);
+                    final currentCount = cartItems(cart).length;
+                    return await showDialog<bool>(
+                          context: context,
+                          builder: (d) => AlertDialog(
+                            title: Text(strings.reorderReplaceTitle),
+                            content: SingleChildScrollView(
+                              child: Text(
+                                '${items.join('\n')}\n\n'
                                 '${changed ? '${strings.reorderCartChangedBody}\n\n' : ''}'
                                 '${strings.reorderReplaceBody}'
-                                '${currentCount == 0 ? '' : '\n($currentCount)'}'),
-                          ),
-                          actions: [
-                            TextButton(
+                                '${currentCount == 0 ? '' : '\n($currentCount)'}',
+                              ),
+                            ),
+                            actions: [
+                              TextButton(
                                 onPressed: () => Navigator.pop(d, false),
-                                child: Text(strings.goBack)),
-                            FilledButton(
+                                child: Text(strings.goBack),
+                              ),
+                              FilledButton(
                                 onPressed: () => Navigator.pop(d, true),
-                                child: Text(strings.reorderReplaceButton)),
-                          ],
-                        ),
-                      ) ??
-                      false;
-                }
-
-                // Fresh cart before confirming: the version we send is
-                // the one the user just saw.
-                var cart = await api.cart();
-                if (!context.mounted || !scopeCurrent()) return;
-                if (cart['version'] is! int) {
-                  throw const CustomerProblem(
-                      'Could not check your cart. Please try again.');
-                }
-                if (!await confirmReplace(cart)) return;
-                if (!context.mounted || !scopeCurrent()) return;
-                try {
-                  await api.reorder(widget.id,
-                      expectedVersion: cart['version'] as int,
-                      addressId: addressId);
-                } on CustomerProblem catch (problem) {
-                  if (problem.code != 'CART_VERSION_CONFLICT') rethrow;
-                  // Cart changed under us: re-fetch and re-confirm once.
-                  cart = await api.cart();
-                  if (!context.mounted || !scopeCurrent()) return;
-                  if (cart['version'] is! int ||
-                      !await confirmReplace(cart, changed: true)) {
-                    return;
+                                child: Text(strings.reorderReplaceButton),
+                              ),
+                            ],
+                          ),
+                        ) ??
+                        false;
                   }
+
+                  // Fresh cart before confirming: the version we send is
+                  // the one the user just saw.
+                  var cart = await api.cart();
                   if (!context.mounted || !scopeCurrent()) return;
-                  await api.reorder(widget.id,
-                      expectedVersion: cart['version'] as int,
-                      addressId: addressId);
-                }
-                if (context.mounted) push(context, const CartPage());
-              }, tonal: true),
+                  var version = cartVersion(cart);
+                  if (!await confirmReplace(cart)) return;
+                  if (!context.mounted || !scopeCurrent()) return;
+                  try {
+                    await api.reorder(
+                      widget.id,
+                      expectedVersion: version,
+                      addressId: addressId,
+                    );
+                  } on CustomerProblem catch (problem) {
+                    if (problem.code != 'CART_VERSION_CONFLICT') rethrow;
+                    // Cart changed under us: re-fetch and re-confirm once.
+                    cart = await api.cart();
+                    if (!context.mounted || !scopeCurrent()) return;
+                    version = cartVersion(cart);
+                    if (!await confirmReplace(cart, changed: true)) {
+                      return;
+                    }
+                    if (!context.mounted || !scopeCurrent()) return;
+                    await api.reorder(
+                      widget.id,
+                      expectedVersion: version,
+                      addressId: addressId,
+                    );
+                  }
+                  if (context.mounted) push(context, const CartPage());
+                },
+                tonal: true,
+              ),
             const SizedBox(height: 28),
           ],
         );
@@ -776,8 +856,11 @@ class _OrderPageState extends State<OrderPage> with WidgetsBindingObserver {
 /// Independently load records so an unavailable history endpoint never hides
 /// the order itself. A failed read is unknown, not an empty history.
 class _OrderRecordLinks extends StatefulWidget {
-  const _OrderRecordLinks(
-      {required this.order, required this.orderId, this.onCancel});
+  const _OrderRecordLinks({
+    required this.order,
+    required this.orderId,
+    this.onCancel,
+  });
   final Data order;
   final String orderId;
   final Future<void> Function()? onCancel;
@@ -787,7 +870,7 @@ class _OrderRecordLinks extends StatefulWidget {
 }
 
 class _OrderRecordLinksState extends State<_OrderRecordLinks> {
-  Future<List<List<Data>?>>? _records;
+  Future<List<CustomerPage?>>? _records;
   String? _scopeKey;
 
   @override
@@ -809,30 +892,34 @@ class _OrderRecordLinksState extends State<_OrderRecordLinks> {
     }
   }
 
-  Future<List<List<Data>?>> _load(CustomerApi api) async {
-    Future<List<Data>?> read(String kind) async {
+  Future<List<CustomerPage?>> _load(CustomerApi api) async {
+    Future<CustomerPage?> read(String kind) async {
       try {
-        final response =
-            await api.call('/api/v2/orders/${widget.orderId}/$kind');
-        if (response is List ||
-            (response is Map && response['items'] is List)) {
-          return rows(response);
-        }
+        return await _orderListPage(
+          api,
+          '/api/v2/orders/${widget.orderId}/$kind',
+        );
       } catch (_) {
         // Keep an explicit unavailable link; do not infer a record is absent.
       }
       return null;
     }
 
-    return Future.wait(
-        [read('refunds'), read('returns'), read('invoices'), read('payments')]);
+    return Future.wait([
+      read('refunds'),
+      read('returns'),
+      read('invoices'),
+      read('payments'),
+    ]);
   }
 
   @override
   Widget build(BuildContext context) {
     final pay = field(widget.order, 'paymentStatus');
-    final delivered = rows(widget.order['suppliers']).any((supplier) =>
-        ['DELIVERED', 'PARTIALLY_DELIVERED'].contains(supplier['status']));
+    final delivered = rows(widget.order['suppliers']).any(
+      (supplier) =>
+          ['DELIVERED', 'PARTIALLY_DELIVERED'].contains(supplier['status']),
+    );
     Widget link(String title, Widget page, {String? subtitle}) => ListTile(
           contentPadding: const EdgeInsets.symmetric(horizontal: 8),
           title: Text(title),
@@ -843,55 +930,86 @@ class _OrderRecordLinksState extends State<_OrderRecordLinks> {
 
     return Column(
       children: [
-        FutureBuilder<List<List<Data>?>>(
+        FutureBuilder<List<CustomerPage?>>(
           future: _records,
           builder: (context, snapshot) {
             if (snapshot.connectionState != ConnectionState.done) {
-              return const Padding(
-                padding: EdgeInsets.all(8),
-                child: Text('Checking order records…',
-                    style: TextStyle(color: muted, fontSize: 12)),
+              return Padding(
+                padding: const EdgeInsets.all(8),
+                child: Text(
+                  SplyzoLanguageScope.of(context).checkingOrderRecords,
+                  style: const TextStyle(color: muted, fontSize: 12),
+                ),
               );
             }
             final records = snapshot.data ?? [null, null, null, null];
             final attempts = records[3];
+            // A truncated attempts list cannot prove every attempt failed
+            // or that none exists, so it never enables cancellation.
+            final attemptsComplete = attempts != null && !attempts.truncated;
             final canCancel = widget.onCancel != null &&
-                (pay == 'NOT_STARTED' &&
-                        (attempts == null || attempts.isEmpty) ||
+                attemptsComplete &&
+                (pay == 'NOT_STARTED' && attempts.items.isEmpty ||
                     pay == 'NOT_CAPTURED' &&
-                        attempts != null &&
-                        attempts.isNotEmpty &&
-                        attempts.every((attempt) => ['FAILED', 'CANCELLED']
-                            .contains(attempt['status'])));
+                        attempts.items.isNotEmpty &&
+                        attempts.items.every(
+                          (attempt) => [
+                            'FAILED',
+                            'CANCELLED',
+                          ].contains(attempt['status']),
+                        ));
 
-            return Column(children: [
-              if (attempts?.isNotEmpty == true ||
-                  (attempts == null && pay != 'NOT_STARTED') ||
-                  ['PENDING', 'AUTHORIZED', 'CAPTURED_NEEDS_REVIEW']
-                      .contains(pay))
-                link('Review payment attempts',
+            return Column(
+              children: [
+                if (attempts?.items.isNotEmpty == true ||
+                    (attempts == null && pay != 'NOT_STARTED') ||
+                    [
+                      'PENDING',
+                      'AUTHORIZED',
+                      'CAPTURED_NEEDS_REVIEW',
+                    ].contains(pay))
+                  link(
+                    SplyzoLanguageScope.of(context).reviewPaymentAttempts,
                     PaymentAttemptsPage(widget.orderId),
-                    subtitle:
-                        attempts == null ? 'Could not check records' : null),
-              if (canCancel)
-                Padding(
-                  padding: const EdgeInsets.all(8),
-                  child: ActionButton('Cancel unpaid order', widget.onCancel,
-                      tonal: true),
-                ),
-              if (records[0]?.isNotEmpty != false)
-                link('Refund status', RefundsPage(widget.orderId),
-                    subtitle:
-                        records[0] == null ? 'Could not check records' : null),
-              if (delivered || records[1]?.isNotEmpty != false)
-                link('Return requests', ReturnsPage(widget.orderId),
-                    subtitle:
-                        records[1] == null ? 'Could not check records' : null),
-              if (records[2]?.isNotEmpty != false)
-                link('Invoices & credit notes', InvoicesPage(widget.orderId),
-                    subtitle:
-                        records[2] == null ? 'Could not check records' : null),
-            ]);
+                    subtitle: attempts == null
+                        ? SplyzoLanguageScope.of(context).couldCheckRecords
+                        : null,
+                  ),
+                if (canCancel)
+                  Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: ActionButton(
+                      SplyzoLanguageScope.of(context).cancelUnpaidOrder,
+                      widget.onCancel,
+                      tonal: true,
+                    ),
+                  ),
+                if (records[0]?.items.isNotEmpty != false)
+                  link(
+                    SplyzoLanguageScope.of(context).refundStatus,
+                    RefundsPage(widget.orderId),
+                    subtitle: records[0] == null
+                        ? SplyzoLanguageScope.of(context).couldCheckRecords
+                        : null,
+                  ),
+                if (delivered || records[1]?.items.isNotEmpty != false)
+                  link(
+                    SplyzoLanguageScope.of(context).returnRequests,
+                    ReturnsPage(widget.orderId),
+                    subtitle: records[1] == null
+                        ? SplyzoLanguageScope.of(context).couldCheckRecords
+                        : null,
+                  ),
+                if (records[2]?.items.isNotEmpty != false)
+                  link(
+                    SplyzoLanguageScope.of(context).invoicesCreditNotes,
+                    InvoicesPage(widget.orderId),
+                    subtitle: records[2] == null
+                        ? SplyzoLanguageScope.of(context).couldCheckRecords
+                        : null,
+                  ),
+              ],
+            );
           },
         ),
       ],
@@ -918,16 +1036,42 @@ Future<bool> confirm(BuildContext c, String title, String text) async =>
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(d, false),
-            child: const Text('Go back'),
+            child: Text(c.splyzo.goBack),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(d, true),
-            child: const Text('Confirm'),
+            child: Text(c.splyzo.confirm),
           ),
         ],
       ),
     ) ??
     false;
+
+/// Order sub-lists may be a bare list or a cursor page. A page goes
+/// through the strict validator so truncation is never ignored.
+Future<CustomerPage> _orderListPage(CustomerApi api, String path) async {
+  final result = await api.call(path);
+  if (result is List) {
+    if (result.any((row) => row is! Map)) {
+      throw const CustomerProblem.of(
+        CustomerProblemKind.orderRecordsCouldNotBeReadTry,
+      );
+    }
+    // Bare array at/above the server cap may hide more rows: disclose
+    // truncation instead of presenting the partial list as complete.
+    return CustomerPage(
+      rows(result),
+      null,
+      truncated: result.length >= customerBareArrayCap,
+    );
+  }
+  if (result is Map) {
+    return page(Map<String, dynamic>.from(result));
+  }
+  throw const CustomerProblem.of(
+    CustomerProblemKind.orderRecordsCouldNotBeReadTry,
+  );
+}
 
 class PaymentAttemptsPage extends StatelessWidget {
   const PaymentAttemptsPage(this.id, {super.key});
@@ -935,31 +1079,26 @@ class PaymentAttemptsPage extends StatelessWidget {
   @override
   Widget build(BuildContext c) {
     final api = CustomerScope.of(c).api;
-    return RemotePage<List<Data>>(
-      title: 'Payment attempts',
-      load: () async {
-        final result = await api.call('/api/v2/orders/$id/payments');
-        if (result is List || (result is Map && result['items'] is List)) {
-          return rows(result);
-        }
-        throw const CustomerProblem(
-            'Payment history could not be read. Try again.');
-      },
+    return RemotePage<CustomerPage>(
+      title: SplyzoLanguageScope.of(c).paymentAttempts,
+      load: () => _orderListPage(api, '/api/v2/orders/$id/payments'),
       retainDuringRefresh: true,
-      builder: (list, reload) => ListView(
+      builder: (result, reload) => ListView(
         padding: const EdgeInsets.all(22),
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
-          const Text(
-            'A payment-window response is not confirmation. Only provider-verified payments update your order.',
-            style: TextStyle(color: muted),
+          Text(
+            SplyzoLanguageScope.of(
+              c,
+            ).paymentWindowResponseConfirmationProviderVerified,
+            style: const TextStyle(color: muted),
           ),
-          if (list.isEmpty)
-            const EmptyState(
-              'No payment attempts yet',
-              'Payment history will appear here after a payment is attempted.',
+          if (result.items.isEmpty && !result.capped)
+            EmptyState(
+              SplyzoLanguageScope.of(c).paymentAttemptsYet,
+              SplyzoLanguageScope.of(c).paymentHistoryAppearHereAfterPayment,
             ),
-          ...list.map(
+          ...result.items.map(
             (p) => Padding(
               padding: const EdgeInsets.only(top: 14),
               child: Panel(
@@ -969,43 +1108,54 @@ class PaymentAttemptsPage extends StatelessWidget {
                     StatusPill(field(p, 'status')),
                     const SizedBox(height: 12),
                     Text(
-                      '${label(p['paymentMethod'])} · ${money(p['amountPaise'])}',
+                      '${SplyzoLanguageScope.of(c).paymentMethodLabel('${p['paymentMethod']}')} · ${money(p['amountPaise'])}',
                     ),
                     if (['CREATED', 'PENDING'].contains(p['status'])) ...[
                       const SizedBox(height: 12),
-                      ActionButton('Cancel payment session', () async {
-                        if (!await confirm(
-                          c,
-                          'Close this payment session?',
-                          'The provider will be checked before cancellation.',
-                        )) {
-                          return;
-                        }
-                        await api.call(
-                          '/api/v2/orders/$id/payments/${p['id']}/cancel',
-                          method: 'POST',
-                          body: {},
-                        );
-                        reload();
-                      }, tonal: true),
+                      ActionButton(
+                        SplyzoLanguageScope.of(c).cancelPaymentSession,
+                        () async {
+                          if (!await confirm(
+                            c,
+                            SplyzoLanguageScope.of(c)
+                                .closeThisPaymentSessionQuestion,
+                            SplyzoLanguageScope.of(c)
+                                .providerWillBeCheckedBeforeCancellation,
+                          )) {
+                            return;
+                          }
+                          await api.call(
+                            '/api/v2/orders/$id/payments/${p['id']}/cancel',
+                            method: 'POST',
+                            body: {},
+                          );
+                          reload();
+                        },
+                        tonal: true,
+                      ),
                     ],
                   ],
                 ),
               ),
             ),
           ),
+          MoreItemsDisclosure(show: result.capped),
         ],
       ),
     );
   }
 }
 
-String _replacementTrackingMessage(Data original, List<Data> shipments) {
-  const unknown =
-      'Replacement status unavailable. Refresh shipment tracking or contact Support.';
+String _replacementTrackingMessage(
+  Data original,
+  List<Data> shipments,
+  SplyzoStrings strings,
+) {
+  final unknown = strings.replacementStatusUnavailable;
   final originalId = original['id'];
-  final replacementId =
-      object(original['failureReview'])['replacementShipmentId'];
+  final replacementId = object(
+    original['failureReview'],
+  )['replacementShipmentId'];
   if (originalId is! String ||
       originalId.isEmpty ||
       replacementId is! String ||
@@ -1018,16 +1168,11 @@ String _replacementTrackingMessage(Data original, List<Data> shipments) {
       matches.single['replacementForShipmentId'] != originalId) {
     return unknown;
   }
-  const cancelledMessage =
-      'Replacement cancelled. Contact Support with your case reference for next steps.';
-  const preparedMessage =
-      'Replacement is being prepared. Check shipment tracking for updates.';
-  const onTheWayMessage =
-      'Replacement is on its way. Track the linked shipment here.';
-  const deliveredMessage =
-      'Replacement delivered. Check the recorded delivery details.';
-  const reviewMessage =
-      'Replacement needs further review. Check the shipment and contact Support.';
+  final cancelledMessage = strings.replacementCancelledContactSupport;
+  final preparedMessage = strings.replacementBeingPrepared;
+  final onTheWayMessage = strings.replacementOnItsWay;
+  final deliveredMessage = strings.replacementDeliveredCheckDetails;
+  final reviewMessage = strings.replacementNeedsReview;
   return switch (matches.single['status']) {
     'CANCELLED' => cancelledMessage,
     'PLANNED' || 'PACKED' => preparedMessage,
@@ -1044,22 +1189,25 @@ class ShipmentsPage extends StatelessWidget {
   @override
   Widget build(BuildContext c) {
     final api = CustomerScope.of(c).api;
-    return RemotePage<List<Data>>(
-      title: 'Shipment tracking',
-      load: () async => rows(await api.call('/api/v2/orders/$id/shipments')),
-      builder: (list, reload) => ListView(
+    return RemotePage<CustomerPage>(
+      title: SplyzoLanguageScope.of(c).shipmentTracking,
+      load: () => _orderListPage(api, '/api/v2/orders/$id/shipments'),
+      builder: (result, reload) => ListView(
         padding: const EdgeInsets.all(22),
         children: [
-          const Text(
-            'Your supplier manages delivery. Each shipment below has its own progress.',
-            style: TextStyle(color: muted),
+          Text(
+            SplyzoLanguageScope.of(
+              c,
+            ).supplierManagesDeliveryShipmentBelowOwn,
+            style: const TextStyle(color: muted),
           ),
-          if (list.isEmpty)
-            const EmptyState(
-              'Preparing your delivery',
-              'Shipment details will appear once your supplier creates a shipment.',
+          if (result.items.isEmpty && !result.capped)
+            EmptyState(
+              SplyzoLanguageScope.of(c).preparingDelivery,
+              SplyzoLanguageScope.of(c)
+                  .shipmentDetailsAppearOnceSupplierCreates,
             ),
-          ...list.map(
+          ...result.items.map(
             (p) => Padding(
               padding: const EdgeInsets.only(top: 16),
               child: Panel(
@@ -1088,7 +1236,13 @@ class ShipmentsPage extends StatelessWidget {
                               size: 19,
                             ),
                             const SizedBox(width: 10),
-                            Expanded(child: Text(label(e['toStatus']))),
+                            Expanded(
+                              child: Text(
+                                SplyzoLanguageScope.of(
+                                  c,
+                                ).statusLabel('${e['toStatus']}'),
+                              ),
+                            ),
                             Text(
                               field(e, 'at').split('T').first,
                               style: const TextStyle(
@@ -1101,104 +1255,163 @@ class ShipmentsPage extends StatelessWidget {
                       ),
                     ),
                     if (p['vehicleLabel'] != null)
-                      Text('Vehicle: ${p['vehicleLabel']}'),
+                      Text(
+                        SplyzoLanguageScope.of(
+                          c,
+                        ).vehicleLine(p['vehicleLabel']),
+                      ),
                     if (p['carrierName'] != null)
-                      Text('Carrier: ${p['carrierName']}'),
+                      Text(
+                        SplyzoLanguageScope.of(
+                          c,
+                        ).carrierLine(p['carrierName']),
+                      ),
                     if (p['carrierPhoneE164'] != null)
                       SelectableText(field(p, 'carrierPhoneE164')),
                     if (p['trackingReference'] != null)
                       SelectableText(
-                        'Tracking reference: ${p['trackingReference']}',
+                        SplyzoLanguageScope.of(
+                          c,
+                        ).trackingReferenceLine(p['trackingReference']),
                       ),
                     if (p['replacementForShipmentId'] != null)
-                      const Text('Authorized replacement shipment'),
+                      Text(
+                        SplyzoLanguageScope.of(
+                          c,
+                        ).authorizedReplacementShipment,
+                      ),
                     if (p['failureReview'] is Map) ...[
-                      Text(p['status'] == 'FAILED'
-                          ? 'All materials rejected. No delivery recorded.'
-                          : 'Replacement partially rejected.'),
+                      Text(
+                        p['status'] == 'FAILED'
+                            ? SplyzoLanguageScope.of(
+                                c,
+                              ).materialsRejectedDeliveryRecorded
+                            : SplyzoLanguageScope.of(
+                                c,
+                              ).replacementPartiallyRejected,
+                      ),
                       for (final item in rows(p['items']))
                         Text(
-                            'Accepted: ${item['deliveredQty']} · Rejected: ${item['rejectedQty']}'),
+                          SplyzoLanguageScope.of(c).acceptedRejectedLine(
+                            item['deliveredQty'],
+                            item['rejectedQty'],
+                          ),
+                        ),
                       Text(
-                          'Support case: ${field(object(p['failureReview']), 'caseNumber')}'),
+                        SplyzoLanguageScope.of(c).supportCaseLine(
+                          field(object(p['failureReview']), 'caseNumber'),
+                        ),
+                      ),
                       Text(switch (object(p['failureReview'])['disposition']) {
-                        'REPLACE' => _replacementTrackingMessage(p, list),
-                        'LEAVE_UNDELIVERED' =>
-                          'Reviewed: rejected quantities remain undelivered. Contact Support for separate financial review.',
-                        _ =>
-                          'Awaiting explicit Support disposition. No refund or replacement has been automatically issued.',
+                        'REPLACE' => _replacementTrackingMessage(
+                            p,
+                            result.items,
+                            SplyzoLanguageScope.of(c),
+                          ),
+                        'LEAVE_UNDELIVERED' => c.splyzo
+                            .reviewedRejectedQuantitiesRemainUndeliveredContactSupport,
+                        _ => SplyzoLanguageScope.of(
+                            c,
+                          ).awaitingExplicitSupportDispositionRefundReplacement,
                       }),
                       ActionButton(
-                        'Open shipment support case',
+                        SplyzoLanguageScope.of(c).openShipmentSupportCase,
                         () async => push(
                           c,
                           ConversationPage(
-                              field(object(p['failureReview']), 'caseId')),
+                            field(object(p['failureReview']), 'caseId'),
+                          ),
                         ),
                         tonal: true,
                       ),
                     ],
                     if (p['status'] == 'OUT_FOR_DELIVERY') ...[
                       const SizedBox(height: 15),
-                      ActionButton('Get delivery confirmation code', () async {
-                        final path =
-                            '/api/v2/orders/$id/shipments/${p['id']}/otp';
-                        Data otp;
-                        try {
-                          otp = object(
-                              await api.call(path, method: 'POST', body: {}));
-                        } on CustomerProblem catch (error) {
-                          if (error.code != 'OTP_ALREADY_ISSUED') rethrow;
-                          if (!c.mounted) return;
-                          if (!await confirm(
-                            c,
-                            'Replace lost delivery code?',
-                            'The previous code will stop working. You can replace a code one minute after it was issued.',
-                          )) {
-                            return;
+                      ActionButton(
+                        SplyzoLanguageScope.of(
+                          c,
+                        ).getDeliveryConfirmationCode,
+                        () async {
+                          final path =
+                              '/api/v2/orders/$id/shipments/${p['id']}/otp';
+                          Data otp;
+                          try {
+                            otp = object(
+                              await api.call(path, method: 'POST', body: {}),
+                            );
+                          } on CustomerProblem catch (error) {
+                            if (error.code != 'OTP_ALREADY_ISSUED') rethrow;
+                            if (!c.mounted) return;
+                            if (!await confirm(
+                              c,
+                              SplyzoLanguageScope.of(c)
+                                  .replaceLostDeliveryCodeQuestion,
+                              SplyzoLanguageScope.of(c)
+                                  .previousCodeWillStopWorking,
+                            )) {
+                              return;
+                            }
+                            otp = object(
+                              await api.call(
+                                path,
+                                method: 'POST',
+                                body: {'replace': true},
+                              ),
+                            );
                           }
-                          otp = object(await api.call(path,
-                              method: 'POST', body: {'replace': true}));
-                        }
-                        if (!c.mounted) return;
-                        await showDialog<void>(
-                          context: c,
-                          builder: (d) => AlertDialog(
-                            title: const Text('Verify actual handover'),
-                            content: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Text(
-                                  'Check the materials and confirm the actual accepted quantities and rejection reasons before sharing this code. All rejected means failed handover, not delivery.',
-                                ),
-                                const SizedBox(height: 20),
-                                Text(
-                                  field(otp, 'otp'),
-                                  style: const TextStyle(
-                                    fontSize: 30,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: 5,
+                          if (!c.mounted) return;
+                          await showDialog<void>(
+                            context: c,
+                            builder: (d) => AlertDialog(
+                              title: Text(c.splyzo.verifyActualHandover),
+                              content: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    c.splyzo
+                                        .checkMaterialsAndConfirmActualAcceptedQuantities,
                                   ),
+                                  const SizedBox(height: 20),
+                                  Text(
+                                    field(otp, 'otp'),
+                                    style: const TextStyle(
+                                      fontSize: 30,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 5,
+                                    ),
+                                  ),
+                                  Text(
+                                    c.splyzo.expiresLine(
+                                      DateTime.tryParse(field(otp, 'expiresAt'))
+                                              ?.toLocal()
+                                              .toString()
+                                              .split('.')
+                                              .first ??
+                                          SplyzoLanguageScope.of(
+                                            c,
+                                          ).minutesIssue,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.pop(d),
+                                  child: Text(c.splyzo.done),
                                 ),
-                                Text(
-                                    'Expires: ${DateTime.tryParse(field(otp, 'expiresAt'))?.toLocal().toString().split('.').first ?? '5 minutes after issue'}'),
                               ],
                             ),
-                            actions: [
-                              TextButton(
-                                onPressed: () => Navigator.pop(d),
-                                child: const Text('Done'),
-                              ),
-                            ],
-                          ),
-                        );
-                      }, tonal: true),
+                          );
+                        },
+                        tonal: true,
+                      ),
                     ],
                   ],
                 ),
               ),
             ),
           ),
+          MoreItemsDisclosure(show: result.capped),
         ],
       ),
     );
@@ -1211,66 +1424,72 @@ class InvoicesPage extends StatelessWidget {
   @override
   Widget build(BuildContext c) {
     final api = CustomerScope.of(c).api;
-    return RemotePage<List<Data>>(
-      title: 'Invoices & credit notes',
-      load: () async => rows(await api.call('/api/v2/orders/$id/invoices')),
-      builder: (list, reload) => ListView(
-        padding: const EdgeInsets.all(22),
-        children: [
-          if (list.isEmpty)
-            const EmptyState(
-              'No invoices issued yet',
-              'Your supplier-issued invoices and credit notes will appear here.',
-            ),
-          ...list.map(
-            (p) => Padding(
-              padding: const EdgeInsets.only(bottom: 16),
-              child: Panel(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SelectableText(
-                      field(p, 'invoiceNumber'),
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 19,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    StatusPill(field(p, 'kind')),
-                    const SizedBox(height: 16),
-                    Text(field(object(p['seller']), 'legalName')),
-                    Text(addressText(object(object(p['seller'])['address']))),
-                    AmountRow('Taxable amount', p['taxablePaise']),
-                    AmountRow('Tax', p['taxPaise']),
-                    AmountRow('Total', p['totalPaise'], total: true),
-                    for (final l in rows(p['lines'] is List
-                        ? p['lines']
-                        : object(p['lines'])['items'])) ...[
-                      const Divider(),
-                      Text(
-                          '${l['name'] ?? l['description'] ?? ''} · ${l['quantity'] ?? ''} ${l['unitCode'] ?? ''}'),
-                      if (l['unitPrice'] != null)
-                        Text('Unit price: ₹${l['unitPrice']}'),
-                      if (l['discountPaise'] != null)
-                        AmountRow('Discount', l['discountPaise']),
-                      if (l['taxPaise'] != null)
-                        AmountRow('Tax', l['taxPaise']),
-                      if (l['lineTotalPaise'] != null)
-                        AmountRow('Line total', l['lineTotalPaise']),
-                    ],
-                    if (object(object(p['lines'])['delivery'])['amountPaise'] !=
-                        null)
-                      AmountRow(
-                          'Delivery charge',
-                          object(
-                              object(p['lines'])['delivery'])['amountPaise']),
-                  ],
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(SplyzoLanguageScope.of(c).invoicesCreditNotes),
+      ),
+      body: CustomerPagedList(
+        loadPage: (cursor) =>
+            api.pageOf('/api/v2/orders/$id/invoices', cursor: cursor),
+        empty: EmptyState(
+          SplyzoLanguageScope.of(c).invoicesIssuedYet,
+          SplyzoLanguageScope.of(c).supplierIssuedInvoicesCreditNotesAppear,
+        ),
+        itemBuilder: (p) => Padding(
+          padding: const EdgeInsets.only(bottom: 16),
+          child: Panel(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SelectableText(
+                  field(p, 'invoiceNumber'),
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 19,
+                  ),
                 ),
-              ),
+                const SizedBox(height: 10),
+                StatusPill(field(p, 'kind')),
+                const SizedBox(height: 16),
+                Text(field(object(p['seller']), 'legalName')),
+                Text(addressText(object(object(p['seller'])['address']))),
+                AmountRow(
+                    SplyzoLanguageScope.of(c).taxableAmount, p['taxablePaise']),
+                AmountRow(SplyzoLanguageScope.of(c).tax, p['taxPaise']),
+                AmountRow(SplyzoLanguageScope.of(c).total, p['totalPaise'],
+                    total: true),
+                for (final l in rows(
+                  p['lines'] is List ? p['lines'] : object(p['lines'])['items'],
+                )) ...[
+                  const Divider(),
+                  Text(
+                    '${l['name'] ?? l['description'] ?? ''} · ${l['quantity'] ?? ''} ${l['unitCode'] ?? ''}',
+                  ),
+                  if (l['unitPrice'] != null)
+                    Text(
+                      SplyzoLanguageScope.of(
+                        c,
+                      ).unitPriceLine(l['unitPrice']),
+                    ),
+                  if (l['discountPaise'] != null)
+                    AmountRow(
+                        SplyzoLanguageScope.of(c).discount, l['discountPaise']),
+                  if (l['taxPaise'] != null)
+                    AmountRow(SplyzoLanguageScope.of(c).tax, l['taxPaise']),
+                  if (l['lineTotalPaise'] != null)
+                    AmountRow(SplyzoLanguageScope.of(c).lineTotal,
+                        l['lineTotalPaise']),
+                ],
+                if (object(object(p['lines'])['delivery'])['amountPaise'] !=
+                    null)
+                  AmountRow(
+                    SplyzoLanguageScope.of(c).deliveryCharge2,
+                    object(object(p['lines'])['delivery'])['amountPaise'],
+                  ),
+              ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
@@ -1282,40 +1501,39 @@ class ReturnsPage extends StatelessWidget {
   @override
   Widget build(BuildContext c) {
     final api = CustomerScope.of(c).api;
-    return RemotePage<List<Data>>(
-      title: 'Return requests',
-      load: () async => rows(await api.call('/api/v2/orders/$id/returns')),
-      builder: (list, reload) => ListView(
-        padding: const EdgeInsets.all(22),
-        children: [
-          if (list.isEmpty)
-            const EmptyState(
-              'No returns requested',
-              'Eligible delivered materials can be selected from your order details.',
-            ),
-          ...list.map(
-            (r) => Padding(
-              padding: const EdgeInsets.only(bottom: 14),
-              child: Panel(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    StatusPill(field(r, 'status')),
-                    const SizedBox(height: 12),
-                    Text(field(r, 'reason')),
-                    if (r['resolutionNote'] != null)
-                      Text(field(r, 'resolutionNote')),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Return approval and refund processing are separate. Contact support for payment reconciliation.',
-                      style: TextStyle(color: muted, fontSize: 12),
-                    ),
-                  ],
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(SplyzoLanguageScope.of(c).returnRequests),
+      ),
+      body: CustomerPagedList(
+        loadPage: (cursor) =>
+            api.pageOf('/api/v2/orders/$id/returns', cursor: cursor),
+        empty: EmptyState(
+          SplyzoLanguageScope.of(c).returnsRequested,
+          SplyzoLanguageScope.of(c).eligibleDeliveredMaterialsSelectedOrderDet,
+        ),
+        itemBuilder: (r) => Padding(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: Panel(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                StatusPill(field(r, 'status')),
+                const SizedBox(height: 12),
+                Text(field(r, 'reason')),
+                if (r['resolutionNote'] != null)
+                  Text(field(r, 'resolutionNote')),
+                const SizedBox(height: 8),
+                Text(
+                  SplyzoLanguageScope.of(
+                    c,
+                  ).returnApprovalRefundProcessingSeparateContact,
+                  style: const TextStyle(color: muted, fontSize: 12),
                 ),
-              ),
+              ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
@@ -1358,22 +1576,33 @@ class _ReturnEditorState extends State<ReturnEditor> {
   Widget build(BuildContext c) {
     final api = CustomerScope.of(c).api;
     return Scaffold(
-      appBar: AppBar(title: const Text('Request a return')),
+      appBar: AppBar(
+        title: Text(SplyzoLanguageScope.of(context).requestReturn),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(22),
         children: [
-          const Text(
-            'Select the materials and quantities you want reviewed. Eligibility is checked against delivered quantities.',
+          Text(
+            SplyzoLanguageScope.of(
+              context,
+            ).selectMaterialsQuantitiesWantReviewedEligibility,
           ),
           DropdownButtonFormField<String>(
             initialValue: claimKind,
-            decoration: const InputDecoration(labelText: 'Reason for return'),
-            items: const [
+            decoration: InputDecoration(
+              labelText: SplyzoLanguageScope.of(context).reasonReturn,
+            ),
+            items: [
               DropdownMenuItem(
-                  value: 'STANDARD', child: Text('Standard return')),
+                value: 'STANDARD',
+                child: Text(SplyzoLanguageScope.of(context).standardReturn),
+              ),
               DropdownMenuItem(
-                  value: 'DAMAGED_OR_WRONG',
-                  child: Text('Damaged or incorrect materials')),
+                value: 'DAMAGED_OR_WRONG',
+                child: Text(
+                  SplyzoLanguageScope.of(context).damagedIncorrectMaterials,
+                ),
+              ),
             ],
             onChanged: (value) =>
                 setState(() => claimKind = value ?? 'STANDARD'),
@@ -1396,7 +1625,9 @@ class _ReturnEditorState extends State<ReturnEditor> {
                 ),
                 if (selected.contains(i['id']))
                   ReturnTerms(
-                      policy: object(i['returnPolicySnapshot']), saved: true),
+                    policy: object(i['returnPolicySnapshot']),
+                    saved: true,
+                  ),
                 if (selected.contains(i['id']))
                   TextField(
                     controller: quantities[i['id']],
@@ -1404,7 +1635,9 @@ class _ReturnEditorState extends State<ReturnEditor> {
                       decimal: true,
                     ),
                     decoration: InputDecoration(
-                      labelText: 'Return quantity (${i['unitCode']})',
+                      labelText: SplyzoLanguageScope.of(
+                        context,
+                      ).returnQuantityLine(i['unitCode']),
                     ),
                   ),
               ],
@@ -1415,22 +1648,23 @@ class _ReturnEditorState extends State<ReturnEditor> {
             controller: reason,
             maxLines: 4,
             maxLength: 300,
-            decoration: const InputDecoration(
-              label: RequiredLabel('What went wrong? (12+ characters)'),
+            decoration: InputDecoration(
+              label: RequiredLabel(
+                  SplyzoLanguageScope.of(c).whatWentWrong12Characters),
             ),
           ),
           const SizedBox(height: 20),
           ActionButton(
-            'Attach photo or PDF',
+            SplyzoLanguageScope.of(context).attachPhotoPDF,
             evidence.length >= 8
                 ? null
                 : () async {
                     final file = await openFile(
                       acceptedTypeGroups: [
-                        const XTypeGroup(
-                          label: 'Photos and PDFs',
-                          extensions: ['jpg', 'jpeg', 'png', 'pdf'],
-                          mimeTypes: [
+                        XTypeGroup(
+                          label: SplyzoLanguageScope.of(context).photosPDFs,
+                          extensions: const ['jpg', 'jpeg', 'png', 'pdf'],
+                          mimeTypes: const [
                             'image/jpeg',
                             'image/png',
                             'application/pdf',
@@ -1440,8 +1674,8 @@ class _ReturnEditorState extends State<ReturnEditor> {
                     );
                     if (file == null) return;
                     if (await file.length() > 10 * 1024 * 1024) {
-                      throw const CustomerProblem(
-                        'Choose a file smaller than 10 MiB.',
+                      throw const CustomerProblem.of(
+                        CustomerProblemKind.chooseFileSmallerThan10Mib,
                       );
                     }
                     final ext = file.name.split('.').last.toLowerCase();
@@ -1453,7 +1687,9 @@ class _ReturnEditorState extends State<ReturnEditor> {
                                 ? 'image/jpeg'
                                 : null;
                     if (mime == null) {
-                      throw const CustomerProblem('Choose a JPEG, PNG or PDF.');
+                      throw const CustomerProblem.of(
+                        CustomerProblemKind.chooseJpegPngOrPdf,
+                      );
                     }
                     final asset = object(
                       await api.call(
@@ -1483,53 +1719,56 @@ class _ReturnEditorState extends State<ReturnEditor> {
               title: Text(field(e, 'name')),
               leading: const Icon(Icons.verified_user_outlined, color: green),
               trailing: IconButton(
-                tooltip: 'Remove attachment',
+                tooltip: SplyzoLanguageScope.of(context).removeAttachment,
                 onPressed: () => setState(() => evidence.remove(e)),
                 icon: const Icon(Icons.close),
               ),
             ),
           ),
           const SizedBox(height: 16),
-          ActionButton('Submit return request', () async {
-            if (selected.isEmpty || reason.text.trim().length < 12) {
-              throw const CustomerProblem(
-                'Choose materials and explain the issue in at least 12 characters.',
-              );
-            }
-            for (final id in selected) {
-              if (scaled(quantities[id]!.text.trim(), 3) <= BigInt.zero) {
-                throw const CustomerProblem(
-                  'Return quantity must be positive.',
+          ActionButton(
+            SplyzoLanguageScope.of(context).submitReturnRequest,
+            () async {
+              if (selected.isEmpty || reason.text.trim().length < 12) {
+                throw const CustomerProblem.of(
+                  CustomerProblemKind.chooseMaterialsAndExplainIssueInAt,
                 );
               }
-            }
-            await api.call(
-              '/api/v2/orders/${widget.order['id']}/returns',
-              method: 'POST',
-              key: key,
-              body: {
-                'supplierOrderId': widget.supplier['id'],
-                'claimKind': claimKind,
-                'evidenceMediaIds': evidence.map((e) => e['id']).toList(),
-                'reason': reason.text.trim(),
-                'items': selected
-                    .map(
-                      (id) => {
-                        'orderItemId': id,
-                        'quantity': quantities[id]!.text.trim(),
-                      },
-                    )
-                    .toList(),
-              },
-            );
-            if (c.mounted) {
-              Navigator.of(c).pushReplacement(
-                MaterialPageRoute(
-                  builder: (_) => ReturnsPage(field(widget.order, 'id')),
-                ),
+              for (final id in selected) {
+                if (scaled(quantities[id]!.text.trim(), 3) <= BigInt.zero) {
+                  throw const CustomerProblem.of(
+                    CustomerProblemKind.returnQuantityMustBePositive,
+                  );
+                }
+              }
+              await api.call(
+                '/api/v2/orders/${widget.order['id']}/returns',
+                method: 'POST',
+                key: key,
+                body: {
+                  'supplierOrderId': widget.supplier['id'],
+                  'claimKind': claimKind,
+                  'evidenceMediaIds': evidence.map((e) => e['id']).toList(),
+                  'reason': reason.text.trim(),
+                  'items': selected
+                      .map(
+                        (id) => {
+                          'orderItemId': id,
+                          'quantity': quantities[id]!.text.trim(),
+                        },
+                      )
+                      .toList(),
+                },
               );
-            }
-          }),
+              if (c.mounted) {
+                Navigator.of(c).pushReplacement(
+                  MaterialPageRoute(
+                    builder: (_) => ReturnsPage(field(widget.order, 'id')),
+                  ),
+                );
+              }
+            },
+          ),
         ],
       ),
     );
@@ -1558,16 +1797,16 @@ class _ReviewPageState extends State<ReviewPage> {
   Widget build(BuildContext c) {
     final api = CustomerScope.of(c).api;
     return RemotePage<List<Data>>(
-      title: 'Review your supplier',
+      title: SplyzoLanguageScope.of(context).reviewSupplier2,
       beforeRefresh: () => supplierOrder = null,
       load: () async {
         final order = await api.order(widget.orderId);
-        final delivered = rows(order['suppliers'])
-            .where((s) => s['status'] == 'DELIVERED')
-            .toList();
+        final delivered = rows(
+          order['suppliers'],
+        ).where((s) => s['status'] == 'DELIVERED').toList();
         if (delivered.any((s) => !s.containsKey('reviewStatus'))) {
-          final reviews = rows(
-            await api.call('/api/v2/orders/${widget.orderId}/reviews'),
+          final reviews = await api.allPages(
+            '/api/v2/orders/${widget.orderId}/reviews',
           );
           final statuses = {
             for (final review in reviews)
@@ -1590,13 +1829,15 @@ class _ReviewPageState extends State<ReviewPage> {
         String shop(Data supplier) => field(
               supplier,
               'supplierName',
-              'Supplier order ${delivered.indexOf(supplier) + 1}',
+              SplyzoLanguageScope.of(
+                context,
+              ).supplierOrderLine(delivered.indexOf(supplier) + 1),
             );
         return ListView(
           padding: const EdgeInsets.all(22),
           children: [
             Text(
-              'Help others build better.',
+              SplyzoLanguageScope.of(context).helpOthersBuildBetter,
               style: Theme.of(c).textTheme.headlineSmall,
             ),
             const SizedBox(height: 18),
@@ -1606,21 +1847,24 @@ class _ReviewPageState extends State<ReviewPage> {
                 title: Text(shop(supplier)),
                 subtitle: Text(
                   supplier['reviewStatus'] == null
-                      ? 'Ready to review'
-                      : 'Review submitted · ${field(supplier, 'reviewStatus')}',
+                      ? SplyzoLanguageScope.of(context).readyReview
+                      : SplyzoLanguageScope.of(
+                          context,
+                        ).reviewSubmittedLine(field(supplier, 'reviewStatus')),
                 ),
               ),
             if (eligible.isEmpty)
-              const EmptyState(
-                'No new reviews available',
-                'Only delivered supplier orders that have not been reviewed '
-                    'can be reviewed.',
+              EmptyState(
+                SplyzoLanguageScope.of(context).newReviewsAvailable,
+                SplyzoLanguageScope.of(context)
+                    .onlyDeliveredSupplierOrdersReviewed,
               )
             else ...[
               DropdownButtonFormField<String>(
                 isExpanded: true,
-                decoration: const InputDecoration(
-                  label: RequiredLabel('Delivered supplier order'),
+                decoration: InputDecoration(
+                  label: RequiredLabel(
+                      SplyzoLanguageScope.of(c).deliveredSupplierOrder),
                 ),
                 items: eligible
                     .map(
@@ -1630,14 +1874,15 @@ class _ReviewPageState extends State<ReviewPage> {
                       ),
                     )
                     .toList(),
-                onChanged: (v) => supplierOrder = v,
+                onChanged: (v) => setState(() => supplierOrder = v),
               ),
               const SizedBox(height: 20),
               Wrap(
                 children: List.generate(
                   5,
                   (i) => IconButton(
-                    tooltip: '${i + 1} stars',
+                    tooltip:
+                        SplyzoLanguageScope.of(context).ratingStarsLine(i + 1),
                     onPressed: () => setState(() => rating = i + 1),
                     icon: Icon(
                       i < rating
@@ -1654,38 +1899,44 @@ class _ReviewPageState extends State<ReviewPage> {
                 controller: comment,
                 maxLength: 1500,
                 maxLines: 4,
-                decoration: const InputDecoration(
-                  labelText: 'Your experience (optional, 8+ characters)',
+                decoration: InputDecoration(
+                  labelText: SplyzoLanguageScope.of(
+                    context,
+                  ).experienceOptionalCharacters,
                 ),
               ),
               const SizedBox(height: 20),
-              ActionButton('Submit review', () async {
-                if (!eligible.any((s) => s['id'] == supplierOrder)) {
-                  throw const CustomerProblem(
-                    'Choose an unreviewed delivered supplier order.',
+              ActionButton(
+                SplyzoLanguageScope.of(context).submitReview,
+                () async {
+                  if (!eligible.any((s) => s['id'] == supplierOrder)) {
+                    throw const CustomerProblem.of(
+                      CustomerProblemKind
+                          .chooseUnreviewedDeliveredSupplierOrder,
+                    );
+                  }
+                  if (comment.text.trim().isNotEmpty &&
+                      comment.text.trim().length < 8) {
+                    throw const CustomerProblem.of(
+                      CustomerProblemKind.useAtLeast8CharactersForYour,
+                    );
+                  }
+                  await api.call(
+                    '/api/v2/orders/${widget.orderId}/reviews',
+                    method: 'POST',
+                    body: {
+                      'supplierOrderId': supplierOrder,
+                      'rating': rating,
+                      if (comment.text.trim().isNotEmpty)
+                        'comment': comment.text.trim(),
+                    },
                   );
-                }
-                if (comment.text.trim().isNotEmpty &&
-                    comment.text.trim().length < 8) {
-                  throw const CustomerProblem(
-                    'Use at least 8 characters for your review.',
-                  );
-                }
-                await api.call(
-                  '/api/v2/orders/${widget.orderId}/reviews',
-                  method: 'POST',
-                  body: {
-                    'supplierOrderId': supplierOrder,
-                    'rating': rating,
-                    if (comment.text.trim().isNotEmpty)
-                      'comment': comment.text.trim(),
-                  },
-                );
-                if (c.mounted) {
-                  notice(c, 'Review submitted for moderation.');
-                  Navigator.pop(c);
-                }
-              }),
+                  if (c.mounted) {
+                    notice(c, c.splyzo.reviewSubmittedForModeration);
+                    Navigator.pop(c);
+                  }
+                },
+              ),
             ],
           ],
         );
@@ -1701,50 +1952,66 @@ class RefundsPage extends StatelessWidget {
   Widget build(BuildContext c) {
     final s = CustomerScope.of(c);
     return Scaffold(
-      appBar: AppBar(title: const Text('Refund status')),
-      body: CustomerPagedList(
-        key: ValueKey('${s.epoch}|$id'),
-        loadPage: (cursor) => s.api.refundsPage(id, cursor: cursor),
-        header: const Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Refunds are shown when recorded by the payment and reconciliation workflow. Return approval does not mean a refund is complete.',
-              style: TextStyle(color: muted),
-            ),
-          ],
-        ),
-        empty: const EmptyState(
-          'No refunds recorded',
-          'Contact support if you need help with a payment or return.',
-        ),
-        itemBuilder: (r) => Padding(
-          padding: const EdgeInsets.only(top: 15),
-          child: Panel(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                StatusPill(field(r, 'status')),
-                const SizedBox(height: 15),
-                Text(
-                  money(r['amountPaise']),
-                  style: Theme.of(c).textTheme.headlineSmall,
-                ),
-                const SizedBox(height: 10),
-                Text(field(r, 'reason')),
-                if (r['customerBankCredit'] == 'NOT_VERIFIED')
-                  const Text(
-                    'Bank credit awaiting confirmation',
-                    style: TextStyle(fontSize: 12, color: muted),
-                  ),
-                if (r['providerRefundId'] != null)
-                  SelectableText('Reference: ${r['providerRefundId']}'),
-                if (r['providerCompletedAt'] != null)
+      appBar: AppBar(
+        title: Text(SplyzoLanguageScope.of(c).refundStatus),
+      ),
+      body: SignedIn(
+        child: CustomerPagedList(
+          key: ValueKey('${s.epoch}|$id'),
+          loadPage: (cursor) => s.api.refundsPage(id, cursor: cursor),
+          header: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                SplyzoLanguageScope.of(
+                  c,
+                ).refundsShownRecordedPaymentReconciliationWorkflow,
+                style: const TextStyle(color: muted),
+              ),
+            ],
+          ),
+          empty: EmptyState(
+            SplyzoLanguageScope.of(c).refundsRecorded,
+            SplyzoLanguageScope.of(c).contactSupportIfNeedHelpPayment,
+          ),
+          itemBuilder: (r) => Padding(
+            padding: const EdgeInsets.only(top: 15),
+            child: Panel(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  StatusPill(field(r, 'status')),
+                  const SizedBox(height: 15),
                   Text(
-                    'Processed by payment provider: ${field(r, 'providerCompletedAt').split('T').first}',
-                    style: const TextStyle(fontSize: 12, color: muted),
+                    money(r['amountPaise']),
+                    style: Theme.of(c).textTheme.headlineSmall,
                   ),
-              ],
+                  const SizedBox(height: 10),
+                  Text(field(r, 'reason')),
+                  if (r['customerBankCredit'] == 'NOT_VERIFIED')
+                    Text(
+                      SplyzoLanguageScope.of(
+                        c,
+                      ).bankCreditAwaitingConfirmation,
+                      style: const TextStyle(fontSize: 12, color: muted),
+                    ),
+                  if (r['providerRefundId'] != null)
+                    SelectableText(
+                      SplyzoLanguageScope.of(
+                        c,
+                      ).referenceLine(r['providerRefundId']),
+                    ),
+                  if (r['providerCompletedAt'] != null)
+                    Text(
+                      SplyzoLanguageScope.of(
+                        c,
+                      ).processedPaymentProviderLine(
+                        field(r, 'providerCompletedAt').split('T').first,
+                      ),
+                      style: const TextStyle(fontSize: 12, color: muted),
+                    ),
+                ],
+              ),
             ),
           ),
         ),

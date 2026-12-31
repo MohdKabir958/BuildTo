@@ -16,6 +16,16 @@ const product = '123e4567-e89b-12d3-a456-426614174020';
 http.Response data(Object object) =>
     http.Response(jsonEncode({'data': object}), 200);
 
+/// Batch 8 cursor-page envelope for list endpoints.
+Map<String, Object?> paged(Object? items,
+        {String? nextCursor, bool truncated = false}) =>
+    {
+      'items': items,
+      'nextCursor': nextCursor,
+      'hasMore': truncated,
+      'truncated': truncated,
+    };
+
 class CatalogServer {
   bool forbidden = false;
   int reads = 0;
@@ -28,7 +38,7 @@ class CatalogServer {
         return http.Response('{"error":{"code":"MEMBERSHIP_REVOKED"}}', 403);
       }
       if (req.url.path.endsWith('/listings')) {
-        return data([
+        return data(paged([
           {
             'id': listingId,
             'productId': product,
@@ -48,20 +58,20 @@ class CatalogServer {
             'version': 0,
             'priceTiers': [],
           }
-        ]);
+        ]));
       }
       if (req.url.path.endsWith('/categories')) {
-        return data([
+        return data(paged([
           {
             'id': '123e4567-e89b-12d3-a456-426614174030',
             'name': 'Cement',
           }
-        ]);
+        ]));
       }
       if (req.url.path.endsWith('/units')) {
-        return data([
+        return data(paged([
           {'code': 'BAG', 'name': 'Bag'}
-        ]);
+        ]));
       }
       return http.Response('{"error":{"code":"NOT_FOUND"}}', 404);
     }),

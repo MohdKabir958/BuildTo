@@ -3,6 +3,7 @@ const test=require('node:test');const assert=require('node:assert/strict');const
 const request=require('supertest');const {PrismaClient}=require('../../generated/buildto-v21');
 const {createV21App}=require('../dist/app');const {InMemoryTestLimiter}=require('../dist/rateLimit');const {ApiError}=require('../dist/errors');
 const {evaluateOperatingHours}=require('../dist/operating-hours');
+require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();test.after(()=>db.$disconnect());
 const k=()=>randomUUID(),tokens={},f={};
 const all=(w)=>Array.from({length:7},()=>w);
@@ -101,7 +102,7 @@ test('nearby directory verifies saved address, coverage, stock and reviewed hour
  assert.deepEqual((await list(f.address.id,'customer','&search=NoSuchSupplier')).body.data.items,[]);
  assert.deepEqual((await list(f.address.id,'customer','&categoryId='+k())).body.data.items,[]);
  const areas=await api.get('/api/v2/me/addresses/'+f.address.id+'/areas').set('Authorization','Bearer customer');
- assert.equal(areas.status,200);assert(areas.body.data.some(x=>x.id===f.area.id));
+ assert.equal(areas.status,200);assert(areas.body.data.some(x=>x.id===f.area.id)); // complete area array, not a cursor page
  await schedule(all([]));
  const closed=(await list(f.address.id)).body.data.items.find(x=>x.id===f.s.id);
  assert.equal(closed,undefined,'closed supplier must not be nearby-serviceable');

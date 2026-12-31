@@ -52,10 +52,12 @@ function decode(value:Prisma.JsonValue):MarketplaceSettings{
  }
 }
 export async function readMarketplaceSettings(
- db:PrismaClient|Prisma.TransactionClient):Promise<MarketplaceSettings&{configured:boolean;version:number}>{
+ db:PrismaClient|Prisma.TransactionClient):Promise<MarketplaceSettings&{configured:boolean;corrupt:boolean;version:number}>{
  const row=await db.appSetting.findUnique({where:{key:MARKETPLACE_SETTINGS_KEY},select:{value:true,version:true}});
- return row?{configured:true,version:row.version,...decode(row.value)}
-  :{configured:false,version:0,...MARKETPLACE_SETTINGS_DEFAULTS};
+ // Absent is honest unconfigured defaults (configured:false). Present but
+ // corrupt fails closed with a distinct 503 — never silently defaulted.
+ return row?{configured:true,corrupt:false,version:row.version,...decode(row.value)}
+  :{configured:false,corrupt:false,version:0,...MARKETPLACE_SETTINGS_DEFAULTS};
 }
 export type MarketplaceSettingsSnapshot=MarketplaceSettings&{version:number};
 export const settingsSnapshot=(s:MarketplaceSettings&{version:number}):MarketplaceSettingsSnapshot=>({
@@ -95,10 +97,16 @@ export type SettingsSnapshotResolution=
  * current settings); 'invalid' = a snapshot is present but corrupt, which
  * must fail closed and never fall back to current/default terms. */
 export function resolveSettingsSnapshot(addressSnapshot:unknown):SettingsSnapshotResolution{
+ // A non-object addressSnapshot is corruption, not a legacy order: legacy
+ // orders carry an address object without marketplaceSettings (absent
+ // below), while every writer stores an object. Fail closed.
  if(!addressSnapshot||typeof addressSnapshot!=='object'||Array.isArray(addressSnapshot))
-  return {kind:'absent',snapshot:null};
+  return {kind:'invalid',snapshot:null};
  const raw=(addressSnapshot as Record<string,unknown>).marketplaceSettings;
- if(raw===undefined||raw===null)return {kind:'absent',snapshot:null};
+ // Only a missing key is legacy-absent: every writer stores a snapshot
+ // object or omits the key (undefined), never null, so a present null is
+ // corruption and falls through to 'invalid' (fail closed).
+ if(raw===undefined)return {kind:'absent',snapshot:null};
  const snapshot=parseSettingsSnapshot(raw);
  return snapshot?{kind:'valid',snapshot}:{kind:'invalid',snapshot:null};
 }
@@ -117,7 +125,17 @@ export async function publicSupportContact(db:PrismaClient){
 }
 export async function getMarketplaceSettings(db:PrismaClient,actorId:string){
  await requireAdminPermission(db,actorId,'ADMIN_READ');
- return readMarketplaceSettings(db);
+ try{return await readMarketplaceSettings(db);}catch(e){
+  if(!(e instanceof ApiError)||e.code!=='MARKETPLACE_SETTINGS_INVALID')throw e;
+  // Admin view of corrupt settings: flag + version only, never echo the
+  // raw stored value, and never present defaults as if configured. The
+  // version lets the admin repair via PUT with expectedVersion.
+  const row=await db.appSetting.findUnique({where:{key:MARKETPLACE_SETTINGS_KEY},
+   select:{version:true}});
+  return {configured:true,corrupt:true,version:row?.version??0,
+   codEnabled:null,codLimitPaise:null,supportPhone:null,
+   supportWhatsapp:null,acceptDeadlineMinutes:null};
+ }
 }
 export async function setMarketplaceSettings(db:PrismaClient,actorId:string,input:unknown){
  const settings=validate(input);
@@ -131,7 +149,8 @@ export async function setMarketplaceSettings(db:PrismaClient,actorId:string,inpu
   const old=await tx.appSetting.findUnique({where:{key:MARKETPLACE_SETTINGS_KEY}});
   if((old?.version??0)!==expectedVersion)
    throw new ApiError(409,'MARKETPLACE_SETTINGS_VERSION_CONFLICT','Settings changed. Reload and retry.');
-  const before=old?decode(old.value):null;
+  let before:MarketplaceSettings|null=null,beforeCorrupt=false;
+  if(old){try{before=decode(old.value);}catch{beforeCorrupt=true;}}
   const value={schemaVersion:1,...settings};
   if(old){
    const updated=await tx.appSetting.updateMany({
@@ -144,8 +163,8 @@ export async function setMarketplaceSettings(db:PrismaClient,actorId:string,inpu
   await tx.auditEvent.create({data:{
    actorUserId:actorId,actorRole:'ADMIN_'+access.role,action:'MARKETPLACE_SETTINGS_UPDATED',
    entityType:'AppSetting',entityId:MARKETPLACE_SETTINGS_KEY,
-   beforeState:before?{configured:true,version:old!.version,...before}:{configured:false,version:0},
+   beforeState:beforeCorrupt?{configured:true,corrupt:true,version:old!.version}:before?{configured:true,corrupt:false,version:old!.version,...before}:{configured:false,corrupt:false,version:0},
    afterState:{configured:true,version:expectedVersion+1,...settings,reason:(d.reason as string).trim()}}});
-  return {configured:true,version:expectedVersion+1,...settings};
+  return {configured:true,corrupt:false,version:expectedVersion+1,...settings};
  });
 }

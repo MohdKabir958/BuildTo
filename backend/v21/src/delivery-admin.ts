@@ -2,6 +2,7 @@ import {serializable} from './transaction';
 import {Prisma,PrismaClient} from '../../generated/buildto-v21';
 import {ApiError} from './errors';
 import {requireAdminPermission,requireSupplierPermission} from './permissions';
+import {parsePageQuery,pageResult,keysetWhere,type PageQuery} from './pagination';
 import {record,requiredString,uuid,integer,boolean,cityCode,stateCode,pins,
  centerCoordinates,radiusKm,assertAreaShape,minimumPaise,feePaise} from './delivery-validation';
 
@@ -19,19 +20,30 @@ async function supplierManager(tx:Tx,userId:string,supplierId:string) {
 async function logAudit(tx:Tx,userId:string,entityType:string,entityId:string,action:string,actorRole:string) {
  await tx.auditEvent.create({data:{actorUserId:userId,actorRole,action,entityType,entityId}});
 }
-export async function listCities(db:PrismaClient) {
- return db.city.findMany({where:{active:true},select:{id:true,code:true,name:true,stateCode:true,countryCode:true},
-  orderBy:{name:'asc'},take:300});
+export async function listCities(db:PrismaClient,q?:PageQuery) {
+ const {limit,cursor}=parsePageQuery(q,'City',100);
+ const anchor=cursor?await db.city.findFirst({where:{active:true,id:uuid(cursor,'cursor')},
+  select:{id:true,name:true}}):null;
+ if(cursor&&!anchor)throw new ApiError(404,'NOT_FOUND','City cursor not found.');
+ const rows=await db.city.findMany({where:{active:true,...keysetWhere('name','asc',anchor)},
+  select:{id:true,code:true,name:true,stateCode:true,countryCode:true},
+  orderBy:[{name:'asc'},{id:'asc'}],take:limit+1});
+ return pageResult(rows,limit,x=>x);
 }
-export async function listAreas(db:PrismaClient,cityId:string) {
+export async function listAreas(db:PrismaClient,cityId:string,q?:PageQuery) {
  uuid(cityId,'cityId');
- return db.serviceArea.findMany({
-  where:{cityId,active:true,city:{active:true}},
+ const {limit,cursor}=parsePageQuery(q,'Delivery area',100);
+ const scope={cityId,active:true,city:{active:true}};
+ const anchor=cursor?await db.serviceArea.findFirst({where:{...scope,id:uuid(cursor,'cursor')},
+  select:{id:true,name:true}}):null;
+ if(cursor&&!anchor)throw new ApiError(404,'NOT_FOUND','Area cursor not found.');
+ const rows=await db.serviceArea.findMany({
+  where:{...scope,...keysetWhere('name','asc',anchor)},
   select:{id:true,cityId:true,name:true,postalCodes:true,centerLat:true,centerLng:true,radiusKm:true},
-  orderBy:{name:'asc'},take:100,
- }).then(rows=>rows.map(x=>({...x,
+  orderBy:[{name:'asc'},{id:'asc'}],take:limit+1});
+ return pageResult(rows,limit,x=>({...x,
   centerLat:x.centerLat?.toString()??null,centerLng:x.centerLng?.toString()??null,
-  radiusKm:x.radiusKm?.toString()??null})));
+  radiusKm:x.radiusKm?.toString()??null}));
 }
 export async function createCity(db:PrismaClient,userId:string,input:unknown) {
  const o=record(input,['code','name','stateCode']);
@@ -191,16 +203,38 @@ export async function configureFlatDeliveryFee(db:PrismaClient,userId:string,sup
     freeAbovePaise:row.freeAbovePaise?.toString()??null};
  });
 }
-export async function listSupplierCoverage(db:PrismaClient,userId:string,supplierId:string) {
+export async function listSupplierCoverage(db:PrismaClient,userId:string,supplierId:string,q?:PageQuery) {
  uuid(supplierId,'supplierId');
  await requireSupplierPermission(db,userId,supplierId,'SUPPLIER_READ');
- const [areas,rates]=await Promise.all([
-  db.supplierServiceArea.findMany({where:{supplierId},select:{areaId:true,active:true,minimumPaise:true,area:{select:{name:true,cityId:true,active:true}}},
-   take:100}),
-  db.supplierDeliveryRate.findMany({where:{supplierId,active:true,effectiveTo:null},
-   select:{id:true,areaId:true,baseFeePaise:true,handlingFeePaise:true,freeAbovePaise:true,perKmPaise:true,perTonneKmPaise:true,perCubicMetreKmPaise:true,weightCapacityKg:true,volumeCapacityM3:true,vehicleClass:true,freightBrackets:{where:{active:true},select:{id:true}}},take:100}),
- ]);
- return areas.map(x=>({
+ const {limit,cursor}=parsePageQuery(q,'Supplier coverage',100);
+ if(cursor){
+  uuid(cursor,'cursor');
+  // Anchor-check inside this supplier's scope, like every other Batch 8
+  // cursor: a foreign/bogus cursor fails closed instead of silently
+  // returning a partial page that looks complete.
+  const anchor=await db.supplierServiceArea.findFirst({
+   where:{supplierId,areaId:cursor},select:{areaId:true}});
+  if(!anchor)throw new ApiError(404,'NOT_FOUND','Supplier coverage cursor not found.');
+ }
+ const areaRows=await db.supplierServiceArea.findMany({
+  where:{supplierId,...(cursor?{areaId:{gt:cursor}}:{})},
+  select:{areaId:true,active:true,minimumPaise:true,area:{select:{name:true,cityId:true,active:true}}},
+  orderBy:{areaId:'asc'},take:limit+1});
+ const areas=areaRows.slice(0,limit),hasMore=areaRows.length>limit;
+ const now=new Date();
+ const rateRows=await db.supplierDeliveryRate.findMany({
+  // Only rates effective right now (PR 143): future-dated or already-ended
+  // active rows must not be shown as the supplier's live coverage fee.
+  where:{supplierId,active:true,effectiveFrom:{lte:now},
+   OR:[{effectiveTo:null},{effectiveTo:{gt:now}}],
+   areaId:{in:areas.map(x=>x.areaId)}},
+  select:{id:true,areaId:true,baseFeePaise:true,handlingFeePaise:true,freeAbovePaise:true,perKmPaise:true,perTonneKmPaise:true,perCubicMetreKmPaise:true,weightCapacityKg:true,volumeCapacityM3:true,vehicleClass:true,freightBrackets:{where:{active:true},select:{id:true},take:2}},
+  orderBy:{id:'asc'}}); // complete rates for the page's areas
+ // Complete for the areas on this page (areas themselves paginate by
+ // cursor): no 1000-rate disclosure cap. ratesTruncated stays in the
+ // DTO for compatibility and is always false.
+ const rates=rateRows;
+ const page={items:areas.map(x=>({
   areaId:x.areaId,areaName:x.area.name,cityId:x.area.cityId,
   active:x.active&&x.area.active,minimumPaise:x.minimumPaise.toString(),
   rates:rates.filter(r=>r.areaId===x.areaId).map(r=>({
@@ -211,5 +245,8 @@ export async function listSupplierCoverage(db:PrismaClient,userId:string,supplie
    handlingFeePaise:r.handlingFeePaise.toString(),
    freeAbovePaise:r.freeAbovePaise?.toString()??null,
   })),
- }));
+ })),
+  nextCursor:hasMore&&areas.length?areas[areas.length-1].areaId:null,
+  hasMore,truncated:hasMore,ratesTruncated:false};
+ return page;
 }

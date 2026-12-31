@@ -2,6 +2,7 @@ import {serializable} from './transaction';
 import {Prisma,PrismaClient} from '../../generated/buildto-v21';
 import {ApiError} from './errors';
 import {record,requiredString,uuid,boolean,postalCode,phoneE164,coordinates,optionalNonemptyString} from './delivery-validation';
+import {parsePageQuery,pageResult,type PageQuery} from './pagination';
 
 type Tx=Prisma.TransactionClient;
 const serial=serializable;
@@ -84,10 +85,17 @@ async function cityAvailable(tx:Tx,cityId:string) {
  const city=await tx.city.findUnique({where:{id:cityId},select:{active:true}});
  if(!city?.active)throw new ApiError(422,'CITY_UNAVAILABLE','Choose an active city.');
 }
-export async function listMyAddresses(db:PrismaClient,userId:string) {
- const rows=await db.address.findMany({where:{userId,deletedAt:null},select:selected,
-  orderBy:[{isDefault:'desc'},{createdAt:'desc'}],take:30});
- return rows.map(output);
+export async function listMyAddresses(db:PrismaClient,userId:string,q?:PageQuery) {
+ const {limit,cursor}=parsePageQuery(q,'Address',30);
+ const anchor=cursor?await db.address.findFirst({where:{userId,deletedAt:null,id:uuid(cursor,'cursor')},
+  select:{id:true,isDefault:true,createdAt:true}}):null;
+ if(cursor&&!anchor)throw new ApiError(404,'NOT_FOUND','Address cursor not found.');
+ const rows=await db.address.findMany({where:{userId,deletedAt:null,
+  ...(anchor?{OR:[...(anchor.isDefault?[{isDefault:false}]:[]),
+   {isDefault:anchor.isDefault,createdAt:{lt:anchor.createdAt}},
+   {isDefault:anchor.isDefault,createdAt:anchor.createdAt,id:{lt:anchor.id}}]}:{})},
+  select:selected,orderBy:[{isDefault:'desc'},{createdAt:'desc'},{id:'desc'}],take:limit+1});
+ return pageResult(rows,limit,output);
 }
 export async function addMyAddress(db:PrismaClient,userId:string,input:unknown) {
  const data=normalize(input) as {

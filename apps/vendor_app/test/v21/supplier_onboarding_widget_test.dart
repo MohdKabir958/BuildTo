@@ -89,7 +89,12 @@ void main() {
       if (path == '/api/v2/me/supplier-applications') {
         return http.Response(
             jsonEncode({
-              'data': submitted ? [summary()] : []
+              'data': {
+                'items': submitted ? [summary()] : [],
+                'nextCursor': null,
+                'hasMore': false,
+                'truncated': false,
+              }
             }),
             200);
       }
@@ -201,7 +206,10 @@ void main() {
             '{"data":{"id":"applicant","displayName":"Applicant","suppliers":[]}}',
             200);
       }
-      return http.Response('{"data":[]}', 200);
+      return http.Response(
+          '{"data":{"items":[],"nextCursor":null,"hasMore":false,'
+          '"truncated":false}}',
+          200);
     });
     final controller = SupplierAuthController(
         clerk: clerk,
@@ -248,7 +256,12 @@ void main() {
         membershipReady = true;
         return http.Response(
             jsonEncode({
-              'data': [summary(approval: 'APPROVED')]
+              'data': {
+                'items': [summary(approval: 'APPROVED')],
+                'nextCursor': null,
+                'hasMore': false,
+                'truncated': false,
+              }
             }),
             200);
       }

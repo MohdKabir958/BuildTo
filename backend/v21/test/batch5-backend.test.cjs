@@ -13,6 +13,7 @@ const {supplierNotificationHandlers}=require('../dist/supplier-notification-hand
 const {recoverExpiredAcceptance}=require('../dist/order-cancellation.js');
 const {reserveStock}=require('../dist/order-service.js');
 const {checkSupplierDelivery}=require('../dist/delivery-customers.js');
+require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();
 test.after(async()=>db.$disconnect());
 const id=()=>randomUUID(),sub=()=>'user_'+id().replaceAll('-','');
@@ -376,7 +377,7 @@ test('freight vehicleClass rate never passes as flat delivery',async()=>{
   st.supplier.id,st.address.id);
  assert.equal(preview.serviceable,false,JSON.stringify(preview));
  const coverage=await send('get',sup()+'/delivery','fulfillment');
- const row=coverage.body.data.find(x=>x.areaId===area.id);
+ const row=coverage.body.data.items.find(x=>x.areaId===area.id);
  assert.equal(row.rates[0].quoteRequired,true);
  assert.equal(row.rates[0].vehicleClass,'TRUCK');
 });

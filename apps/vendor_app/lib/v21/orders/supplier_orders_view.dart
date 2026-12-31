@@ -37,6 +37,7 @@ class SupplierOrdersView extends StatefulWidget {
 class _SupplierOrdersViewState extends State<SupplierOrdersView> {
   List<SupplierOrder> orders = const [];
   String? cursor;
+  bool truncated = false;
   bool loadingMore = false;
   bool loading = true;
   bool deciding = false;
@@ -51,9 +52,9 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
     unawaited(refresh());
     unawaited(() async {
       try {
-        final contact =
-            await SupplierNotificationsRepository(widget.repository.client)
-                .supportContact();
+        final contact = await SupplierNotificationsRepository(
+          widget.repository.client,
+        ).supportContact();
         if (mounted) setState(() => support = contact);
       } catch (_) {
         // Support buttons simply stay hidden until admin adds a number.
@@ -79,18 +80,27 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
     super.dispose();
   }
 
+  final _seenCursors = <String>{};
+
   Future<void> refresh() async {
+    _seenCursors.clear();
     final ticket = ++generation;
     setState(() {
       loading = true;
       error = null;
       orders = const [];
       cursor = null;
+      truncated = false;
     });
     try {
       var page = await widget.repository.ordersPage(widget.supplierId);
       var items = page.items;
       var next = page.nextCursor;
+      var more = page.truncated;
+      if (next != null && !_seenCursors.add(next)) {
+        next = null;
+        more = true;
+      }
       // Deep link: page (bounded, repeat-guarded) until the order is found.
       var hops = 0;
       while (widget.highlightOrderId != null &&
@@ -98,17 +108,24 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
           hops < 20 &&
           !items.any((o) => o.id == widget.highlightOrderId)) {
         final requested = next;
-        page = await widget.repository
-            .ordersPage(widget.supplierId, cursor: requested);
+        page = await widget.repository.ordersPage(
+          widget.supplierId,
+          cursor: requested,
+        );
         final seen = items.map((o) => o.id).toSet();
         items = [...items, ...page.items.where((o) => seen.add(o.id))];
-        next = page.nextCursor == requested ? null : page.nextCursor;
+        final candidate = page.nextCursor;
+        final repeated = candidate != null &&
+            (candidate == requested || !_seenCursors.add(candidate));
+        next = repeated ? null : candidate;
+        more = page.truncated || repeated;
         hops++;
       }
       if (!mounted || ticket != generation) return;
       setState(() {
         orders = items;
         cursor = next;
+        truncated = more;
         loading = false;
       });
     } catch (exception) {
@@ -117,11 +134,13 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
         loading = false;
         error = switch (exception) {
           SupplierV21Exception(problem: SupplierV21Problem.authentication) =>
-            'Your Clerk session has expired.',
+            context.splyzo.yourClerkSessionHasExpired,
           SupplierV21Exception(problem: SupplierV21Problem.forbidden) ||
-          SupplierV21Exception(problem: SupplierV21Problem.notFound) =>
-            'Your approved supplier membership could not be verified.',
-          _ => 'Order queue unavailable. Previous order details were cleared.',
+          SupplierV21Exception(
+            problem: SupplierV21Problem.notFound,
+          ) =>
+            context.splyzo.yourApprovedSupplierMembershipCouldNotBe,
+          _ => context.splyzo.orderQueueUnavailablePreviousOrderDetailsWere,
         };
       });
     }
@@ -133,18 +152,25 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
     final ticket = generation;
     setState(() => loadingMore = true);
     try {
-      final page = await widget.repository
-          .ordersPage(widget.supplierId, cursor: requested);
+      final page = await widget.repository.ordersPage(
+        widget.supplierId,
+        cursor: requested,
+      );
       if (!mounted || ticket != generation) return;
       setState(() {
         final seen = orders.map((o) => o.id).toSet();
         orders = [...orders, ...page.items.where((o) => seen.add(o.id))];
-        cursor = page.nextCursor == requested ? null : page.nextCursor;
+        final next = page.nextCursor;
+        final repeated =
+            next != null && (next == requested || !_seenCursors.add(next));
+        cursor = repeated ? null : next;
+        truncated = page.truncated || repeated;
       });
     } catch (e) {
       if (mounted && ticket == generation) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(failure(e))));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(failure(e))));
       }
     } finally {
       if (mounted) setState(() => loadingMore = false);
@@ -153,14 +179,16 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
 
   String failure(Object e) => switch (e) {
         SupplierV21Exception(problem: SupplierV21Problem.conflict) =>
-          'Backend rejected the transition. Payment, COD selection, committed stock or order status may have changed.',
+          context.splyzo.backendRejectedTransitionPaymentCodSelectionCommitted,
         SupplierV21Exception(problem: SupplierV21Problem.forbidden) ||
-        SupplierV21Exception(problem: SupplierV21Problem.notFound) =>
-          'Supplier permission changed. Recheck access before acting.',
+        SupplierV21Exception(
+          problem: SupplierV21Problem.notFound,
+        ) =>
+          context.splyzo.supplierPermissionChangedRecheckAccessBeforeActing,
         SupplierV21Exception(problem: SupplierV21Problem.network) =>
-          'Outcome unknown. Refresh orders before attempting another action.',
-        FormatException() => 'Check the rejection reason and try again.',
-        _ => 'Could not confirm the order decision. Refresh the queue.',
+          context.splyzo.outcomeUnknownRefreshOrdersBeforeAttemptingAnother,
+        FormatException() => context.splyzo.checkRejectionReasonAndTryAgain,
+        _ => context.splyzo.couldNotConfirmOrderDecisionRefreshQueue,
       };
 
   Future<void> accept(SupplierOrder order) async {
@@ -175,16 +203,17 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
       final yes = await showDialog<bool>(
         context: context,
         builder: (dialog) => AlertDialog(
-          title: const Text('Accept supplier order?'),
-          content: const Text(
-              'Splyzo will check payment or cash-on-delivery eligibility and reserved stock before confirming this order.'),
+          title: Text(context.splyzo.acceptSupplierOrder),
+          content: Text(context.splyzo.splyzoWillCheckPaymentOrCashOn),
           actions: [
             TextButton(
-                onPressed: () => Navigator.pop(dialog, false),
-                child: const Text('Cancel')),
+              onPressed: () => Navigator.pop(dialog, false),
+              child: Text(context.splyzo.cancel),
+            ),
             FilledButton(
-                onPressed: () => Navigator.pop(dialog, true),
-                child: const Text('Confirm acceptance')),
+              onPressed: () => Navigator.pop(dialog, true),
+              child: Text(context.splyzo.confirmAcceptance),
+            ),
           ],
         ),
       );
@@ -194,8 +223,9 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
         if (mounted) await refresh();
       } catch (e) {
         if (!mounted) return;
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(failure(e))));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(failure(e))));
         await refresh();
       }
     } finally {
@@ -225,22 +255,27 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
                 Text(context.splyzo.ordersHelp),
                 const SizedBox(height: 12),
                 TextField(
-                    controller: reason,
-                    minLines: 2,
-                    maxLines: 3,
-                    maxLength: 200,
-                    decoration: const InputDecoration(
-                      labelText: 'Reason (at least 12 characters)',
-                    )),
+                  controller: reason,
+                  minLines: 2,
+                  maxLines: 3,
+                  maxLength: 200,
+                  decoration: InputDecoration(
+                    labelText: SplyzoLanguageScope.of(
+                      context,
+                    ).reasonLeastCharacters,
+                  ),
+                ),
               ],
             ),
             actions: [
               TextButton(
-                  onPressed: () => Navigator.pop(dialog),
-                  child: const Text('Cancel')),
+                onPressed: () => Navigator.pop(dialog),
+                child: Text(context.splyzo.cancel),
+              ),
               TextButton(
-                  onPressed: () => Navigator.pop(dialog, reason.text.trim()),
-                  child: Text(context.splyzo.cancel)),
+                onPressed: () => Navigator.pop(dialog, reason.text.trim()),
+                child: Text(context.splyzo.cancel),
+              ),
             ],
           ),
         );
@@ -257,9 +292,9 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
         if (mounted) await refresh();
       } catch (e) {
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(failure(e))),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(failure(e))));
         await refresh();
       }
     } finally {
@@ -269,75 +304,151 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
 
   void showOrderTerms(SupplierOrder order) {
     showModalBottomSheet<void>(
-        context: context,
-        useSafeArea: true,
-        isScrollControlled: true,
-        builder: (_) => FractionallySizedBox(
-            heightFactor: .9,
-            child: ListView(padding: const EdgeInsets.all(20), children: [
-              Text('Order materials and recorded terms',
-                  style: Theme.of(context).textTheme.titleLarge),
-              SelectableText('Purchase order: ${order.purchaseOrderId}'),
-              if (order.siteAccessNotes?.trim().isNotEmpty == true)
-                Text('Site access: ${order.siteAccessNotes}'),
-              const Text(
-                  'Terms are the original order snapshots, not current catalog policies.'),
-              for (final line in order.items) ...[
-                const Divider(),
-                Text(line.name ?? line.sku,
-                    style: Theme.of(context).textTheme.titleMedium),
-                Text('${line.quantity} ${line.unitCode} · ${line.sku}'),
-                if (line.unitPrice != null)
-                  Text('Recorded unit price: ${catalogInr(line.unitPrice!)}'),
-                if (line.dailyDealId != null) const Text('Daily deal applied'),
-                if (line.discountPaise != null)
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      builder: (_) => FractionallySizedBox(
+        heightFactor: .9,
+        child: ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            Text(
+              SplyzoLanguageScope.of(context).orderMaterialsRecordedTerms,
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            SelectableText(
+              SplyzoLanguageScope.of(
+                context,
+              ).purchaseOrderLine(order.purchaseOrderId),
+            ),
+            if (order.siteAccessNotes?.trim().isNotEmpty == true)
+              Text(
+                SplyzoLanguageScope.of(
+                  context,
+                ).siteAccessLine(order.siteAccessNotes),
+              ),
+            Text(
+              SplyzoLanguageScope.of(
+                context,
+              ).termsOriginalOrderSnapshotsCurrentCatalog,
+            ),
+            for (final line in order.items) ...[
+              const Divider(),
+              Text(
+                line.name ?? line.sku,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              Text('${line.quantity} ${line.unitCode} · ${line.sku}'),
+              if (line.unitPrice != null)
+                Text(
+                  SplyzoLanguageScope.of(
+                    context,
+                  ).recordedUnitPriceLine(catalogInr(line.unitPrice!)),
+                ),
+              if (line.dailyDealId != null)
+                Text(SplyzoLanguageScope.of(context).dailyDealApplied),
+              if (line.discountPaise != null)
+                Text(
+                  SplyzoLanguageScope.of(
+                    context,
+                  ).recordedDiscountLine(deliveryMoney(line.discountPaise!)),
+                ),
+              if (line.lineTotalPaise != null)
+                Text(
+                  SplyzoLanguageScope.of(
+                    context,
+                  ).lineTotalLine(deliveryMoney(line.lineTotalPaise!)),
+                ),
+              if (line.returnTerms == null)
+                Text(
+                  SplyzoLanguageScope.of(
+                    context,
+                  ).returnTermsRecordedVerifySupport,
+                )
+              else ...[
+                Text(
+                  SplyzoLanguageScope.of(context).versionLine(
+                    line.returnTerms!.title,
+                    line.returnTerms!.version,
+                  ),
+                ),
+                Text(
+                  SplyzoLanguageScope.of(context).returnsExchangesLine(
+                    line.returnTerms!.returnsAllowed
+                        ? SplyzoLanguageScope.of(context).allowed
+                        : SplyzoLanguageScope.of(context).allowed2,
+                    line.returnTerms!.exchangeAllowed
+                        ? SplyzoLanguageScope.of(context).allowed
+                        : SplyzoLanguageScope.of(context).allowed2,
+                  ),
+                ),
+                if (line.returnTerms!.windowDays != null)
                   Text(
-                      'Recorded discount: ${deliveryMoney(line.discountPaise!)}'),
-                if (line.lineTotalPaise != null)
-                  Text('Line total: ${deliveryMoney(line.lineTotalPaise!)}'),
-                if (line.returnTerms == null)
-                  const Text('Return terms not recorded — verify with support.')
-                else ...[
-                  Text(
-                      '${line.returnTerms!.title} · Version ${line.returnTerms!.version}'),
-                  Text(
-                      'Returns: ${line.returnTerms!.returnsAllowed ? 'Allowed' : 'Not allowed'} · Exchanges: ${line.returnTerms!.exchangeAllowed ? 'Allowed' : 'Not allowed'}'),
-                  if (line.returnTerms!.windowDays != null)
-                    Text('Window: ${line.returnTerms!.windowDays} days'),
-                  Text('Conditions: ${line.returnTerms!.conditions}'),
-                  Text('Exclusions: ${line.returnTerms!.exclusions}'),
-                  Text('Support: ${line.returnTerms!.supportInstructions}'),
-                ],
+                    SplyzoLanguageScope.of(
+                      context,
+                    ).windowDaysLine(line.returnTerms!.windowDays),
+                  ),
+                Text(
+                  SplyzoLanguageScope.of(
+                    context,
+                  ).conditionsLine(line.returnTerms!.conditions),
+                ),
+                Text(
+                  SplyzoLanguageScope.of(
+                    context,
+                  ).exclusionsLine(line.returnTerms!.exclusions),
+                ),
+                Text(
+                  SplyzoLanguageScope.of(
+                    context,
+                  ).supportLine(line.returnTerms!.supportInstructions),
+                ),
               ],
-            ])));
+            ],
+          ],
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     if (loading) {
       return ListView(
-          padding: const EdgeInsets.all(20),
-          children: const [BuildToSkeleton(height: 140), BuildToSkeleton()]);
+        padding: const EdgeInsets.all(20),
+        children: const [BuildToSkeleton(height: 140), BuildToSkeleton()],
+      );
     }
     if (error != null) {
-      return ListView(padding: const EdgeInsets.all(20), children: [
-        BuildToStatePanel(
-            title: 'Orders unavailable',
+      return ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          BuildToStatePanel(
+            title: SplyzoLanguageScope.of(context).ordersUnavailable,
             message: error!,
-            actionLabel: 'Retry orders',
-            onAction: () => unawaited(refresh())),
-        if (widget.onRecheckAccess != null)
-          OutlinedButton(
+            actionLabel: SplyzoLanguageScope.of(context).retryOrders,
+            onAction: () => unawaited(refresh()),
+          ),
+          if (widget.onRecheckAccess != null)
+            OutlinedButton(
               onPressed: widget.onRecheckAccess,
-              child: const Text('Recheck supplier access')),
-      ]);
+              child: Text(
+                SplyzoLanguageScope.of(context).recheckSupplierAccess,
+              ),
+            ),
+        ],
+      );
     }
     final visible = orders
-        .where((o) =>
-            filter == 'ALL' ||
-            filter == 'PENDING' && o.pending ||
-            filter == 'ACTIVE' && o.status.fulfillmentInProgress ||
-            filter == 'CLOSED' && !o.pending && !o.status.fulfillmentInProgress)
+        .where(
+          (o) =>
+              filter == 'ALL' ||
+              filter == 'PENDING' && o.pending ||
+              filter == 'ACTIVE' && o.status.fulfillmentInProgress ||
+              filter == 'CLOSED' &&
+                  !o.pending &&
+                  !o.status.fulfillmentInProgress,
+        )
         .toList();
     final pending = orders.where((o) => o.pending).length;
     return RefreshIndicator(
@@ -347,35 +458,47 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(20, 18, 20, 36),
         children: [
-          Row(children: [
-            Expanded(
-                child: Text(context.splyzo.orders,
-                    style: Theme.of(context).textTheme.headlineMedium)),
-            IconButton(
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  context.splyzo.orders,
+                  style: Theme.of(context).textTheme.headlineMedium,
+                ),
+              ),
+              IconButton(
                 onPressed: () => unawaited(refresh()),
                 icon: const Icon(Icons.refresh_rounded),
-                tooltip: context.splyzo.refresh),
-          ]),
+                tooltip: context.splyzo.refresh,
+              ),
+            ],
+          ),
           const SizedBox(height: 12),
           BuildToCard(
             padding: const EdgeInsets.all(12),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(Icons.receipt_long_outlined,
-                    color: BuildToPalette.navy),
+                const Icon(
+                  Icons.receipt_long_outlined,
+                  color: BuildToPalette.navy,
+                ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                          '${cursor != null ? '$pending+' : pending} ${context.splyzo.newOrders}',
-                          style: Theme.of(context).textTheme.titleMedium),
+                        '${cursor != null ? '$pending+' : pending} ${context.splyzo.newOrders}',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
                       const SizedBox(height: 4),
                       Text(
-                          'Check payment and available stock before accepting an order.',
-                          style: Theme.of(context).textTheme.bodySmall),
+                        SplyzoLanguageScope.of(
+                          context,
+                        ).checkPaymentAvailableStockAcceptingOrder,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
                     ],
                   ),
                 ),
@@ -383,189 +506,235 @@ class _SupplierOrdersViewState extends State<SupplierOrdersView> {
             ),
           ),
           const SizedBox(height: 12),
-          Wrap(spacing: 7, runSpacing: 5, children: [
-            for (final entry in const {
-              'ALL': 'All',
-              'PENDING': 'New',
-              'ACTIVE': 'In progress',
-              'CLOSED': 'Closed'
-            }.entries)
-              ChoiceChip(
+          Wrap(
+            spacing: 7,
+            runSpacing: 5,
+            children: [
+              for (final entry in {
+                'ALL': SplyzoLanguageScope.of(context).all,
+                'PENDING': SplyzoLanguageScope.of(context).newLabel,
+                'ACTIVE': SplyzoLanguageScope.of(context).progress,
+                'CLOSED': SplyzoLanguageScope.of(context).closed,
+              }.entries)
+                ChoiceChip(
                   label: Text(entry.value),
                   selected: filter == entry.key,
-                  onSelected: (_) => setState(() => filter = entry.key)),
-          ]),
+                  onSelected: (_) => setState(() => filter = entry.key),
+                ),
+            ],
+          ),
           const SizedBox(height: 14),
           if (visible.isEmpty)
-            const BuildToStatePanel(
-              title: 'No orders in this view',
-              message: 'Pull to refresh your order list.',
+            BuildToStatePanel(
+              title: SplyzoLanguageScope.of(context).ordersView,
+              message: SplyzoLanguageScope.of(context).pullRefreshOrderList,
               icon: Icons.receipt_long_outlined,
             ),
-          ...visible.map((order) => Container(
-                key: ValueKey('supplier-order-${order.id}'),
-                margin: const EdgeInsets.only(bottom: 12),
-                decoration: order.id == widget.highlightOrderId
-                    ? BoxDecoration(
-                        border: Border.all(
-                            color: SplyzoColors.orangeDark, width: 2),
-                        borderRadius: BorderRadius.circular(16),
-                      )
-                    : null,
-                child: Semantics(
-                  selected: order.id == widget.highlightOrderId,
-                  child: BuildToCard(
-                    child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+          ...visible.map(
+            (order) => Container(
+              key: ValueKey('supplier-order-${order.id}'),
+              margin: const EdgeInsets.only(bottom: 12),
+              decoration: order.id == widget.highlightOrderId
+                  ? BoxDecoration(
+                      border: Border.all(
+                        color: SplyzoColors.orangeDark,
+                        width: 2,
+                      ),
+                      borderRadius: BorderRadius.circular(16),
+                    )
+                  : null,
+              child: Semantics(
+                selected: order.id == widget.highlightOrderId,
+                child: BuildToCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
                         children: [
-                          Row(children: [
-                            Expanded(
-                                child: Text(
-                                    'Order ${order.id.substring(order.id.length - 8).toUpperCase()}',
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleMedium)),
-                            BuildToStatusChip(
-                              label: order.status.label,
-                              status: order.pending
-                                  ? BuildToStatus.pending
-                                  : order.status ==
-                                          DashboardOrderStatus.delivered
-                                      ? BuildToStatus.success
-                                      : order.status ==
-                                              DashboardOrderStatus.rejected
-                                          ? BuildToStatus.danger
-                                          : BuildToStatus.neutral,
+                          Expanded(
+                            child: Text(
+                              SplyzoLanguageScope.of(context).orderLine2(
+                                order.id
+                                    .substring(order.id.length - 8)
+                                    .toUpperCase(),
+                              ),
+                              style: Theme.of(context).textTheme.titleMedium,
                             ),
-                          ]),
-                          const SizedBox(height: 9),
-                          Text(
-                              'Supplier total: ${deliveryMoney(order.totalPaise)}',
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w700)),
-                          const SizedBox(height: 8),
-                          if (order.pending && order.acceptBy != null) ...[
-                            Align(
-                              alignment: Alignment.centerLeft,
-                              child: SplyzoCountdown(
-                                deadline: order.acceptBy!,
-                                label: context.splyzo.acceptTimeLeft,
-                                onExpired: () => unawaited(refresh()),
+                          ),
+                          BuildToStatusChip(
+                            label: SplyzoLanguageScope.of(
+                              context,
+                            ).dashboardOrderStatusLabel(order.status.name),
+                            status: order.pending
+                                ? BuildToStatus.pending
+                                : order.status == DashboardOrderStatus.delivered
+                                    ? BuildToStatus.success
+                                    : order.status ==
+                                            DashboardOrderStatus.rejected
+                                        ? BuildToStatus.danger
+                                        : BuildToStatus.neutral,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 9),
+                      Text(
+                        SplyzoLanguageScope.of(
+                          context,
+                        ).supplierTotalLine(deliveryMoney(order.totalPaise)),
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 8),
+                      if (order.pending && order.acceptBy != null) ...[
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: SplyzoCountdown(
+                            deadline: order.acceptBy!,
+                            label: context.splyzo.acceptTimeLeft,
+                            onExpired: () => unawaited(refresh()),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+                      Builder(
+                        builder: (context) {
+                          final strings = context.splyzo;
+                          final window = splyzoHumanDeliveryWindow(
+                            order.deliveryFrom,
+                            order.deliveryUntil,
+                            strings,
+                          );
+                          return Text(
+                            window == null
+                                ? '${strings.deliveryTime}: ${strings.waitingSupplier}'
+                                : '${strings.deliveryTime}: $window',
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 8),
+                      if (order.customerContact?.phone != null) ...[
+                        Text(
+                          '${context.splyzo.customerContact}'
+                          '${order.customerContact!.name == null ? '' : ': ${order.customerContact!.name}'}',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 6),
+                        SplyzoContactActions(
+                          phone: order.customerContact!.phone,
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+                      ...order.items.take(4).map(
+                            (line) => Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 3),
+                              child: Text(
+                                '${line.sku} • ${line.quantity} ${line.unitCode}',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
                               ),
                             ),
-                            const SizedBox(height: 8),
-                          ],
-                          Builder(builder: (context) {
-                            final strings = context.splyzo;
-                            final window = splyzoHumanDeliveryWindow(
-                                order.deliveryFrom,
-                                order.deliveryUntil,
-                                strings);
-                            return Text(
-                              window == null
-                                  ? '${strings.deliveryTime}: ${strings.waitingSupplier}'
-                                  : '${strings.deliveryTime}: $window',
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w600),
-                            );
-                          }),
-                          const SizedBox(height: 8),
-                          if (order.customerContact?.phone != null) ...[
-                            Text(
-                              '${context.splyzo.customerContact}'
-                              '${order.customerContact!.name == null ? '' : ': ${order.customerContact!.name}'}',
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w700),
-                            ),
-                            const SizedBox(height: 6),
-                            SplyzoContactActions(
-                                phone: order.customerContact!.phone),
-                            const SizedBox(height: 8),
-                          ],
-                          ...order.items.take(4).map((line) => Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 3),
-                                child: Text(
-                                    '${line.sku} • ${line.quantity} ${line.unitCode}',
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis),
-                              )),
-                          if (order.items.length > 4)
-                            Text(
-                                '+ ${order.items.length - 4} additional material lines'),
-                          OutlinedButton.icon(
-                              onPressed:
-                                  deciding ? null : () => showOrderTerms(order),
-                              icon: const Icon(Icons.receipt_long_outlined),
-                              label: const Text('View order details')),
-                          if (order.items
-                              .any((line) => line.dailyDealId != null))
-                            const Text('Includes a special offer'),
-                          const Divider(),
-                          if (order.acceptanceBlockReason != null)
-                            Text(order.acceptanceBlockReason!,
-                                style: TextStyle(
-                                    color:
-                                        Theme.of(context).colorScheme.error)),
-                          if (widget.canFulfill && order.pending)
-                            Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  FilledButton.icon(
-                                      onPressed:
-                                          deciding || order.canAccept == false
-                                              ? null
-                                              : () => unawaited(accept(order)),
-                                      icon: const Icon(
-                                          Icons.check_circle_outline),
-                                      label: Text(context.splyzo.acceptOrder)),
-                                  const SizedBox(height: 8),
-                                  OutlinedButton(
-                                      onPressed: deciding ||
-                                              (order.canReject ??
-                                                      order.canRejectUnpaid) ==
-                                                  false
-                                          ? null
-                                          : () => unawaited(reject(order)),
-                                      child: Text(context.splyzo.cancel)),
-                                ]),
-                          if (!widget.canFulfill)
-                            const Text(
-                                'You can view orders, but cannot make changes.',
-                                style: TextStyle(color: BuildToPalette.muted)),
-                          if (widget.onOpenShipments != null &&
-                              (order.status.fulfillmentInProgress ||
-                                  order.status ==
-                                      DashboardOrderStatus.delivered))
-                            OutlinedButton.icon(
-                              onPressed: deciding
+                          ),
+                      if (order.items.length > 4)
+                        Text(
+                          SplyzoLanguageScope.of(
+                            context,
+                          ).additionalMaterialLinesLine(order.items.length - 4),
+                        ),
+                      OutlinedButton.icon(
+                        onPressed:
+                            deciding ? null : () => showOrderTerms(order),
+                        icon: const Icon(Icons.receipt_long_outlined),
+                        label: Text(
+                          SplyzoLanguageScope.of(context).viewOrderDetails,
+                        ),
+                      ),
+                      if (order.items.any((line) => line.dailyDealId != null))
+                        Text(
+                          SplyzoLanguageScope.of(context).includesSpecialOffer,
+                        ),
+                      const Divider(),
+                      if (order.acceptanceBlockReason != null)
+                        Text(
+                          order.acceptanceBlockReason!,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                        ),
+                      if (widget.canFulfill && order.pending)
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            FilledButton.icon(
+                              onPressed: deciding || order.canAccept == false
                                   ? null
-                                  : () => widget.onOpenShipments!(order),
-                              icon: const Icon(Icons.local_shipping_outlined),
-                              label: const Text('Shipments'),
+                                  : () => unawaited(accept(order)),
+                              icon: const Icon(Icons.check_circle_outline),
+                              label: Text(context.splyzo.acceptOrder),
                             ),
-                        ]),
+                            const SizedBox(height: 8),
+                            OutlinedButton(
+                              onPressed: deciding ||
+                                      (order.canReject ??
+                                              order.canRejectUnpaid) ==
+                                          false
+                                  ? null
+                                  : () => unawaited(reject(order)),
+                              child: Text(context.splyzo.cancel),
+                            ),
+                          ],
+                        ),
+                      if (!widget.canFulfill)
+                        Text(
+                          SplyzoLanguageScope.of(
+                            context,
+                          ).viewOrdersButCannotMakeChanges,
+                          style: const TextStyle(color: BuildToPalette.muted),
+                        ),
+                      if (widget.onOpenShipments != null &&
+                          (order.status.fulfillmentInProgress ||
+                              order.status == DashboardOrderStatus.delivered))
+                        OutlinedButton.icon(
+                          onPressed: deciding
+                              ? null
+                              : () => widget.onOpenShipments!(order),
+                          icon: const Icon(Icons.local_shipping_outlined),
+                          label: Text(
+                            SplyzoLanguageScope.of(context).shipments,
+                          ),
+                        ),
+                    ],
                   ),
                 ),
-              )),
+              ),
+            ),
+          ),
           if (cursor != null)
             OutlinedButton(
               onPressed: loadingMore ? null : () => unawaited(loadMore()),
               child: loadingMore
                   ? const BuildToLoadingIndicator()
-                  : const Text('Load more orders'),
+                  : Text(SplyzoLanguageScope.of(context).loadMoreOrders),
             ),
           if (support?.phone != null || support?.whatsapp != null) ...[
             const SizedBox(height: 14),
-            Text(context.splyzo.helpSupport,
-                style: Theme.of(context).textTheme.titleMedium),
+            Text(
+              context.splyzo.helpSupport,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
             const SizedBox(height: 8),
             SplyzoContactActions(
-                phone: support?.phone, whatsapp: support?.whatsapp),
+              phone: support?.phone,
+              whatsapp: support?.whatsapp,
+            ),
           ],
           if (cursor != null)
-            const Text(
-                'More orders are available. Counts above are a lower bound until every page is loaded.'),
+            Text(
+              SplyzoLanguageScope.of(
+                context,
+              ).moreOrdersAvailableCountsAboveLower,
+            )
+          else if (truncated)
+            Text(context.splyzo.moreListItemsExist),
         ],
       ),
     );

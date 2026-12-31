@@ -4,60 +4,76 @@ import 'customer_design.dart';
 import 'customer_catalog.dart';
 import 'customer_checkout.dart';
 import 'customer_orders.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 
-class RfqsPage extends StatelessWidget {
+class RfqsPage extends StatefulWidget {
   const RfqsPage({super.key});
+  @override
+  State<RfqsPage> createState() => _RfqsPageState();
+}
+
+class _RfqsPageState extends State<RfqsPage> {
+  int _generation = 0;
   @override
   Widget build(BuildContext c) {
     final s = CustomerScope.of(c);
     return Scaffold(
-      appBar: AppBar(title: const Text('Bulk quotations')),
+      appBar: AppBar(
+        title: Text(SplyzoLanguageScope.of(context).bulkQuotations),
+      ),
       body: SignedIn(
-        child: RemotePage<List<Data>>(
-          load: () async => rows(await s.api.call('/api/v2/rfqs')),
-          builder: (list, reload) => ListView(
-            padding: const EdgeInsets.all(22),
+        child: CustomerPagedList(
+          key: ValueKey(_generation),
+          loadPage: (cursor) => s.api.pageOf('/api/v2/rfqs', cursor: cursor),
+          header: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'Big plans.\nBetter sourcing.',
+                SplyzoLanguageScope.of(context).bigPlansBetterSourcing,
                 style: Theme.of(c).textTheme.headlineLarge,
               ),
               const SizedBox(height: 12),
-              const Text(
-                'Compare material prices, freight and delivery terms from invited suppliers.',
-                style: TextStyle(color: muted),
+              Text(
+                SplyzoLanguageScope.of(
+                  context,
+                ).compareMaterialPricesFreightDeliveryTerms,
+                style: const TextStyle(color: muted),
               ),
               const SizedBox(height: 22),
-              ActionButton('Request a quotation', () async {
-                await Navigator.push(
-                  c,
-                  MaterialPageRoute(builder: (_) => const NewRfqPage()),
-                );
-                reload();
-              }, icon: Icons.add),
-              const Section('Your requests'),
-              if (list.isEmpty)
-                const EmptyState(
-                  'Your next project starts here',
-                  'Create a material request and invite suppliers.',
-                ),
-              ...list.map(
-                (r) => Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Panel(
-                    padding: 6,
-                    child: ListTile(
-                      title: Text(field(r, 'publicNumber')),
-                      subtitle: Text(
-                        '${rows(r['items']).length} materials · ${label(r['status'])}',
-                      ),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => push(c, RfqDetailPage(field(r, 'id'))),
-                    ),
+              ActionButton(
+                SplyzoLanguageScope.of(context).requestQuotation,
+                () async {
+                  await Navigator.push(
+                    c,
+                    MaterialPageRoute(builder: (_) => const NewRfqPage()),
+                  );
+                  if (mounted) setState(() => _generation++);
+                },
+                icon: Icons.add,
+              ),
+              Section(SplyzoLanguageScope.of(context).requests),
+            ],
+          ),
+          empty: EmptyState(
+            SplyzoLanguageScope.of(context).nextProjectStartsHere,
+            SplyzoLanguageScope.of(c).createMaterialRequestInviteSuppliers,
+          ),
+          itemBuilder: (r) => Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Panel(
+              padding: 6,
+              child: ListTile(
+                title: Text(field(r, 'publicNumber')),
+                subtitle: Text(
+                  SplyzoLanguageScope.of(context).materialsLine(
+                    rows(r['items']).length,
+                    SplyzoLanguageScope.of(c).statusLabel('${r['status']}'),
                   ),
                 ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => push(c, RfqDetailPage(field(r, 'id'))),
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -91,14 +107,14 @@ class _NewRfqPageState extends State<NewRfqPage> {
     final offers = await api.offers(field(product, 'id'));
     if (!mounted) return;
     if (offers.isEmpty) {
-      throw const CustomerProblem(
-        'No supplier offers are available to invite for this material yet.',
+      throw const CustomerProblem.of(
+        CustomerProblemKind.noSupplierOffersAreAvailableToInvite,
       );
     }
     final unit = await showDialog<String>(
       context: context,
       builder: (c) => SimpleDialog(
-        title: const Text('Choose a selling unit'),
+        title: Text(SplyzoLanguageScope.of(context).chooseSellingUnit),
         children: offers
             .map((o) => field(o, 'unitCode'))
             .toSet()
@@ -114,8 +130,8 @@ class _NewRfqPageState extends State<NewRfqPage> {
     if (unit == null || !mounted) return;
     final quantity = await ask(
       context,
-      'Required quantity',
-      'Quantity in $unit',
+      SplyzoLanguageScope.of(context).requiredQuantity,
+      SplyzoLanguageScope.of(context).quantityInUnitLine(unit),
       initial: field(
         offers.firstWhere((o) => o['unitCode'] == unit),
         'minOrderQty',
@@ -125,7 +141,9 @@ class _NewRfqPageState extends State<NewRfqPage> {
     );
     if (quantity == null) return;
     if (scaled(quantity, 3) <= BigInt.zero) {
-      throw const CustomerProblem('Quantity must be positive.');
+      throw const CustomerProblem.of(
+        CustomerProblemKind.quantityMustBePositive,
+      );
     }
     setState(() {
       lines.add({
@@ -138,7 +156,7 @@ class _NewRfqPageState extends State<NewRfqPage> {
         suppliers[field(o, 'supplierId')] = field(
           o,
           'supplierName',
-          'Approved supplier',
+          SplyzoLanguageScope.of(context).approvedSupplier,
         );
       }
     });
@@ -148,7 +166,9 @@ class _NewRfqPageState extends State<NewRfqPage> {
   Widget build(BuildContext c) {
     final s = CustomerScope.of(c);
     return Scaffold(
-      appBar: AppBar(title: const Text('Request a quotation')),
+      appBar: AppBar(
+        title: Text(SplyzoLanguageScope.of(context).requestQuotation),
+      ),
       body: SignedIn(
         child: RemotePage<List<Data>>(
           load: s.api.addresses,
@@ -156,20 +176,22 @@ class _NewRfqPageState extends State<NewRfqPage> {
             padding: const EdgeInsets.all(22),
             children: [
               Text(
-                'Tell us what you’re building.',
+                SplyzoLanguageScope.of(context).tellWhatReBuilding,
                 style: Theme.of(c).textTheme.headlineSmall,
               ),
               const SizedBox(height: 12),
-              const Text(
-                'Choose materials and a delivery site, then invite suppliers to quote.',
-                style: TextStyle(color: muted),
+              Text(
+                SplyzoLanguageScope.of(
+                  context,
+                ).chooseMaterialsDeliverySiteInviteSuppliers,
+                style: const TextStyle(color: muted),
               ),
               AbsorbPointer(
                 absorbing: submitted != null,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Section('Materials'),
+                    Section(SplyzoLanguageScope.of(context).materials),
                     ...lines.asMap().entries.map(
                           (e) => Padding(
                             padding: const EdgeInsets.only(bottom: 10),
@@ -182,7 +204,9 @@ class _NewRfqPageState extends State<NewRfqPage> {
                                     ),
                                   ),
                                   IconButton(
-                                    tooltip: 'Remove material',
+                                    tooltip: SplyzoLanguageScope.of(
+                                      context,
+                                    ).removeMaterial,
                                     onPressed: () =>
                                         setState(() => lines.removeAt(e.key)),
                                     icon: const Icon(Icons.close),
@@ -194,7 +218,7 @@ class _NewRfqPageState extends State<NewRfqPage> {
                         ),
                     if (lines.length < 30)
                       ActionButton(
-                        'Add material',
+                        SplyzoLanguageScope.of(context).addMaterial,
                         () async {
                           final p = widget.product != null && lines.isEmpty
                               ? widget.product
@@ -209,12 +233,13 @@ class _NewRfqPageState extends State<NewRfqPage> {
                         icon: Icons.add,
                         tonal: true,
                       ),
-                    const Section('Delivery site'),
+                    Section(SplyzoLanguageScope.of(context).deliverySite),
                     DropdownButtonFormField<String>(
                       initialValue: addressId,
                       isExpanded: true,
-                      decoration: const InputDecoration(
-                        label: RequiredLabel('Saved delivery address'),
+                      decoration: InputDecoration(
+                        label: RequiredLabel(
+                            SplyzoLanguageScope.of(c).savedDeliveryAddress),
                       ),
                       items: addresses
                           .map(
@@ -230,24 +255,32 @@ class _NewRfqPageState extends State<NewRfqPage> {
                       onChanged: (v) => setState(() => addressId = v),
                     ),
                     if (addresses.isEmpty)
-                      const Padding(
-                        padding: EdgeInsets.all(12),
+                      Padding(
+                        padding: const EdgeInsets.all(12),
                         child: Text(
-                          'Add a delivery address from your profile first.',
+                          SplyzoLanguageScope.of(
+                            context,
+                          ).addDeliveryAddressProfileFirst,
                         ),
                       ),
-                    const Section('Invite suppliers'),
+                    Section(
+                      SplyzoLanguageScope.of(context).inviteSuppliers,
+                    ),
                     if (suppliers.isEmpty)
-                      const Text(
-                        'Supplier choices appear after adding a material.',
-                        style: TextStyle(color: muted),
+                      Text(
+                        SplyzoLanguageScope.of(
+                          context,
+                        ).supplierChoicesAppearAddingMaterial,
+                        style: const TextStyle(color: muted),
                       ),
                     ...suppliers.entries.map(
                       (e) => CheckboxListTile(
                         contentPadding: EdgeInsets.zero,
                         title: Text(e.value),
                         subtitle: Text(
-                          'Reference ${e.key.substring(0, 8)}',
+                          SplyzoLanguageScope.of(context).referenceLine2(
+                            e.key.length > 8 ? e.key.substring(0, 8) : e.key,
+                          ),
                           style: const TextStyle(fontSize: 11),
                         ),
                         value: invited.contains(e.key),
@@ -265,8 +298,10 @@ class _NewRfqPageState extends State<NewRfqPage> {
                       controller: notes,
                       maxLength: 1000,
                       maxLines: 3,
-                      decoration: const InputDecoration(
-                        labelText: 'Material and delivery notes (optional)',
+                      decoration: InputDecoration(
+                        labelText: SplyzoLanguageScope.of(
+                          context,
+                        ).materialDeliveryNotesOptional,
                       ),
                     ),
                   ],
@@ -275,13 +310,14 @@ class _NewRfqPageState extends State<NewRfqPage> {
               const SizedBox(height: 20),
               ActionButton(
                 submitted == null
-                    ? 'Send to suppliers'
-                    : 'Finish sending request',
+                    ? SplyzoLanguageScope.of(context).sendSuppliers
+                    : SplyzoLanguageScope.of(context).finishSendingRequest,
                 () async {
                   if (submitted == null) {
                     if (lines.isEmpty || addressId == null || invited.isEmpty) {
-                      throw const CustomerProblem(
-                        'Add materials, select an address and invite suppliers.',
+                      throw const CustomerProblem.of(
+                        CustomerProblemKind
+                            .addMaterialsSelectAddressAndInviteSuppliers,
                       );
                     }
                     final a = addresses.firstWhere((a) => a['id'] == addressId);
@@ -345,11 +381,13 @@ class _NewRfqPageState extends State<NewRfqPage> {
                 icon: Icons.send_outlined,
               ),
               if (submitted != null)
-                const Padding(
-                  padding: EdgeInsets.only(top: 12),
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
                   child: Text(
-                    'This request is retained for safe retry after a connection interruption.',
-                    style: TextStyle(color: muted, fontSize: 11),
+                    SplyzoLanguageScope.of(
+                      context,
+                    ).requestRetainedSafeRetryConnectionInterruption,
+                    style: const TextStyle(color: muted, fontSize: 11),
                   ),
                 ),
               const SizedBox(height: 25),
@@ -370,6 +408,7 @@ class MaterialPicker extends StatefulWidget {
 class _MaterialPickerState extends State<MaterialPicker> {
   String search = '';
   String? cursor;
+  final _seenCursors = <String>{};
   final text = TextEditingController();
   final items = <Data>[];
   @override
@@ -382,7 +421,9 @@ class _MaterialPickerState extends State<MaterialPicker> {
   Widget build(BuildContext c) {
     final api = CustomerScope.of(c).api;
     return Scaffold(
-      appBar: AppBar(title: const Text('Choose a material')),
+      appBar: AppBar(
+        title: Text(SplyzoLanguageScope.of(context).chooseMaterial),
+      ),
       body: Column(
         children: [
           Padding(
@@ -393,22 +434,32 @@ class _MaterialPickerState extends State<MaterialPicker> {
                 search = v.trim();
                 cursor = null;
                 items.clear();
+                _seenCursors.clear();
               }),
-              decoration: const InputDecoration(
-                labelText: 'Search materials',
-                prefixIcon: Icon(Icons.search),
+              decoration: InputDecoration(
+                labelText: SplyzoLanguageScope.of(context).searchMaterials2,
+                prefixIcon: const Icon(Icons.search),
               ),
             ),
           ),
           Expanded(
-            child: RemotePage<Data>(
+            child: RemotePage<CustomerPage>(
               key: ValueKey(search),
               load: () async {
-                final page = await api.products(search: search, cursor: cursor);
-                for (final item in rows(page)) {
+                final requested = cursor;
+                if (requested == null) {
+                  _seenCursors.clear();
+                } else {
+                  _seenCursors.add(requested);
+                }
+                final result = await api.products(
+                  search: search,
+                  cursor: requested,
+                );
+                for (final item in result.items) {
                   if (!items.any((x) => x['id'] == item['id'])) items.add(item);
                 }
-                return page;
+                return result;
               },
               builder: (page, reload) => ListView(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -425,18 +476,28 @@ class _MaterialPickerState extends State<MaterialPicker> {
                       onTap: () => Navigator.pop(c, p),
                     ),
                   ),
-                  if (items.isEmpty)
-                    const EmptyState(
-                      'No materials found',
-                      'Try a different search.',
+                  if (items.isEmpty && !page.capped)
+                    EmptyState(
+                      SplyzoLanguageScope.of(context).materialsFound,
+                      SplyzoLanguageScope.of(c).tryDifferentSearch,
                     ),
-                  if (page['nextCursor'] != null)
+                  MoreItemsDisclosure(
+                    show: page.capped ||
+                        (page.nextCursor != null &&
+                            (page.nextCursor == cursor ||
+                                _seenCursors.contains(page.nextCursor))),
+                  ),
+                  if (page.nextCursor != null &&
+                      page.nextCursor != cursor &&
+                      !_seenCursors.contains(page.nextCursor))
                     OutlinedButton(
                       onPressed: () {
-                        cursor = field(page, 'nextCursor');
+                        cursor = page.nextCursor;
                         reload();
                       },
-                      child: const Text('Load more'),
+                      child: Text(
+                        SplyzoLanguageScope.of(context).loadMore,
+                      ),
                     ),
                 ],
               ),
@@ -455,10 +516,10 @@ class RfqDetailPage extends StatelessWidget {
   Widget build(BuildContext c) {
     final api = CustomerScope.of(c).api;
     return RemotePage<Data>(
-      title: 'Quotation request',
+      title: SplyzoLanguageScope.of(c).quotationRequest,
       load: () async => {
         'rfq': await api.call('/api/v2/rfqs/$id'),
-        'quotes': await api.call('/api/v2/rfqs/$id/quotes'),
+        'quotes': await api.allPages('/api/v2/rfqs/$id/quotes'),
       },
       builder: (data, reload) {
         final rfq = object(data['rfq']);
@@ -482,7 +543,7 @@ class RfqDetailPage extends StatelessWidget {
               alignment: Alignment.centerLeft,
               child: StatusPill(field(rfq, 'status')),
             ),
-            const Section('Requested materials'),
+            Section(SplyzoLanguageScope.of(c).requestedMaterials),
             Panel(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -498,11 +559,12 @@ class RfqDetailPage extends StatelessWidget {
                     .toList(),
               ),
             ),
-            const Section('Supplier quotations'),
+            Section(SplyzoLanguageScope.of(c).supplierQuotations),
             if (quotes.isEmpty)
-              const EmptyState(
-                'Waiting for supplier quotations',
-                'Invited suppliers will submit prices and delivery terms here.',
+              EmptyState(
+                SplyzoLanguageScope.of(c).waitingSupplierQuotations,
+                SplyzoLanguageScope.of(c)
+                    .invitedSuppliersSubmitPricesDeliveryTerms,
               ),
             ...quotes.map(
               (q) => Padding(
@@ -525,7 +587,7 @@ class RfqDetailPage extends StatelessWidget {
                         ],
                       ),
                       const SizedBox(height: 14),
-                      totals(q),
+                      totals(c, q),
                       if (q['deliveryTerms'] != null)
                         Text(
                           field(q, 'deliveryTerms'),
@@ -533,69 +595,108 @@ class RfqDetailPage extends StatelessWidget {
                         ),
                       if (q['validUntil'] != null)
                         Text(
-                          'Valid until ${field(q, 'validUntil').split('T').first}',
+                          SplyzoLanguageScope.of(c).validUntilLine(
+                            field(q, 'validUntil').split('T').first,
+                          ),
                           style: const TextStyle(color: muted, fontSize: 11),
                         ),
                       const SizedBox(height: 16),
-                      if (rows(q['lines'])
-                          .any((line) => line['listingId'] == null))
-                        const Text(
-                          'Provisional quotation: the supplier must link an approved stocked offer for every material before checkout.',
+                      if (rows(
+                        q['lines'],
+                      ).any((line) => line['listingId'] == null))
+                        Text(
+                          SplyzoLanguageScope.of(
+                            c,
+                          ).provisionalQuotationSupplierMustLinkApproved,
                         ),
                       if (q['status'] == 'SUBMITTED' &&
                           rfq['status'] == 'OPEN' &&
-                          rows(q['lines'])
-                              .every((line) => line['listingId'] != null))
-                        ActionButton('Accept this quotation', () async {
-                          if (!await confirm(
-                            c,
-                            'Accept this quotation?',
-                            'Review material units, freight and delivery terms before choosing this supplier.',
-                          )) {
-                            return;
-                          }
-                          await api.call(
-                            '/api/v2/rfqs/$id/quotes/${q['id']}/award',
-                            method: 'POST',
-                            body: {},
-                          );
-                          reload();
-                        }),
-                      if (q['status'] == 'SUBMITTED' &&
-                          rfq['status'] == 'OPEN' &&
-                          rows(q['lines'])
-                              .any((line) => line['listingId'] == null))
-                        if (q['revisionRequested'] == true)
-                          const Text(
-                              'Update requested. Wait for the supplier’s revised quotation.')
-                        else
-                          ActionButton('Ask supplier to update quote',
-                              () async {
-                            if (!await confirm(c, 'Request a stocked revision?',
-                                'The supplier must link approved stocked offers. This does not accept the quotation or create an order.')) {
+                          rows(
+                            q['lines'],
+                          ).every((line) => line['listingId'] != null))
+                        ActionButton(
+                          SplyzoLanguageScope.of(c).acceptQuotation,
+                          () async {
+                            if (!await confirm(
+                              c,
+                              SplyzoLanguageScope.of(c)
+                                  .acceptThisQuotationQuestion,
+                              SplyzoLanguageScope.of(c)
+                                  .reviewMaterialUnitsFreightDelivery,
+                            )) {
                               return;
                             }
-                            await api.call('/api/v2/rfqs/$id/open',
-                                method: 'POST', body: {'quoteId': q['id']});
+                            await api.call(
+                              '/api/v2/rfqs/$id/quotes/${q['id']}/award',
+                              method: 'POST',
+                              body: {},
+                            );
                             reload();
-                          }),
+                          },
+                        ),
+                      if (q['status'] == 'SUBMITTED' &&
+                          rfq['status'] == 'OPEN' &&
+                          rows(
+                            q['lines'],
+                          ).any((line) => line['listingId'] == null))
+                        if (q['revisionRequested'] == true)
+                          Text(
+                            SplyzoLanguageScope.of(
+                              c,
+                            ).updateRequestedWaitSupplierSRevised,
+                          )
+                        else
+                          ActionButton(
+                            SplyzoLanguageScope.of(
+                              c,
+                            ).askSupplierUpdateQuote,
+                            () async {
+                              if (!await confirm(
+                                c,
+                                c.splyzo.requestStockedRevision,
+                                c.splyzo
+                                    .supplierMustLinkApprovedStockedOffersThis,
+                              )) {
+                                return;
+                              }
+                              await api.call(
+                                '/api/v2/rfqs/$id/open',
+                                method: 'POST',
+                                body: {'quoteId': q['id']},
+                              );
+                              reload();
+                            },
+                          ),
                       if (q['status'] == 'ACCEPTED' &&
-                          rows(q['lines'])
-                              .any((line) => line['listingId'] == null))
-                        ActionButton('Request stocked revision', () async {
-                          if (!await confirm(c, 'Reopen this quotation?',
-                              'Any unpaid provisional order will be cancelled. A funded order cannot be reopened. You will need to accept the revised quotation again.')) {
-                            return;
-                          }
-                          await api.call('/api/v2/rfqs/$id/open',
-                              method: 'POST', body: {});
-                          reload();
-                        }),
-                      if (q['status'] == 'ACCEPTED' &&
-                          rows(q['lines'])
-                              .every((line) => line['listingId'] != null))
+                          rows(
+                            q['lines'],
+                          ).any((line) => line['listingId'] == null))
                         ActionButton(
-                          'Continue to checkout',
+                          SplyzoLanguageScope.of(
+                            c,
+                          ).requestStockedRevision2,
+                          () async {
+                            if (!await confirm(
+                              c,
+                              c.splyzo.reopenThisQuotation,
+                              c.splyzo.anyUnpaidProvisionalOrderWillBeCancelled,
+                            )) {
+                              return;
+                            }
+                            await api.call(
+                              '/api/v2/rfqs/$id/open',
+                              method: 'POST',
+                              body: {},
+                            );
+                            reload();
+                          },
+                        ),
+                      if (q['status'] == 'ACCEPTED' &&
+                          rows(
+                            q['lines'],
+                          ).every((line) => line['listingId'] != null))
+                        ActionButton(
+                          SplyzoLanguageScope.of(c).continueCheckout2,
                           () async => push(
                             c,
                             CheckoutPage(
@@ -611,21 +712,25 @@ class RfqDetailPage extends StatelessWidget {
               ),
             ),
             if (['DRAFT', 'OPEN'].contains(rfq['status']))
-              ActionButton('Cancel request', () async {
-                if (!await confirm(
-                  c,
-                  'Cancel this request?',
-                  'Suppliers will no longer be able to quote.',
-                )) {
-                  return;
-                }
-                await api.call(
-                  '/api/v2/rfqs/$id/cancel',
-                  method: 'POST',
-                  body: {},
-                );
-                reload();
-              }, tonal: true),
+              ActionButton(
+                SplyzoLanguageScope.of(c).cancelRequest,
+                () async {
+                  if (!await confirm(
+                    c,
+                    SplyzoLanguageScope.of(c).cancelThisRequestQuestion,
+                    SplyzoLanguageScope.of(c).suppliersWillNoLongerBeAble,
+                  )) {
+                    return;
+                  }
+                  await api.call(
+                    '/api/v2/rfqs/$id/cancel',
+                    method: 'POST',
+                    body: {},
+                  );
+                  reload();
+                },
+                tonal: true,
+              ),
             const SizedBox(height: 25),
           ],
         );

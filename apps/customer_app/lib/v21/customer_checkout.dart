@@ -2,9 +2,76 @@ import 'package:flutter/material.dart';
 import 'package:splyzo_ui/splyzo_ui.dart';
 import 'customer_api.dart';
 import 'customer_design.dart';
+import 'customer_session.dart' show CustomerNoticeText;
 import 'customer_return_terms.dart';
 import 'customer_orders.dart';
 import 'customer_workspace.dart';
+
+bool _nonNegativePaise(Object? value) =>
+    (value is int && value >= 0) ||
+    (value is String && RegExp(r'^\d+$').hasMatch(value));
+
+/// Fail-closed quote validation. Place stays disabled until the quote
+/// identity, OPEN status, non-negative integer totals, an explicit
+/// delivery-confirmation flag, and (when confirmation is required) a
+/// non-empty supplier list are all verified. A malformed breakdown must
+/// never read as "no delivery confirmation needed".
+bool validateQuote(Data? quote, {String? expectedId}) {
+  if (quote == null) return false;
+  final id = quote['id'];
+  if (id is! String || id.trim().isEmpty) return false;
+  if (expectedId != null && id != expectedId) return false;
+  if (quote['status'] != 'OPEN') return false;
+  for (final key in [
+    'subtotalPaise',
+    'discountPaise',
+    'taxPaise',
+    'deliveryPaise',
+    'totalPaise',
+  ]) {
+    if (!_nonNegativePaise(quote[key])) return false;
+  }
+  final breakdown = quote['breakdown'];
+  if (breakdown is! Map) return false;
+  final required = breakdown['deliveryConfirmationRequired'];
+  if (required is! bool) return false;
+  final suppliers = breakdown['suppliers'];
+  if (suppliers is! List) return false;
+  if (required) {
+    if (suppliers.isEmpty) return false;
+    for (final supplier in suppliers) {
+      if (supplier is! Map ||
+          supplier['supplierId'] is! String ||
+          (supplier['supplierId'] as String).trim().isEmpty) {
+        return false;
+      }
+    }
+  }
+  final confirmations = quote['deliveryConfirmations'];
+  if (confirmations != null && confirmations is! List) return false;
+  return true;
+}
+
+/// Saved-attempt confirmation ids are usable only as a complete list of
+/// non-empty strings whose count matches the suppliers that must
+/// confirm (or the count recorded when the attempt was saved). Anything
+/// else must be cleared with a notice, never placed with ids dropped.
+List<String>? validConfirmationIds(Data attempt, {int? expectedCount}) {
+  final raw = attempt['confirmationIds'];
+  if (raw is! List) return null;
+  final ids = <String>[];
+  for (final value in raw) {
+    if (value is! String || value.trim().isEmpty) return null;
+    ids.add(value);
+  }
+  if (ids.toSet().length != ids.length) return null;
+  final recorded = attempt['confirmationCount'];
+  if (recorded != null && (recorded is! int || recorded != ids.length)) {
+    return null;
+  }
+  if (expectedCount != null && ids.length != expectedCount) return null;
+  return ids;
+}
 
 class CartPage extends StatelessWidget {
   const CartPage({super.key, this.embedded = false, this.onBrowse});
@@ -60,10 +127,11 @@ class _CartContentsState extends State<_CartContents> {
   @override
   void didUpdateWidget(covariant _CartContents oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final incoming = widget.cart['version'];
-    final current = cart['version'];
-    if (incoming is int && current is int && incoming >= current) {
-      updated = null;
+    try {
+      if (cartVersion(widget.cart) >= cartVersion(cart)) updated = null;
+    } on CustomerProblem {
+      // Corrupt incoming cart: keep the last readable one; the build
+      // error state handles a corrupt current cart.
     }
   }
 
@@ -73,7 +141,13 @@ class _CartContentsState extends State<_CartContents> {
     final session = CustomerScope.of(context);
     final api = session.api;
     final addressEpoch = session.addressEpoch;
-    final version = cart['version'] as int;
+    final int version;
+    try {
+      version = cartVersion(cart);
+    } on CustomerProblem catch (problem) {
+      setState(() => error = problem.message);
+      return;
+    }
     setState(() {
       pending = id;
       error = null;
@@ -94,7 +168,7 @@ class _CartContentsState extends State<_CartContents> {
       if (problem.code == 'CART_VERSION_CONFLICT') widget.reload();
     } catch (_) {
       if (mounted) {
-        setState(() => error = 'Couldn’t update your cart. Try again.');
+        setState(() => error = context.splyzo.couldnTUpdateYourCartTryAgain);
       }
     } finally {
       if (mounted) setState(() => pending = null);
@@ -108,28 +182,68 @@ class _CartContentsState extends State<_CartContents> {
       isScrollControlled: true,
       builder: (_) => QuantitySheet(item),
     );
-    if (mounted &&
-        quantity != null &&
-        scaled(quantity, 3) != scaled(field(item, 'quantity'), 3)) {
-      await change(item, quantity: quantity);
+    if (!mounted || quantity == null) return;
+    try {
+      if (scaled(quantity, 3) != scaled(field(item, 'quantity'), 3)) {
+        await change(item, quantity: quantity);
+      }
+    } on FormatException {
+      if (mounted) {
+        setState(
+            () => error = context.splyzo.cartQuantityCouldNotBeReadRefresh);
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final session = CustomerScope.of(context);
-    final items = rows(cart);
+    final List<Data> items;
+    try {
+      items = cartItems(cart);
+    } on CustomerProblem catch (problem) {
+      // Corrupt cart is an error state, never an empty cart.
+      return ListView(
+        padding: const EdgeInsets.all(22),
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: [
+          EmptyState(
+            context.splyzo.cartCouldNotBeRead,
+            problem.localizedMessage(context.splyzo),
+            icon: Icons.cloud_off_outlined,
+            action: ActionButton(SplyzoLanguageScope.of(context).retry,
+                () async => widget.reload()),
+          ),
+        ],
+      );
+    }
     final groups = <String, List<Data>>{};
     for (final item in items) {
       (groups[field(item, 'supplierId')] ??= []).add(item);
     }
-    final subtotal = items.fold<BigInt>(
-      BigInt.zero,
-      (sum, item) => sum + estimatedLinePaise(item),
-    );
+    BigInt? subtotal;
+    String? priceError;
+    try {
+      subtotal = items.fold<BigInt>(
+        BigInt.zero,
+        (sum, item) => sum + estimatedLinePaise(item),
+      );
+    } on CustomerProblem catch (problem) {
+      priceError = problem.localizedMessage(context.splyzo);
+    }
+    final addressId = session.address?['id'];
+    final addressReady = addressId is String && addressId.trim().isNotEmpty;
     final canCheckout = pending == null &&
         session.pendingCheckout == null &&
-        items.every((item) => item['available'] == true);
+        priceError == null &&
+        items.isNotEmpty &&
+        addressReady &&
+        items.every((item) =>
+            item['available'] == true &&
+            item['listingId'] is String &&
+            (item['listingId'] as String).trim().isNotEmpty &&
+            item['supplierId'] is String &&
+            (item['supplierId'] as String).trim().isNotEmpty);
     return Column(
       children: [
         Expanded(
@@ -139,13 +253,13 @@ class _CartContentsState extends State<_CartContents> {
             children: [
               if (widget.embedded)
                 Text(
-                  'Your cart',
+                  SplyzoLanguageScope.of(context).cart2,
                   style: Theme.of(context).textTheme.headlineLarge,
                 ),
               if (items.isNotEmpty) ...[
                 Text(
-                  '${items.length} ${items.length == 1 ? 'item' : 'items'} · '
-                  '${groups.length} ${groups.length == 1 ? 'supplier' : 'suppliers'}',
+                  SplyzoLanguageScope.of(context)
+                      .cartItemsSuppliersLine(items.length, groups.length),
                   style: const TextStyle(color: muted),
                 ),
                 const SizedBox(height: 16),
@@ -158,9 +272,11 @@ class _CartContentsState extends State<_CartContents> {
                       const SizedBox(width: 12),
                       Expanded(
                         child: Text(
-                          session.address == null
-                              ? 'Choose a delivery address at checkout'
-                              : 'Deliver to ${field(session.address!, 'label')}',
+                          !addressReady
+                              ? SplyzoLanguageScope.of(context)
+                                  .chooseDeliveryAddressCheckout
+                              : SplyzoLanguageScope.of(context).deliverLine(
+                                  field(session.address!, 'label')),
                           style: const TextStyle(fontWeight: FontWeight.w700),
                         ),
                       ),
@@ -168,27 +284,46 @@ class _CartContentsState extends State<_CartContents> {
                   ),
                 ),
               ],
-              if (session.shoppingNotice != null) Text(session.shoppingNotice!),
+              if (session.shoppingNotice != null)
+                Text(session.shoppingNotice!.localized(context.splyzo)),
               if (session.pendingCheckout != null)
-                ActionButton('Check previous order', () async {
+                ActionButton(SplyzoLanguageScope.of(context).checkPreviousOrder,
+                    () async {
                   final attempt = session.pendingCheckout!;
                   final saved = await session.api
                       .checkoutQuote(field(attempt, 'quoteId'));
                   if (!context.mounted) return;
                   String orderId = field(saved, 'placedOrderId');
                   if (orderId.isEmpty) {
-                    if (!await confirm(context, 'Recover previous checkout?',
-                        'Check the same order request for ${money(saved['totalPaise'])}. No new order request will be created.')) {
+                    final breakdown = object(saved['breakdown']);
+                    final expected =
+                        breakdown['deliveryConfirmationRequired'] == true
+                            ? rows(breakdown['suppliers']).length
+                            : 0;
+                    final ids = validateQuote(saved,
+                            expectedId: field(attempt, 'quoteId'))
+                        ? validConfirmationIds(attempt, expectedCount: expected)
+                        : null;
+                    if (ids == null || field(attempt, 'key').trim().isEmpty) {
+                      await session.clearPendingCheckout();
+                      if (context.mounted) {
+                        notice(context,
+                            context.splyzo.savedCheckoutCouldNotBeVerifiedAnd);
+                      }
+                      return;
+                    }
+                    if (!await confirm(
+                        context,
+                        context.splyzo.recoverPreviousCheckout,
+                        context.splyzo
+                            .recoverCheckoutBody(money(saved['totalPaise'])))) {
                       return;
                     }
                     if (!context.mounted) return;
                     try {
                       final order = await session.api.place(
                           field(attempt, 'quoteId'), field(attempt, 'key'),
-                          deliveryConfirmationIds:
-                              (attempt['confirmationIds'] as List)
-                                  .whereType<String>()
-                                  .toList());
+                          deliveryConfirmationIds: ids);
                       orderId = field(order, 'id');
                     } on CustomerProblem catch (problem) {
                       final checked = await session.api
@@ -206,7 +341,7 @@ class _CartContentsState extends State<_CartContents> {
                         await session.clearPendingCheckout();
                         if (context.mounted) {
                           notice(context,
-                              'No order was placed. Review a new price and delivery confirmation.');
+                              context.splyzo.noOrderWasPlacedReviewNewPrice);
                         }
                         return;
                       }
@@ -214,8 +349,8 @@ class _CartContentsState extends State<_CartContents> {
                     }
                   }
                   if (orderId.isEmpty) {
-                    throw const CustomerProblem(
-                        'Order not confirmed. Check again.');
+                    throw const CustomerProblem.of(
+                        CustomerProblemKind.orderNotConfirmedCheckAgain);
                   }
                   await session.clearPendingCheckout(placed: true);
                   if (context.mounted) push(context, OrderPage(orderId));
@@ -235,13 +370,14 @@ class _CartContentsState extends State<_CartContents> {
                 ),
               if (items.isEmpty)
                 EmptyState(
-                  'Your cart is empty',
-                  'Browse materials to get started.',
+                  SplyzoLanguageScope.of(context).cartEmpty,
+                  SplyzoLanguageScope.of(context).browseMaterialsGetStarted,
                   icon: Icons.shopping_bag_outlined,
                   action: OutlinedButton(
                     onPressed: widget.onBrowse ??
                         () => Navigator.of(context).maybePop(),
-                    child: const Text('Browse materials'),
+                    child:
+                        Text(SplyzoLanguageScope.of(context).browseMaterials),
                   ),
                 ),
               for (final group in groups.values)
@@ -262,7 +398,11 @@ class _CartContentsState extends State<_CartContents> {
                             const SizedBox(width: 9),
                             Expanded(
                               child: Text(
-                                field(group.first, 'supplierName', 'Supplier'),
+                                field(
+                                    group.first,
+                                    'supplierName',
+                                    SplyzoLanguageScope.of(context)
+                                        .supplierLabel),
                                 style: const TextStyle(
                                   fontWeight: FontWeight.w800,
                                 ),
@@ -283,8 +423,8 @@ class _CartContentsState extends State<_CartContents> {
                           ),
                           if (session.selectedDeals
                               .containsKey(field(item, 'listingId')))
-                            const Text(
-                                'Deal selected. Final discount checked at checkout.'),
+                            Text(SplyzoLanguageScope.of(context)
+                                .dealSelectedFinalDiscountCheckedCheckout),
                         ],
                       ],
                     ),
@@ -302,20 +442,42 @@ class _CartContentsState extends State<_CartContents> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  AmountRow('Materials subtotal', subtotal, total: true),
-                  const Text(
-                    'Delivery, taxes and any active deal discounts are confirmed in the final price. Only discounts shown at checkout apply.',
-                    style: TextStyle(color: muted, fontSize: 11),
+                  if (priceError case final message?)
+                    Text(message,
+                        style: TextStyle(
+                            color: Theme.of(context).colorScheme.error))
+                  else
+                    AmountRow(SplyzoLanguageScope.of(context).materialsSubtotal,
+                        subtotal,
+                        total: true),
+                  if (!addressReady)
+                    TextButton(
+                      onPressed: () => push(context, const AddressesPage()),
+                      child: Text(SplyzoLanguageScope.of(context)
+                          .chooseDeliveryAddress2),
+                    ),
+                  Text(
+                    SplyzoLanguageScope.of(context)
+                        .deliveryTaxesActiveDealDiscountsConfirmed,
+                    style: const TextStyle(color: muted, fontSize: 11),
                   ),
                   const SizedBox(height: 10),
                   ActionButton(
-                    'Review checkout',
+                    SplyzoLanguageScope.of(context).reviewCheckout,
                     canCheckout
                         ? () async {
+                            final int version;
+                            try {
+                              version = cartVersion(cart);
+                            } on CustomerProblem catch (problem) {
+                              notice(context,
+                                  problem.localizedMessage(context.splyzo));
+                              return;
+                            }
                             await Navigator.of(context).push(
                               MaterialPageRoute<void>(
                                 builder: (_) => CheckoutPage(
-                                  cartVersion: cart['version'] as int,
+                                  cartVersion: version,
                                   deals: [
                                     for (final item in items)
                                       if (session.selectedDeals.containsKey(
@@ -363,14 +525,18 @@ class _CartItem extends StatelessWidget {
       final minimum = item['minOrderQty'];
       final step = item['stepQty'];
       if (minimum == null || step == null) return null;
-      final value = quantityStep(
-        quantity,
-        '$minimum',
-        '$step',
-        item['maxOrderQty']?.toString(),
-        direction,
-      );
-      return scaled(value, 3) == scaled(quantity, 3) ? null : value;
+      try {
+        final value = quantityStep(
+          quantity,
+          '$minimum',
+          '$step',
+          item['maxOrderQty']?.toString(),
+          direction,
+        );
+        return scaled(value, 3) == scaled(quantity, 3) ? null : value;
+      } on FormatException {
+        return null;
+      }
     }
 
     final less = next(-1), more = next(1);
@@ -411,12 +577,12 @@ class _CartItem extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    '${price(item['unitPrice'])} / $unit',
+                    '${price(item['unitPrice'], SplyzoLanguageScope.of(context))} / $unit',
                     style: const TextStyle(color: muted, fontSize: 12),
                   ),
                   if (!available)
                     Text(
-                      'Currently unavailable',
+                      SplyzoLanguageScope.of(context).currentlyUnavailable,
                       style: TextStyle(
                         color: Theme.of(context).colorScheme.error,
                       ),
@@ -425,7 +591,7 @@ class _CartItem extends StatelessWidget {
               ),
             ),
             IconButton(
-              tooltip: 'Remove item',
+              tooltip: SplyzoLanguageScope.of(context).removeItem,
               onPressed: enabled ? onRemove : null,
               icon: const Icon(Icons.delete_outline_rounded, size: 20),
             ),
@@ -446,7 +612,7 @@ class _CartItem extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   IconButton(
-                    tooltip: 'Decrease quantity',
+                    tooltip: SplyzoLanguageScope.of(context).decreaseQuantity2,
                     onPressed: enabled && available && less != null
                         ? () => onQuantity(less)
                         : null,
@@ -463,7 +629,7 @@ class _CartItem extends StatelessWidget {
                     ),
                   ),
                   IconButton(
-                    tooltip: 'Increase quantity',
+                    tooltip: SplyzoLanguageScope.of(context).increaseQuantity2,
                     onPressed: enabled && available && more != null
                         ? () => onQuantity(more)
                         : null,
@@ -479,13 +645,20 @@ class _CartItem extends StatelessWidget {
                 child: CircularProgressIndicator(strokeWidth: 2),
               )
             else
-              Text(
-                money(estimatedLinePaise(item)),
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
+              Builder(builder: (context) {
+                try {
+                  return Text(
+                    money(estimatedLinePaise(item)),
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  );
+                } on CustomerProblem {
+                  return Text(SplyzoLanguageScope.of(context).priceUnavailable,
+                      style: const TextStyle(fontWeight: FontWeight.w800));
+                }
+              }),
           ],
         ),
       ],
@@ -541,7 +714,7 @@ class _QuantitySheetState extends State<QuantitySheet> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'Update quantity',
+                SplyzoLanguageScope.of(context).updateQuantity,
                 style: Theme.of(context).textTheme.titleLarge,
               ),
               const SizedBox(height: 6),
@@ -558,7 +731,8 @@ class _QuantitySheetState extends State<QuantitySheet> {
                 ),
                 textInputAction: TextInputAction.done,
                 decoration: InputDecoration(
-                  label: const RequiredLabel('Quantity'),
+                  label:
+                      RequiredLabel(SplyzoLanguageScope.of(context).quantity),
                   suffixText: unit,
                   errorMaxLines: 3,
                 ),
@@ -567,19 +741,23 @@ class _QuantitySheetState extends State<QuantitySheet> {
                   try {
                     final amount = scaled(value?.trim() ?? '', 3);
                     if (amount <= BigInt.zero) {
-                      return 'Enter a quantity greater than zero.';
+                      return SplyzoLanguageScope.of(context)
+                          .enterQuantityGreaterThanZero;
                     }
                     if (minimum != null && amount < scaled(minimum, 3)) {
-                      return 'Minimum order is $minimum $unit.';
+                      return SplyzoLanguageScope.of(context)
+                          .minimumOrderLine2(minimum, unit);
                     }
                     if (maximum != null && amount > scaled(maximum, 3)) {
-                      return 'Maximum order is $maximum $unit.';
+                      return SplyzoLanguageScope.of(context)
+                          .maximumOrderLine(maximum, unit);
                     }
                     if (minimum != null &&
                         step != null &&
                         (amount - scaled(minimum, 3)) % scaled(step, 3) !=
                             BigInt.zero) {
-                      return 'Start at $minimum and add $step $unit at a time.';
+                      return SplyzoLanguageScope.of(context)
+                          .startAddTimeLine(minimum, step, unit);
                     }
                     return null;
                   } on FormatException catch (problem) {
@@ -590,7 +768,7 @@ class _QuantitySheetState extends State<QuantitySheet> {
               const SizedBox(height: 16),
               FilledButton(
                 onPressed: submit,
-                child: const Text('Save quantity'),
+                child: Text(SplyzoLanguageScope.of(context).saveQuantity),
               ),
             ],
           ),
@@ -608,39 +786,74 @@ Future<String?> ask(
   bool numeric = false,
   int min = 1,
 }) async {
-  final control = TextEditingController(text: initial);
-  final result = await showDialog<String>(
+  return showDialog<String>(
     context: context,
-    builder: (c) => AlertDialog(
-      title: Text(title),
-      content: TextField(
-        controller: control,
-        autofocus: true,
-        maxLines: numeric ? 1 : 3,
-        keyboardType: numeric
-            ? const TextInputType.numberWithOptions(decimal: true)
-            : TextInputType.text,
-        decoration: InputDecoration(label: RequiredLabel(hint)),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(c),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () {
-            if (control.text.trim().length < min) {
-              notice(c, 'Enter at least $min characters.');
-              return;
-            }
-            Navigator.pop(c, control.text.trim());
-          },
-          child: const Text('Continue'),
-        ),
-      ],
+    builder: (c) => _AskDialog(
+      title: title,
+      hint: hint,
+      initial: initial,
+      numeric: numeric,
+      min: min,
     ),
   );
-  return result;
+}
+
+class _AskDialog extends StatefulWidget {
+  const _AskDialog({
+    required this.title,
+    required this.hint,
+    required this.initial,
+    required this.numeric,
+    required this.min,
+  });
+  final String title;
+  final String hint;
+  final String initial;
+  final bool numeric;
+  final int min;
+  @override
+  State<_AskDialog> createState() => _AskDialogState();
+}
+
+class _AskDialogState extends State<_AskDialog> {
+  late final TextEditingController control =
+      TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    control.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext c) => AlertDialog(
+        title: Text(widget.title),
+        content: TextField(
+          controller: control,
+          autofocus: true,
+          maxLines: widget.numeric ? 1 : 3,
+          keyboardType: widget.numeric
+              ? const TextInputType.numberWithOptions(decimal: true)
+              : TextInputType.text,
+          decoration: InputDecoration(label: RequiredLabel(widget.hint)),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c),
+            child: Text(context.splyzo.cancel),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (control.text.trim().length < widget.min) {
+                notice(c, c.splyzo.enterAtLeastChars(widget.min));
+                return;
+              }
+              Navigator.pop(c, control.text.trim());
+            },
+            child: Text(c.splyzo.continueLabel),
+          ),
+        ],
+      );
 }
 
 class CheckoutPage extends StatefulWidget {
@@ -683,6 +896,10 @@ class _CheckoutPageState extends State<CheckoutPage> {
   bool freightRequired = false;
   List<Data> get eligibleDeals =>
       widget.deals.where((d) => d['addressId'] == addressId).toList();
+  bool get dealsValid => eligibleDeals.every((d) =>
+      d['dailyDealId'] is String &&
+      (d['dailyDealId'] as String).trim().isNotEmpty);
+  bool get quoteValid => validateQuote(quote);
   List<Data> get deliverySuppliers =>
       rows(object(quote?['breakdown'])['suppliers']);
   bool get requiresDelivery =>
@@ -727,7 +944,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
 
   String deliveryDate(BuildContext context, Object? raw) {
     final date = DateTime.tryParse('$raw');
-    if (date == null) return 'Not confirmed';
+    if (date == null) return SplyzoLanguageScope.of(context).notConfirmed;
     final ist = date.toUtc().add(const Duration(hours: 5, minutes: 30));
     final labels = MaterialLocalizations.of(context);
     return '${labels.formatMediumDate(ist)}, ${labels.formatTimeOfDay(TimeOfDay.fromDateTime(ist))} IST';
@@ -743,7 +960,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
   Widget build(BuildContext context) {
     final s = CustomerScope.of(context);
     return RemotePage<List<Data>>(
-      title: widget.embedded ? null : 'Checkout',
+      title: widget.embedded ? null : SplyzoLanguageScope.of(context).checkout,
       load: s.api.addresses,
       builder: (addresses, reload) => ListView(
         padding: const EdgeInsets.all(22),
@@ -753,15 +970,15 @@ class _CheckoutPageState extends State<CheckoutPage> {
             style: Theme.of(context).textTheme.headlineLarge,
           ),
           const SizedBox(height: 10),
-          const Text(
-            'Confirm your delivery site and review your order.',
-            style: TextStyle(color: muted),
+          Text(
+            SplyzoLanguageScope.of(context).confirmDeliverySiteReviewOrder,
+            style: const TextStyle(color: muted),
           ),
           Section(SplyzoLanguageScope.of(context).deliveryAddress),
           if (addresses.isEmpty)
-            const EmptyState(
-              'Add your delivery address',
-              'Choose an active delivery city and save your site details.',
+            EmptyState(
+              SplyzoLanguageScope.of(context).addDeliveryAddress,
+              SplyzoLanguageScope.of(context).chooseActiveDeliveryCitySaveSite,
             ),
           RadioGroup<String>(
             groupValue: addressId,
@@ -800,7 +1017,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
             ),
           ),
           ActionButton(
-            'Add address',
+            SplyzoLanguageScope.of(context).addAddress,
             () async {
               await Navigator.push(
                 context,
@@ -818,10 +1035,12 @@ class _CheckoutPageState extends State<CheckoutPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Linked construction site',
-                        style: TextStyle(color: muted, fontSize: 12)),
+                    Text(SplyzoLanguageScope.of(context).linkedConstructionSite,
+                        style: const TextStyle(color: muted, fontSize: 12)),
                     const SizedBox(height: 4),
-                    Text(siteName ?? 'Selected site',
+                    Text(
+                        siteName ??
+                            SplyzoLanguageScope.of(context).selectedSite,
                         style: const TextStyle(fontWeight: FontWeight.w700)),
                     TextButton(
                         onPressed: placing
@@ -831,14 +1050,15 @@ class _CheckoutPageState extends State<CheckoutPage> {
                                   siteName = null;
                                   invalidateQuote();
                                 }),
-                        child: const Text('Remove site link')),
+                        child: Text(
+                            SplyzoLanguageScope.of(context).removeSiteLink)),
                   ],
                 ),
               ),
             ActionButton(
               siteId == null
-                  ? 'Link a construction site (optional)'
-                  : 'Change linked site',
+                  ? SplyzoLanguageScope.of(context).linkConstructionSiteOptional
+                  : SplyzoLanguageScope.of(context).changeLinkedSite,
               () async {
                 if (placing) return;
                 final chosenAddress = addressId!;
@@ -846,9 +1066,10 @@ class _CheckoutPageState extends State<CheckoutPage> {
                 final sites = <Data>[];
                 final seen = <String>{};
                 String? cursor;
-                do {
-                  final page =
-                      object(await s.api.call('/api/v2/me/sites', query: {
+                var complete = false;
+                for (var pageNo = 0; pageNo < 20; pageNo++) {
+                  final result =
+                      page(await s.api.call('/api/v2/me/sites', query: {
                     'addressId': chosenAddress,
                     if (cursor != null) 'cursor': cursor,
                   }));
@@ -857,27 +1078,35 @@ class _CheckoutPageState extends State<CheckoutPage> {
                       epoch != s.epoch) {
                     return;
                   }
-                  sites.addAll(rows(page));
-                  cursor = page['nextCursor']?.toString();
-                  if (cursor != null && !seen.add(cursor)) {
-                    throw const CustomerProblem(
-                        'Could not load all sites. Try again.');
+                  sites.addAll(result.items);
+                  if (!result.truncated) {
+                    complete = true;
+                    break;
                   }
-                } while (cursor != null);
+                  cursor = result.nextCursor;
+                  if (cursor == null || !seen.add(cursor)) break;
+                }
+                if (!complete) {
+                  throw const CustomerProblem.of(
+                      CustomerProblemKind.couldNotLoadAllSitesTryAgain);
+                }
                 final eligibleSites = sites
                     .where((a) =>
                         a['active'] == true &&
                         a['addressId'] == chosenAddress &&
-                        a['addressAvailable'] != false)
+                        a['addressAvailable'] == true &&
+                        a['id'] is String &&
+                        (a['id'] as String).trim().isNotEmpty)
                     .toList();
                 final selected = await showDialog<Data>(
                   context: context,
                   builder: (c) => SimpleDialog(
-                    title: const Text('Choose a construction site'),
+                    title: Text(
+                        SplyzoLanguageScope.of(context).chooseConstructionSite),
                     children: [
                       SimpleDialogOption(
                         onPressed: () => Navigator.pop(c, <String, dynamic>{}),
-                        child: const Text('No linked site'),
+                        child: Text(SplyzoLanguageScope.of(context).linkedSite),
                       ),
                       ...eligibleSites.map(
                         (a) => SimpleDialogOption(
@@ -886,9 +1115,10 @@ class _CheckoutPageState extends State<CheckoutPage> {
                         ),
                       ),
                       if (eligibleSites.isEmpty)
-                        const Padding(
-                          padding: EdgeInsets.all(20),
-                          child: Text('Create sites from your profile.'),
+                        Padding(
+                          padding: const EdgeInsets.all(20),
+                          child: Text(SplyzoLanguageScope.of(context)
+                              .createSitesProfile),
                         ),
                     ],
                   ),
@@ -912,15 +1142,19 @@ class _CheckoutPageState extends State<CheckoutPage> {
           ],
           if (widget.rfqId == null) ...[
             if (widget.deals.isNotEmpty) ...[
-              const Section('Daily deals'),
+              Section(SplyzoLanguageScope.of(context).dailyDeals),
               if (eligibleDeals.isEmpty)
-                const Text(
-                    'Selected deals apply only to their original delivery address.')
+                Text(SplyzoLanguageScope.of(context)
+                    .selectedDealsApplyOriginalDeliveryAddress)
+              else if (!dealsValid)
+                Text(SplyzoLanguageScope.of(context)
+                    .selectedDealCouldVerifiedTurnDeals)
               else
                 SwitchListTile(
-                  title: const Text('Apply selected daily deals'),
-                  subtitle: const Text(
-                      'Final price and quantity limits are verified at checkout. Coupons cannot be combined.'),
+                  title: Text(
+                      SplyzoLanguageScope.of(context).applySelectedDailyDeals),
+                  subtitle: Text(SplyzoLanguageScope.of(context)
+                      .finalPriceQuantityLimitsVerifiedCheckout),
                   value: applyDeals,
                   onChanged: placing
                       ? null
@@ -931,22 +1165,26 @@ class _CheckoutPageState extends State<CheckoutPage> {
                           }),
                 ),
             ],
-            const Section('Promotion'),
+            Section(SplyzoLanguageScope.of(context).promotion),
             TextField(
               controller: promo,
               enabled: !placing && (!applyDeals || eligibleDeals.isEmpty),
               onChanged: (_) => setState(invalidateQuote),
               textCapitalization: TextCapitalization.characters,
-              decoration: const InputDecoration(
-                labelText: 'Promotion code (optional)',
-                prefixIcon: Icon(Icons.local_offer_outlined),
+              decoration: InputDecoration(
+                labelText:
+                    SplyzoLanguageScope.of(context).promotionCodeOptional,
+                prefixIcon: const Icon(Icons.local_offer_outlined),
               ),
             ),
             const SizedBox(height: 20),
             if (quote == null)
               ActionButton(
                 SplyzoLanguageScope.of(context).checkPrice,
-                addressId == null || placing
+                addressId == null ||
+                        addressId!.trim().isEmpty ||
+                        placing ||
+                        (applyDeals && !dealsValid)
                     ? null
                     : () async {
                         final requestedKey = previewKey;
@@ -964,7 +1202,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
                                 ? eligibleDeals
                                     .map((d) => field(d, 'dailyDealId'))
                                     .toList()
-                                : const [],
+                                : [],
                           );
                         } on CustomerProblem catch (problem) {
                           if (!context.mounted || requestedKey != previewKey) {
@@ -980,9 +1218,8 @@ class _CheckoutPageState extends State<CheckoutPage> {
                           if (problem.code ==
                               'COMMISSION_POLICY_NOT_CONFIGURED') {
                             setState(() => quote = null);
-                            throw const CustomerProblem(
-                              'Checkout is temporarily unavailable. Your cart is saved.',
-                            );
+                            throw const CustomerProblem.of(CustomerProblemKind
+                                .checkoutIsTemporarilyUnavailableYourCartIs);
                           }
                           rethrow;
                         }
@@ -1007,28 +1244,41 @@ class _CheckoutPageState extends State<CheckoutPage> {
                     const Icon(Icons.local_shipping_outlined,
                         color: accent, size: 26),
                     const SizedBox(height: 10),
-                    Text('Delivery price needs confirmation',
+                    Text(
+                        SplyzoLanguageScope.of(context)
+                            .deliveryPriceNeedsConfirmation,
                         style: Theme.of(context).textTheme.titleMedium),
                     const SizedBox(height: 8),
-                    const Text(
-                        'A supplier cannot provide an automatic delivery price for this address. Your cart is saved. Choose another address or request a freight-inclusive quotation.'),
+                    Text(SplyzoLanguageScope.of(context)
+                        .supplierCannotProvideAutomaticDeliveryPrice),
                     const SizedBox(height: 16),
-                    ActionButton('Request a freight quote', () async {
+                    ActionButton(
+                        SplyzoLanguageScope.of(context).requestFreightQuote,
+                        () async {
                       await Navigator.of(context).push(MaterialPageRoute(
                         builder: (_) => const NewRfqPage(),
                       ));
                     }, tonal: true),
                     const SizedBox(height: 8),
-                    const Text(
-                        'Add the required materials and select your delivery site in the quotation request.',
-                        style: TextStyle(color: muted, fontSize: 12)),
+                    Text(
+                        SplyzoLanguageScope.of(context)
+                            .addRequiredMaterialsSelectDeliverySite,
+                        style: const TextStyle(color: muted, fontSize: 12)),
                   ],
                 ),
               ),
             ],
             if (quote != null) ...[
-              const Section('Order summary'),
-              Panel(child: totals(quote!)),
+              Section(SplyzoLanguageScope.of(context).orderSummary),
+              if (!quoteValid)
+                Panel(
+                  child: Text(
+                    SplyzoLanguageScope.of(context)
+                        .priceQuoteCouldVerifiedCheckNew,
+                    key: const Key('quote-invalid'),
+                  ),
+                ),
+              Panel(child: totals(context, quote!)),
               for (final item in rows(object(quote!['breakdown'])['items']))
                 Panel(
                     child: Column(
@@ -1054,15 +1304,14 @@ class _CheckoutPageState extends State<CheckoutPage> {
                 ),
               const SizedBox(height: 20),
               if (requiresDelivery) ...[
-                const Section('Confirm delivery'),
-                const Text(
-                    'Each supplier must confirm a delivery window before you can place the order.'),
+                Section(context.splyzo.confirmDelivery),
+                Text(SplyzoLanguageScope.of(context)
+                    .supplierMustConfirmDeliveryWindowPlace),
                 if (deliveryRestartRequired)
-                  const Panel(
+                  Panel(
                     child: Text(
-                      'A delivery window was withdrawn or has expired. '
-                      'Check the price again. Each supplier will need to confirm '
-                      'a new delivery window.',
+                      SplyzoLanguageScope.of(context)
+                          .deliveryWindowWasWithdrawnExpiredCheck,
                     ),
                   ),
                 if (deliveryNotice != null) Panel(child: Text(deliveryNotice!)),
@@ -1084,7 +1333,8 @@ class _CheckoutPageState extends State<CheckoutPage> {
                             children: [
                           Text(
                               materials.isEmpty
-                                  ? 'Supplier delivery'
+                                  ? SplyzoLanguageScope.of(context)
+                                      .supplierDelivery
                                   : materials,
                               style:
                                   const TextStyle(fontWeight: FontWeight.w700)),
@@ -1095,14 +1345,17 @@ class _CheckoutPageState extends State<CheckoutPage> {
                                     c['supplierId'] == supplier['supplierId'] &&
                                     c['revokedAt'] != null,
                               )
-                                  ? 'Delivery window withdrawn by supplier'
+                                  ? SplyzoLanguageScope.of(context)
+                                      .deliveryWindowWithdrawnSupplier
                                   : rows(quote!['deliveryConfirmations']).any(
                                       (c) =>
                                           c['supplierId'] ==
                                           supplier['supplierId'],
                                     )
-                                      ? 'Delivery window no longer valid'
-                                      : 'Waiting for supplier confirmation',
+                                      ? SplyzoLanguageScope.of(context)
+                                          .deliveryWindowLongerValid
+                                      : SplyzoLanguageScope.of(context)
+                                          .waitingSupplierConfirmation,
                             )
                           else
                             Text(
@@ -1112,7 +1365,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
                         ]));
                   }),
                 ActionButton(
-                    'Check delivery windows',
+                    SplyzoLanguageScope.of(context).checkDeliveryWindows,
                     placing
                         ? null
                         : () async {
@@ -1136,11 +1389,13 @@ class _CheckoutPageState extends State<CheckoutPage> {
                               );
                               return;
                             }
-                            if (field(fresh, 'id') != id ||
-                                fresh['status'] != 'OPEN') {
-                              setState(invalidateQuote);
-                              throw const CustomerProblem(
-                                  'Checkout is no longer open. Check the latest price.');
+                            if (!validateQuote(fresh, expectedId: id)) {
+                              setState(() {
+                                quote = fresh;
+                                deliveryAccepted = false;
+                              });
+                              throw const CustomerProblem.of(CustomerProblemKind
+                                  .checkoutCouldNotBeVerifiedCheckLatest);
                             }
                             setState(() {
                               quote = fresh;
@@ -1161,7 +1416,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
               const SizedBox(height: 16),
               if (deliveryRestartRequired)
                 ActionButton(
-                    'Check a new price',
+                    SplyzoLanguageScope.of(context).checkNewPrice,
                     placing
                         ? null
                         : () async {
@@ -1170,24 +1425,29 @@ class _CheckoutPageState extends State<CheckoutPage> {
               else
                 TextButton(
                   onPressed: placing ? null : () => setState(invalidateQuote),
-                  child: const Text('Check a new price'),
+                  child: Text(SplyzoLanguageScope.of(context).checkNewPrice),
                 ),
               const SizedBox(height: 16),
               ActionButton(
                 '${SplyzoLanguageScope.of(context).placeOrder} · ${money(quote!['totalPaise'])}',
                 placing ||
+                        !quoteValid ||
                         deliveryRestartRequired ||
                         (requiresDelivery &&
                             (!deliveryReady || !deliveryAccepted))
                     ? null
                     : () async {
                         final activeQuote = quote!;
+                        if (!validateQuote(activeQuote)) {
+                          throw const CustomerProblem.of(CustomerProblemKind
+                              .thisPriceQuoteCouldNotBeVerified);
+                        }
                         final expiry =
                             DateTime.tryParse(field(activeQuote, 'expiresAt'));
                         if (expiry == null || !expiry.isAfter(DateTime.now())) {
                           setState(invalidateQuote);
-                          throw const CustomerProblem(
-                              'Your price quote expired. Check the latest price.');
+                          throw const CustomerProblem.of(CustomerProblemKind
+                              .yourPriceQuoteExpiredCheckLatestPrice);
                         }
                         final ids = requiresDelivery
                             ? currentConfirmations
@@ -1196,15 +1456,16 @@ class _CheckoutPageState extends State<CheckoutPage> {
                             : <String>[];
                         if (requiresDelivery &&
                             (!deliveryReady || !deliveryAccepted)) {
-                          throw const CustomerProblem(
-                              'Check and accept the current delivery windows.');
+                          throw const CustomerProblem.of(CustomerProblemKind
+                              .checkAndAcceptCurrentDeliveryWindows);
                         }
                         setState(() => placing = true);
                         try {
                           await s.savePendingCheckout({
                             'quoteId': field(activeQuote, 'id'),
                             'key': placeKey,
-                            'confirmationIds': ids
+                            'confirmationIds': ids,
+                            'confirmationCount': ids.length,
                           });
                           if (!context.mounted) return;
                           final order = await s.api.place(
@@ -1263,16 +1524,22 @@ class _CheckoutPageState extends State<CheckoutPage> {
                                 deliveryAccepted = false;
                                 final latest = recovered;
                                 if (latest != null &&
-                                    latest['status'] == 'OPEN' &&
-                                    field(latest, 'id') ==
-                                        field(activeQuote, 'id')) {
+                                    validateQuote(latest,
+                                        expectedId: field(activeQuote, 'id'))) {
                                   quote = latest;
                                 }
-                                deliveryNotice =
-                                    'Delivery confirmation is no longer valid. '
-                                    'Check the latest windows. If a window was '
-                                    'withdrawn or expired, check the price '
-                                    'again and confirm new delivery windows.';
+                                deliveryNotice = SplyzoLanguageScope.of(
+                                      context,
+                                    ).deliveryConfirmationLongerValid +
+                                    SplyzoLanguageScope.of(
+                                      context,
+                                    ).checkLatestWindowsWindowWas +
+                                    SplyzoLanguageScope.of(
+                                      context,
+                                    ).withdrawnExpiredCheckPrice +
+                                    SplyzoLanguageScope.of(
+                                      context,
+                                    ).againConfirmNewDeliveryWindows;
                               });
                             }
                           }
@@ -1285,35 +1552,51 @@ class _CheckoutPageState extends State<CheckoutPage> {
               ),
             ],
           ] else ...[
-            const Section('Accepted supplier quotation'),
-            const Panel(
+            Section(SplyzoLanguageScope.of(context).acceptedSupplierQuotation),
+            Panel(
               child: Text(
-                'The accepted quotation fixes the material and freight amounts. Delivery eligibility is rechecked for this address.',
+                SplyzoLanguageScope.of(context)
+                    .acceptedQuotationFixesMaterialFreightAmounts,
               ),
             ),
             const SizedBox(height: 20),
             ActionButton(
-              'Place quoted order',
-              addressId == null
+              SplyzoLanguageScope.of(context).placeQuotedOrder,
+              placing ||
+                      addressId == null ||
+                      addressId!.trim().isEmpty ||
+                      (widget.rfqId ?? '').trim().isEmpty ||
+                      (widget.acceptedQuoteId ?? '').trim().isEmpty
                   ? null
                   : () async {
-                      final order = object(
-                        await s.api.call(
-                          '/api/v2/rfqs/${widget.rfqId}/quotes/${widget.acceptedQuoteId}/order',
-                          method: 'POST',
-                          key: placeKey,
-                          body: {
-                            'addressId': addressId,
-                            'clientRequestId': placeKey,
-                          },
-                        ),
-                      );
-                      if (context.mounted) {
-                        Navigator.of(context).pushReplacement(
-                          MaterialPageRoute(
-                            builder: (_) => OrderPage(field(order, 'id')),
+                      if (placing) return;
+                      setState(() => placing = true);
+                      try {
+                        final order = object(
+                          await s.api.call(
+                            '/api/v2/rfqs/${widget.rfqId}/quotes/${widget.acceptedQuoteId}/order',
+                            method: 'POST',
+                            key: placeKey,
+                            body: {
+                              'addressId': addressId,
+                              'clientRequestId': placeKey,
+                            },
                           ),
                         );
+                        final orderId = order['id'];
+                        if (orderId is! String || orderId.trim().isEmpty) {
+                          throw const CustomerProblem.of(CustomerProblemKind
+                              .orderNotConfirmedCheckYourOrdersBefore);
+                        }
+                        if (context.mounted) {
+                          Navigator.of(context).pushReplacement(
+                            MaterialPageRoute(
+                              builder: (_) => OrderPage(orderId),
+                            ),
+                          );
+                        }
+                      } finally {
+                        if (mounted) setState(() => placing = false);
                       }
                     },
             ),

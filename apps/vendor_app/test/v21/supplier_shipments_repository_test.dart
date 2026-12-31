@@ -60,6 +60,16 @@ Map<String, Object?> shipmentDto({String status = 'PLANNED'}) => {
 http.Response ok(Object? data, {int status = 200}) =>
     http.Response(jsonEncode({'data': data}), status);
 
+/// Batch 8 cursor-page envelope for list endpoints.
+Map<String, Object?> paged(Object? items,
+        {String? nextCursor, bool truncated = false}) =>
+    {
+      'items': items,
+      'nextCursor': nextCursor,
+      'hasMore': truncated,
+      'truncated': truncated,
+    };
+
 SupplierShipmentsRepository repo(http.Client transport) =>
     SupplierShipmentsRepository(SupplierV21Api(
       origin: Uri.parse('https://buildto-v21-staging.onrender.com'),
@@ -294,7 +304,7 @@ void main() {
           }, status: 201);
         }
         if (req.url.path.endsWith('/warehouses')) {
-          return ok([
+          return ok(paged([
             {
               'id': warehouseId,
               'supplierId': supplier,
@@ -302,7 +312,7 @@ void main() {
               'name': 'Hyderabad yard',
               'active': true,
             }
-          ]);
+          ]));
         }
         expect(req.url.path.endsWith('/shipments'), isTrue);
         return ok(<Object>[]);
@@ -360,7 +370,7 @@ void main() {
       token: () async => 'clerk-session',
       httpClient: MockClient((req) async {
         if (req.url.path.endsWith('/warehouses')) {
-          return ok([
+          return ok(paged([
             {
               'id': warehouseId,
               'supplierId': supplier,
@@ -368,7 +378,7 @@ void main() {
               'name': 'Hyderabad yard',
               'active': true,
             },
-          ]);
+          ]));
         }
         expect(req.url.path.endsWith('/shipments'), isTrue);
         return ok([
@@ -443,7 +453,7 @@ void main() {
         httpClient: MockClient((req) async {
           expect(req.method, 'GET');
           if (req.url.path.endsWith('/warehouses')) {
-            return ok([
+            return ok(paged([
               {
                 'id': warehouseId,
                 'supplierId': supplier,
@@ -451,7 +461,7 @@ void main() {
                 'name': 'Hyderabad yard',
                 'active': true,
               },
-            ]);
+            ]));
           }
           expect(req.url.path.endsWith('/shipments'), isTrue);
           return ok([

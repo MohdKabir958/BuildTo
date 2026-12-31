@@ -11,12 +11,38 @@ class KBrandMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final Widget img = BrandConfig.logoAsset.isEmpty
-        ? SizedBox(width: height * 1.6, height: height, child: FittedBox(fit: BoxFit.scaleDown, child: Text(BrandConfig.name, style: TextStyle(fontSize: height * 0.4, fontWeight: FontWeight.w800, color: KraveoPalette.g800))))
-        : Image.asset(BrandConfig.logoAsset, package: 'kraveo_ui', height: height, fit: BoxFit.contain, semanticLabel: BrandConfig.name);
+        ? SizedBox(
+            width: height * 1.6,
+            height: height,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                BrandConfig.name,
+                style: TextStyle(
+                  fontSize: height * 0.4,
+                  fontWeight: FontWeight.w800,
+                  color: KraveoPalette.g800,
+                ),
+              ),
+            ),
+          )
+        : Image.asset(
+            BrandConfig.logoAsset,
+            package: 'kraveo_ui',
+            height: height,
+            fit: BoxFit.contain,
+            semanticLabel: BrandConfig.name,
+          );
     if (!context.k.isDark) return img;
     return Container(
-      padding: EdgeInsets.symmetric(horizontal: height * 0.22, vertical: height * 0.12),
-      decoration: BoxDecoration(color: KraveoPalette.cream, borderRadius: BorderRadius.circular(height * 0.36)),
+      padding: EdgeInsets.symmetric(
+        horizontal: height * 0.22,
+        vertical: height * 0.12,
+      ),
+      decoration: BoxDecoration(
+        color: KraveoPalette.cream,
+        borderRadius: BorderRadius.circular(height * 0.36),
+      ),
       child: img,
     );
   }

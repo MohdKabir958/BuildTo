@@ -1,5 +1,5 @@
-import {useEffect,useState} from 'react';
-import {ClerkProvider,ClerkLoaded,ClerkLoading,ClerkFailed,SignIn,UserButton,useAuth} from '@clerk/react';
+import {useEffect,useMemo,useState} from 'react';
+import {ClerkProvider,ClerkLoaded,ClerkLoading,ClerkFailed,SignIn,SignUp,UserButton,useAuth} from '@clerk/react';
 import {LockKeyhole,RefreshCw,ShieldCheck} from 'lucide-react';
 import {AdminShell} from '../AdminShell';
 import {AdminAccessError,fetchAdminSession} from './adminSession';
@@ -39,6 +39,13 @@ function ClerkV21Gate() {
   const [state,setState]=useState<GateState>({phase:'checking'});
   const identity=userId&&sessionId?userId+':'+sessionId:'';
   const apiBaseUrl=import.meta.env.VITE_API_BASE_URL||'';
+  // A new Clerk identity gets a new client: the token callback can
+  // be stable across an account swap, and a client (plus every
+  // component keyed by it) must never carry the previous admin.
+  const apiClient=useMemo(
+    ()=>apiBaseUrl?new V21ApiClient(apiBaseUrl,()=>getToken()):null,
+    [apiBaseUrl,getToken,identity],
+  );
 
   useEffect(()=>{
     if(!isLoaded||!isSignedIn||!identity){setState({phase:'checking'});return;}
@@ -67,8 +74,10 @@ function ClerkV21Gate() {
 
   if(!isLoaded)return <Frame><p role="status" className="text-sm">Loading Clerk authentication…</p></Frame>;
   if(!isSignedIn)return <AuthScreen/>;
-  if(state.phase==='allowed'&&state.identity===identity&&state.admin)
-    return <V21ApiProvider client={new V21ApiClient(apiBaseUrl,()=>getToken())}><AdminShell apiBaseUrl={apiBaseUrl} administrator={state.admin} onSignOut={()=>{void signOut();}}/><div className="fixed bottom-4 right-4 z-30 rounded-full bg-white p-1 shadow-lg"><UserButton/></div></V21ApiProvider>;
+  if(state.phase==='allowed'&&state.identity===identity&&state.admin&&apiClient)
+    return <V21ApiProvider client={apiClient}><AdminShell
+      key={identity+':'+state.admin.id+':'+state.admin.role}
+      apiBaseUrl={apiBaseUrl} administrator={state.admin} onSignOut={()=>{void signOut();}}/><div className="fixed bottom-4 right-4 z-30 rounded-full bg-white p-1 shadow-lg"><UserButton/></div></V21ApiProvider>;
   return <Frame>
     <ShieldCheck size={32} className="text-[#174C86]" aria-hidden="true"/>
     <h1 className="mt-4 text-xl font-extrabold">Verifying admin access</h1>
@@ -83,6 +92,7 @@ function ClerkV21Gate() {
 function AuthScreen() {
   const screen=useClerkScreen();
   const signingUp=screen==='sign-up';
+  const appearance={variables:{colorPrimary:'#123E6A',borderRadius:'12px'},elements:{rootBox:'w-full',card:'shadow-none border-0',cardBox:'shadow-none'}};
   return <Frame>
     <div className="mb-5">
       <h1 className="text-2xl font-extrabold">{signingUp?'Create a Splyzo account':'Admin sign in'}</h1>
@@ -90,7 +100,7 @@ function AuthScreen() {
         ?'Use your email to create a Splyzo account. An owner still has to grant administrator access.'
         :'Use your approved Splyzo account. Creating an account does not grant administrator access.'}</p>
     </div>
-    <SignIn routing="hash" appearance={{variables:{colorPrimary:'#123E6A',borderRadius:'12px'},elements:{rootBox:'w-full',card:'shadow-none border-0',cardBox:'shadow-none'}}}/>
+    {signingUp?<SignUp routing="hash" appearance={appearance}/>:<SignIn routing="hash" appearance={appearance}/>}
   </Frame>;
 }
 

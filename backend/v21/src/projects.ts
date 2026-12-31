@@ -16,15 +16,15 @@ export function registerProjects(app:Express,db:PrismaClient,auth:RequestHandler
  app.get(p,auth,route(async(actor,req)=>{
   const cursor=req.query.cursor?uuid(req.query.cursor,'cursor'):null;
   const rows=await db.constructionProject.findMany({where:{customerId:actor,...(cursor?{id:{gt:cursor}}:{})},select:projectSelect,orderBy:{id:'asc'},take:26});
-  return {items:rows.slice(0,25),nextCursor:rows.length>25?rows[24].id:null};
+  return {items:rows.slice(0,25),nextCursor:rows.length>25?rows[24].id:null,hasMore:rows.length>25,truncated:rows.length>25};
  }));
  app.post(p,auth,route(async(actor,req)=>{
   const o=record(req.body,['name','reference']);
   return db.constructionProject.create({data:{customerId:actor,name:requiredString(o.name,'name',200),reference:o.reference==null?null:requiredString(o.reference,'reference',100)},select:projectSelect});
  },true));
  app.get(p+'/:projectId',auth,route(async(actor,req)=>{
-  const row=await db.constructionProject.findFirst({where:{id:uuid(req.params.projectId,'projectId'),customerId:actor},select:{...projectSelect,sites:{select:siteSelect,take:100,orderBy:{createdAt:'desc'}}}});
-  if(!row)throw missing();return row;
+  const row=await db.constructionProject.findFirst({where:{id:uuid(req.params.projectId,'projectId'),customerId:actor},select:{...projectSelect,sites:{select:siteSelect,orderBy:[{createdAt:'desc'},{id:'desc'}]}}});
+  if(!row)throw missing();return {...row,sites:row.sites,sitesTruncated:false};
  }));
  const editProject=async(actor:string,req:any,archive=false)=>{
   const id=uuid(req.params.projectId,'projectId'),o=record(req.body??{},archive?[]:['name','reference','status']);
@@ -46,7 +46,7 @@ export function registerProjects(app:Express,db:PrismaClient,auth:RequestHandler
    ...(cursor?{id:{gt:cursor}}:{})},select:{...siteSelect,address:{select:{userId:true,deletedAt:true,city:{select:{active:true}}}}},orderBy:{id:'asc'},take:26});
   const items=rows.slice(0,25).map(({address,...site})=>({...site,
    addressAvailable:address?.userId===actor&&address.deletedAt===null&&address.city.active===true}));
-  return {items,nextCursor:rows.length>25?rows[24].id:null};
+  return {items,nextCursor:rows.length>25?rows[24].id:null,hasMore:rows.length>25,truncated:rows.length>25};
  }));
  const editSite=async(actor:string,req:any,create=false,remove=false)=>{
   const o=record(req.body??{},remove?[]:['name','projectId','addressId','contactName','contactPhone','accessNotes','active']);

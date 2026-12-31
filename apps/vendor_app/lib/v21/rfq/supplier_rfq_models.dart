@@ -13,18 +13,34 @@ DateTime rfqTimestamp(Object? input) {
 String rfqMoney(String amount) =>
     '₹${catalogRupeesFromPaise(deliveryPaise(amount))}';
 
-List<T> rfqRecords<T>(
-    Object? raw, T Function(Object?) parse, String Function(T) identity,
-    {int max = 100}) {
-  if (raw is! List<dynamic> || raw.length > max) {
+SupplierListPage<T> rfqPageRecords<T>(
+  Object? raw,
+  T Function(Object?) parse,
+  String Function(T) identity, {
+  int max = 100,
+}) {
+  final page = supplierPageItems(raw);
+  if (page.items.length > max) {
     throw const FormatException('Invalid bounded RFQ data');
   }
-  final rows = raw.map(parse).toList(growable: false);
+  final rows = page.items.map(parse).toList(growable: false);
   if (rows.map(identity).toSet().length != rows.length) {
     throw const FormatException('Duplicate RFQ identity');
   }
-  return List.unmodifiable(rows);
+  return (
+    items: List.unmodifiable(rows),
+    truncated: page.truncated,
+    nextCursor: page.nextCursor,
+  );
 }
+
+List<T> rfqRecords<T>(
+  Object? raw,
+  T Function(Object?) parse,
+  String Function(T) identity, {
+  int max = 100,
+}) =>
+    rfqPageRecords(raw, parse, identity, max: max).items;
 
 class SupplierRfqItem {
   const SupplierRfqItem({
@@ -110,8 +126,11 @@ class SupplierRfq {
       throw const FormatException('RFQ invitation is not open');
     }
     final items = rfqRecords(
-        data['items'], SupplierRfqItem.parse, (SupplierRfqItem item) => item.id,
-        max: 30);
+      data['items'],
+      SupplierRfqItem.parse,
+      (SupplierRfqItem item) => item.id,
+      max: 30,
+    );
     if (items.isEmpty) {
       throw const FormatException('RFQ has no material lines');
     }
@@ -154,15 +173,6 @@ enum SupplierQuoteStatus {
         'WITHDRAWN' => withdrawn,
         'EXPIRED' => expired,
         _ => throw const FormatException('Unknown supplier quote status'),
-      };
-  String get label => switch (this) {
-        draft => 'Draft',
-        submitted => 'Submitted',
-        revised => 'Revised',
-        accepted => 'Awarded by customer',
-        rejected => 'Not selected',
-        withdrawn => 'Withdrawn',
-        expired => 'Expired',
       };
 }
 
@@ -241,9 +251,12 @@ class SupplierQuote {
     }
     final version = catalogInt(data['version'], max: 50);
     if (version == 0) throw const FormatException('Invalid quotation version');
-    final lines = rfqRecords(data['lines'], SupplierQuoteLine.parse,
-        (SupplierQuoteLine line) => line.rfqItemId,
-        max: 30);
+    final lines = rfqRecords(
+      data['lines'],
+      SupplierQuoteLine.parse,
+      (SupplierQuoteLine line) => line.rfqItemId,
+      max: 30,
+    );
     if (lines.isEmpty) throw const FormatException('Empty supplier quote');
     return SupplierQuote(
       id: catalogId(data['id']),

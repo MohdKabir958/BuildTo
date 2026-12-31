@@ -27,6 +27,9 @@ jobs:
           --health-interval 3s --health-timeout 3s --health-retries 20
     env:
       DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/buildto_v21_test
+      # Explicit opt-in for this job's disposable service DB only;
+      # test:v21:api no longer auto-opts-in via package.json.
+      BUILDTO_V21_INTEGRATION_TEST_DB_ALLOWLIST: 127.0.0.1/buildto_v21_test
       PGPASSWORD: postgres
       NODE_ENV: test
       BUILDTO_V21_BASELINE_CONFIRM: ci-test

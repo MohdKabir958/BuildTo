@@ -33,6 +33,7 @@ class SupplierInventoryView extends StatefulWidget {
 class _SupplierInventoryViewState extends State<SupplierInventoryView> {
   List<SupplierWarehouse> warehouses = const [];
   List<SupplierStockBalance> balances = const [];
+  bool balancesTruncated = false;
   List<CatalogListing> listings = const [];
   bool loading = true;
   String? error;
@@ -67,23 +68,26 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
       error = null;
       warehouses = const [];
       balances = const [];
+      balancesTruncated = false;
       listings = const [];
     });
     try {
       final rows = await Future.wait<Object>([
         widget.repository.warehouses(widget.supplierId),
-        widget.repository.balances(widget.supplierId),
+        widget.repository.balancesPage(widget.supplierId),
         widget.catalog.listings(widget.supplierId),
       ]);
       if (!mounted || ticket != generation) return;
       final fetchedWarehouses = rows[0] as List<SupplierWarehouse>;
-      final fetchedBalances = rows[1] as List<SupplierStockBalance>;
+      final balancePage = rows[1] as SupplierListPage<SupplierStockBalance>;
+      final fetchedBalances = balancePage.items;
       final fetchedListings = rows[2] as List<CatalogListing>;
       // Supplier-scoped endpoints are independently bounded; a stock row
       // may refer to a listing outside the latest catalog page.
       setState(() {
         warehouses = fetchedWarehouses;
         balances = fetchedBalances;
+        balancesTruncated = balancePage.truncated;
         listings = fetchedListings;
         loading = false;
       });
@@ -93,13 +97,13 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
         loading = false;
         error = switch (e) {
           SupplierV21Exception(problem: SupplierV21Problem.authentication) =>
-            'Your session expired. Sign in again.',
+            context.splyzo.yourSessionExpiredSignInAgain,
           SupplierV21Exception(problem: SupplierV21Problem.forbidden) ||
           SupplierV21Exception(
             problem: SupplierV21Problem.notFound,
           ) =>
-            'Supplier permissions changed. Recheck your membership.',
-          _ => 'Could not load stock. Try again.',
+            context.splyzo.supplierPermissionsChangedRecheckYourMembership,
+          _ => context.splyzo.couldNotLoadStockTryAgain,
         };
       });
     }
@@ -109,7 +113,7 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
     for (final row in listings) {
       if (row.id == id) return row.productName ?? row.sku;
     }
-    return 'Unknown listing';
+    return SplyzoLanguageScope.of(context).unknownListing;
   }
 
   Future<void> warehouseForm() async {
@@ -122,26 +126,25 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
         context: context,
         builder: (dialog) => StatefulBuilder(
           builder: (dialog, change) => AlertDialog(
-            title: const Text('New warehouse'),
+            title: Text(context.splyzo.newWarehouse),
             content: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text(
-                      'After adding a warehouse, turn it on before adding stock.'),
+                  Text(context.splyzo.afterAddingWarehouseTurnItOnBefore),
                   const SizedBox(height: 12),
                   TextField(
                     controller: code,
                     maxLength: 80,
-                    decoration: const InputDecoration(
-                      labelText: 'Warehouse code',
+                    decoration: InputDecoration(
+                      labelText: SplyzoLanguageScope.of(context).warehouseCode,
                     ),
                   ),
                   TextField(
                     controller: name,
                     maxLength: 150,
-                    decoration: const InputDecoration(
-                      labelText: 'Warehouse name',
+                    decoration: InputDecoration(
+                      labelText: SplyzoLanguageScope.of(context).warehouseName,
                     ),
                   ),
                   if (notice != null)
@@ -155,7 +158,7 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
             actions: [
               TextButton(
                 onPressed: busy ? null : () => Navigator.pop(dialog, false),
-                child: const Text('Cancel'),
+                child: Text(context.splyzo.cancel),
               ),
               FilledButton(
                 onPressed: busy
@@ -177,14 +180,18 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
                             change(() {
                               notice = e is SupplierV21Exception &&
                                       e.problem == SupplierV21Problem.network
-                                  ? 'Outcome uncertain. Refresh warehouses before trying again.'
-                                  : 'Warehouse not saved. Check the code and permissions.';
+                                  ? context.splyzo
+                                      .outcomeUncertainRefreshWarehousesBeforeTryingAgain
+                                  : SplyzoLanguageScope.of(context)
+                                      .warehouseNotSaved;
                               busy = false;
                             });
                           }
                         }
                       },
-                child: const Text('Create inactive'),
+                child: Text(
+                  SplyzoLanguageScope.of(context).createInactive,
+                ),
               ),
             ],
           ),
@@ -203,21 +210,34 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title:
-            Text(nextState ? 'Activate warehouse?' : 'Deactivate warehouse?'),
+        title: Text(
+          nextState
+              ? SplyzoLanguageScope.of(context).activateWarehouse
+              : SplyzoLanguageScope.of(context).deactivateWarehouse,
+        ),
         content: Text(
           nextState
-              ? 'Enable ${warehouse.name} for verified stock operations?'
-              : 'Deactivate ${warehouse.name}? Stock in this warehouse cannot be dispatched until re-activated.',
+              ? SplyzoLanguageScope.of(
+                  context,
+                ).enableVerifiedStockOperationsLine(warehouse.name)
+              : SplyzoLanguageScope.of(
+                  context,
+                ).deactivateStockWarehouseCannotDispatchedUntilLine(
+                  warehouse.name,
+                ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialog, false),
-            child: const Text('Cancel'),
+            child: Text(context.splyzo.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialog, true),
-            child: Text(nextState ? 'Activate' : 'Deactivate'),
+            child: Text(
+              nextState
+                  ? SplyzoLanguageScope.of(context).activate
+                  : SplyzoLanguageScope.of(context).deactivate,
+            ),
           ),
         ],
       ),
@@ -234,9 +254,7 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(
-              'Unable to ${nextState ? "activate" : "deactivate"}. Refresh your warehouse list.',
-            ),
+            content: Text(context.splyzo.warehouseStateError(nextState)),
           ),
         );
         await refresh();
@@ -254,16 +272,18 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
           heightFactor: .76,
           child: Padding(
             padding: const EdgeInsets.all(20),
-            child: FutureBuilder<List<SupplierStockMovement>>(
-              future: widget.repository.movements(
+            child: FutureBuilder<SupplierListPage<SupplierStockMovement>>(
+              future: widget.repository.movementsPage(
                 widget.supplierId,
                 warehouse.id,
               ),
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
-                  return const BuildToStatePanel(
-                    title: 'Movements unavailable',
-                    message: 'Refresh your supplier permissions and try again.',
+                  return BuildToStatePanel(
+                    title: SplyzoLanguageScope.of(context).movementsUnavailable,
+                    message: SplyzoLanguageScope.of(
+                      context,
+                    ).refreshSupplierPermissionsTryAgain,
                   );
                 }
                 if (!snapshot.hasData) {
@@ -272,13 +292,15 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
                 return Column(
                   children: [
                     Text(
-                      'Movements • ${warehouse.code}',
+                      SplyzoLanguageScope.of(
+                        context,
+                      ).movementsLine(warehouse.code),
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
                     const SizedBox(height: 12),
                     Expanded(
                       child: ListView(
-                        children: snapshot.data!
+                        children: snapshot.data!.items
                             .map(
                               (movement) => BuildToCard(
                                 child: ListTile(
@@ -287,7 +309,7 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
                                     '${movement.kind} · ${movement.delta}',
                                   ),
                                   subtitle: Text(
-                                    '${listingLabel(movement.listingId)}\n${movement.reason}',
+                                    '${listingLabel(movement.listingId)}\n${movement.reason.isEmpty ? SplyzoLanguageScope.of(context).systemMovement : movement.reason}',
                                   ),
                                   isThreeLine: true,
                                 ),
@@ -296,8 +318,8 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
                             .toList(),
                       ),
                     ),
-                    if (snapshot.data!.length == 100)
-                      const Text('Showing the latest 100 movements'),
+                    if (snapshot.data!.truncated)
+                      Text(context.splyzo.moreListItemsExist),
                   ],
                 );
               },
@@ -330,9 +352,9 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
     if (!mounted || result == null) return;
     await refresh();
     if (mounted && result == StockActionResult.saved) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Stock entry saved.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(context.splyzo.stockEntrySaved)));
     }
   }
 
@@ -355,15 +377,17 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
         padding: const EdgeInsets.all(20),
         children: [
           BuildToStatePanel(
-            title: 'Inventory unavailable',
+            title: SplyzoLanguageScope.of(context).inventoryUnavailable,
             message: error!,
-            actionLabel: 'Retry inventory',
+            actionLabel: SplyzoLanguageScope.of(context).retryInventory,
             onAction: () => unawaited(refresh()),
           ),
           if (widget.onRecheckAccess != null)
             OutlinedButton(
               onPressed: widget.onRecheckAccess,
-              child: const Text('Recheck supplier access'),
+              child: Text(
+                SplyzoLanguageScope.of(context).recheckSupplierAccess,
+              ),
             ),
         ],
       );
@@ -379,7 +403,7 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
             children: [
               Expanded(
                 child: Text(
-                  'Warehouse stock',
+                  SplyzoLanguageScope.of(context).warehouseStock,
                   style: Theme.of(context).textTheme.headlineMedium,
                 ),
               ),
@@ -396,19 +420,27 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(Icons.warehouse_outlined,
-                    color: BuildToPalette.navy),
+                const Icon(
+                  Icons.warehouse_outlined,
+                  color: BuildToPalette.navy,
+                ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                          '${warehouses.length == 100 ? '100+' : warehouses.length} warehouses',
-                          style: Theme.of(context).textTheme.titleMedium),
+                        SplyzoLanguageScope.of(context)
+                            .warehousesCountLine(warehouses.length),
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
                       const SizedBox(height: 4),
-                      Text('Stock held for customer orders cannot be moved.',
-                          style: Theme.of(context).textTheme.bodySmall),
+                      Text(
+                        SplyzoLanguageScope.of(
+                          context,
+                        ).stockHeldCustomerOrdersCannotMoved,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
                     ],
                   ),
                 ),
@@ -426,13 +458,17 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
                           ? () => unawaited(stockAction(transfer: false))
                           : null,
                   icon: const Icon(Icons.playlist_add_rounded),
-                  label: const Text('Update stock'),
+                  label: Text(
+                    SplyzoLanguageScope.of(context).updateStock,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 OutlinedButton.icon(
                   onPressed: () => unawaited(warehouseForm()),
                   icon: const Icon(Icons.add_business_outlined),
-                  label: const Text('Add warehouse'),
+                  label: Text(
+                    SplyzoLanguageScope.of(context).addWarehouse,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 OutlinedButton.icon(
@@ -441,22 +477,23 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
                       ? () => unawaited(stockAction(transfer: true))
                       : null,
                   icon: const Icon(Icons.swap_horiz_rounded),
-                  label: const Text('Move stock'),
+                  label: Text(SplyzoLanguageScope.of(context).moveStock),
                 ),
               ],
             ),
           ],
           const SizedBox(height: 22),
-          const BuildToSectionHeading(
-            title: 'Warehouses',
-            subtitle: 'Your warehouses and their current status.',
+          BuildToSectionHeading(
+            title: SplyzoLanguageScope.of(context).warehouses,
+            subtitle: SplyzoLanguageScope.of(context).warehousesCurrentStatus,
           ),
           const SizedBox(height: 10),
           if (warehouses.isEmpty)
-            const BuildToStatePanel(
-              title: 'No warehouses yet',
-              message:
-                  'Create a warehouse and activate it before posting stock.',
+            BuildToStatePanel(
+              title: SplyzoLanguageScope.of(context).warehousesYet,
+              message: SplyzoLanguageScope.of(
+                context,
+              ).createWarehouseActivatePostingStock,
             ),
           ...warehouses.map(
             (w) => BuildToCard(
@@ -485,7 +522,9 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
                         ),
                       ),
                       BuildToStatusChip(
-                        label: w.active ? 'Active' : 'Inactive',
+                        label: w.active
+                            ? SplyzoLanguageScope.of(context).active
+                            : SplyzoLanguageScope.of(context).inactive,
                         status: w.active
                             ? BuildToStatus.success
                             : BuildToStatus.warning,
@@ -498,12 +537,18 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
                     children: [
                       TextButton(
                         onPressed: () => unawaited(history(w)),
-                        child: const Text('Stock history'),
+                        child: Text(
+                          SplyzoLanguageScope.of(context).stockHistory,
+                        ),
                       ),
                       if (widget.canWrite)
                         TextButton(
                           onPressed: () => unawaited(_toggleWarehouseActive(w)),
-                          child: Text(w.active ? 'Deactivate' : 'Activate'),
+                          child: Text(
+                            w.active
+                                ? SplyzoLanguageScope.of(context).deactivate
+                                : SplyzoLanguageScope.of(context).activate,
+                          ),
                         ),
                     ],
                   ),
@@ -512,17 +557,19 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
             ),
           ),
           const SizedBox(height: 20),
-          const BuildToSectionHeading(
-            title: 'Available stock',
-            subtitle:
-                'See total stock, stock held for orders and available stock.',
+          BuildToSectionHeading(
+            title: SplyzoLanguageScope.of(context).availableStock,
+            subtitle: SplyzoLanguageScope.of(
+              context,
+            ).seeTotalStockStockHeldOrders,
           ),
           const SizedBox(height: 10),
           if (balances.isEmpty)
-            const BuildToStatePanel(
-              title: 'No stock posted',
-              message:
-                  'Approved suppliers can record receipts in active warehouses.',
+            BuildToStatePanel(
+              title: SplyzoLanguageScope.of(context).stockPosted,
+              message: SplyzoLanguageScope.of(
+                context,
+              ).approvedSuppliersRecordReceiptsActiveWarehouses,
             ),
           ...balances.map(
             (b) => BuildToCard(
@@ -539,17 +586,25 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
                             .where((w) => w.id == b.warehouseId)
                             .map((w) => w.name)
                             .firstOrNull ??
-                        'Warehouse unavailable',
+                        SplyzoLanguageScope.of(context).warehouseUnavailable,
                   ),
                   const Divider(),
                   Wrap(
                     spacing: 14,
                     runSpacing: 6,
                     children: [
-                      Text('Total: ${b.onHandQty}'),
-                      Text('Held for orders: ${b.reservedQty}'),
                       Text(
-                        'Available: ${b.availableQty}',
+                        SplyzoLanguageScope.of(context).totalLine(b.onHandQty),
+                      ),
+                      Text(
+                        SplyzoLanguageScope.of(
+                          context,
+                        ).heldOrdersLine(b.reservedQty),
+                      ),
+                      Text(
+                        SplyzoLanguageScope.of(
+                          context,
+                        ).availableLine2(b.availableQty),
                         style: const TextStyle(
                           color: BuildToPalette.navy,
                           fontWeight: FontWeight.w800,
@@ -561,8 +616,7 @@ class _SupplierInventoryViewState extends State<SupplierInventoryView> {
               ),
             ),
           ),
-          if (balances.length == 200)
-            const Text('Showing the first 200 supplier balances.'),
+          if (balancesTruncated) Text(context.splyzo.moreListItemsExist),
         ],
       ),
     );

@@ -41,12 +41,14 @@ class SupplierSettlementLine {
       'grossPaise',
       'commissionPaise',
       'refundPaise',
-      'adjustmentPaise'
+      'adjustmentPaise',
     ]) {
       financePaise(j[key]);
     }
     return SupplierSettlementLine(
-        catalogId(j['supplierOrderId']), financePaise(j['netPaise']));
+      catalogId(j['supplierOrderId']),
+      financePaise(j['netPaise']),
+    );
   }
 }
 
@@ -80,8 +82,11 @@ class SupplierSettlement {
     }
     financeUtc(j['periodStart']);
     financeUtc(j['periodEnd']);
-    final lines = deliveryRows(j['lines'], SupplierSettlementLine.parse,
-        (SupplierSettlementLine x) => x.supplierOrderId);
+    final lines = deliveryRows(
+      j['lines'],
+      SupplierSettlementLine.parse,
+      (SupplierSettlementLine x) => x.supplierOrderId,
+    );
     final transfers = j['transfers'];
     if (transfers is! List<dynamic> || transfers.length > 5) {
       throw const FormatException('Invalid settlement transfer history');
@@ -89,8 +94,12 @@ class SupplierSettlement {
     for (final record in transfers) {
       final r = catalogObject(record);
       catalogId(r['id']);
-      financeStatus(
-          r['status'], {'PENDING', 'PROCESSING', 'SUCCEEDED', 'FAILED'});
+      financeStatus(r['status'], {
+        'PENDING',
+        'PROCESSING',
+        'SUCCEEDED',
+        'FAILED',
+      });
       financePaise(r['amountPaise']);
     }
     return SupplierSettlement(
@@ -102,7 +111,7 @@ class SupplierSettlement {
         'PROCESSING',
         'PAID',
         'FAILED',
-        'CANCELLED'
+        'CANCELLED',
       }),
       payoutState: financeStatus(j['payoutState'], {
         'NOT_DISBURSED',
@@ -110,7 +119,7 @@ class SupplierSettlement {
         'PROVIDER_PROCESSED_BANK_STATEMENT_NOT_API_VERIFIED',
         'PAYOUT_INTENT_NOT_SENT',
         'PROVIDER_PROCESSING',
-        'PAYOUT_EXCEPTION_MANUAL_REVIEW'
+        'PAYOUT_EXCEPTION_MANUAL_REVIEW',
       }),
       grossPaise: financePaise(j['grossPaise']),
       commissionPaise: financePaise(j['commissionPaise']),
@@ -125,7 +134,11 @@ class SupplierSettlement {
 
 class SupplierReceivable {
   const SupplierReceivable(
-      this.id, this.status, this.commissionPaise, this.offsetPaise);
+    this.id,
+    this.status,
+    this.commissionPaise,
+    this.offsetPaise,
+  );
   final String id, status, commissionPaise, offsetPaise;
   factory SupplierReceivable.parse(Object? raw) {
     final j = catalogObject(raw);
@@ -137,31 +150,76 @@ class SupplierReceivable {
       throw const FormatException('COD commission over-offset');
     }
     return SupplierReceivable(
-        catalogId(j['id']),
-        financeStatus(j['status'],
-            {'OPEN', 'PARTIALLY_OFFSET', 'SETTLED', 'WRITTEN_OFF'}),
-        commission,
-        offset);
+      catalogId(j['id']),
+      financeStatus(j['status'], {
+        'OPEN',
+        'PARTIALLY_OFFSET',
+        'SETTLED',
+        'WRITTEN_OFF',
+      }),
+      commission,
+      offset,
+    );
   }
 }
 
 class SupplierFinanceStatement {
-  const SupplierFinanceStatement(this.settlements, this.receivables);
+  const SupplierFinanceStatement(
+    this.settlements,
+    this.receivables, {
+    this.settlementsTruncated = false,
+    this.receivablesTruncated = false,
+  });
   final List<SupplierSettlement> settlements;
   final List<SupplierReceivable> receivables;
+  final bool settlementsTruncated;
+  final bool receivablesTruncated;
+  bool get truncated => settlementsTruncated || receivablesTruncated;
   factory SupplierFinanceStatement.parse(Object? raw, String supplierId) {
     final j = catalogObject(raw);
     if (j['bankingReconciled'] != false ||
         j['payoutExecutionEnabled'] != false) {
       throw const FormatException('Unsupported bank status semantics');
     }
+    bool flag(String key) {
+      final value = j[key];
+      if (value == null) return false;
+      if (value is! bool) {
+        throw const FormatException('Invalid finance truncation flag');
+      }
+      return value;
+    }
+
+    bool cursorFlag(String key) {
+      final value = j[key];
+      if (value == null) return false;
+      if (value is! String || value.isEmpty) {
+        throw const FormatException('Invalid finance truncation flag');
+      }
+      return true;
+    }
+
+    final settlementsTruncated = flag('settlementsTruncated') ||
+        cursorFlag('settlementsNextCursor') ||
+        flag('truncated') ||
+        flag('hasMore');
+    final receivablesTruncated = flag('codCommissionReceivablesTruncated') ||
+        cursorFlag('codCommissionReceivablesNextCursor') ||
+        flag('truncated') ||
+        flag('hasMore');
     return SupplierFinanceStatement(
       deliveryRows(
-          j['settlements'],
-          (row) => SupplierSettlement.parse(row, supplierId),
-          (SupplierSettlement s) => s.id),
-      deliveryRows(j['codCommissionReceivables'], SupplierReceivable.parse,
-          (SupplierReceivable r) => r.id),
+        j['settlements'],
+        (row) => SupplierSettlement.parse(row, supplierId),
+        (SupplierSettlement s) => s.id,
+      ),
+      deliveryRows(
+        j['codCommissionReceivables'],
+        SupplierReceivable.parse,
+        (SupplierReceivable r) => r.id,
+      ),
+      settlementsTruncated: settlementsTruncated,
+      receivablesTruncated: receivablesTruncated,
     );
   }
 }
@@ -181,7 +239,10 @@ class SupplierInvoice {
   final DateTime issuedAt;
 
   factory SupplierInvoice.parse(
-      Object? raw, String supplierId, String orderId) {
+    Object? raw,
+    String supplierId,
+    String orderId,
+  ) {
     final j = catalogObject(raw);
     if (catalogId(j['supplierId']) != supplierId ||
         catalogId(j['supplierOrderId']) != orderId ||
@@ -193,15 +254,19 @@ class SupplierInvoice {
       'sgstPaise',
       'utgstPaise',
       'igstPaise',
-      'cessPaise'
+      'cessPaise',
     ]) {
       financePaise(j[key]);
     }
     return SupplierInvoice(
       id: catalogId(j['id']),
       number: catalogString(j['invoiceNumber'], max: 80),
-      kind: financeStatus(j['kind'],
-          {'TAX_INVOICE', 'BILL_OF_SUPPLY', 'CREDIT_NOTE', 'DEBIT_NOTE'}),
+      kind: financeStatus(j['kind'], {
+        'TAX_INVOICE',
+        'BILL_OF_SUPPLY',
+        'CREDIT_NOTE',
+        'DEBIT_NOTE',
+      }),
       status: financeStatus(j['status'], {'ISSUED', 'VOIDED', 'CREDITED'}),
       totalPaise: financePaise(j['totalPaise']),
       taxablePaise: financePaise(j['taxablePaise']),
@@ -223,7 +288,10 @@ class SupplierCodReceipt {
   final String id, supplierOrderId, receiptNumber, collectedPaise, status;
   final DateTime receivedAt;
   factory SupplierCodReceipt.parse(
-      Object? raw, String supplierId, String orderId) {
+    Object? raw,
+    String supplierId,
+    String orderId,
+  ) {
     final j = catalogObject(raw);
     if (catalogId(j['supplierId']) != supplierId ||
         catalogId(j['supplierOrderId']) != orderId ||
@@ -237,8 +305,12 @@ class SupplierCodReceipt {
       supplierOrderId: orderId,
       receiptNumber: catalogString(j['receiptNumber'], max: 100),
       collectedPaise: financePaise(j['collectedPaise']),
-      status: financeStatus(
-          j['status'], {'RECORDED', 'VERIFIED', 'DISPUTED', 'REVERSED'}),
+      status: financeStatus(j['status'], {
+        'RECORDED',
+        'VERIFIED',
+        'DISPUTED',
+        'REVERSED',
+      }),
       receivedAt: financeUtc(j['receivedAt']),
     );
   }
@@ -273,10 +345,11 @@ class SupplierBeneficiary {
       throw const FormatException('Invalid bank approval');
     }
     return SupplierBeneficiary(
-        id: catalogId(j['id']),
-        maskedBank: masked as String?,
-        active: j['active'] as bool,
-        verified: verified);
+      id: catalogId(j['id']),
+      maskedBank: masked as String?,
+      active: j['active'] as bool,
+      verified: verified,
+    );
   }
 }
 
@@ -308,25 +381,30 @@ class SupplierPayout {
       throw const FormatException('Unsafe bank account display');
     }
     if (j['completedAt'] != null) financeUtc(j['completedAt']);
-    final status = financeStatus(
-        j['status'], {'PENDING', 'PROCESSING', 'SUCCEEDED', 'FAILED'});
+    final status = financeStatus(j['status'], {
+      'PENDING',
+      'PROCESSING',
+      'SUCCEEDED',
+      'FAILED',
+    });
     final meaning = financeStatus(j['payoutStatusMeaning'], {
       'RAZORPAYX_PROCESSED',
       'AWAITING_EXTERNAL_ACTION',
-      'PROVIDER_REVIEW_REQUIRED'
+      'PROVIDER_REVIEW_REQUIRED',
     });
     if (status == 'SUCCEEDED' && meaning != 'RAZORPAYX_PROCESSED') {
       throw const FormatException('Inconsistent provider payout status');
     }
     catalogId(j['settlementId']);
     return SupplierPayout(
-        id: catalogId(j['id']),
-        amountPaise: financePaise(j['amountPaise']),
-        status: status,
-        meaning: meaning,
-        bankEvidenceType: j['bankEvidenceType'] as String,
-        createdAt: financeUtc(j['createdAt']),
-        maskedBank: masked as String?);
+      id: catalogId(j['id']),
+      amountPaise: financePaise(j['amountPaise']),
+      status: status,
+      meaning: meaning,
+      bankEvidenceType: j['bankEvidenceType'] as String,
+      createdAt: financeUtc(j['createdAt']),
+      maskedBank: masked as String?,
+    );
   }
 }
 
@@ -349,14 +427,15 @@ class SupplierCreditNote {
       'sgstPaise',
       'utgstPaise',
       'igstPaise',
-      'cessPaise'
+      'cessPaise',
     ]) {
       financePaise(j[key]);
     }
     return SupplierCreditNote(
-        catalogId(j['id']),
-        catalogString(j['invoiceNumber'], max: 80),
-        financePaise(j['totalPaise']));
+      catalogId(j['id']),
+      catalogString(j['invoiceNumber'], max: 80),
+      financePaise(j['totalPaise']),
+    );
   }
 }
 
@@ -370,49 +449,87 @@ class SupplierFinanceRepository {
 
   Future<SupplierFinanceStatement> statement(String supplierId) async =>
       SupplierFinanceStatement.parse(
-          (await client.get('${_base(supplierId)}/finance/statement')).data,
-          supplierId);
+        (await client.get('${_base(supplierId)}/finance/statement')).data,
+        supplierId,
+      );
 
-  Future<List<SupplierBeneficiary>> beneficiaries(String supplierId) async =>
-      deliveryRows(
-          (await client.get('${_base(supplierId)}/finance/beneficiaries')).data,
-          (value) => SupplierBeneficiary.parse(value, supplierId),
-          (SupplierBeneficiary x) => x.id,
-          max: 20);
+  Future<List<SupplierBeneficiary>> beneficiaries(String supplierId) async {
+    final path = '${_base(supplierId)}/finance/beneficiaries';
+    return supplierAllPages(
+      (cursor) async => (await client.get(
+        path,
+        query: cursor == null ? null : {'cursor': cursor},
+      ))
+          .data,
+      (data) => deliveryPageRows(
+        data,
+        (value) => SupplierBeneficiary.parse(value, supplierId),
+        (SupplierBeneficiary x) => x.id,
+        max: 20,
+      ),
+    );
+  }
 
-  Future<List<SupplierPayout>> payouts(String supplierId) async => deliveryRows(
-      (await client.get('${_base(supplierId)}/finance/payouts')).data,
-      (value) => SupplierPayout.parse(value, supplierId),
-      (SupplierPayout x) => x.id);
+  Future<SupplierListPage<SupplierPayout>> payoutsPage(
+    String supplierId,
+  ) async =>
+      deliveryPageRows(
+        (await client.get('${_base(supplierId)}/finance/payouts')).data,
+        (value) => SupplierPayout.parse(value, supplierId),
+        (SupplierPayout x) => x.id,
+      );
+
+  Future<List<SupplierPayout>> payouts(String supplierId) async =>
+      (await payoutsPage(supplierId)).items;
 
   String _order(String supplierId, String orderId) =>
       '${_base(supplierId)}/orders/${catalogId(orderId)}';
 
   Future<List<SupplierInvoice>> invoices(
-          String supplierId, String orderId) async =>
-      deliveryRows(
-          (await client.get('${_order(supplierId, orderId)}/invoices')).data,
-          (value) => SupplierInvoice.parse(value, supplierId, orderId),
-          (SupplierInvoice x) => x.id,
-          max: 20);
+    String supplierId,
+    String orderId,
+  ) async {
+    final path = '${_order(supplierId, orderId)}/invoices';
+    return supplierAllPages(
+      (cursor) async => (await client.get(
+        path,
+        query: cursor == null ? null : {'cursor': cursor},
+      ))
+          .data,
+      (data) => deliveryPageRows(
+        data,
+        (value) => SupplierInvoice.parse(value, supplierId, orderId),
+        (SupplierInvoice x) => x.id,
+        max: 20,
+      ),
+    );
+  }
 
   Future<SupplierInvoice> issueInvoice(
-          String supplierId, String orderId) async =>
+    String supplierId,
+    String orderId,
+  ) async =>
       SupplierInvoice.parse(
-          (await client.request(
-                  'POST', '${_order(supplierId, orderId)}/invoices',
-                  body: {}))
-              .data,
-          supplierId,
-          orderId);
+        (await client.request(
+          'POST',
+          '${_order(supplierId, orderId)}/invoices',
+          body: {},
+        ))
+            .data,
+        supplierId,
+        orderId,
+      );
 
   Future<List<SupplierCodReceipt>> codReceipts(
-          String supplierId, String orderId) async =>
+    String supplierId,
+    String orderId,
+  ) async =>
       deliveryRows(
-          (await client.get('${_order(supplierId, orderId)}/cod')).data,
-          (value) => SupplierCodReceipt.parse(value, supplierId, orderId),
-          (SupplierCodReceipt x) => x.id,
-          max: 50);
+        (await client.get('${_order(supplierId, orderId)}/cod')).data,
+        (value) => SupplierCodReceipt.parse(value, supplierId, orderId),
+        (SupplierCodReceipt x) => x.id,
+        max: 50,
+      );
 
   Future<SupplierCodReceipt> recordCod({
     required String supplierId,
@@ -436,13 +553,15 @@ class SupplierFinanceRepository {
       throw const FormatException('Invalid COD receipt note');
     }
     final json = (await client.request(
-            'POST', '${_order(supplierId, orderId)}/cod',
-            idempotencyKey: intent,
-            body: {
-          'shipmentId': shipmentId,
-          'receiptNumber': normalized,
-          if (cleaned != null && cleaned.isNotEmpty) 'note': cleaned,
-        }))
+      'POST',
+      '${_order(supplierId, orderId)}/cod',
+      idempotencyKey: intent,
+      body: {
+        'shipmentId': shipmentId,
+        'receiptNumber': normalized,
+        if (cleaned != null && cleaned.isNotEmpty) 'note': cleaned,
+      },
+    ))
         .data;
     return SupplierCodReceipt.parse(json, supplierId, orderId);
   }
@@ -451,9 +570,11 @@ class SupplierFinanceRepository {
     required String supplierId,
     required String returnId,
   }) async {
-    final raw = (await client.request('POST',
-            '${_base(supplierId)}/returns/${catalogId(returnId)}/credit-note',
-            body: {}))
+    final raw = (await client.request(
+      'POST',
+      '${_base(supplierId)}/returns/${catalogId(returnId)}/credit-note',
+      body: {},
+    ))
         .data;
     return SupplierCreditNote.parse(raw);
   }

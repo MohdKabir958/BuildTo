@@ -68,12 +68,12 @@ try{
  await page.getByLabel('Popular order (optional)').fill('3');await page.getByLabel('Display order').fill('7');await action('Save category');await notice('Category saved.');
  await page.getByRole('checkbox',{name:/\(BAG\)/i}).check();await action('Save selling units');await notice('Selling units saved.');
  await page.getByLabel('Specification code (e.g. bag_weight)').fill('strength');await page.getByLabel('Customer-facing specification name').fill('Strength');await page.getByLabel('Value format').selectOption('DECIMAL');await page.getByLabel('Measurement unit (e.g. kg)').fill('MPa');await page.getByLabel('Required',{exact:true}).check();await action('Save specification');await notice('Specification saved.');
- const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aW4sAAAAASUVORK5CYII=','base64');
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=','base64');
  await page.getByLabel('Choose image').setInputFiles({name:'cover.png',mimeType:'image/png',buffer:png});await action('Upload image');await notice('Category image saved.');
  await page.screenshot({path:out+'/01-saved-category.png',fullPage:true});
  await page.reload();await visible(page.getByRole('button',{name:'New category',exact:true}));await select('CI Cement Bags');
  assert.equal(await page.getByLabel('Popular order (optional)').inputValue(),'3');assert.equal(await page.getByLabel('Display order').inputValue(),'7');
- assert(await page.getByRole('checkbox',{name:/\(BAG\)/i}).isChecked());await visible(page.getByText('strength · DECIMAL · MPa · Active · Required',{exact:true}));await visible(page.getByAltText('CI Cement Bags category cover'));
+ assert(await page.getByRole('checkbox',{name:/\(BAG\)/i}).isChecked());await visible(page.getByText('strength · Decimal · MPa · Active · Required',{exact:true}));await visible(page.getByAltText('CI Cement Bags category cover'));
  await page.screenshot({path:out+'/02-reloaded-category.png',fullPage:true});console.log('PASS actual Admin category create, activate, child parent, popular/display order, unit, specification, image, reload.');
  // Editing a reloaded API row must never send categoryId/key or other server metadata.
  async function saveDefinition(expected){
@@ -97,7 +97,7 @@ try{
  await page.getByRole('checkbox',{name:'Active definition',exact:true}).uncheck();
  await saveDefinition({...expected,active:false});
  await page.reload();await visible(page.getByRole('button',{name:'New category',exact:true}));await select('CI Cement Bags');
- await visible(page.getByText('strength · DECIMAL · MPa · Archived · Required',{exact:true}));
+ await visible(page.getByText('strength · Decimal · MPa · Archived · Required',{exact:true}));
  await action('Edit Compressive strength');assert.equal(await page.getByLabel('Customer-facing specification name').inputValue(),expected.label);
  assert.equal(await page.getByRole('checkbox',{name:'Active definition',exact:true}).isChecked(),false);
  assert.equal(await page.getByLabel('Value format').inputValue(),'DECIMAL');assert.equal(await page.getByLabel('Measurement unit (e.g. kg)').inputValue(),'MPa');

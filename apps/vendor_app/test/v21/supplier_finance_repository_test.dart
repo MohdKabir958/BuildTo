@@ -85,6 +85,12 @@ Map<String, Object?> statement() => {
         }
       ],
       'codCommissionReceivables': <Object>[],
+      'settlementsNextCursor': null,
+      'settlementsTruncated': false,
+      'codCommissionReceivablesNextCursor': null,
+      'codCommissionReceivablesTruncated': false,
+      'hasMore': false,
+      'truncated': false,
       'bankingReconciled': false,
       'payoutExecutionEnabled': false,
     };

@@ -17,8 +17,8 @@ function setup(capability:unknown=['catalog.category-setup']){
   if(path.includes('/categories'))return {data:{items:[category],nextCursor:null},requestId:'cats'};
   if(path.includes('/brands'))return {data:{items:[],nextCursor:null},requestId:'brands'};
   if(path.includes('/products'))return {data:{items:[],nextCursor:null},requestId:'products'};
-  if(path.includes('/listings/pending'))return {data:[listing],requestId:'listings'};
-  if(path.includes('/catalog/units'))return {data:[{code:'BAG',name:'Bag'}],requestId:'units'};
+  if(path.includes('/listings/pending'))return {data:{items:[listing],nextCursor:null,hasMore:false,truncated:false},requestId:'listings'};
+  if(path.includes('/catalog/units'))return {data:{items:[{code:'BAG',name:'Bag'}],nextCursor:null,hasMore:false,truncated:false},requestId:'units'};
   throw new Error(path);
  });
  const write=vi.fn(async()=>({data:{},requestId:'saved'}));
@@ -61,5 +61,40 @@ describe('A07 master catalog UI',()=>{
   render(<V21ApiProvider client={api as unknown as V21ApiClient}><CatalogAdminPanel/></V21ApiProvider>);
   expect(await screen.findByText(/Could not load this section/)).toBeTruthy();
   expect(screen.getByText(/Could not verify advanced catalog features/)).toBeTruthy();
+ });
+});
+
+import {OfferModerationPanel} from './OfferModerationPanel';
+import {SourcingChoice} from './SourcingPanel';
+describe('raw labels and partial caps (catalog)',()=>{
+ it('offer filter shows human labels, keeps raw values, discloses capped page',async()=>{
+  const offer={...listing,supplierName:'Cement House',productName:'Cement',productCode:'CEM',
+   productActive:true,supplierApproval:'APPROVED',supplierSuspended:false,canApprove:true,
+   canReject:true,canSuspend:false,approvalBlockReason:null,packSize:'1',stepQty:'1',
+   maxOrderQty:null,taxInclusive:true,active:false,priceTiers:[]};
+  const get=vi.fn(async()=>({data:{items:[offer],nextCursor:null,hasMore:true,truncated:true},requestId:'offers'}));
+  render(<V21ApiProvider client={{get,write:vi.fn()} as unknown as V21ApiClient}>
+   <OfferModerationPanel/></V21ApiProvider>);
+  const filter=await screen.findByLabelText('Offer status filter');
+  expect([...filter.querySelectorAll('option')].map(o=>o.textContent))
+   .toEqual(['Pending','Approved','Suspended','Rejected','Draft','Archived','All statuses']);
+  expect(await screen.findByText(/Showing the first 1 supplier offers\. More exist/)).toBeTruthy();
+  fireEvent.change(filter,{target:{value:'APPROVED'}});
+  await waitFor(()=>expect(get).toHaveBeenCalledWith(
+   '/api/v2/admin/catalog/listings?status=APPROVED',expect.anything()));
+ });
+ it('typeahead bare array at the 50 cap discloses possible truncation',async()=>{
+  const items=Array.from({length:50},(_,i)=>({id:'id-'+i,label:'Choice '+i}));
+  const get=vi.fn(async()=>({data:items,requestId:'choices'}));
+  render(<V21ApiProvider client={{get,write:vi.fn()} as unknown as V21ApiClient}>
+   <SourcingChoice kind="products" label="Sourced product" value="" onChange={()=>{}}/></V21ApiProvider>);
+  expect(await screen.findByText(/Showing the first 50 matches\. More may exist beyond this list/)).toBeTruthy();
+ });
+ it('typeahead explicit truncation discloses exact cap with count',async()=>{
+  const get=vi.fn(async()=>({data:{items:[{id:'a',label:'Alpha'}],nextCursor:null,
+   hasMore:true,truncated:true},requestId:'choices'}));
+  render(<V21ApiProvider client={{get,write:vi.fn()} as unknown as V21ApiClient}>
+   <SourcingChoice kind="products" label="Sourced product" value="" onChange={()=>{}}/></V21ApiProvider>);
+  expect(await screen.findByText(/Showing the first 1 matches\. More exist beyond this list/)).toBeTruthy();
  });
 });

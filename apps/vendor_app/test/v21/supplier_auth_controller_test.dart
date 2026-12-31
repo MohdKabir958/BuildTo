@@ -19,6 +19,7 @@ class FakeClerk implements SupplierClerkPort {
   );
   String? sessionToken = 'clerk-session-fixture';
   bool remoteRevoked = true;
+  bool signOutThrows = false;
   int tokenCalls = 0;
   int signOutCalls = 0;
   bool authenticates = true;
@@ -56,6 +57,7 @@ class FakeClerk implements SupplierClerkPort {
   @override
   Future<bool> signOut() async {
     signOutCalls++;
+    if (signOutThrows) throw StateError('native sign-out failed');
     state.value = const ClerkIdentity(ready: true, signedIn: false);
     return remoteRevoked;
   }
@@ -410,6 +412,34 @@ void main() {
       expect(controller.stage, SupplierAccessStage.signedOut);
       expect(controller.activeSupplier, isNull);
       expect(controller.notice, contains('not confirmed'));
+      expect(clerk.signOutCalls, 1);
+      controller.dispose();
+      clerk.state.dispose();
+    },
+  );
+
+  test(
+    'local logout clears access even if remote sign-out throws',
+    () async {
+      final clerk = FakeClerk()..signOutThrows = true;
+      final controller = makeController(
+        clerk,
+        MockClient((request) async {
+          if (request.url.path == '/api/v2/me') {
+            return me([member(idA, 'OWNER')]);
+          }
+          return access(idA, 'OWNER');
+        }),
+      );
+      await controller.start();
+      clerk.login('user_SupplierOne', 'sess_SupplierOne');
+      await until(controller, SupplierAccessStage.authorized);
+      await controller.signOut();
+      expect(controller.stage, SupplierAccessStage.signedOut);
+      expect(controller.account, isNull);
+      expect(controller.activeSupplier, isNull);
+      expect(controller.sessionKey, isNull);
+      expect(controller.notice, contains('could not be confirmed'));
       expect(clerk.signOutCalls, 1);
       controller.dispose();
       clerk.state.dispose();

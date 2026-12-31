@@ -7,6 +7,7 @@ const {PrismaClient}=require('../../generated/buildto-v21');
 const {createV21App}=require('../dist/app');
 const {InMemoryTestLimiter}=require('../dist/rateLimit');
 const {ApiError}=require('../dist/errors');
+require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();
 test.after(()=>db.$disconnect());
 const key=()=>randomUUID();
@@ -19,7 +20,7 @@ const H=(req,token)=>token?req.set('Authorization','Bearer '+token):req;
 const root='/api/v2/admin/catalog/photos';
 const p=s=>'/api/v2/suppliers/'+s.id+'/product-photos';
 const l=s=>'/api/v2/suppliers/'+s.id+'/listings';
-const jpeg=Buffer.from([255,216,255,217]);
+const jpeg=Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAUAQEAAAAAAAAAAAAAAAAAAAAA/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8AvwH/2Q==','base64');
 const upload=async(s,token)=>{
  const r=await H(api.post(p(s)),token).set('Content-Type','image/jpeg').send(jpeg);
  assert.equal(r.status,201,JSON.stringify(r.body));return r.body.data;
@@ -58,8 +59,8 @@ test('other supplier cannot attach, withdraw, or enumerate private photo; suppli
  assert.equal((await H(api.delete(p(state.bSupplier)+'/'+photo.id),'b')).status,404);
  assert.equal((await H(api.delete(photo.previewUrl),'b')).status,404);
  assert.equal((await review(photo,'a','APPROVED')).status,403);
- const list=await H(api.get(p(state.bSupplier)),'b');assert.equal(list.status,200);assert(!list.body.data.some(x=>x.id===photo.id));
- const owner=await H(api.get(p(state.aSupplier)),'a');assert(owner.body.data.some(x=>x.id===photo.id));
+ const list=await H(api.get(p(state.bSupplier)),'b');assert.equal(list.status,200);assert(!list.body.data.items.some(x=>x.id===photo.id));
+ const owner=await H(api.get(p(state.aSupplier)),'a');assert(owner.body.data.items.some(x=>x.id===photo.id));
 });
 test('own photo proposal remains private until independent admin review and master publication',async()=>{
  const photo=state.photo;
@@ -162,7 +163,7 @@ test('full 12-slot gallery: revoke one photo, preserve private review history, a
  assert.equal((await db.product.findUniqueOrThrow({where:{id:productId}})).imageUrl,photos[1].imageUrl);
  const retained=await db.catalogImage.findUniqueOrThrow({where:{id:revoked.id}});
  assert.equal(retained.reviewStatus,'REJECTED');assert.equal(retained.proposedProductId,productId);
- assert.equal(retained.uploadedBySupplierId,supplier.id);assert.deepEqual(Buffer.from(retained.bytes),jpeg);
+ assert.equal(retained.uploadedBySupplierId,supplier.id);assert.equal(retained.mimeType,'image/jpeg');assert.deepEqual([...Buffer.from(retained.bytes).subarray(0,3)],[255,216,255]); // retained history is the re-encoded EXIF-stripped JPEG, not raw upload bytes
  assert.equal((await api.get(revoked.imageUrl)).status,404);
  assert.equal((await H(api.get(revoked.previewUrl),'a')).status,200);
  assert.equal((await H(api.get(revoked.previewUrl),'b')).status,404);

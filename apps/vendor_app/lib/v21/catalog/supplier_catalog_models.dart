@@ -34,8 +34,12 @@ int catalogInt(Object? value, {int max = 2147483647}) {
 }
 
 /// Decimal validation converts to scaled BigInt; never to double.
-BigInt catalogScaled(String value,
-    {required int whole, required int scale, bool positive = true}) {
+BigInt catalogScaled(
+  String value, {
+  required int whole,
+  required int scale,
+  bool positive = true,
+}) {
   final valid = switch ((whole, scale)) {
     (15, 3) => RegExp(r'^(?:0|[1-9][0-9]{0,14})(?:\.[0-9]{1,3})?$'),
     (14, 4) => RegExp(r'^(?:0|[1-9][0-9]{0,13})(?:\.[0-9]{1,4})?$'),
@@ -46,7 +50,8 @@ BigInt catalogScaled(String value,
   }
   final split = value.split('.');
   final scaled = BigInt.parse(
-      split.first + (split.length == 2 ? split.last : '').padRight(scale, '0'));
+    split.first + (split.length == 2 ? split.last : '').padRight(scale, '0'),
+  );
   if (positive && scaled <= BigInt.zero) {
     throw const FormatException('Amount must be greater than zero');
   }
@@ -69,7 +74,8 @@ String catalogSku(String value) {
   final normalized = value.trim().toUpperCase();
   if (normalized.length > 100 || !_sku.hasMatch(normalized)) {
     throw const FormatException(
-        'Use uppercase SKU letters, digits, dot, dash or underscore');
+      'Use uppercase SKU letters, digits, dot, dash or underscore',
+    );
   }
   return normalized;
 }
@@ -88,13 +94,15 @@ String catalogInr(String price) {
 /// Supplier-visible rupees to exact backend integer paise (never double).
 String catalogPaiseFromRupees(String amount) {
   final normalized = amount.trim();
-  if (!RegExp(r'^(?:0|[1-9][0-9]{0,16})(?:\.[0-9]{1,2})?$')
-      .hasMatch(normalized)) {
+  if (!RegExp(
+    r'^(?:0|[1-9][0-9]{0,16})(?:\.[0-9]{1,2})?$',
+  ).hasMatch(normalized)) {
     throw const FormatException('MRP must be in rupees, up to two decimals');
   }
   final parts = normalized.split('.');
   final paise = BigInt.parse(
-      parts.first + (parts.length > 1 ? parts.last : '').padRight(2, '0'));
+    parts.first + (parts.length > 1 ? parts.last : '').padRight(2, '0'),
+  );
   if (paise > BigInt.parse('9223372036854775807')) {
     throw const FormatException('MRP exceeds permitted value');
   }
@@ -114,8 +122,9 @@ String catalogRupeesFromPaise(String paise) {
 /// Human-friendly GST percent, exact conversion to backend basis points.
 int catalogTaxBasisPoints(String percent) {
   final text = percent.trim();
-  if (!RegExp(r'^(?:100(?:\.0{1,2})?|(?:0|[1-9][0-9]?)(?:\.[0-9]{1,2})?)$')
-      .hasMatch(text)) {
+  if (!RegExp(
+    r'^(?:100(?:\.0{1,2})?|(?:0|[1-9][0-9]?)(?:\.[0-9]{1,2})?)$',
+  ).hasMatch(text)) {
     throw const FormatException('GST must be 0–100% with up to two decimals');
   }
   final parts = text.split('.');
@@ -151,14 +160,6 @@ enum CatalogListingStatus {
         'SUSPENDED' => suspended,
         'ARCHIVED' => archived,
         _ => throw const FormatException('Unknown listing review state'),
-      };
-  String get label => switch (this) {
-        draft => 'Draft',
-        pending => 'Under review',
-        approved => 'Approved',
-        rejected => 'Changes requested',
-        suspended => 'Suspended',
-        archived => 'Archived',
       };
   bool get canEdit =>
       this == draft || this == rejected || this == approved || this == pending;
@@ -199,9 +200,12 @@ class CatalogAttributeDefinition {
           : catalogString(row['unitLabel'], max: 40),
       choices: row['choices'] == null
           ? const []
-          : catalogList(row['choices'], (v) => catalogString(v, max: 160),
+          : catalogList(
+              row['choices'],
+              (v) => catalogString(v, max: 160),
               (String v) => v,
-              max: 50),
+              max: 50,
+            ),
     );
   }
 
@@ -244,34 +248,46 @@ class CatalogAttributeDefinition {
 }
 
 class CatalogCategory {
-  const CatalogCategory(this.id, this.name,
-      {this.parentId,
-      this.allowedUnitCodes = const [],
-      this.attributeDefinitions});
+  const CatalogCategory(
+    this.id,
+    this.name, {
+    this.parentId,
+    this.allowedUnitCodes = const [],
+    this.attributeDefinitions,
+  });
   final String id, name;
   final String? parentId;
   final List<String> allowedUnitCodes;
   final List<CatalogAttributeDefinition>? attributeDefinitions;
   factory CatalogCategory.fromJson(Object? input) {
     final data = catalogObject(input);
-    return CatalogCategory(catalogId(data['id']), catalogString(data['name']),
-        parentId: data['parentId'] == null ? null : catalogId(data['parentId']),
-        allowedUnitCodes: data['allowedUnitCodes'] == null
-            ? const []
-            : catalogList(data['allowedUnitCodes'],
-                (v) => catalogString(v, max: 20), (String v) => v),
-        attributeDefinitions: data['attributeDefinitions'] == null
-            ? null
-            : catalogList(
-                data['attributeDefinitions'],
-                CatalogAttributeDefinition.fromJson,
-                (CatalogAttributeDefinition v) => v.key,
-                max: 100));
+    return CatalogCategory(
+      catalogId(data['id']),
+      catalogString(data['name']),
+      parentId: data['parentId'] == null ? null : catalogId(data['parentId']),
+      allowedUnitCodes: data['allowedUnitCodes'] == null
+          ? const []
+          : catalogList(
+              data['allowedUnitCodes'],
+              (v) => catalogString(v, max: 20),
+              (String v) => v,
+            ),
+      attributeDefinitions: data['attributeDefinitions'] == null
+          ? null
+          : catalogList(
+              data['attributeDefinitions'],
+              CatalogAttributeDefinition.fromJson,
+              (CatalogAttributeDefinition v) => v.key,
+              max: 100,
+            ),
+    );
   }
 }
 
 String catalogCategoryLabel(
-    CatalogCategory item, List<CatalogCategory> categories) {
+  CatalogCategory item,
+  List<CatalogCategory> categories,
+) {
   final labels = <String>[item.name];
   final seen = <String>{item.id};
   final byId = {for (final category in categories) category.id: category};
@@ -297,17 +313,18 @@ class CatalogUnit {
 }
 
 class CatalogProduct {
-  const CatalogProduct(
-      {required this.id,
-      required this.code,
-      required this.name,
-      required this.categoryId,
-      required this.categoryName,
-      this.brandName,
-      this.description,
-      this.optionLabel,
-      this.netWeightKg,
-      this.specification = const {}});
+  const CatalogProduct({
+    required this.id,
+    required this.code,
+    required this.name,
+    required this.categoryId,
+    required this.categoryName,
+    this.brandName,
+    this.description,
+    this.optionLabel,
+    this.netWeightKg,
+    this.specification = const {},
+  });
   final String id, code, name, categoryId, categoryName;
   final String? brandName, description, optionLabel, netWeightKg;
   final Map<String, dynamic> specification;
@@ -315,7 +332,7 @@ class CatalogProduct {
         name,
         if (optionLabel != null) optionLabel!,
         if (netWeightKg != null) '${netWeightKg!} kg',
-        code
+        code,
       ].join(' · ');
   factory CatalogProduct.fromJson(Object? input) {
     final data = catalogObject(input);
@@ -345,17 +362,26 @@ class CatalogProduct {
 }
 
 class CatalogProductPage {
-  const CatalogProductPage(this.items, this.nextCursor);
+  const CatalogProductPage(
+    this.items,
+    this.nextCursor, {
+    this.truncated = false,
+  });
   final List<CatalogProduct> items;
   final String? nextCursor;
+  final bool truncated;
   factory CatalogProductPage.fromJson(Object? input) {
-    final data = catalogObject(input);
-    final next = data['nextCursor'];
+    final page = catalogPageList(
+      input,
+      CatalogProduct.fromJson,
+      (CatalogProduct x) => x.id,
+      max: 25,
+    );
     return CatalogProductPage(
-        catalogList(
-            data['items'], CatalogProduct.fromJson, (CatalogProduct x) => x.id,
-            max: 25),
-        next == null ? null : catalogId(next));
+      page.items,
+      page.nextCursor == null ? null : catalogId(page.nextCursor),
+      truncated: page.truncated,
+    );
   }
 }
 
@@ -365,7 +391,9 @@ class CatalogTier {
   factory CatalogTier.fromJson(Object? input) {
     final data = catalogObject(input);
     return CatalogTier(
-        catalogQty(data['minQty']), catalogPrice(data['pricePerUnit']));
+      catalogQty(data['minQty']),
+      catalogPrice(data['pricePerUnit']),
+    );
   }
   Map<String, Object?> toJson() => {
         'minQty': minQty,
@@ -373,8 +401,11 @@ class CatalogTier {
       };
 }
 
-void validateCatalogTiers(List<CatalogTier> tiers,
-    {required String minOrderQty, required String unitPrice}) {
+void validateCatalogTiers(
+  List<CatalogTier> tiers, {
+  required String minOrderQty,
+  required String unitPrice,
+}) {
   if (tiers.length > 12) throw const FormatException('Maximum 12 price tiers');
   final floor = catalogScaled(minOrderQty, whole: 15, scale: 3);
   var priorMin = BigInt.zero;
@@ -384,7 +415,8 @@ void validateCatalogTiers(List<CatalogTier> tiers,
     final price = catalogScaled(tier.pricePerUnit, whole: 14, scale: 4);
     if (min < floor || min <= priorMin || price > priorPrice) {
       throw const FormatException(
-          'Tiers must increase in quantity and never increase in price');
+        'Tiers must increase in quantity and never increase in price',
+      );
     }
     priorMin = min;
     priorPrice = price;
@@ -448,8 +480,11 @@ class CatalogListing {
     }
     final price = catalogPrice(data['unitPrice']);
     final tiers = catalogList(
-        data['priceTiers'], CatalogTier.fromJson, (CatalogTier x) => x.minQty,
-        max: 12);
+      data['priceTiers'],
+      CatalogTier.fromJson,
+      (CatalogTier x) => x.minQty,
+      max: 12,
+    );
     validateCatalogTiers(tiers, minOrderQty: min, unitPrice: price);
     return CatalogListing(
       id: catalogId(data['id']),
@@ -480,15 +515,113 @@ class CatalogListing {
   }
 }
 
-List<T> catalogList<T>(
-    Object? value, T Function(Object?) parse, String Function(T) id,
-    {int max = 100}) {
-  if (value is! List<dynamic> || value.length > max) {
+/// One list page: parsed items plus whether more rows exist beyond it.
+/// `truncated` covers cursor pages and capped lists (truncated with a
+/// null cursor) alike; it is never silently dropped where a list is shown.
+typedef SupplierListPage<T> = ({
+  List<T> items,
+  bool truncated,
+  String? nextCursor,
+});
+
+/// Strict Batch 8 page unwrap: `{items, nextCursor, hasMore, truncated}`,
+/// older `{items, nextCursor}`, or a legacy bare array. A bare array at
+/// the 100-row server cap is truncated, not complete: exactly 100 rows
+/// cannot prove there is no 101st. Non-boolean flags, a missing/empty
+/// cursor, or a flag that contradicts a present cursor are contract
+/// breaks, not empty data.
+({List<dynamic> items, bool truncated, String? nextCursor}) supplierPageItems(
+  Object? value,
+) {
+  if (value is List<dynamic>) {
+    return (items: value, truncated: value.length >= 100, nextCursor: null);
+  }
+  if (value is! Map<String, dynamic> ||
+      value['items'] is! List<dynamic> ||
+      !value.containsKey('nextCursor')) {
+    throw const FormatException('Invalid paginated response');
+  }
+  final next = value['nextCursor'];
+  if (next != null && (next is! String || next.isEmpty)) {
+    throw const FormatException('Invalid paginated response');
+  }
+  for (final key in ['hasMore', 'truncated']) {
+    if (value.containsKey(key) && value[key] is! bool) {
+      throw const FormatException('Invalid paginated response');
+    }
+  }
+  final truncated =
+      value['truncated'] == true || value['hasMore'] == true || next != null;
+  return (
+    items: value['items'] as List<dynamic>,
+    truncated: truncated,
+    nextCursor: next as String?,
+  );
+}
+
+SupplierListPage<T> catalogPageList<T>(
+  Object? value,
+  T Function(Object?) parse,
+  String Function(T) id, {
+  int max = 100,
+}) {
+  final page = supplierPageItems(value);
+  if (page.items.length > max) {
     throw const FormatException('Invalid bounded catalog data');
   }
-  final items = value.map(parse).toList(growable: false);
+  final items = page.items.map(parse).toList(growable: false);
   if (items.map(id).toSet().length != items.length) {
     throw const FormatException('Duplicate catalog identity');
   }
-  return List.unmodifiable(items);
+  return (
+    items: List.unmodifiable(items),
+    truncated: page.truncated,
+    nextCursor: page.nextCursor,
+  );
+}
+
+/// Complete-list parse for nested/bounded lists. Truncation is never
+/// silently dropped: a capped or cursor page fails loudly here, and
+/// callers that can page or disclose must use [catalogPageList] instead.
+List<T> catalogList<T>(
+  Object? value,
+  T Function(Object?) parse,
+  String Function(T) id, {
+  int max = 100,
+}) {
+  final page = catalogPageList(value, parse, id, max: max);
+  if (page.truncated) {
+    throw const FormatException(
+      'List is truncated; load the remaining rows before using it.',
+    );
+  }
+  return page.items;
+}
+
+/// Every row of a cursor-paged list, following nextCursor to the end.
+/// For picker/master lists where a silently truncated first page would
+/// hide choices. A capped page (truncated, no cursor), a repeated
+/// cursor, or an absurd total fails loudly instead of pretending the
+/// partial list is complete.
+Future<List<T>> supplierAllPages<T>(
+  Future<Object?> Function(String? cursor) fetch,
+  SupplierListPage<T> Function(Object? data) parse, {
+  int maxItems = 2000,
+}) async {
+  final items = <T>[];
+  final seen = <String>{};
+  String? cursor;
+  for (var pageNo = 0; pageNo < 20; pageNo++) {
+    final page = parse(await fetch(cursor));
+    items.addAll(page.items);
+    if (items.length > maxItems) {
+      throw const FormatException('List too large to load completely');
+    }
+    if (!page.truncated) return List.unmodifiable(items);
+    cursor = page.nextCursor;
+    if (cursor == null || !seen.add(cursor)) {
+      throw const FormatException('List too large to load completely');
+    }
+  }
+  throw const FormatException('List too large to load completely');
 }

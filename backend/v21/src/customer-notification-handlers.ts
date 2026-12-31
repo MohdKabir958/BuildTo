@@ -1,6 +1,7 @@
 import {PrismaClient} from '../../generated/buildto-v21';
 import {executeIdempotently} from './idempotency';
 import type {OutboxHandler,OutboxMessage} from './outbox';
+import {assertDeepLink} from './notification-links';
 
 // Only customer-safe, order-scoped events are routed here. Unknown event types remain
 // PENDING for future explicitly registered integrations, not marked delivered.
@@ -27,7 +28,7 @@ export function customerNotificationHandlers(db:PrismaClient):ReadonlyMap<string
     execute:async tx=>{
      const notice=await tx.notification.create({data:{
       userId:order.customerId,kind:copy.kind,title:copy.title,body:copy.body,
-      deepLink:'/orders/'+event.aggregateId,
+      deepLink:assertDeepLink('/orders/'+event.aggregateId),
       payload:{orderId:event.aggregateId,eventType}
      },select:{id:true}});
      return {result:notice.id,resultRef:notice.id,responseCode:201};
@@ -64,7 +65,7 @@ export function customerNotificationHandlers(db:PrismaClient):ReadonlyMap<string
      const notice=await tx.notification.create({data:{
       userId:child.purchaseOrder.customerId,kind:'ORDER',
       title:copy.title,body:copy.body,
-      deepLink:'/orders/'+child.purchaseOrderId,
+      deepLink:assertDeepLink('/orders/'+child.purchaseOrderId),
       payload:{orderId:child.purchaseOrderId,supplierOrderId:child.id,eventType}
      },select:{id:true}});
      return {result:notice.id,resultRef:notice.id,responseCode:201};

@@ -1,9 +1,11 @@
+import sharp from 'sharp';
 import {Prisma,PrismaClient} from '../../generated/buildto-v21';
 import {ApiError} from './errors';
 import {requireSupplierPermission,requireAdminPermission,isUuid} from './permissions';
 import {serializable} from './transaction';
 import {record,uuid} from './catalog-validation';
 import {activeCategoryIds,visibleProductWhere} from './catalog-visibility';
+import {parsePageQuery,pageResult,keysetWhere,type PageQuery} from './pagination';
 
 type Tx=Prisma.TransactionClient;
 export const MAX_PHOTO_BYTES=8*1024*1024;
@@ -24,7 +26,7 @@ export function productPhotoContentType(header:string):string|null {
 }
 function isoBrand(bytes:Buffer):string|null {
  if(bytes.length<12||bytes.toString('ascii',4,8)!=='ftyp')return null;
- return bytes.toString('ascii',8,12).toLowerCase();
+ return bytes.toString('ascii',8,12); // brands are case-sensitive
 }
 function detectedPhotoType(bytes:Buffer):string|null {
  if(bytes.length>=3&&bytes[0]===0xff&&bytes[1]===0xd8&&bytes[2]===0xff)return 'image/jpeg';
@@ -54,6 +56,116 @@ export function sniffProductPhoto(bytes:Buffer,declared:string):string {
  if(bytes.length>MAX_PHOTO_BYTES)throw new ApiError(413,'PAYLOAD_TOO_LARGE',PHOTO_SIZE_MESSAGE);
  return mime;
 }
+const SHARP_FORMAT:Record<string,string>={'image/jpeg':'jpeg','image/png':'png',
+ 'image/webp':'webp','image/gif':'gif','image/avif':'heif',
+ 'image/heic':'heif','image/heif':'heif'};
+function stripBmp(bytes:Buffer):Buffer{
+ // BMP has no EXIF container, but payloads (GPS text, ICC profiles, ...)
+ // can hide in trailing bytes, in a gap between header/palette and the
+ // pixel array, in unused palette/reserved bytes, in per-row stride
+ // padding, in the 52/56-byte DIB mask fields, or behind V4/V5 profile
+ // fields. Accept only a layout we can bound exactly and rebuild it as a
+ // canonical 40-byte BITMAPINFOHEADER: pixel offset must equal
+ // 14 + DIB size + palette bytes with no gap; DIB is 40, or the mask
+ // variants 52/56 at 16/32bpp whose masks are dropped, never copied
+ // (compression is BI_RGB here, so the masks carry no image meaning and
+ // were a verbatim payload channel); V4/V5 (108/124, ICC profile fields)
+ // and every other DIB size fail closed. The rebuilt copy is allocated
+ // zeroed and only header fields, palette colours and pixel bytes are
+ // written into it, so reserved/palette-reserved/ppm/colorsImportant/
+ // stride-padding bytes are zero and nothing else survives. All four
+ // photo sites (this sanitizer's three callers and media.ts uploadMedia,
+ // which re-encodes JPEG/PNG to PNG and rejects BMP outright) therefore
+ // rebuild or reject, never store raw bytes.
+ const bad=()=>new ApiError(415,'UNSUPPORTED_IMAGE',
+  'Photo could not be decoded safely. Use a JPEG or PNG photo.');
+ if(bytes.length<54||bytes.readUInt32LE(6)!==0)throw bad();
+ const dibSize=bytes.readUInt32LE(14);
+ if(![40,52,56].includes(dibSize)||14+dibSize>bytes.length)throw bad();
+ const offset=bytes.readUInt32LE(10),width=bytes.readInt32LE(18),
+  height=bytes.readInt32LE(22),planes=bytes.readUInt16LE(26),
+  bpp=bytes.readUInt16LE(28),compression=bytes.readUInt32LE(30),
+  imageSize=bytes.readUInt32LE(34),colorsUsed=bytes.readUInt32LE(46);
+ if(width<=0||height===0||planes!==1||
+  ![1,4,8,16,24,32].includes(bpp)||compression!==0)throw bad();
+ if(dibSize>40&&bpp!==16&&bpp!==32)throw bad();
+ let paletteBytes=0;
+ if(bpp<=8){
+  const entries=colorsUsed===0?2**bpp:colorsUsed;
+  if(entries>2**bpp)throw bad();
+  paletteBytes=entries*4;
+ }else if(colorsUsed!==0)throw bad();
+ if(offset!==14+dibSize+paletteBytes)throw bad();
+ const stride=Math.floor((bpp*width+31)/32)*4;
+ const pixelBytes=stride*Math.abs(height),end=offset+pixelBytes;
+ if(!Number.isSafeInteger(end)||end>bytes.length)throw bad();
+ if(imageSize!==0&&imageSize!==pixelBytes)throw bad();
+ const fileSize=bytes.readUInt32LE(2);
+ if(fileSize!==0&&fileSize!==end)throw bad();
+ // Rebuild canonical: 14-byte file header + 40-byte DIB + palette +
+ // pixels. Mask bytes (DIB > 40), trailing bytes and stride padding are
+ // not copied; the zeroed allocation leaves every non-image byte zero.
+ const outOffset=14+40+paletteBytes,outEnd=outOffset+pixelBytes;
+ const out=Buffer.alloc(outEnd);
+ out.write('BM',0,'ascii');
+ out.writeUInt32LE(outEnd,2); // exact file size, trailing payload dropped
+ out.writeUInt32LE(outOffset,10);
+ out.writeUInt32LE(40,14); // canonical DIB length, masks dropped
+ out.writeInt32LE(width,18);out.writeInt32LE(height,22);
+ out.writeUInt16LE(planes,26);out.writeUInt16LE(bpp,28);
+ out.writeUInt32LE(0,30); // BI_RGB, as validated above
+ out.writeUInt32LE(pixelBytes,34);
+ // ppm (38/42) and colorsImportant (50) stay zero: not image data.
+ out.writeUInt32LE(colorsUsed,46);
+ for(let i=0;i<paletteBytes;i+=4){
+  bytes.copy(out,54+i,14+dibSize+i,14+dibSize+i+3); // colour, reserved 0
+ }
+ const rowBytes=Math.ceil(bpp*width/8);
+ for(let row=0;row<Math.abs(height);row++)
+  bytes.copy(out,outOffset+row*stride,offset+row*stride,
+   offset+row*stride+rowBytes); // stride padding stays zero
+ return out;
+}
+/** Decode and re-encode every catalog photo server-side so EXIF/GPS and
+ * other embedded metadata (JPEG APP1, PNG text/eXIf, WebP EXIF/XMP, ...)
+ * are never stored or served. Orientation is baked in via rotate() before
+ * the EXIF tag is dropped. Undecodable bytes fail closed instead of being
+ * stored on magic-byte sniffing alone. HEIC/HEIF, when this sharp build
+ * can decode them, are stored as JPEG; otherwise they are rejected rather
+ * than stored raw. media.ts uploadMedia already re-encodes its path to
+ * PNG; this covers the catalogImage paths it does not. */
+export async function sanitizeCatalogPhoto(bytes:Buffer,declared:string):
+ Promise<{mimeType:string;bytes:Buffer}>{
+ const mimeType=sniffProductPhoto(bytes,declared);
+ if(mimeType==='image/bmp')return {mimeType,bytes:stripBmp(bytes)};
+ try{
+  // No keepExif/keepIccProfile/keepXmp: sharp's default re-encode drops
+  // EXIF, ICC profile and XMP (asserted in tests). Animated GIF/WebP
+  // frames are preserved (orientation cannot be baked into an animation;
+  // its EXIF is still dropped); AVIF/HEIC sequences decode frame one only
+  // and are stored single-frame, never as the raw sequence.
+  const image=sharp(bytes,{limitInputPixels:20_000_000,
+   animated:mimeType==='image/gif'||mimeType==='image/webp',failOn:'error'});
+  const metadata=await image.metadata();
+  if(metadata.format!==SHARP_FORMAT[mimeType]||!metadata.width||!metadata.height)
+   throw new Error('format mismatch');
+  const pipeline=(metadata.pages??1)>1?image:image.rotate();
+  const out=mimeType==='image/jpeg'?await pipeline.jpeg({quality:90,mozjpeg:true}).toBuffer()
+   :mimeType==='image/png'?await pipeline.png().toBuffer()
+   :mimeType==='image/webp'?await pipeline.webp({quality:90}).toBuffer()
+   :mimeType==='image/gif'?await pipeline.gif().toBuffer()
+   :mimeType==='image/avif'?await pipeline.avif({quality:60}).toBuffer()
+   :await pipeline.jpeg({quality:90,mozjpeg:true}).toBuffer();
+  if(out.length>MAX_PHOTO_BYTES)
+   throw new ApiError(413,'PAYLOAD_TOO_LARGE',PHOTO_SIZE_MESSAGE);
+  return {mimeType:mimeType==='image/heic'||mimeType==='image/heif'
+   ?'image/jpeg':mimeType,bytes:out};
+ }catch(e){
+  if(e instanceof ApiError)throw e;
+  throw new ApiError(415,'UNSUPPORTED_IMAGE',
+   'Photo could not be decoded safely. Use a JPEG or PNG photo.');
+ }
+}
 const missing=()=>new ApiError(404,'NOT_FOUND','Photo not found.');
 const pathFor=(id:string)=>'/api/v2/catalog/images/'+id;
 const ownPath=(supplierId:string,id:string)=>'/api/v2/suppliers/'+supplierId+'/product-photos/'+id;
@@ -68,10 +180,12 @@ async function reviewer(tx:Tx,actorId:string){
  return requireAdminPermission(tx,actorId,'CATALOG_APPROVE');
 }
 export async function storeProductPhoto(db:PrismaClient,actorId:string,supplierId:string,bytes:Buffer,declared:string) {
- const mimeType=sniffProductPhoto(bytes,declared);
+ // Authorize before the expensive decode; seller() re-checks inside the tx.
+ await requireSupplierPermission(db,actorId,supplierId,'CATALOG_WRITE');
+ const {mimeType,bytes:safeBytes}=await sanitizeCatalogPhoto(bytes,declared);
  return serializable(db,async tx=>{
   await seller(tx,actorId,supplierId);
-  const row=await tx.catalogImage.create({data:{mimeType,bytes,uploadedByUserId:actorId,uploadedBySupplierId:supplierId,reviewStatus:'DRAFT'},select:{id:true,reviewStatus:true}});
+  const row=await tx.catalogImage.create({data:{mimeType,bytes:safeBytes,uploadedByUserId:actorId,uploadedBySupplierId:supplierId,reviewStatus:'DRAFT'},select:{id:true,reviewStatus:true}});
   return {id:row.id,reviewStatus:row.reviewStatus,imageUrl:pathFor(row.id),previewUrl:ownPath(supplierId,row.id)};
  });
 }
@@ -101,15 +215,22 @@ export async function adminPhoto(db:PrismaClient,actorId:string,id:string){
  return row;
 }
 const meta={id:true,reviewStatus:true,proposedProductId:true,uploadedBySupplierId:true,createdAt:true} as const;
-export async function supplierPhotos(db:PrismaClient,actorId:string,supplierId:string){
+export async function supplierPhotos(db:PrismaClient,actorId:string,supplierId:string,q?:PageQuery){
  await requireSupplierPermission(db,actorId,supplierId,'CATALOG_WRITE');
- return (await db.catalogImage.findMany({where:{uploadedBySupplierId:supplierId},select:meta,orderBy:{createdAt:'desc'},take:100})).map(row=>({...row,previewUrl:ownPath(supplierId,row.id)}));
+ const {limit,cursor}=parsePageQuery(q,'Photo',100);
+ const anchor=cursor?await db.catalogImage.findFirst({
+  where:{uploadedBySupplierId:supplierId,id:uuid(cursor,'cursor')},select:{id:true,createdAt:true}}):null;
+ if(cursor&&!anchor)throw new ApiError(404,'NOT_FOUND','Photo cursor not found.');
+ const rows=await db.catalogImage.findMany({
+  where:{uploadedBySupplierId:supplierId,...keysetWhere('createdAt','desc',anchor)},
+  select:meta,orderBy:[{createdAt:'desc'},{id:'desc'}],take:limit+1});
+ return pageResult(rows,limit,row=>({...row,previewUrl:ownPath(supplierId,row.id)}));
 }
 export async function adminPhotos(db:PrismaClient,actorId:string,cursor?:string){
  await requireAdminPermission(db,actorId,'CATALOG_APPROVE');
  if(cursor)uuid(cursor,'cursor');
  const rows=await db.catalogImage.findMany({where:{reviewStatus:'DRAFT',...(cursor?{id:{gt:cursor}}:{})},select:{...meta,proposedProduct:{select:{name:true,code:true}},uploadedBySupplier:{select:{displayName:true}},galleryEntries:{select:{productId:true,product:{select:{name:true,code:true}}}}},orderBy:{id:'asc'},take:51});
- return {items:rows.slice(0,50),nextCursor:rows.length>50?rows[49].id:null};
+ return pageResult(rows,50,row=>row);
 }
 // Existing listing create/edit paths may propose only a photo owned by their
 // supplier. They never mutate the shared master gallery or its public cover.
@@ -250,12 +371,13 @@ export async function saveAdminGallery(db:PrismaClient,actor:string,id:string,in
 export async function uploadAdminGalleryPhoto(db:PrismaClient,actor:string,id:string,body:unknown,declared:string){
  uuid(id,'productId');
  if(!Buffer.isBuffer(body)||!body.length)throw new ApiError(415,'UNSUPPORTED_IMAGE','Choose a supported image file.');
- const mimeType=sniffProductPhoto(body,declared);
+ await requireAdminPermission(db,actor,'CATALOG_APPROVE'); // before decode; reviewer() re-checks in tx
+ const {mimeType,bytes:safeBytes}=await sanitizeCatalogPhoto(body,declared);
  return serializable(db,async tx=>{
   const access=await reviewer(tx,actor);const old=await lockGallery(tx,id);
   if(old.length>=12)throw new ApiError(409,'GALLERY_FULL','Gallery has 12 photos.');
   // Append to the saved order, compacting gaps without changing image provenance.
-  const photo=await tx.catalogImage.create({data:{mimeType,bytes:body,uploadedByUserId:actor,proposedProductId:id,reviewStatus:'APPROVED'},select:{id:true}});
+  const photo=await tx.catalogImage.create({data:{mimeType,bytes:safeBytes,uploadedByUserId:actor,proposedProductId:id,reviewStatus:'APPROVED'},select:{id:true}});
   await tx.productGalleryImage.deleteMany({where:{productId:id}});
   await tx.productGalleryImage.createMany({data:[...old.map((x,i)=>({productId:id,imageId:x.imageId,position:i,createdAt:x.createdAt})),{productId:id,imageId:photo.id,position:old.length}]});
   await refreshApprovedCover(tx,id);
@@ -294,6 +416,6 @@ export async function supplierPhotoPage(db:PrismaClient,actorId:string,supplierI
   const queued=await tx.catalogImage.count({where:{proposedProductId:target,reviewStatus:'DRAFT',galleryEntries:{none:{productId:target}}}});
   const remainingSlots=Math.max(0,12-used-queued);
   const rows=await tx.catalogImage.findMany({where:{uploadedBySupplierId:supplierId,OR:[{proposedProductId:target},{proposedProductId:null,reviewStatus:'DRAFT'}],...(cursor?{id:{gt:cursor}}:{})},select:meta,orderBy:{id:'asc'},take:51});
-  return {items:rows.slice(0,50).map(row=>({...row,previewUrl:ownPath(supplierId,row.id)})),nextCursor:rows.length>50?rows[49].id:null,remainingSlots,maxSlots:12};
+  return {...pageResult(rows,50,row=>({...row,previewUrl:ownPath(supplierId,row.id)})),remainingSlots,maxSlots:12};
  });
 }

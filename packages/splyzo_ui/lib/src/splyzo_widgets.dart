@@ -49,11 +49,13 @@ class SplyzoSectionTitle extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Container(
-            height: 20,
-            width: 4,
-            decoration: BoxDecoration(
-                color: SplyzoColors.orangeDark,
-                borderRadius: BorderRadius.circular(4))),
+          height: 20,
+          width: 4,
+          decoration: BoxDecoration(
+            color: SplyzoColors.orangeDark,
+            borderRadius: BorderRadius.circular(4),
+          ),
+        ),
         const SizedBox(width: 9),
         Expanded(
           child: Column(
@@ -101,22 +103,26 @@ class SplyzoPrimaryButton extends StatelessWidget {
         child: ElevatedButton(
           onPressed: enabled ? onPressed : null,
           child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (busy) ...[
-                  const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(
-                          strokeWidth: 2, color: Colors.white)),
-                  const SizedBox(width: 8)
-                ] else if (icon != null) ...[
-                  Icon(icon, size: 18),
-                  const SizedBox(width: 8)
-                ],
-                Flexible(child: Text(label, textAlign: TextAlign.center)),
-              ]),
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (busy) ...[
+                const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ] else if (icon != null) ...[
+                Icon(icon, size: 18),
+                const SizedBox(width: 8),
+              ],
+              Flexible(child: Text(label, textAlign: TextAlign.center)),
+            ],
+          ),
         ),
       ),
     );
@@ -197,32 +203,32 @@ class SplyzoStatusChip extends StatelessWidget {
       SplyzoStatusTone.success => (
           SplyzoColors.mintSoft,
           SplyzoColors.primaryDark,
-          Icons.check_circle_outline
+          Icons.check_circle_outline,
         ),
       SplyzoStatusTone.pending => (
           SplyzoColors.pendingTint,
           SplyzoColors.pending,
-          Icons.schedule_rounded
+          Icons.schedule_rounded,
         ),
       SplyzoStatusTone.warning => (
           SplyzoColors.warningTint,
           SplyzoColors.warning,
-          Icons.info_outline
+          Icons.info_outline,
         ),
       SplyzoStatusTone.danger => (
           SplyzoColors.dangerTint,
           SplyzoColors.danger,
-          Icons.error_outline
+          Icons.error_outline,
         ),
       SplyzoStatusTone.accent => (
           SplyzoColors.accentSoft,
           SplyzoColors.orangeDark,
-          Icons.star_outline
+          Icons.star_outline,
         ),
       SplyzoStatusTone.neutral => (
           Colors.white,
           SplyzoColors.textGrey,
-          Icons.remove_circle_outline
+          Icons.remove_circle_outline,
         ),
     };
     return Semantics(
@@ -235,14 +241,23 @@ class SplyzoStatusChip extends StatelessWidget {
           borderRadius: BorderRadius.circular(50),
           border: Border.all(color: SplyzoColors.border),
         ),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, color: fg, size: 15),
-          const SizedBox(width: 5),
-          Flexible(
-              child: Text(label,
-                  style: TextStyle(
-                      color: fg, fontSize: 12, fontWeight: FontWeight.w700))),
-        ]),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: fg, size: 15),
+            const SizedBox(width: 5),
+            Flexible(
+              child: Text(
+                label,
+                style: TextStyle(
+                  color: fg,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

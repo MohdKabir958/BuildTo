@@ -26,12 +26,14 @@ function setup(){
  return {get,write};
 }
 describe('A12 finance review UI',()=>{
- it('labels ON_HOLD settlement as undistributed and demands independent statement reference',async()=>{
+ it('labels on-hold settlement as undistributed and demands independent statement reference',async()=>{
   setup();
   await screen.findByText('Finance review desk');
   fireEvent.change(screen.getByLabelText('Supplier'),{target:{value:sup}});
   await screen.findByText(/SETTLE-2026-01/);
-  expect(screen.getByText(/NOT_DISBURSED/)).toBeTruthy();
+  expect(screen.getByText(/On hold/)).toBeTruthy();
+  expect(screen.getByText(/Not disbursed/)).toBeTruthy();
+  expect(screen.queryByText(/NOT_DISBURSED|ON_HOLD/)).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:'Attest bank evidence'}));
   expect(screen.getByRole('dialog',{name:'Confirm financial review'})).toBeTruthy();
   expect(screen.getByRole('button',{name:'Confirm reviewed action'}).hasAttribute('disabled')).toBe(true);

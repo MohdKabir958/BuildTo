@@ -157,7 +157,12 @@ void main() {
       if (request.url.path == '/api/v2/me/supplier-applications') {
         return http.Response(
             jsonEncode({
-              'data': [application()]
+              'data': {
+                'items': [application()],
+                'nextCursor': null,
+                'hasMore': false,
+                'truncated': false,
+              }
             }),
             200);
       }

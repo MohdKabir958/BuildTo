@@ -10,22 +10,22 @@ const refund='11111111-1111-4111-8111-111111111111';
 const supplier='22222222-2222-4222-8222-222222222222';
 function setup(){
   const get=vi.fn(async(path:string)=>{
-    if(path==='/api/v2/admin/finance/refunds')return {data:[{
+    if(path==='/api/v2/admin/finance/refunds')return {data:{items:[{
       id:refund,orderId:'44444444-4444-4444-8444-444444444444',
       returnRequestId:null,amountPaise:'120000',status:'REQUESTED',providerRefundId:null,
       approvalAt:null,providerCompletedAt:null,customerBankCredit:'NOT_VERIFIED',
       createdAt:'2026-11-04T10:00:00Z',reason:'Verified full return'
-    }],requestId:'refund-queue'};
-    if(path.includes('/finance/refund-candidates?'))return {data:{items:[],nextCursor:null},requestId:'candidates'};
-    if(path==='/api/v2/admin/finance/payouts')return {data:[],requestId:'payouts'};
+    }],nextCursor:null,hasMore:false,truncated:false},requestId:'refund-queue'};
+    if(path.includes('/finance/refund-candidates?'))return {data:{items:[],nextCursor:null,hasMore:false,truncated:false},requestId:'candidates'};
+    if(path==='/api/v2/admin/finance/payouts')return {data:{items:[],nextCursor:null,hasMore:false,truncated:false},requestId:'payouts'};
     if(path==='/api/v2/admin/finance/payouts-reconciliation')return {data:{
-      payouts:[],missingBankAttestation:0,bankStatementAPIReconciled:false,payoutExecutionEnabledByApi:false
+      payouts:[],nextCursor:null,hasMore:false,truncated:false,missingBankAttestation:0,bankStatementAPIReconciled:false,payoutExecutionEnabledByApi:false
     },requestId:'report'};
     if(path.includes('/finance/suppliers?'))return {data:{items:[
       {id:supplier,displayName:'Building Supplies',approval:'APPROVED',suspended:false}
-    ],nextCursor:null},requestId:'suppliers'};
-    if(path.endsWith('/beneficiaries'))return {data:[],requestId:'bank'};
-    if(path.endsWith('/finance/suppliers/'+supplier))return {data:{orders:[],settlements:[]},requestId:'settlements'};
+    ],nextCursor:null,hasMore:false,truncated:false},requestId:'suppliers'};
+    if(path.endsWith('/beneficiaries'))return {data:{items:[],nextCursor:null,hasMore:false,truncated:false},requestId:'bank'};
+    if(path.endsWith('/finance/suppliers/'+supplier))return {data:{orders:[],settlements:[],ordersTruncated:false,settlementsTruncated:false,truncated:false},requestId:'settlements'};
     throw new Error('Unexpected endpoint '+path);
   });
   const write=vi.fn(async(_method:string,_path:string,_body?:unknown)=>({data:{},requestId:'decision'}));

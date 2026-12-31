@@ -23,7 +23,7 @@ async function main(){
   const linked=await db.user.findUniqueOrThrow({where:{clerkUserId:identities['category-fixture-linked']}});
   await db.supplierMember.create({data:{supplierId:supplier.id,userId:linked.id,role:'OWNER',active:true}});
   await db.supplierListing.create({data:{supplierId:supplier.id,productId:product.id,sku:'CI-LOCKED-SKU',unitCode:'BAG',unitPrice:'350'}});
-  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aW4sAAAAASUVORK5CYII=','base64');
+  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=','base64');
   const uploader=await db.user.create({data:{clerkUserId:'user_ci_gallery_supplier',displayName:'Gallery supplier',status:'ACTIVE'}});
   for(let i=0;i<2;i++)await db.catalogImage.create({data:{mimeType:'image/png',bytes:png,uploadedByUserId:uploader.id,uploadedBySupplierId:supplier.id,proposedProductId:product.id,reviewStatus:'DRAFT'}});
   // Approved historical shared image, on two products and a category cover.

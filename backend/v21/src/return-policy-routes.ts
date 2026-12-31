@@ -14,7 +14,7 @@ export function registerPublicReturnPolicy(app:Express,db:PrismaClient){
 }
 export function registerAdminReturnPolicies(app:Express,db:PrismaClient,auth:RequestHandler){
  const path='/api/v2/admin/return-policies';
- app.get(path+'/choices/:kind',auth,async(req,res,next)=>{try{const search=req.query.search??'';if(typeof search!=='string')throw new ApiError(400,'INVALID_QUERY','Invalid search.');res.json({data:await returnPolicyChoices(db,actor(res),req.params.kind,search),requestId:res.locals.requestId});}catch(e){next(e);}});
+ app.get(path+'/choices/:kind',auth,async(req,res,next)=>{try{const search=req.query.search??'';if(typeof search!=='string')throw new ApiError(400,'INVALID_QUERY','Invalid search.');res.json({data:await returnPolicyChoices(db,actor(res),req.params.kind,search,req.query.cursor),requestId:res.locals.requestId});}catch(e){next(e);}});
  app.get(path,auth,async(req,res,next)=>{try{
   const status=req.query.status;if(status!==undefined&&typeof status!=='string')throw new ApiError(400,'INVALID_RETURN_POLICY','Invalid review status.');
   res.json({data:await listReturnPolicies(db,actor(res),page(req.query.page),status),requestId:res.locals.requestId});

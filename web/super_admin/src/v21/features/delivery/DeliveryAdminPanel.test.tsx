@@ -9,8 +9,8 @@ afterEach(()=>{cleanup();vi.restoreAllMocks();});
 const city={id:'11111111-1111-4111-a111-111111111111',code:'HYD',name:'Hyderabad',stateCode:'TG',active:false};
 const area={id:'22222222-2222-4222-a222-222222222222',cityId:city.id,name:'Old town',postalCodes:['500001'],active:false,centerLat:null,centerLng:null,radiusKm:null};
 function setup(){
- const get=vi.fn(async(path:string)=>path.includes('/promotions')?{data:[],requestId:'promo'}:
-  path.includes('/areas?')?{data:[area],requestId:'area'}:{data:[city],requestId:'city'});
+ const get=vi.fn(async(path:string)=>path.includes('/promotions')?{data:{items:[],nextCursor:null,hasMore:false,truncated:false},requestId:'promo'}:
+  path.includes('/areas?')?{data:{items:[area],nextCursor:null,hasMore:false,truncated:false},requestId:'area'}:{data:{items:[city],nextCursor:null,hasMore:false,truncated:false},requestId:'city'});
  const write=vi.fn(async()=>({data:{},requestId:'changed'}));
  render(<V21ApiProvider client={{get,write} as unknown as V21ApiClient}><DeliveryAdminPanel/></V21ApiProvider>);
  return {get,write};
@@ -34,5 +34,28 @@ describe('A08 delivery and promotions UI',()=>{
   fireEvent.click(screen.getByRole('button',{name:'Activate'}));
   fireEvent.click(screen.getByRole('button',{name:'Confirm'}));
   await waitFor(()=>expect(write).toHaveBeenCalledWith('PATCH','/api/v2/admin/delivery/areas/'+area.id,{active:true}));
+ });
+});
+
+import {AvailabilityReviewPanel} from './AvailabilityReviewPanel';
+import {ReturnPolicyPanel} from './BestSellingReturnPolicyPanel';
+describe('raw labels and partial caps (delivery)',()=>{
+ it('availability filter shows human labels and discloses capped page',async()=>{
+  const get=vi.fn(async()=>({data:{items:[],nextCursor:null,hasMore:true,truncated:true},requestId:'avail'}));
+  render(<V21ApiProvider client={{get,write:vi.fn()} as unknown as V21ApiClient}>
+   <AvailabilityReviewPanel/></V21ApiProvider>);
+  const filter=await screen.findByLabelText('Availability status filter');
+  expect([...filter.querySelectorAll('option')].map(o=>[o.textContent,(o as HTMLOptionElement).value]))
+   .toEqual([['Draft','DRAFT'],['Approved','APPROVED'],['Rejected','REJECTED'],['All statuses','ALL']]);
+  expect(await screen.findByText(/Showing the first 0 availability revisions\. More exist/)).toBeTruthy();
+ });
+ it('return policy status filter shows human labels, keeps raw values',async()=>{
+  const get=vi.fn(async()=>({data:{items:[],nextPage:null,hasMore:true,truncated:true},requestId:'policies'}));
+  render(<V21ApiProvider client={{get,write:vi.fn()} as unknown as V21ApiClient}>
+   <ReturnPolicyPanel/></V21ApiProvider>);
+  const filter=await screen.findByLabelText('Policy status');
+  expect([...filter.querySelectorAll('option')].map(o=>[o.textContent,(o as HTMLOptionElement).value]))
+   .toEqual([['All versions',''],['Draft','DRAFT'],['Approved','APPROVED'],['Rejected','REJECTED'],['Revoked','REVOKED']]);
+  expect(await screen.findByText(/Showing the first 0 policy versions\. More exist/)).toBeTruthy();
  });
 });

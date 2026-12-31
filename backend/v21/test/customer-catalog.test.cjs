@@ -17,7 +17,7 @@ test('public storefront directory is bounded and selects no private supplier fie
 });
 test('supplier offers expose display name and preserve approved-only publication filters',async()=>{
  let query;const db=mock({supplierListing:{findMany:async input=>{query=input;return [{id,productId:id,supplierId:id,supplier:{displayName:'Local Materials'},sku:'CEM',unitCode:'BAG',packSize:'1',minOrderQty:'10',stepQty:'5',maxOrderQty:null,unitPrice:'390.00',mrpPaise:null,taxRateBps:1800,taxInclusive:true,status:'APPROVED',active:true,version:1,publishedAt:new Date(),priceTiers:[],balances:[]}];}}});
- const offers=await publicListings(db,id);assert.equal(offers[0].supplierName,'Local Materials');assert.equal(offers[0].unitPrice,null);assert.equal(offers[0].canAdd,false);assert.deepEqual(offers[0].priceTiers,[]);assert.equal(offers[0].supplier,undefined);assert.equal(query.where.supplier.suspendedAt,null);assert.deepEqual(query.select.supplier,{select:{displayName:true}});
+ const offers=await publicListings(db,id);assert.equal(offers.items[0].supplierName,'Local Materials');assert.equal(offers.items[0].unitPrice,null);assert.equal(offers.items[0].canAdd,false);assert.deepEqual(offers.items[0].priceTiers,[]);assert.equal(offers.items[0].supplier,undefined);assert.equal(offers.nextCursor,null);assert.equal(query.where.supplier.suspendedAt,null);assert.deepEqual(query.select.supplier,{select:{displayName:true}});
 });
 const {areaProductCards}=require('../dist/catalog-read');
 test('public search escapes LIKE wildcards instead of matching everything',async()=>{

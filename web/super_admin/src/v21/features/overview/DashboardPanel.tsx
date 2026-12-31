@@ -65,7 +65,7 @@ export function DashboardPanel(){
     {data.financeEvidence?<div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4">
      <p className="font-bold">{exactRupees(data.financeEvidence.verifiedGatewayCaptureEvidencePaise)}</p>
      <p className="mt-1 text-xs text-amber-900">Verified Razorpay capture evidence across {data.financeEvidence.verifiedCaptureCount} attempts. This is NOT net revenue, cleared bank balance, COD receipts or approved supplier payout.</p>
-    </div>:<p className="mt-4 text-sm text-slate-500">Gateway capture totals are visible only to authorized Finance/OWNER roles.</p>}
+    </div>:<p className="mt-4 text-sm text-slate-500">Gateway capture totals are visible only to authorized Finance/Owner roles.</p>}
    </section>
   </>}
  </div>;

@@ -10,6 +10,7 @@ const {ApiError}=require('../dist/errors.js');
 const {serializable}=require('../dist/transaction.js');
 const {recordOrderPromotion}=require('../dist/promotion-service.js');
 
+require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();
 test.after(async()=>db.$disconnect());
 const id=()=>randomUUID(),sub=()=> 'user_'+id().replaceAll('-','');
@@ -95,7 +96,7 @@ test('RFQ creation validates inputs, idempotency and user ownership',async()=>{
  assert.equal(conflict.status,409);
  assert.equal((await send('get',rfqURL(),'otherCustomer')).status,404);
  assert.equal((await send('get',rfqURL(),'customer')).status,200);
- assert.equal((await send('get','/api/v2/rfqs','otherCustomer')).body.data.length,0);
+ assert.equal((await send('get','/api/v2/rfqs','otherCustomer')).body.data.items.length,0);
 });
 test('only owner opens RFQ and invites approved suppliers; invitations are repeat-safe',async()=>{
  assert.equal((await send('post',rfqURL()+'/open','otherCustomer',{})).status,404);
@@ -116,7 +117,7 @@ test('only owner opens RFQ and invites approved suppliers; invitations are repea
  assert.equal((await send('get','/api/v2/suppliers/'+store.first.id+'/rfqs','secondSupplier')).status,404);
  const inbox=await send('get','/api/v2/suppliers/'+store.first.id+'/rfqs','supplier');
  assert.equal(inbox.status,200);
- assert(inbox.body.data.some(r=>r.id===store.rfqId));
+ assert(inbox.body.data.items.some(r=>r.id===store.rfqId));
 });
 test('supplier quote is exact, complete and cannot use another supplier listing',async()=>{
  const path='/api/v2/suppliers/'+store.first.id+'/rfqs/'+store.rfqId+'/quotes';
@@ -157,10 +158,10 @@ test('supplier quote is exact, complete and cannot use another supplier listing'
  const historical=await db.supplierQuote.findUniqueOrThrow({where:{id:store.quoteId}});
  assert.equal(historical.status,'REVISED');
  const own=await send('get',path,'supplier');
- assert.equal(own.status,200);assert.equal(own.body.data.length,2);
+ assert.equal(own.status,200);assert.equal(own.body.data.items.length,2);
  assert.equal((await send('get',rfqURL()+'/quotes','otherCustomer')).status,404);
  const customer=await send('get',rfqURL()+'/quotes','customer');
- assert(customer.body.data.some(x=>x.id===store.revisedId));
+ assert(customer.body.data.items.some(x=>x.id===store.revisedId));
 });
 test('RFQ can award exactly one current quote and prevent later submissions',async()=>{
  const path='/api/v2/suppliers/'+store.second.id+'/rfqs/'+store.rfqId+'/quotes';

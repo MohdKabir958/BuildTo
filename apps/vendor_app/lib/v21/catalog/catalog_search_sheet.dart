@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:splyzo_ui/splyzo_ui.dart';
 
 /// Reusable searchable picker for backend-provided catalog masters.
 class CatalogSearchOption {
@@ -62,10 +63,10 @@ class _CatalogSearchSheetState extends State<CatalogSearchSheet> {
                 controller: search,
                 autofocus: false,
                 textInputAction: TextInputAction.search,
-                decoration: const InputDecoration(
-                  prefixIcon: Icon(Icons.search_rounded),
-                  hintText: 'Search options',
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(Icons.search_rounded),
+                  hintText: SplyzoLanguageScope.of(context).searchOptions,
+                  border: const OutlineInputBorder(),
                 ),
                 onChanged: (_) => setState(() {}),
               ),
@@ -75,8 +76,12 @@ class _CatalogSearchSheetState extends State<CatalogSearchSheet> {
                     ? Center(
                         child: Text(
                           widget.options.isEmpty
-                              ? 'No options are available. Refresh the catalog.'
-                              : 'No matches. Try another name.',
+                              ? SplyzoLanguageScope.of(
+                                  context,
+                                ).optionsAvailableRefreshCatalog
+                              : SplyzoLanguageScope.of(
+                                  context,
+                                ).matchesTryAnotherName,
                         ),
                       )
                     : ListView.builder(

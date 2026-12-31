@@ -9,6 +9,7 @@ const {InMemoryTestLimiter}=require('../dist/rateLimit.js');
 const {ApiError}=require('../dist/errors.js');
 const {readConfig}=require('../dist/config.js');
 
+require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();
 test.after(async()=>db.$disconnect());
 const uid=()=>randomUUID(),k=()=> 'payout_'+uid().replaceAll('-');
@@ -176,9 +177,9 @@ test('provider-valid bank destination requires two independent administrators',a
  assert.equal(approved.body.data.beneficiary.bankValidationApproved,true);
  const view=await send('get',supplier()+'/finance/beneficiaries','supplierFinance');
  assert.equal(view.status,200);
- assert.equal(view.body.data.length,1);
- assert.equal(view.body.data[0].maskedBankAccount,'****5678');
- assert.equal(view.body.data[0].active,true);
+ assert.equal(view.body.data.items.length,1);
+ assert.equal(view.body.data.items[0].maskedBankAccount,'****5678');
+ assert.equal(view.body.data.items[0].active,true);
  const again=await send('post',check,'bankApprover',{});
  assert.equal(again.status,200);
  assert.equal(again.body.data.replayed,true);
@@ -284,8 +285,8 @@ test('bank statement independently attested against exact provider UTR, never ca
  assert.equal(report.body.data.payouts.find(x=>x.id===s.payout.id).bankStatementAttested,true);
  const vendor=await send('get',supplier()+'/finance/payouts','supplierFinance');
  assert.equal(vendor.status,200);
- assert.equal(vendor.body.data[0].status,'SUCCEEDED');
- assert.equal(vendor.body.data[0].maskedBankAccount,'****5678');
+ assert.equal(vendor.body.data.items[0].status,'SUCCEEDED');
+ assert.equal(vendor.body.data.items[0].maskedBankAccount,'****5678');
 });
 
 

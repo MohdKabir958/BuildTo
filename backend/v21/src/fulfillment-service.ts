@@ -16,13 +16,16 @@ import {codChildFields} from './cod-child';
 type Tx=Prisma.TransactionClient;
 const zero=()=>new Prisma.Decimal(0);
 const active=['PLANNED','PACKED','DISPATCHED','OUT_FOR_DELIVERY','PARTIALLY_DELIVERED','DELIVERED'] as const;
-const shipSelect={
+const shipBaseSelect={
  id:true,shipmentNumber:true,supplierOrderId:true,supplierId:true,warehouseId:true,status:true,
  carrierName:true,carrierPhoneE164:true,vehicleLabel:true,trackingReference:true,
  scheduledFrom:true,scheduledTo:true,dispatchedAt:true,deliveredAt:true,createdAt:true,
  handoverMethod:true,otpVerifiedAt:true,exceptionApprovedAt:true,
  items:{select:{id:true,supplierOrderItemId:true,quantity:true,deliveredQty:true,rejectedQty:true},
   orderBy:{supplierOrderItemId:'asc' as const}},
+};
+const shipSelect={
+ ...shipBaseSelect,
  events:{select:{id:true,fromStatus:true,toStatus:true,createdAt:true,detail:true},orderBy:[{createdAt:'asc' as const},{id:'asc' as const}]}
 };
 function eventDetail(events:readonly {detail:unknown}[],kind:string){
@@ -484,7 +487,7 @@ function handoverLines(value:unknown):HandoverLine[]|null{
   throw new ApiError(400,'INVALID_HANDOVER_LINES','Provide 1-40 shipment lines.');
  const seen=new Set<string>();
  const number=(value:unknown)=>{
-  if(typeof value!=='string'||!/^(?:0|[1-9][0-9]{0,13}(?:\\.[0-9]{1,3})?)$/.test(value))
+  if(typeof value!=='string'||!/^(?:0|[1-9][0-9]{0,13})(?:\.[0-9]{1,3})?$/.test(value))
    throw new ApiError(400,'INVALID_HANDOVER_QUANTITY','Quantities must be nonnegative exact decimal strings.');
   return new Prisma.Decimal(value);
  };
@@ -721,7 +724,7 @@ async function allShipments(db:PrismaClient,where:Prisma.ShipmentWhereInput){
   const batch:any[]=await db.shipment.findMany({
    where:{AND:[where,...(cursor?[{OR:[{createdAt:{gt:cursor.createdAt}},
     {createdAt:cursor.createdAt,id:{gt:cursor.id}}]}]:[])]},
-   select:shipSelect,orderBy:[{createdAt:'asc'},{id:'asc'}],take:100});
+   select:shipBaseSelect,orderBy:[{createdAt:'asc'},{id:'asc'}],take:100});
   list.push(...batch);
   if(batch.length<100)break;
   const last=batch[batch.length-1];
