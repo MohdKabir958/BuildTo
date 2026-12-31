@@ -177,7 +177,7 @@ try{
  }
  await page.getByRole('tab',{name:/Gallery and photos/}).click();
  const gallery=page.getByRole('region',{name:'Product gallery'});
- async function galleryMore(n,name){const btn=gallery.getByRole('button',{name,exact:true});if(!await btn.isVisible())await page.getByRole('button',{name:'More actions for photo '+n,exact:true}).click();await btn.click();}
+ async function galleryMore(n,name){const btn=page.getByRole('button',{name,exact:true}); // More menu is portalled to body, outside the gallery regionif(!await btn.isVisible())await page.getByRole('button',{name:'More actions for photo '+n,exact:true}).click();await btn.click();}
  // Batch 9: no supplier-photo review queue in the Admin UI any more.
  assert.equal(await page.getByLabel('Photo review queue').count(),0);
  await page.getByLabel('Gallery product',{exact:true}).selectOption({label:'CI Listed cement 50 kg (CI-LOCKED-50) · CI Product Review'});
