@@ -4,7 +4,7 @@ const {publicProducts,publicListings,publicSuppliers}=require('../dist/catalog-r
 const id='00000000-0000-4000-8000-000000000001';
 // Canonical dedupe raw rows carry id/productId/total (extra fields are
 // ignored by the category-tree query sharing this mock).
-function mock(tx){const raw=async(sql)=>{const text=(sql.strings||[String(sql)]).join('?');
+function mock(tx){const raw=async(sql)=>{const text=(Array.isArray(sql)?sql:(sql.strings||[String(sql)])).join('?');
  if(text.includes('FROM "Supplier" s'))return Array.from({length:21},(_,i)=>({id:String(i),displayName:'Supplier '+i}));
  if(text.includes('WITH RECURSIVE visible'))return [{id}];
  if(text.includes('SELECT p.id FROM "Product" p'))return [{id}];
@@ -27,7 +27,7 @@ test('supplier offers expose display name and preserve approved-only publication
  let query,rawSql;const db=mock({supplierListing:{findMany:async input=>{query=input;return [{id,productId:id,supplierId:id,supplier:{displayName:'Local Materials'},sku:'CEM',unitCode:'BAG',packSize:'1',minOrderQty:'10',stepQty:'5',maxOrderQty:null,unitPrice:'390.00',mrpPaise:null,taxRateBps:1800,taxInclusive:true,status:'APPROVED',active:true,version:1,publishedAt:new Date(),priceTiers:[],balances:[]}];}}});
  const transact=db.$transaction;
  db.$transaction=work=>transact(async tx=>{const raw=tx.$queryRaw;
-  tx.$queryRaw=async q=>{rawSql=(q.strings||[String(q)]).join('?');return raw();};
+  tx.$queryRaw=async(q,...rest)=>{const text=(Array.isArray(q)?q:(q.strings||[String(q)])).join('?');if(text.includes('ROW_NUMBER'))rawSql=text;return raw(q,...rest);};
   return work(tx);});
  const offers=await publicListings(db,id);assert.equal(offers.items[0].supplierName,'Local Materials');assert.equal(offers.items[0].unitPrice,null);assert.equal(offers.items[0].canAdd,false);assert.deepEqual(offers.items[0].priceTiers,[]);assert.equal(offers.items[0].supplier,undefined);assert.equal(offers.nextCursor,null);
  // Canonical SQL (not the hydration query) owns approved-only filters:

@@ -86,7 +86,7 @@ test('optionCount unfiltered by search-one-sibling and supplier filter',async()=
  // supplierListing delegate.
  const tx={product:{findMany:async()=>[row]},
   supplierListing:{findMany:async()=>[{...row.listings[0],productId:id}]},
-  $queryRaw:async(sql)=>{const text=(sql.strings||[String(sql)]).join('?');
+  $queryRaw:async(sql)=>{const text=(Array.isArray(sql)?sql:(sql.strings||[String(sql)])).join('?');
    if(text.includes('COUNT(DISTINCT p.id)')){familySql=text;return [{familyId:id2,n:2}];}
    if(text.includes('WITH RECURSIVE visible'))return [{id}];
    if(text.includes('SELECT p.id FROM "Product" p'))return [{id}];

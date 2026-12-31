@@ -107,7 +107,7 @@ test('featured/daily-deal/return-policy audits store ADMIN_<role>',async()=>{
   unitPrice:dec('100'),unitCode:'BAG',packSize:dec('1'),taxRateBps:1800,
   taxInclusive:true,minOrderQty:dec('1'),stepQty:dec('1'),maxOrderQty:null})};
  tx.supplierPriceTier={count:async()=>0};
- tx.$queryRaw=async(sql)=>{const text=(sql.strings||[String(sql)]).join('?');
+ tx.$queryRaw=async(sql)=>{const text=(Array.isArray(sql)?sql:(sql.strings||[String(sql)])).join('?');
   if(text.includes('WITH RECURSIVE visible'))return [{id:randomUUID()}];
   if(text.includes('SELECT l.id FROM "SupplierListing" l'))return [{id:listingId}];
   return [];};
