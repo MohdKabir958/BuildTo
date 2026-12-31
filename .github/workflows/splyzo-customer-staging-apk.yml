@@ -2,11 +2,13 @@ name: Splyzo Customer Staging Android APK
 on:
   pull_request:
     types: [opened, synchronize, reopened]
-    branches: [main]
+    branches: [main, feat/splyzo-batch8-pr143-reconciled]
     paths:
       - '.github/workflows/splyzo-customer-staging-apk.yml'
       - 'scripts/qa/verify_apk_signer.sh'
       - 'scripts/qa/verify_apk_signer_test.sh'
+      - 'scripts/qa/prepare_staging_signing.sh'
+      - 'scripts/qa/prepare_staging_signing_test.sh'
       - 'scripts/qa/guard_failure_comment.py'
       - 'apps/customer_app/**'
       - 'packages/**'
@@ -54,7 +56,9 @@ jobs:
           channel: stable
           cache: true
       - name: Test APK signer gate (shell fixtures, fail-closed paths)
-        run: bash scripts/qa/verify_apk_signer_test.sh
+        run: |
+          bash scripts/qa/verify_apk_signer_test.sh
+          bash scripts/qa/prepare_staging_signing_test.sh
       - name: Resolve customer dependencies
         working-directory: apps/customer_app
         run: flutter pub get --enforce-lockfile
@@ -104,8 +108,25 @@ jobs:
       - name: Fail job if analyze/tests failed
         if: ${{ !cancelled() && steps.apk-tests.outcome == 'failure' }}
         run: exit 1
+      # Shared staging keystore wiring: decodes the secret keystore
+      # (mode 600, runner temp) when Kabir has set the four
+      # SPLYZO_STAGING_* secrets + pin variable; otherwise the build
+      # stays on the ephemeral debug key and is labelled UNPINNED.
+      # Partial secrets / pin-without-keystore / keystore-without-pin
+      # fail here, before building. See prepare_staging_signing.sh.
+      - name: Prepare shared staging signing (UNPINNED until secrets+pin set)
+        env:
+          SPLYZO_STAGING_KEYSTORE_BASE64: ${{ secrets.SPLYZO_STAGING_KEYSTORE_BASE64 }}
+          SPLYZO_STAGING_KEYSTORE_PASSWORD: ${{ secrets.SPLYZO_STAGING_KEYSTORE_PASSWORD }}
+          SPLYZO_STAGING_KEY_ALIAS: ${{ secrets.SPLYZO_STAGING_KEY_ALIAS }}
+          SPLYZO_STAGING_KEY_PASSWORD: ${{ secrets.SPLYZO_STAGING_KEY_PASSWORD }}
+        run: bash scripts/qa/prepare_staging_signing.sh
       - name: Build customer V2.1 staging APK for ARM64
         working-directory: apps/customer_app
+        env:
+          SPLYZO_STAGING_KEYSTORE_PASSWORD: ${{ secrets.SPLYZO_STAGING_KEYSTORE_PASSWORD }}
+          SPLYZO_STAGING_KEY_ALIAS: ${{ secrets.SPLYZO_STAGING_KEY_ALIAS }}
+          SPLYZO_STAGING_KEY_PASSWORD: ${{ secrets.SPLYZO_STAGING_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           if [[ "$STAGING_CLERK_PUBLISHABLE_KEY" != pk_test_* ]]; then

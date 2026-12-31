@@ -2,11 +2,13 @@ name: Splyzo Supplier Staging Android APK
 on:
   pull_request:
     types: [opened, synchronize, reopened]
-    branches: [main]
+    branches: [main, feat/splyzo-batch8-pr143-reconciled]
     paths:
       - '.github/workflows/buildto-supplier-test-apk.yml'
       - 'scripts/qa/verify_apk_signer.sh'
       - 'scripts/qa/verify_apk_signer_test.sh'
+      - 'scripts/qa/prepare_staging_signing.sh'
+      - 'scripts/qa/prepare_staging_signing_test.sh'
       - 'apps/vendor_app/**'
       - 'packages/**'
       - 'branding/**'
@@ -53,7 +55,9 @@ jobs:
           channel: stable
           cache: true
       - name: Test APK signer gate (shell fixtures, fail-closed paths)
-        run: bash scripts/qa/verify_apk_signer_test.sh
+        run: |
+          bash scripts/qa/verify_apk_signer_test.sh
+          bash scripts/qa/prepare_staging_signing_test.sh
       - name: Resolve supplier Flutter packages from lockfile
         working-directory: apps/vendor_app
         run: flutter pub get --enforce-lockfile
@@ -69,8 +73,25 @@ jobs:
           set -euo pipefail
           cd apps/vendor_app
           dart run flutter_launcher_icons
+      # Shared staging keystore wiring: decodes the secret keystore
+      # (mode 600, runner temp) when Kabir has set the four
+      # SPLYZO_STAGING_* secrets + pin variable; otherwise the build
+      # stays on the ephemeral debug key and is labelled UNPINNED.
+      # Partial secrets / pin-without-keystore / keystore-without-pin
+      # fail here, before building. See prepare_staging_signing.sh.
+      - name: Prepare shared staging signing (UNPINNED until secrets+pin set)
+        env:
+          SPLYZO_STAGING_KEYSTORE_BASE64: ${{ secrets.SPLYZO_STAGING_KEYSTORE_BASE64 }}
+          SPLYZO_STAGING_KEYSTORE_PASSWORD: ${{ secrets.SPLYZO_STAGING_KEYSTORE_PASSWORD }}
+          SPLYZO_STAGING_KEY_ALIAS: ${{ secrets.SPLYZO_STAGING_KEY_ALIAS }}
+          SPLYZO_STAGING_KEY_PASSWORD: ${{ secrets.SPLYZO_STAGING_KEY_PASSWORD }}
+        run: bash scripts/qa/prepare_staging_signing.sh
       - name: Compile supplier V2.1 staging APK with native Clerk bridge
         working-directory: apps/vendor_app
+        env:
+          SPLYZO_STAGING_KEYSTORE_PASSWORD: ${{ secrets.SPLYZO_STAGING_KEYSTORE_PASSWORD }}
+          SPLYZO_STAGING_KEY_ALIAS: ${{ secrets.SPLYZO_STAGING_KEY_ALIAS }}
+          SPLYZO_STAGING_KEY_PASSWORD: ${{ secrets.SPLYZO_STAGING_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           sed -i 's#^vendor.applicationId=.*#vendor.applicationId=in.buildto.supplier.staging#' ../../branding/android.properties

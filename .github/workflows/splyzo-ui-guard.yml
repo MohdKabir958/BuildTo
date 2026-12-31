@@ -50,6 +50,7 @@ jobs:
       - name: CI script tests (signer gate fixtures, failure-comment upsert)
         run: |
           bash scripts/qa/verify_apk_signer_test.sh
+          bash scripts/qa/prepare_staging_signing_test.sh
           python3 scripts/qa/guard_failure_comment_test.py
       - name: No hard-coded brand colours or vendor tooltip labels
         id: brand

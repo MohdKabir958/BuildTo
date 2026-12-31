@@ -255,38 +255,14 @@ test('ratchet: CursorPage generic page is never referenced directly',()=>{
     `${method} ${path} ${code} uses generic CursorPage items:{}`);
   }
 });
-test('status parity: 201 only where the handler creates; both only replay',()=>{
- // Idempotent-create POSTs: first submission 201, replay 200. Every
- // other operation documents exactly the one status its handler sends
- // (route extraction vs spec, 62 spurious both-200/201 removed).
- const REPLAY_BOTH=new Set([
-  '/api/v2/suppliers/{supplierId}/listings',
-  '/api/v2/suppliers/{supplierId}/inventory/adjustments',
-  '/api/v2/suppliers/{supplierId}/inventory/transfers',
-  '/api/v2/rfqs','/api/v2/suppliers/{supplierId}/rfqs/{rfqId}/quotes',
-  '/api/v2/checkouts','/api/v2/checkouts/{quoteId}/place',
-  '/api/v2/orders/{orderId}/payments','/api/v2/orders/{orderId}/cod',
-  '/api/v2/suppliers/{supplierId}/orders/{supplierOrderId}/cod',
-  '/api/v2/suppliers/{supplierId}/orders/{supplierOrderId}/invoices',
-  '/api/v2/suppliers/{supplierId}/orders/{supplierOrderId}/shipments',
-  '/api/v2/orders/{orderId}/returns','/api/v2/support/cases',
-  '/api/v2/admin/finance/settlements/drafts',
-  '/api/v2/suppliers/{supplierId}/returns/{returnId}/credit-note',
-  '/api/v2/admin/finance/refunds/requests/{returnId}',
-  '/api/v2/admin/finance/suppliers/{supplierId}/beneficiaries',
-  '/api/v2/admin/finance/settlements/{settlementId}/payout-intent',
-  '/api/v2/me/product-suggestions',
-  '/api/v2/suppliers/{supplierId}/sourcing',
-  '/api/v2/rfqs/{rfqId}/quotes/{quoteId}/order',
- ]);
+test('status parity: non-POST never documents 201',()=>{
+ // Exact per-route 2xx sets are derived from handler source below
+ // ('derived status codes'); this keeps the cheap invariant local.
  for(const {method,path,op} of ops){
   const codes=Object.keys(op.responses||{}).filter(c=>c.startsWith('2'));
   if(method!=='post')
    assert.ok(!codes.includes('201'),
     `${method} ${path} documents 201 but handler never creates`);
-  if(codes.includes('200')&&codes.includes('201'))
-   assert.ok(method==='post'&&REPLAY_BOTH.has(path),
-    `${method} ${path} documents both 200 and 201 outside replay set`);
  }
 });
 test('GET/PATCH parity: same resource, same typed data schema',()=>{
@@ -630,4 +606,149 @@ test('Batch 9 master catalog: supplier photo routes gone, toggle/list typed',()=
  assert.equal(sourcing.requestBody.content['application/json'].schema.$ref,
   '#/components/schemas/SupplierMissingProductInput');
  assert.deepEqual(schemas.SupplierMissingProductInput.required,['materialName']);
+});
+
+// --- Round 4 (Neo PR144): derive ALL, no sampled DTO/status fixtures. ---
+test('every object schema is closed and empty properties are documented',()=>{
+ // additionalProperties:true (or a missing key, which means true in
+ // OpenAPI) anywhere would let undocumented fields pass as contract.
+ // Empty properties are only genuine maps / empty-JSON actions, each
+ // carrying a description that says which.
+ let objects=0,empty=0;
+ const walk=(node,where)=>{
+  if(!node||typeof node!=='object')return;
+  if(Array.isArray(node))return node.forEach((v,i)=>walk(v,`${where}[${i}]`));
+  if(node.type==='object'&&!node.$ref){
+   objects++;
+   assert.ok('additionalProperties' in node,
+    `${where} object schema has no additionalProperties (means true)`);
+   assert.notEqual(node.additionalProperties,true,
+    `${where} additionalProperties:true is an open DTO`);
+   if(!node.properties||Object.keys(node.properties).length===0){
+    empty++;
+    assert.ok(typeof node.description==='string'&&node.description.length>10,
+     `${where} empty properties without a map/empty-body description`);
+    assert.ok(node.additionalProperties===false||
+     (node.additionalProperties&&typeof node.additionalProperties==='object'),
+     `${where} empty properties must be a closed empty body or typed map`);
+   }
+  }
+  for(const [k,v] of Object.entries(node))walk(v,`${where}/${k}`);
+ };
+ walk(spec,'spec');
+ assert.ok(objects>700,`expected every DTO checked, saw ${objects}`);
+ assert.ok(empty<=26,`empty-property schemas grew to ${empty}; type the fields`);
+});
+
+test('every status-like string field carries its derived enum',()=>{
+ // Values derived from Prisma enums / handler literals. The allowlist is
+ // exact: free-text fields that only look status-like, each bounded or
+ // (Clerk webhook type) deliberately open because unknown event types are
+ // accepted-and-ignored by clerk-webhooks.ts.
+ const ALLOW=new Set([
+  'type@/paths//api/v2/webhooks/clerk/post/requestBody/content/application/json/schema',
+  'businessType@/components/schemas/AdminSupplierDetailData',
+  'state@/components/schemas/BillingAddress',
+  'entityType@/components/schemas/AdminAuditPage/properties/items/items',
+  'actorRole@/components/schemas/AdminAuditPage/properties/items/items',
+ ]);
+ const seen=new Set();
+ const walk=(node,where)=>{
+  if(!node||typeof node!=='object')return;
+  if(Array.isArray(node))return node.forEach((v,i)=>walk(v,`${where}[${i}]`));
+  for(const [field,prop] of Object.entries(node.properties||{})){
+   if(prop&&prop.type==='string'&&!prop.enum&&
+    /(status|state|kind|type|role|priority|mode|method|provider|approval)$/i.test(field)){
+    const key=`${field}@${where}`;
+    seen.add(key);
+    assert.ok(ALLOW.has(key),
+     `${where}.${field} is a status-like string without an enum`);
+    if(!key.startsWith('type@'))
+     assert.ok(prop.maxLength>0,`${key} allowlisted but unbounded`);
+   }
+  }
+  for(const [k,v] of Object.entries(node))walk(v,`${where}/${k}`);
+ };
+ walk(spec,'');
+ assert.deepEqual([...seen].sort(),[...ALLOW].sort(),
+  'status-like allowlist drifted; derive the enum or justify the entry');
+ for(const {method,path,op} of ops)
+  for(const par of op.parameters||[])
+   if(['status','kind','reviewStatus'].includes(par.name))
+    assert.ok(par.schema?.enum?.length,
+     `${method} ${path} ?${par.name} parameter has no enum`);
+});
+
+test('empty-body actions that take fields document them',()=>{
+ const body=path=>spec.paths[path].post.requestBody
+  .content['application/json'].schema;
+ // fulfillment-service.ts issueCustomerHandoverOtp: record(body,['replace'])
+ assert.deepEqual(Object.keys(body(
+  '/api/v2/orders/{orderId}/shipments/{shipmentId}/otp').properties),
+  ['replace']);
+ // returns-service.ts supplierReceiveReturn: lines[] is required.
+ const recv=body('/api/v2/suppliers/{supplierId}/returns/{returnId}/receive');
+ assert.deepEqual(recv.required,['lines']);
+ assert.deepEqual(sorted(Object.keys(
+  recv.properties.lines.items.properties)),
+  ['condition','orderItemId','receivedQuantity']);
+});
+
+function wrapperStatus(file,name){
+ const src=fs.readFileSync(pathMod.join(SRC,file),'utf8');
+ const at=src.search(new RegExp(`const ${name}\\s*=`));
+ assert.ok(at>=0,`wrapper ${name} not defined in ${file}`);
+ let seg=src.slice(at,at+900);
+ const cut=seg.search(/\n(app\.|export |const [A-Za-z_$][\w$]*\s*=)/);
+ if(cut>0)seg=seg.slice(0,cut);
+ if(/res\.status\(created\?201:200\)/.test(seg)){
+  const def=/created\s*=\s*(true|false)/.test(seg)&&
+   seg.match(/created\s*=\s*(true|false)/)[1]==='true';
+  return {createdFlag:true,defaultCreated:def};
+ }
+ const fixed=seg.match(/res\.status\((2\d\d)\)/);
+ if(fixed)return {codes:[fixed[1]]};
+ if(/res\.json\(|res\.type\([^)]*\)\.send\(|\.send\(/.test(seg))
+  return {codes:['200']};
+ assert.fail(`cannot derive status from wrapper ${name} in ${file}: ${seg.slice(0,200)}`);
+}
+function derivedCodes(r){
+ const handler=r.args[r.args.length-1].trim();
+ const call=handler.match(/^([A-Za-z_$][\w$]*)\(/);
+ if(call&&!['async'].includes(call[1])){
+  const w=wrapperStatus(r.file,call[1]);
+  if(w.codes)return w.codes;
+  const inner=handler.slice(handler.indexOf('(')+1,-1);
+  const args=splitArgs(inner);
+  const last=args[args.length-1];
+  const created=last==='true'?true:last==='false'?false:w.defaultCreated;
+  return [created?'201':'200'];
+ }
+ // Inline handler: every 2xx literal inside res.status(...) is a real
+ // success branch (replayed/initializing ternaries included).
+ const codes=new Set();
+ for(const m of r.call.matchAll(/res\.status\(([^)]*)\)/g))
+  for(const n of m[1].matchAll(/\b(2\d\d)\b/g))codes.add(n[1]);
+ if(codes.size)return [...codes].sort();
+ if(/res\.json\(|res\.send\(|res\.type\([^)]*\)\.send\(/.test(r.call))
+  return ['200'];
+ assert.fail(`cannot derive status codes for ${r.method} ${r.path} (${r.file})`);
+}
+test('derived status codes: spec 2xx set equals handler branches, all routes',()=>{
+ const routes=extractRoutes();
+ let checked=0;
+ for(const r of routes){
+  if(r.file==='app.ts'&&r.method==='post'&&r.path==='/api/v2/media')continue;
+  const path=r.path==='/api/v2/catalog/images/{imageId}'
+   ?'/api/v2/catalog/images/{mediaId}':r.path;
+  const op=spec.paths[path]?.[r.method];
+  assert.ok(op,`route not in spec: ${r.method} ${path}`);
+  const documented=Object.keys(op.responses||{})
+   .filter(c=>c.startsWith('2')).sort();
+  assert.deepEqual(documented,derivedCodes(r),
+   `${r.method} ${path} documented ${documented} but handler sends `+
+   `${derivedCodes(r)} (${r.file})`);
+  checked++;
+ }
+ assert.ok(checked>250,`expected all routes derived, checked ${checked}`);
 });
