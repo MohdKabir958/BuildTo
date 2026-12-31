@@ -160,53 +160,87 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
     // A suspended/archived admin lock stops selling in every unit,
     // whatever readiness last said.
     if (listing.adminLocked) return false;
-    if (listing.readiness != null) {
-      return listing.readiness!.customerVisibleNow;
-    }
-    if (!product.hasApprovedPhoto || product.productActive == false) {
-      return false;
-    }
-    // Unit/GST/price/admin-lock truth: an ON row in a unit the category
-    // no longer allows, a taxable row without verified GST, a
-    // non-positive price, or any admin lock is not Selling.
-    if (listing.unitCode != null &&
-        product.allowedUnitCodes.isNotEmpty &&
-        !product.allowedUnitCodes.contains(listing.unitCode)) {
-      return false;
-    }
-    if ((listing.taxRateBps ?? 0) > 0 && listing.gstVerified == false) {
-      return false;
-    }
-    final price = double.tryParse(listing.unitPrice ?? '');
-    if (price != null && price <= 0) return false;
-    if (listing.adminLockBlocks(listing.unitCode)) return false;
-    // Fallback truth: unknown is not ready. Legacy rows missing photo
-    // proof, product-active, allowed units, GST verification, price,
-    // stock cannot support a "Selling" claim;
-    // they read as turned ON until backend readiness proves it.
-    if (!product.hasApprovedPhotoKnown ||
-        product.productActive != true ||
-        listing.unitCode == null ||
-        product.allowedUnitCodes.isEmpty ||
-        listing.taxRateBps == null ||
-        (listing.taxRateBps! > 0 && listing.gstVerified != true) ||
-        price == null ||
-        listing.stockStatus == null) {
+    // "Selling" only from this listing's own backend readiness, which
+    // is the only place geo/postal service area, delivery rate/tiers,
+    // pack/MRP/tier validity, tax/GST, stock, hours and approval are
+    // all known together. Page-level supplier readiness plus client
+    // guesses about the rest must never add up to a Selling claim:
+    // without per-listing readiness the truth is "Turned ON" (null),
+    // unless a known blocker already proves not-visible (false).
+    final readiness = listing.readiness;
+    if (readiness == null) {
+      if (!product.hasApprovedPhoto ||
+          product.productActive == false ||
+          listing.stockStatus == 'OUT_OF_STOCK' ||
+          listing.adminLockBlocks(listing.unitCode) ||
+          (listing.unitCode != null &&
+              product.allowedUnitCodes.isNotEmpty &&
+              !product.allowedUnitCodes.contains(listing.unitCode)) ||
+          ((listing.taxRateBps ?? 0) > 0 && listing.gstVerified == false) ||
+          (_supplierReadiness?.supplierBlockers.isNotEmpty ?? false)) {
+        return false;
+      }
       return null;
     }
-    if (listing.stockStatus != 'SUFFICIENT') return false;
-    final readiness = _supplierReadiness;
-    if (readiness == null) return null;
-    return readiness.supplierBlockers.isEmpty;
+    if (!readiness.customerVisibleNow || readiness.blockers.isNotEmpty) {
+      return false;
+    }
+    // Defence in depth against a contradictory readiness object:
+    // visible-now with no/invalid pack, step, minimum, price or tax
+    // terms, unverified stock, or a disallowed unit is not Selling.
+    bool positiveQty(String? v) {
+      if (v == null) return false;
+      try {
+        return catalogScaled(v, whole: 15, scale: 3) > BigInt.zero;
+      } on FormatException {
+        return false;
+      }
+    }
+
+    final price = listing.unitPrice;
+    var priceOk = false;
+    if (price != null) {
+      try {
+        priceOk = catalogScaled(price, whole: 14, scale: 4) > BigInt.zero;
+      } on FormatException {
+        priceOk = false;
+      }
+    }
+    if (!priceOk ||
+        !positiveQty(listing.packSize) ||
+        !positiveQty(listing.stepQty) ||
+        !positiveQty(listing.minOrderQty) ||
+        listing.taxRateBps == null ||
+        (listing.taxRateBps! > 0 && listing.gstVerified != true) ||
+        listing.stockStatus != 'SUFFICIENT' ||
+        readiness.stockStatus != 'SUFFICIENT' ||
+        listing.unitCode == null ||
+        (product.allowedUnitCodes.isNotEmpty &&
+            !product.allowedUnitCodes.contains(listing.unitCode)) ||
+        !product.hasApprovedPhoto ||
+        product.productActive == false ||
+        listing.adminLockBlocks(listing.unitCode)) {
+      return false;
+    }
+    return true;
   }
 
-  /// The version a save claims: the version of the listing row this
-  /// view holds. On a unit switch that is the ON source row; backend
-  /// CAS accepts the source-or-target claim and conflicts on a stale
-  /// source, so a concurrent change is never silently overwritten and
-  /// switch-back onto an existing unit row is not a dead end.
-  int? _versionForUnit(MasterProduct product, String unitCode) =>
-      product.myListing?.version;
+  /// The exact row a save claims (id+version together): the target
+  /// unit's own row from `myListings` when one exists, else the
+  /// preferred/source row the picker holds (switching onto a unit
+  /// with no row yet still CAS-guards the source against a concurrent
+  /// change), else null for a true first ON. Version alone is never
+  /// claimed: BAG v3 and KG v3 are different rows.
+  MasterListing? _claimForUnit(MasterProduct product, String unitCode) =>
+      product.listingForUnit(unitCode) ?? product.myListing;
+
+  /// Row an OFF save claims: the ON row being stopped.
+  MasterListing? _offClaim(MasterProduct product) {
+    for (final row in product.myListings) {
+      if (row.on) return row;
+    }
+    return product.myListing;
+  }
 
   Future<void> _loadCategories() async {
     final generation = ++_categoryGeneration;
@@ -408,7 +442,7 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
   }
 
   MasterToggleInput _offInput(MasterProduct product) {
-    final listing = product.myListing;
+    final listing = _offClaim(product);
     return MasterToggleInput(
       on: false,
       unitCode: listing?.unitCode ??
@@ -422,6 +456,7 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
       taxRateBps: listing?.taxRateBps ?? 0,
       taxInclusive: listing?.taxInclusive ?? true,
       expectedVersion: listing?.version,
+      expectedListingId: listing?.id,
     );
   }
 
@@ -669,11 +704,12 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
     final strings = context.splyzo;
     setState(() => _saving.add(product.id));
     try {
-      final listing = await repo.toggleMasterProduct(
+      final result = await repo.toggleMasterProductResult(
         supplierId: supplierId,
         productId: product.id,
         input: input,
       );
+      final listing = result.listing;
       if (!_sameScope(supplierId, repo)) return;
       setState(() {
         _failed.remove(product.id);
@@ -684,7 +720,9 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
           // product is simply not selling, no fabricated listing.
           _items = _selectedFirst([
             for (final item in _items)
-              item.id == product.id ? item.withListing(listing) : item,
+              item.id == product.id
+                  ? item.withListing(listing, listings: result.listings)
+                  : item,
           ]);
         }
       });
@@ -693,7 +731,10 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
       _showMessage(
         !input.on
             ? strings.pickerStopped
-            : switch (listing?.readiness?.customerVisibleNow) {
+            : switch (listing?.readiness == null
+                ? null
+                : listing!.readiness!.customerVisibleNow &&
+                    listing.readiness!.blockers.isEmpty) {
                 true => strings.pickerSaved,
                 false => strings.pickerSavedNotVisible,
                 null => strings.pickerSavedOn,
@@ -780,12 +821,15 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
       _showMessage(strings.pickerPhotoComingHelp);
       return;
     }
-    // Fresh held-row version as the CAS claim (source row on a unit
-    // switch, target row same-unit): never resend the stale version.
+    // Fresh exact-row CAS claim (target-unit row, else source row;
+    // ON row for OFF): never resend the stale id+version, and never
+    // pair a fresh version with the old row's id.
+    final claim = entry.input.on
+        ? _claimForUnit(current, entry.input.unitCode)
+        : _offClaim(current);
     await _save(
       current,
-      entry.input
-          .withExpectedVersion(_versionForUnit(current, entry.input.unitCode)),
+      entry.input.withCas(claim?.id, claim?.version),
     );
   }
 
@@ -1039,8 +1083,37 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
   /// Type chips stay visible in All-products even when the type list
   /// failed or the grid is empty, so a chosen type can always be
   /// cleared and is never a silent filter.
+  /// Root types only in the grid: a parent tile already covers its
+  /// whole subtree on the backend, so listing children beside parents
+  /// would show the same products under two tiles. A category whose
+  /// parent is missing from the loaded list (legacy/partial) is
+  /// treated as a root so it never disappears.
+  List<CatalogCategory> get _rootCategories {
+    final ids = _categories.map((x) => x.id).toSet();
+    return [
+      for (final category in _categories)
+        if (category.parentId == null || !ids.contains(category.parentId))
+          category,
+    ];
+  }
+
+  List<CatalogCategory> _childrenOf(String? parentId) => [
+        for (final category in _categories)
+          if (parentId != null && category.parentId == parentId) category,
+      ];
+
   Widget _categoryChips(BuildContext context) {
     final strings = context.splyzo;
+    // Roots, plus the chosen type's children (to narrow inside its
+    // subtree) or its siblings when a child is chosen.
+    final selected = _category;
+    final chipCategories = <CatalogCategory>[
+      ..._rootCategories,
+      if (selected != null) ..._childrenOf(selected.id),
+      if (selected?.parentId != null) ..._childrenOf(selected!.parentId),
+    ];
+    final seenChipIds = <String>{};
+    chipCategories.retainWhere((x) => seenChipIds.add(x.id));
     final chips = <Widget>[
       ChoiceChip(
         key: const Key('picker-category-back'),
@@ -1061,7 +1134,7 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
           selected: true,
           onSelected: (_) => _chooseCategory(null),
         ),
-      for (final category in _categories)
+      for (final category in chipCategories)
         ChoiceChip(
           key: Key('picker-chip-${category.id}'),
           label: Text(category.name),
@@ -1259,9 +1332,9 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
           mainAxisExtent:
               108 * MediaQuery.textScalerOf(context).scale(1).clamp(1, 1.5),
         ),
-        itemCount: _categories.length + 1,
+        itemCount: _rootCategories.length + 1,
         itemBuilder: (context, index) {
-          final category = index == 0 ? null : _categories[index - 1];
+          final category = index == 0 ? null : _rootCategories[index - 1];
           return BuildToCard(
             padding: EdgeInsets.zero,
             child: InkWell(
@@ -1594,27 +1667,90 @@ class _ToggleSheet extends StatefulWidget {
 }
 
 class _ToggleSheetState extends State<_ToggleSheet> {
-  late final _price = TextEditingController(
-    text: widget.product.myListing?.unitPrice ?? '',
-  );
-  late final _min = TextEditingController(
-    text: widget.product.myListing?.minOrderQty ?? '1',
-  );
-  // GST truth: a saved rate stays; a new rate is prefilled only from
-  // the backend default for a GST-verified supplier. Unverified or
-  // unknown leaves the field blank for an explicit entry (0 counts),
-  // never a silent 18 the backend must reject.
-  late final _gst = TextEditingController(
-    text: widget.product.myListing?.taxRateBps != null
-        ? catalogPercentFromBps(widget.product.myListing!.taxRateBps!)
-        : widget.product.prefillGstPercent ?? '',
-  );
-  late String? _unit = widget.product.myListing?.unitCode ??
-      (widget.product.allowedUnitCodes.isEmpty
-          ? null
-          : widget.product.allowedUnitCodes.first);
-  late bool _gstIncluded = widget.product.myListing?.taxInclusive ?? true;
+  // Terms are per unit. The sheet opens on the preferred row's unit
+  // with that row's terms; switching unit prefills the TARGET unit
+  // row's terms from `myListings`, or blanks the price when that unit
+  // has no row yet. The source unit's price/minimum must never carry
+  // across (a BAG price is not a KG price). Drafts typed in this
+  // sheet are kept per unit, so switching away and back restores
+  // exactly what was typed for that unit, nothing from another unit.
+  final _price = TextEditingController();
+  final _min = TextEditingController(text: '1');
+  final _gst = TextEditingController();
+  String? _unit;
+  bool _gstIncluded = true;
   String? _error;
+  final _drafts =
+      <String, ({String price, String min, String gst, bool included})>{};
+
+  MasterListing? get _targetRow => widget.product.listingForUnit(_unit);
+
+  @override
+  void initState() {
+    super.initState();
+    final product = widget.product;
+    _unit = product.myListing?.unitCode ??
+        (product.allowedUnitCodes.isEmpty
+            ? null
+            : product.allowedUnitCodes.first);
+    _prefillFor(_unit);
+  }
+
+  /// Fill the fields for [unit] from its own row/draft only.
+  void _prefillFor(String? unit) {
+    final draft = unit == null ? null : _drafts[unit];
+    if (draft != null) {
+      _price.text = draft.price;
+      _min.text = draft.min;
+      _gst.text = draft.gst;
+      _gstIncluded = draft.included;
+      return;
+    }
+    final row = widget.product.listingForUnit(unit);
+    _price.text = row?.unitPrice ?? '';
+    _min.text = row?.minOrderQty ?? '1';
+    // GST truth: a saved rate for this unit stays; a new rate is
+    // prefilled only from the backend default for a GST-verified
+    // supplier. Unverified/unknown leaves it blank for an explicit
+    // entry (0 counts), never a silent 18 the backend must reject.
+    _gst.text = row?.taxRateBps != null
+        ? catalogPercentFromBps(row!.taxRateBps!)
+        : widget.product.prefillGstPercent ?? '';
+    _gstIncluded = row?.taxInclusive ?? true;
+  }
+
+  void _selectUnit(String unit) {
+    if (unit == _unit) return;
+    final current = _unit;
+    if (current != null) {
+      _drafts[current] = (
+        price: _price.text,
+        min: _min.text,
+        gst: _gst.text,
+        included: _gstIncluded,
+      );
+    }
+    setState(() {
+      _unit = unit;
+      _error = null;
+      _prefillFor(unit);
+    });
+  }
+
+  bool _lockBlocks(String? unit) {
+    final product = widget.product;
+    final lock = product.adminLockStatus;
+    if (lock == null) return false;
+    if (lock == 'SUSPENDED' || lock == 'ARCHIVED' || lock == 'PENDING') {
+      return true;
+    }
+    MasterListing? onRow;
+    for (final row in product.myListings) {
+      if (row.on) onRow = row;
+    }
+    onRow ??= product.myListing?.on == true ? product.myListing : null;
+    return !(onRow != null && onRow.unitCode == unit);
+  }
 
   @override
   void dispose() {
@@ -1628,7 +1764,7 @@ class _ToggleSheetState extends State<_ToggleSheet> {
     final strings = context.splyzo;
     try {
       if (_unit == null) throw const FormatException('unit');
-      if (widget.product.myListing?.adminLockBlocks(_unit) ?? false) {
+      if (_lockBlocks(_unit)) {
         setState(() =>
             _error = adminLockMessage(strings, widget.product.adminLockStatus));
         return;
@@ -1640,23 +1776,22 @@ class _ToggleSheetState extends State<_ToggleSheet> {
         setState(() => _error = strings.pickerGstNotVerified);
         return;
       }
-      final listing = widget.product.myListing;
-      // Same unit: keep that row's pack/step. Switched unit: pack/step
-      // restart at 1 for the new unit, but the held listing version is
-      // still claimed -- it is the CAS source claim backend checks, so
-      // omitting it made switch-back a blind-overwrite 409 and retry
-      // could never succeed.
-      final sameUnit = listing?.unitCode == _unit;
+      // CAS claim: target unit row when it exists, else the source
+      // row held by the picker; pack/step come from the target row
+      // only (restart at 1 for a unit with no row).
+      final target = _targetRow;
+      final claim = target ?? widget.product.myListing;
       final input = MasterToggleInput(
         on: true,
         unitCode: _unit!,
-        packSize: sameUnit ? listing?.packSize ?? '1' : '1',
+        packSize: target?.packSize ?? '1',
         minOrderQty: _min.text.trim(),
-        stepQty: sameUnit ? listing?.stepQty ?? '1' : '1',
+        stepQty: target?.stepQty ?? '1',
         unitPrice: _price.text.trim(),
         taxRateBps: taxRateBps,
         taxInclusive: _gstIncluded,
-        expectedVersion: listing?.version,
+        expectedVersion: claim?.version,
+        expectedListingId: claim?.id,
       );
       input.validate();
       Navigator.pop(context, input);
@@ -1770,9 +1905,7 @@ class _ToggleSheetState extends State<_ToggleSheet> {
                     // Admin-locked units cannot be chosen; the lock
                     // reason is shown above the chips.
                     onSelected:
-                        (product.myListing?.adminLockBlocks(unit) ?? false)
-                            ? null
-                            : (_) => setState(() => _unit = unit),
+                        _lockBlocks(unit) ? null : (_) => _selectUnit(unit),
                   ),
               ],
             ),
@@ -1798,10 +1931,10 @@ class _ToggleSheetState extends State<_ToggleSheet> {
                 labelText: strings.gstRate2,
                 helperText: product.gstVerified == false
                     ? strings.pickerGstNotVerified
-                    : product.myListing?.taxRateBps == null &&
+                    : _targetRow?.taxRateBps == null &&
                             product.prefillGstPercent != null
                         ? strings.pickerGstVerifiedFilled
-                        : product.myListing?.taxRateBps == null
+                        : _targetRow?.taxRateBps == null
                             ? strings.pickerGstEnterRate
                             : null,
                 helperMaxLines: 3,
@@ -1865,7 +1998,7 @@ class _ToggleSheetState extends State<_ToggleSheet> {
               icon: Icons.check_circle_outline_rounded,
               onPressed: _unit == null ||
                       !product.hasApprovedPhoto ||
-                      (product.myListing?.adminLockBlocks(_unit) ?? false)
+                      _lockBlocks(_unit)
                   ? null
                   : _save,
             ),

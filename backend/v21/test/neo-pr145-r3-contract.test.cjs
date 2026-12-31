@@ -55,6 +55,13 @@ test('wire: per-unit myListings and readiness blockers are contractual',()=>{
  assert.match(
   schemas.MasterToggleInput.properties.expectedVersion.description,
   /409/);
+ // Exact-row CAS: id+version together, mismatch is a 409.
+ assert.ok('expectedListingId' in schemas.MasterToggleInput.properties);
+ assert.match(
+  schemas.MasterToggleInput.properties.expectedListingId.description,
+  /409/);
+ assert.ok(listings.includes('expectedListingId===existing.id'));
+ assert.ok(listings.includes('expectedListingId===source.id'));
 });
 
 test('backend guards: CAS null, sibling lock, geo coherence',()=>{

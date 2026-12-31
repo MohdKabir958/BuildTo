@@ -518,7 +518,8 @@ export async function adminListingPage(db:PrismaClient,actor:string,status?:stri
 // delivery rate, hours, GST) is server truth, never a client guess.
 const toggleFields=(x:unknown)=>{
  const o=record(x,['on','unitCode','packSize','minOrderQty','stepQty','maxOrderQty',
-  'unitPrice','mrpPaise','taxRateBps','taxInclusive','expectedVersion']);
+  'unitPrice','mrpPaise','taxRateBps','taxInclusive','expectedVersion',
+  'expectedListingId']);
  const out:Record<string,unknown>={on:boolean(o.on,'on')};
  // Vendor wire: first ON sends expectedVersion:null (no listing yet) and OFF
  // may omit/null the unit. Null means "not provided" for both, never a
@@ -533,6 +534,15 @@ const toggleFields=(x:unknown)=>{
  if(o.taxInclusive!==undefined)out.taxInclusive=boolean(o.taxInclusive,'taxInclusive');
  if(o.expectedVersion!==undefined&&o.expectedVersion!==null)
   out.expectedVersion=integer(o.expectedVersion,'expectedVersion',0,2147483647);
+ // Exact-row CAS: version alone is ambiguous across unit rows (BAG v3
+ // vs KG v3), so current clients claim id+version together. An id
+ // without its version is never a claim.
+ if(o.expectedListingId!==undefined&&o.expectedListingId!==null){
+  if(out.expectedVersion===undefined)
+   throw new ApiError(400,'VERSION_REQUIRED',
+    'expectedListingId requires expectedVersion.');
+  out.expectedListingId=uuid(o.expectedListingId,'expectedListingId');
+ }
  return out;
 };
 const isOn=(row:{active:boolean;status:string;publishedAt:Date|null}) =>
@@ -757,6 +767,7 @@ export async function toggleMasterProduct(db:PrismaClient,actorId:string,supplie
  const data=toggleFields(payload);
  const on=data.on as boolean;
  const expectedVersion=data.expectedVersion as number|undefined;
+ const expectedListingId=data.expectedListingId as string|undefined;
  const unitCode=data.unitCode as string|undefined;
  return serial(db,async tx=>{
   // OFF must always work for a member, even when the supplier is suspended
@@ -772,9 +783,13 @@ export async function toggleMasterProduct(db:PrismaClient,actorId:string,supplie
   const now=new Date();
   const base=await supplierReadiness(tx,supplierId,now);
   if(!on){
-   const primary=rows.find(r=>isOn(r)&&(!unitCode||r.unitCode===unitCode))
-    ??rows.find(r=>unitCode&&r.unitCode===unitCode)
-    ??rows.find(isOn)??rows[0];
+   const primary=expectedListingId
+    ?rows.find(r=>r.id===expectedListingId)
+    :rows.find(r=>isOn(r)&&(!unitCode||r.unitCode===unitCode))
+     ??rows.find(r=>unitCode&&r.unitCode===unitCode)
+     ??rows.find(isOn)??rows[0];
+   if(expectedListingId&&!primary)
+    throw new ApiError(409,'LISTING_VERSION_CONFLICT','Refresh the product and retry with the current version.');
    if(expectedVersion!==undefined&&primary&&primary.version!==expectedVersion)
     throw new ApiError(409,'LISTING_VERSION_CONFLICT','Refresh the product and retry with the current version.');
    if(!primary)return {id:null,productId,supplierId,supplierName:null,sku:null,
@@ -824,9 +839,11 @@ export async function toggleMasterProduct(db:PrismaClient,actorId:string,supplie
   // per-unit claim. Matching neither is a genuine concurrent change.
   const source=preferredRow(rows);
   const claimMatchesTarget=existing!==undefined&&
-   expectedVersion===existing.version;
+   expectedVersion===existing.version&&
+   (expectedListingId===undefined||expectedListingId===existing.id);
   const claimMatchesSource=source!==undefined&&
-   expectedVersion===source.version;
+   expectedVersion===source.version&&
+   (expectedListingId===undefined||expectedListingId===source.id);
   if(rows.length&&expectedVersion===undefined)
    throw new ApiError(409,'LISTING_VERSION_CONFLICT','Refresh the product and retry with the current version.');
   if(expectedVersion!==undefined&&!claimMatchesTarget&&!claimMatchesSource&&

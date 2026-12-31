@@ -548,6 +548,7 @@ class MasterProduct {
     bool? gstVerified,
     int? defaultTaxRateBps,
     this.myListing,
+    this.myListings = const [],
   })  : _gstVerified = gstVerified,
         _defaultTaxRateBps = defaultTaxRateBps;
   final String id, name, code, categoryId, categoryName;
@@ -574,7 +575,31 @@ class MasterProduct {
   final List<String> allowedUnitCodes;
   final MasterListing? myListing;
 
-  bool get on => myListing?.on ?? false;
+  /// Every listing row for this product, one entry per unit row the
+  /// backend sent in `myListings` (legacy duplicate rows included).
+  /// Unit switches, prefill and CAS must use the row for the chosen
+  /// unit from here, never carry the preferred row's terms/version
+  /// across units. Empty only when the supplier has no row at all
+  /// (or a legacy reply carried neither field).
+  final List<MasterListing> myListings;
+
+  bool get on => myListing?.on ?? myListings.any((x) => x.on);
+
+  /// The row a save in [unitCode] claims/prefills from: the ON row
+  /// for that unit first (the customer-visible one), else the first
+  /// row for that unit in wire order (backend reusable-row order).
+  MasterListing? listingForUnit(String? unitCode) {
+    if (unitCode == null) return null;
+    MasterListing? first;
+    for (final row in myListings) {
+      if (row.unitCode != unitCode) continue;
+      if (row.on) return row;
+      first ??= row;
+    }
+    // Legacy reply with only the singular field.
+    if (first == null && myListing?.unitCode == unitCode) return myListing;
+    return first;
+  }
 
   /// Backend GST truth for this supplier. The listing state carries
   /// it (MasterListingState.gstVerified/defaultTaxRateBps) and wins
@@ -582,12 +607,19 @@ class MasterProduct {
   /// GST rate only when verified, using the backend default.
   /// Unverified or unknown means the supplier writes the rate
   /// explicitly, 0 included. Never default 18.
-  bool? get gstVerified => myListing?.gstVerified ?? _gstVerified;
+  bool? get gstVerified =>
+      myListing?.gstVerified ??
+      (myListings.isEmpty ? null : myListings.first.gstVerified) ??
+      _gstVerified;
   int? get defaultTaxRateBps =>
-      myListing?.defaultTaxRateBps ?? _defaultTaxRateBps;
+      myListing?.defaultTaxRateBps ??
+      (myListings.isEmpty ? null : myListings.first.defaultTaxRateBps) ??
+      _defaultTaxRateBps;
 
   /// Admin lock on this product, from the listing state.
-  String? get adminLockStatus => myListing?.adminLockStatus;
+  String? get adminLockStatus =>
+      myListing?.adminLockStatus ??
+      (myListings.isEmpty ? null : myListings.first.adminLockStatus);
 
   /// GST percent the sheet may prefill for a listing with no saved
   /// rate: the backend default, and only for a verified supplier.
@@ -597,7 +629,9 @@ class MasterProduct {
           ? catalogPercentFromBps(defaultTaxRateBps!)
           : null;
 
-  MasterProduct withListing(MasterListing? listing) => MasterProduct(
+  MasterProduct withListing(MasterListing? listing,
+          {List<MasterListing>? listings}) =>
+      MasterProduct(
         id: id,
         name: name,
         code: code,
@@ -616,6 +650,18 @@ class MasterProduct {
         defaultTaxRateBps: _defaultTaxRateBps,
         allowedUnitCodes: allowedUnitCodes,
         myListing: listing,
+        // Toggle replies carry fresh per-unit rows; use them whole so
+        // a later unit switch claims/prefills the target row, not a
+        // stale pre-save sibling. Without them keep prior siblings,
+        // replacing the saved row by id.
+        myListings: listings ??
+            (listing == null
+                ? myListings
+                : List.unmodifiable([
+                    for (final row in myListings)
+                      if (row.id != listing.id) row,
+                    listing,
+                  ])),
       );
 
   /// Backend contract (supplierMasterProducts) is nested:
@@ -717,10 +763,62 @@ class MasterProduct {
           ? null
           : catalogInt(data['defaultTaxRateBps'], max: 10000),
       allowedUnitCodes: _allowedUnits(data['allowedUnitCodes']),
-      myListing: data['myListing'] == null
-          ? null
-          : MasterListing.fromJson(data['myListing']),
+      myListing: _preferredListing(data),
+      myListings: _myListings(data),
     );
+  }
+
+  /// Per-unit rows from `myListings`. A present-but-garbled list is a
+  /// contract break (never silently dropped, which would resurrect
+  /// cross-unit price/version carry); a legacy reply with only the
+  /// singular `myListing` yields that one row.
+  static List<MasterListing> _myListings(Map<String, dynamic> data) {
+    final raw = data['myListings'];
+    if (raw == null) {
+      final single = data['myListing'];
+      return single == null
+          ? const []
+          : List.unmodifiable([_withTopReadiness(data, single)]);
+    }
+    if (raw is! List<dynamic> || raw.length > 500) {
+      throw const FormatException('Invalid per-unit listing list');
+    }
+    final rows = [for (final row in raw) MasterListing.fromJson(row)];
+    if (rows.map((x) => x.id).toSet().length != rows.length) {
+      throw const FormatException('Duplicate per-unit listing identity');
+    }
+    return List.unmodifiable(rows);
+  }
+
+  static MasterListing _withTopReadiness(
+      Map<String, dynamic> data, Object? row) {
+    final listing = MasterListing.fromJson(row);
+    if (listing.readiness != null) return listing;
+    final readiness = MasterReadiness.fromJson(data['readiness']);
+    return readiness == null ? listing : listing.copyWith(readiness: readiness);
+  }
+
+  /// Preferred row: the backend's `myListing` (matched into
+  /// `myListings` by id so its per-unit readiness wins), else the ON
+  /// row, else the first row. Null only with no rows at all.
+  static MasterListing? _preferredListing(Map<String, dynamic> data) {
+    final rows = _myListings(data);
+    final single = data['myListing'];
+    if (single != null) {
+      final parsed = _withTopReadiness(data, single);
+      for (final row in rows) {
+        if (row.id == parsed.id) {
+          return row.readiness == null && parsed.readiness != null
+              ? row.copyWith(readiness: parsed.readiness)
+              : row;
+        }
+      }
+      return parsed;
+    }
+    for (final row in rows) {
+      if (row.on) return row;
+    }
+    return rows.isEmpty ? null : rows.first;
   }
 
   /// Every allowed unit, de-duplicated in wire order. No silent cap:

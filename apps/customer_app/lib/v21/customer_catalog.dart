@@ -1838,10 +1838,34 @@ bool offerIsSellable(Data offer, {Data? product}) {
   return true;
 }
 
-String _offerDuplicateKey(Data offer) => [
-      field(offer, 'productId'),
-      field(offer, 'supplierId', field(offer, 'supplierName')),
-    ].join('|');
+String _offerDuplicateKey(Data offer) {
+  final supplierId = field(offer, 'supplierId');
+  // Only a real supplier id identifies a supplier. Falling back to the
+  // display name collapsed two different suppliers who share a name
+  // (and every nameless offer) into one; without an id the offer's
+  // own id is the key, so nothing is deduped on a guess.
+  final supplierKey = supplierId.isNotEmpty
+      ? 'supplier:$supplierId'
+      : 'offer:${field(offer, 'id', field(offer, 'listingId'))}';
+  return [field(offer, 'productId'), supplierKey].join('|');
+}
+
+/// Is the card price a starting ("from") price? True when the backend
+/// counts more than one option/offer, or when the eligible offers on
+/// the card still dedupe to more than one supplier offer. The deduped
+/// count can only raise the claim, never lower it: eligibleOffers may
+/// be a truncated subset, so one shown offer does not prove the
+/// backend offerCount wrong.
+bool priceIsFrom(Data product) {
+  bool many(Object? value) => value is int && value > 1;
+  if (many(product['optionCount']) || many(product['offerCount'])) {
+    return true;
+  }
+  final eligible = rows(product['eligibleOffers'])
+      .where((o) => offerIsSellable(o))
+      .toList();
+  return dedupeOffers(eligible).length > 1;
+}
 
 /// One visible offer per supplier+product across ALL units (Batch 9):
 /// collapse legacy duplicate unit rows from the same supplier to the
@@ -1856,7 +1880,7 @@ List<Data> dedupeOffers(List<Data> offers) {
 }
 
 List<Data> sellableOffers(List<Data> offers, {Data? product}) => dedupeOffers(
-    offers.where((o) => offerIsSellable(o, product: product)).toList());
+    offers.where((o) => offerIsSellable(o)).toList());
 
 class ProductPhoto extends StatelessWidget {
   const ProductPhoto(this.product, {super.key, this.height = 120});
@@ -1962,7 +1986,7 @@ class ProductCard extends StatelessWidget {
                     // A fromPrice spanning several sizes or supplier
                     // offers is a starting price, never the exact price.
                     text:
-                        '${(product['optionCount'] is int && (product['optionCount'] as int) > 1) || (product['offerCount'] is int && (product['offerCount'] as int) > 1) ? SplyzoLanguageScope.of(context).from : ''}${price(product['fromPrice'], SplyzoLanguageScope.of(context))}',
+                        '${priceIsFrom(product) ? SplyzoLanguageScope.of(context).from : ''}${price(product['fromPrice'], SplyzoLanguageScope.of(context))}',
                     style: const TextStyle(
                       fontWeight: FontWeight.w800,
                       fontSize: 16,

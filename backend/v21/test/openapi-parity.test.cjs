@@ -1060,7 +1060,7 @@ test('negative: gates fail on mutated spec/handler, never fall back',()=>{
 test('required: every schema optional set is exact pinned',()=>{
  const OPTIONAL={
   ListingCreate:['maxOrderQty','minOrderQty','mrpPaise','packSize','sku','stepQty','taxInclusive','taxRateBps'],
-  MasterToggleInput:['expectedVersion','maxOrderQty','minOrderQty','mrpPaise','packSize','stepQty','taxInclusive','taxRateBps','unitCode','unitPrice'],SupplierMissingProductInput:['brandText','categoryId','note','notes','quantityText','searchContext','sizeText'],
+  MasterToggleInput:['expectedListingId','expectedVersion','maxOrderQty','minOrderQty','mrpPaise','packSize','stepQty','taxInclusive','taxRateBps','unitCode','unitPrice'],SupplierMissingProductInput:['brandText','categoryId','note','notes','quantityText','searchContext','sizeText'],
   AddressInput:['gpsAccuracyM','gpsCapturedAt','gpsConsent','isDefault','latitude','line2','longitude'],
   FlatDeliveryRateInput:['freeAbovePaise'],WarehouseCreate:['address'],
   RfqCreateInput:['notes','projectId','responseDueAt'],

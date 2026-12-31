@@ -506,9 +506,10 @@ void main() {
     final saved = await service.toggleMasterProduct(
       supplierId: supplier,
       productId: product,
-      input: toggle.withExpectedVersion(3),
+      input: toggle.withCas(listingId, 3),
     );
     expect(bodies.single['expectedVersion'], 3);
+    expect(bodies.single['expectedListingId'], listingId);
     expect(saved!.version, 4);
     final off = await service.toggleMasterProduct(
       supplierId: supplier,
@@ -665,5 +666,58 @@ void main() {
     await expectLater(
         service.approvedListings(supplier), throwsFormatException);
     expect(calls, 20);
+  });
+  test('myListings parse per unit; listingForUnit picks that unit row', () {
+    const kgId = '123e4567-e89b-12d3-a456-426614174021';
+    final item = MasterProduct.fromJson({
+      ...master(on: true),
+      'allowedUnitCodes': ['BAG', 'KG'],
+      'myListings': [
+        {
+          'id': listingId,
+          'on': true,
+          'unitCode': 'BAG',
+          'unitPrice': '315.2500',
+          'minOrderQty': '10',
+          'version': 3,
+        },
+        {
+          'id': kgId,
+          'on': false,
+          'unitCode': 'KG',
+          'unitPrice': '8.5000',
+          'minOrderQty': '50',
+          'version': 5,
+        },
+      ],
+    });
+    expect(item.myListings.length, 2);
+    expect(item.listingForUnit('KG')!.id, kgId);
+    expect(item.listingForUnit('KG')!.unitPrice, '8.5000');
+    expect(item.listingForUnit('TONNE'), isNull);
+    expect(item.myListing!.id, listingId);
+    // Garbled/duplicated per-unit rows fail loudly, never dropped.
+    expect(
+        () => MasterProduct.fromJson({
+              ...master(on: true),
+              'myListings': [
+                {'id': listingId, 'on': true, 'unitCode': 'BAG', 'version': 3},
+                {'id': listingId, 'on': false, 'unitCode': 'KG', 'version': 5},
+              ],
+            }),
+        throwsFormatException);
+    expect(
+        () =>
+            MasterProduct.fromJson({...master(on: true), 'myListings': 'nope'}),
+        throwsFormatException);
+  });
+
+  test('CAS id and version must be claimed together', () {
+    expect(() => toggle.withExpectedVersion(3).toJson(), throwsFormatException);
+    expect(
+        () => toggle.withCas(listingId, null).toJson(), throwsFormatException);
+    final body = toggle.withCas(listingId, 3).toJson();
+    expect(body['expectedListingId'], listingId);
+    expect(body['expectedVersion'], 3);
   });
 }
