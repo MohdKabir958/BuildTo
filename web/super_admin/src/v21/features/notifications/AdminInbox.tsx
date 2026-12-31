@@ -75,6 +75,9 @@ export function AdminInbox({role,onOpen}:{role:AdminRole;onOpen:(link:AdminDeepL
  const [error,setError]=useState('');
  const [permission,setPermission]=useState('');
  const busy=useRef(false);
+ // Poll ownership token: only the poll that set busy may clear it, so a
+ // superseded poll (identity change/unmount) cannot unlock a newer one.
+ const pollToken=useRef(0);
  // Generation guard: every fetch/mark intent bumps this; an async result
  // applies only while its generation is still current, so a slow page-1
  // (poll, drawer load, mark-read refetch) or load-more can never overwrite
@@ -113,8 +116,11 @@ export function AdminInbox({role,onOpen}:{role:AdminRole;onOpen:(link:AdminDeepL
   // Skip while a user load or mark-read is in flight: that intent is newer
   // and the next poll retries. A poll already in flight is superseded by
   // any newer intent through the generation guard instead.
-  if(!api||busy.current||loadingRef.current||marking.current.size)return;
+  // Hidden tab: do not burn requests; visibilitychange refreshes on return.
+  if(!api||busy.current||loadingRef.current||marking.current.size||
+   document.hidden)return;
   busy.current=true;
+  const token=++pollToken.current;
   const gen=++generation.current;
   try{const page=await fetchPage();
    // Refresh items/cursor/capped too: clearing stale on a count-only
@@ -123,7 +129,7 @@ export function AdminInbox({role,onOpen}:{role:AdminRole;onOpen:(link:AdminDeepL
   catch{/* keep last known list and count, marked stale; next poll retries.
     A superseded failure must not re-mark fresh data stale. */
    if(gen===generation.current)setStale(true);}
-  finally{busy.current=false;}
+  finally{if(pollToken.current===token)busy.current=false;}
   // applyFirstPage/withOverrides read only refs and stable setters.
   // eslint-disable-next-line react-hooks/exhaustive-deps
  },[api,fetchPage]);
@@ -132,7 +138,17 @@ export function AdminInbox({role,onOpen}:{role:AdminRole;onOpen:(link:AdminDeepL
   if(!api)return;
   void poll();
   const timer=window.setInterval(()=>void poll(),45000);
-  return ()=>window.clearInterval(timer);
+  const onVisible=()=>{if(!document.hidden)void poll();};
+  document.addEventListener('visibilitychange',onVisible);
+  return ()=>{
+   window.clearInterval(timer);
+   document.removeEventListener('visibilitychange',onVisible);
+   // Identity change/unmount: invalidate every in-flight fetch/mark
+   // snapshot from the old identity and unlock polling for the new one.
+   // Without this a slow poll from the previous admin could land after
+   // the switch (and its busy flag blocked the new identity's poll).
+   ++generation.current;++pollToken.current;busy.current=false;
+  };
  },[api,poll]);
 
  if(!api)return null;

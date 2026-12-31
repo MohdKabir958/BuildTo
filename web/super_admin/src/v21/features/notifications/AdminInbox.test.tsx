@@ -372,4 +372,45 @@ describe('admin inbox generation guard races',()=>{
   expect(await screen.findByText(/No notifications in the last known list/)).toBeTruthy();
   expect(screen.queryByText('No notifications yet.')).toBeNull();
  });
+
+ it('identity change discards the old poll and unlocks the new poll',async()=>{
+  const slowOld=deferred<ReturnType<typeof page>>();
+  const oldGet=vi.fn(()=>slowOld.promise);
+  const newGet=vi.fn(async()=>page([newer],5));
+  const onOpen=vi.fn();
+  const tree=(get:ReturnType<typeof vi.fn>)=>(
+   <V21ApiProvider client={{get,write:vi.fn()} as unknown as V21ApiClient}>
+    <AdminInbox role="OWNER" onOpen={onOpen}/></V21ApiProvider>);
+  const {rerender}=render(tree(oldGet));
+  // Switch admin identity while the old poll is still in flight: the new
+  // identity must poll immediately (not wait out the old busy flag) and
+  // the old result must never land on the new identity's badge/list.
+  rerender(tree(newGet));
+  expect(await screen.findByRole('button',{name:'Notifications: 5'})).toBeTruthy();
+  slowOld.resolve(page([notice],3));
+  await waitFor(()=>expect(screen.getByRole('button',{name:'Notifications: 5'})).toBeTruthy());
+  fireEvent.click(screen.getByRole('button',{name:'Notifications: 5'}));
+  expect(await screen.findByRole('button',{name:/Newer notice/})).toBeTruthy();
+  expect(screen.queryByRole('button',{name:/Refund approval needed/})).toBeNull();
+ });
+ it('hidden tab does not poll; returning to visible refreshes',async()=>{
+  const timer=capturePoll();
+  let hidden=false;
+  Object.defineProperty(document,'hidden',{configurable:true,get:()=>hidden});
+  try{
+   const get=vi.fn(async()=>page([notice],3));
+   renderInbox(get);
+   expect(await screen.findByRole('button',{name:'Notifications: 3'})).toBeTruthy();
+   expect(get).toHaveBeenCalledTimes(1);
+   hidden=true;timer.poll();
+   document.dispatchEvent(new Event('visibilitychange'));
+   expect(get).toHaveBeenCalledTimes(1);
+   hidden=false;
+   document.dispatchEvent(new Event('visibilitychange'));
+   await waitFor(()=>expect(get).toHaveBeenCalledTimes(2));
+  }finally{
+   timer.restore();
+   Object.defineProperty(document,'hidden',{configurable:true,get:()=>false});
+  }
+ });
 });
