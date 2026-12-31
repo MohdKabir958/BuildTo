@@ -27,7 +27,7 @@ test('supplier offers expose display name and preserve approved-only publication
  let query,rawSql;const db=mock({supplierListing:{findMany:async input=>{query=input;return [{id,productId:id,supplierId:id,supplier:{displayName:'Local Materials'},sku:'CEM',unitCode:'BAG',packSize:'1',minOrderQty:'10',stepQty:'5',maxOrderQty:null,unitPrice:'390.00',mrpPaise:null,taxRateBps:1800,taxInclusive:true,status:'APPROVED',active:true,version:1,publishedAt:new Date(),priceTiers:[],balances:[]}];}}});
  const transact=db.$transaction;
  db.$transaction=work=>transact(async tx=>{const raw=tx.$queryRaw;
-  tx.$queryRaw=async(q,...rest)=>{const text=(Array.isArray(q)?q:(q.strings||[String(q)])).join('?');if(text.includes('ROW_NUMBER'))rawSql=text;return raw(q,...rest);};
+  tx.$queryRaw=async(q,...rest)=>{const text=(Array.isArray(q)?q:(q.strings||[String(q)])).join('?');if(text.includes('DISTINCT ON'))rawSql=text;return raw(q,...rest);};
   return work(tx);});
  const offers=await publicListings(db,id);assert.equal(offers.items[0].supplierName,'Local Materials');assert.equal(offers.items[0].unitPrice,null);assert.equal(offers.items[0].canAdd,false);assert.deepEqual(offers.items[0].priceTiers,[]);assert.equal(offers.items[0].supplier,undefined);assert.equal(offers.nextCursor,null);
  // Canonical SQL (not the hydration query) owns approved-only filters:

@@ -36240,6 +36240,9 @@
           },
           "idsTruncated": {
             "type": "boolean"
+          },
+          "hasApprovedPhoto": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -36247,7 +36250,8 @@
           "truncated",
           "totalCount",
           "imageIds",
-          "idsTruncated"
+          "idsTruncated",
+          "hasApprovedPhoto"
         ],
         "additionalProperties": false
       },

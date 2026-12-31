@@ -475,7 +475,12 @@ async function galleryTruth(tx:Tx,productId:string){
 async function galleryReply(tx:Tx,productId:string){
  const items=await galleryRows(tx,productId);
  const truth=await galleryTruth(tx,productId);
- return {items:items.slice(0,50),truncated:truth.totalCount>50,...truth};
+ // Existence truth for the publish gate: an approved decode-verified
+ // photo anywhere in the gallery, never just the first capped page.
+ const approved=await tx.productGalleryImage.count({where:{productId,
+  image:{reviewStatus:'APPROVED',decodeVerifiedAt:{not:null}}}});
+ return {items:items.slice(0,50),truncated:truth.totalCount>50,...truth,
+  hasApprovedPhoto:approved>0};
 }
 async function lockGallery(tx:Tx,id:string){
  await tx.$queryRaw`SELECT id FROM "Product" WHERE id=${id}::uuid FOR UPDATE`;
