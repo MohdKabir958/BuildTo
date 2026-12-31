@@ -117,12 +117,12 @@ void main() {
     final sheet = find.byKey(const Key('no-nearby-supplier-sheet'));
     expect(
         find.descendant(
-            of: sheet, matching: find.text('No nearby supplier for this address')),
+            of: sheet,
+            matching: find.text('No nearby supplier for this address')),
         findsOneWidget);
     expect(find.descendant(of: sheet, matching: find.text('Change address')),
         findsOneWidget);
-    expect(
-        find.descendant(of: sheet, matching: find.text('Suggest a product')),
+    expect(find.descendant(of: sheet, matching: find.text('Suggest a product')),
         findsOneWidget);
     // No global supplier is leaked into the empty state.
     expect(find.text('Shree Shyam Enterprises'), findsNothing);
@@ -168,12 +168,12 @@ void main() {
     final empty = find.byKey(const Key('no-nearby-offers'));
     expect(
         find.descendant(
-            of: empty, matching: find.text('No nearby supplier for this address')),
+            of: empty,
+            matching: find.text('No nearby supplier for this address')),
         findsOneWidget);
     expect(find.descendant(of: empty, matching: find.text('Change address')),
         findsOneWidget);
-    expect(
-        find.descendant(of: empty, matching: find.text('Suggest a product')),
+    expect(find.descendant(of: empty, matching: find.text('Suggest a product')),
         findsOneWidget);
     expect(find.text('Shree Shyam Enterprises'), findsNothing);
   });

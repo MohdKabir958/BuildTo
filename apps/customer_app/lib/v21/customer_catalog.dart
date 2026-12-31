@@ -3638,7 +3638,8 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
                                   )
                                 : OutlinedButton(
                                     onPressed: () async {
-                                      final id = await showModalBottomSheet<String>(
+                                      final id =
+                                          await showModalBottomSheet<String>(
                                         context: context,
                                         showDragHandle: true,
                                         isScrollControlled: true,
@@ -3646,12 +3647,14 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
                                           child: ConstrainedBox(
                                             constraints: BoxConstraints(
                                               maxHeight:
-                                                  MediaQuery.sizeOf(sheet).height *
+                                                  MediaQuery.sizeOf(sheet)
+                                                          .height *
                                                       .7,
                                             ),
                                             child: ListView(
                                               shrinkWrap: true,
-                                              padding: const EdgeInsets.fromLTRB(
+                                              padding:
+                                                  const EdgeInsets.fromLTRB(
                                                 16,
                                                 0,
                                                 16,
@@ -3681,7 +3684,8 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
                                                       ),
                                                     ),
                                                     subtitle: Text(
-                                                      offerTermsText(context, item),
+                                                      offerTermsText(
+                                                          context, item),
                                                     ),
                                                     trailing: const Icon(
                                                       Icons.chevron_right,

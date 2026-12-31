@@ -150,9 +150,7 @@ void main() {
       ...fixture.products.first,
       'eligibleOffers': <Data>[],
     };
-    await _pump(
-        tester,
-        fixture,
+    await _pump(tester, fixture,
         SizedBox(width: 180, height: 340, child: ProductCard(product)));
     await tester.tap(find.byKey(ValueKey('add-${id(2)}')));
     await tester.pumpAndSettle();
@@ -184,14 +182,14 @@ void main() {
     );
     // No-photo product: no offer is sellable through it.
     expect(
-      sellableOffers(offers,
-          product: {...product, 'hasApprovedPhoto': false}),
+      sellableOffers(offers, product: {...product, 'hasApprovedPhoto': false}),
       isEmpty,
     );
     expect(
-      productKnownNoNearby(
-          {...product, 'eligibleOffers': [_offer(22, 'Out', stock: 'OUT_OF_STOCK')]},
-          hasAddress: true),
+      productKnownNoNearby({
+        ...product,
+        'eligibleOffers': [_offer(22, 'Out', stock: 'OUT_OF_STOCK')]
+      }, hasAddress: true),
       isTrue,
     );
     expect(productKnownNoNearby(product, hasAddress: true), isFalse);

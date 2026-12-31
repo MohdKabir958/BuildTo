@@ -670,10 +670,10 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                           const MoreItemsDisclosure()
                         else ...[
                           Builder(builder: (context) {
-                            final scale = (MediaQuery.textScalerOf(context)
-                                        .scale(12) /
-                                    12)
-                                .clamp(1.0, 2.5);
+                            final scale =
+                                (MediaQuery.textScalerOf(context).scale(12) /
+                                        12)
+                                    .clamp(1.0, 2.5);
                             return SizedBox(
                               // Photo + 2-line name + price + 48px ADD,
                               // with the text part scaled: fixed height
