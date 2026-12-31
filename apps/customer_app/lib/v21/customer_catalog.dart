@@ -41,6 +41,7 @@ class CustomerHome extends StatefulWidget {
 class _CustomerHomeState extends State<CustomerHome> {
   String? category;
   String search = '';
+  int _refreshTick = 0;
   final query = TextEditingController();
   @override
   void dispose() {
@@ -149,270 +150,296 @@ class _CustomerHomeState extends State<CustomerHome> {
               ),
             ),
             Expanded(
-              child: RemotePage<Data>(
-                key: ValueKey(
-                  '$category|$search|${widget.categoriesOnly}|${s.addressScope}',
-                ),
-                load: () async {
-                  final results = await Future.wait<dynamic>([
-                    s.api.categories(),
-                    s.api.products(
-                      category: category,
-                      search: search,
-                      addressId: s.address?['id']?.toString(),
-                    ),
-                  ]);
-                  return {'categories': results[0], 'page': results[1]};
+              // Per-section loading: categories and products load (and
+              // fail) independently. One endpoint being down or slow
+              // must never blank the other section or look like an
+              // empty catalog.
+              child: RefreshIndicator(
+                onRefresh: () async {
+                  setState(() => _refreshTick++);
+                  await Future<void>.delayed(
+                    const Duration(milliseconds: 300),
+                  );
                 },
-                builder: (data, reload) {
-                  final categories = rows(data['categories']);
-                  final page = data['page'] as CustomerPage;
-                  return ListView(
-                    padding: const EdgeInsets.fromLTRB(22, 10, 22, 30),
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    children: [
-                      if (!widget.categoriesOnly &&
-                          search.isEmpty &&
-                          category == null) ...[
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(25),
-                          child: Container(
-                            color: ink,
-                            child: Stack(
-                              children: [
-                                Positioned(
-                                  right: 0,
-                                  top: 0,
-                                  bottom: 0,
-                                  width: MediaQuery.sizeOf(context).width < 370
-                                      ? 120
-                                      : 165,
-                                  child: Image.asset(
-                                    'assets/images/construction_hero_banner.jpg',
-                                    fit: BoxFit.cover,
-                                  ),
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(22, 10, 22, 30),
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  children: [
+                    if (!widget.categoriesOnly &&
+                        search.isEmpty &&
+                        category == null) ...[
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(25),
+                        child: Container(
+                          color: ink,
+                          child: Stack(
+                            children: [
+                              Positioned(
+                                right: 0,
+                                top: 0,
+                                bottom: 0,
+                                width: MediaQuery.sizeOf(context).width < 370
+                                    ? 120
+                                    : 165,
+                                child: Image.asset(
+                                  'assets/images/construction_hero_banner.jpg',
+                                  fit: BoxFit.cover,
                                 ),
-                                Positioned.fill(
-                                  child: DecoratedBox(
-                                    decoration: BoxDecoration(
-                                      gradient: LinearGradient(
-                                        colors: [
-                                          ink,
-                                          ink.withValues(alpha: .94),
-                                          ink.withValues(alpha: .08),
-                                        ],
-                                        stops: const [0, .48, 1],
-                                      ),
+                              ),
+                              Positioned.fill(
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      colors: [
+                                        ink,
+                                        ink.withValues(alpha: .94),
+                                        ink.withValues(alpha: .08),
+                                      ],
+                                      stops: const [0, .48, 1],
                                     ),
                                   ),
                                 ),
-                                Padding(
-                                  padding: const EdgeInsets.all(20),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        SplyzoLanguageScope.of(
-                                          context,
-                                        ).heroEyebrow.toUpperCase(),
-                                        style: const TextStyle(
-                                          color: SplyzoColors.accentSoft,
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w800,
-                                          letterSpacing: 1.2,
-                                        ),
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.all(20),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      SplyzoLanguageScope.of(
+                                        context,
+                                      ).heroEyebrow.toUpperCase(),
+                                      style: const TextStyle(
+                                        color: SplyzoColors.accentSoft,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: 1.2,
                                       ),
-                                      const SizedBox(height: 13),
-                                      Text(
-                                        SplyzoLanguageScope.of(
-                                          context,
-                                        ).heroTitle,
-                                        style: const TextStyle(
-                                          fontFamily:
-                                              'packages/kraveo_ui/Bricolage',
-                                          fontSize: 29,
-                                          fontWeight: FontWeight.w700,
-                                          height: 1.12,
-                                          color: Colors.white,
-                                        ),
+                                    ),
+                                    const SizedBox(height: 13),
+                                    Text(
+                                      SplyzoLanguageScope.of(
+                                        context,
+                                      ).heroTitle,
+                                      style: const TextStyle(
+                                        fontFamily:
+                                            'packages/kraveo_ui/Bricolage',
+                                        fontSize: 29,
+                                        fontWeight: FontWeight.w700,
+                                        height: 1.12,
+                                        color: Colors.white,
                                       ),
-                                      const SizedBox(height: 12),
-                                      Text(
-                                        SplyzoLanguageScope.of(
-                                          context,
-                                        ).heroBody,
-                                        style: const TextStyle(
-                                          color: SplyzoColors.accentSoft,
-                                          fontSize: 12,
-                                          height: 1.7,
-                                        ),
+                                    ),
+                                    const SizedBox(height: 12),
+                                    Text(
+                                      SplyzoLanguageScope.of(
+                                        context,
+                                      ).heroBody,
+                                      style: const TextStyle(
+                                        color: SplyzoColors.accentSoft,
+                                        fontSize: 12,
+                                        height: 1.7,
                                       ),
-                                      const SizedBox(height: 17),
-                                      FilledButton(
-                                        style: FilledButton.styleFrom(
-                                          backgroundColor: accent,
-                                          foregroundColor: ink,
-                                          minimumSize: const Size(0, 42),
-                                        ),
-                                        onPressed: () =>
-                                            push(context, const RfqsPage()),
-                                        child: Text(
-                                          '${SplyzoLanguageScope.of(context).bulkQuote}  ↗',
-                                        ),
+                                    ),
+                                    const SizedBox(height: 17),
+                                    FilledButton(
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor: accent,
+                                        foregroundColor: ink,
+                                        minimumSize: const Size(0, 42),
                                       ),
-                                    ],
+                                      onPressed: () =>
+                                          push(context, const RfqsPage()),
+                                      child: Text(
+                                        '${SplyzoLanguageScope.of(context).bulkQuote}  ↗',
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Wrap(
+                        spacing: 7,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          const Icon(
+                            Icons.fact_check_outlined,
+                            color: green,
+                            size: 17,
+                          ),
+                          Text(
+                            SplyzoLanguageScope.of(context).heroTrust,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                    Section(
+                      widget.categoriesOnly
+                          ? SplyzoLanguageScope.of(context).categories
+                          : SplyzoLanguageScope.of(context).shopByCategory,
+                      action: widget.categoriesOnly
+                          ? null
+                          : SplyzoLanguageScope.of(context).seeAll,
+                      onTap: () => push(
+                        context,
+                        Scaffold(
+                          appBar: AppBar(
+                            title: Text(
+                              SplyzoLanguageScope.of(context).categories2,
+                            ),
+                          ),
+                          body: const SafeArea(
+                            child: CustomerHome(categoriesOnly: true),
+                          ),
+                        ),
+                      ),
+                    ),
+                    RemotePage<List<Data>>(
+                      key: ValueKey('home-categories-$_refreshTick'),
+                      embedded: true,
+                      embeddedTitle: SplyzoLanguageScope.of(context).categories,
+                      load: s.api.categories,
+                      builder: (categories, reload) => Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (categories.isEmpty)
+                            Text(
+                              SplyzoLanguageScope.of(context)
+                                  .categoriesAppearCatalogPublished,
+                              style: const TextStyle(color: muted),
+                            ),
+                          CategoryGrid(
+                            categories: categories,
+                            selected: category,
+                            horizontal: true,
+                            onChanged: (value) =>
+                                setState(() => category = value),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Section(
+                      search.isNotEmpty
+                          ? SplyzoLanguageScope.of(
+                              context,
+                            ).resultsLine(search)
+                          : SplyzoLanguageScope.of(context).exploreMaterials,
+                      action: category != null
+                          ? SplyzoLanguageScope.of(context).clearFilter
+                          : null,
+                      onTap: () => setState(() => category = null),
+                    ),
+                    RemotePage<CustomerPage>(
+                      key: ValueKey(
+                        'home-products-$_refreshTick|$category|$search|${s.addressScope}',
+                      ),
+                      embedded: true,
+                      embeddedTitle:
+                          SplyzoLanguageScope.of(context).exploreMaterials,
+                      load: () => s.api.products(
+                        category: category,
+                        search: search,
+                        addressId: s.address?['id']?.toString(),
+                      ),
+                      builder: (page, reload) => Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          ProductGrid(
+                            products: page.items,
+                            // Honest empty state: unfiltered empty means
+                            // nothing is published/available yet, not
+                            // that the customer's search was wrong.
+                            empty: page.capped
+                                ? SplyzoLanguageScope.of(context)
+                                    .moreMaterialsExistBeyondList
+                                : (search.isNotEmpty || category != null)
+                                    ? SplyzoLanguageScope.of(context)
+                                        .noMaterialsFoundTryAnotherCategory
+                                    : '${SplyzoLanguageScope.of(context).noMaterialsAvailableRightNow} ${SplyzoLanguageScope.of(context).checkAgainLater}',
+                          ),
+                          MoreItemsDisclosure(show: page.capped),
+                          if (page.nextCursor != null)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 16),
+                              child: OutlinedButton(
+                                onPressed: () => push(
+                                  context,
+                                  CatalogPage(
+                                      category: category, search: search),
+                                ),
+                                child: Text(
+                                  SplyzoLanguageScope.of(context)
+                                      .viewMoreMaterials,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    if (!widget.categoriesOnly &&
+                        search.isEmpty &&
+                        category == null) ...[
+                      Section(
+                        SplyzoLanguageScope.of(context).materialPartners,
+                      ),
+                      const SupplierStrip(),
+                    ],
+                    const SizedBox(height: 24),
+                    Panel(
+                      color: SplyzoColors.mintSoft,
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.support_agent_rounded,
+                            size: 30,
+                            color: ink,
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  SplyzoLanguageScope.of(
+                                    context,
+                                  ).littleHelpBigBuild,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(height: 5),
+                                Text(
+                                  SplyzoLanguageScope.of(
+                                    context,
+                                  ).questionsAboutOrderMaterial,
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    color: muted,
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                        ),
-                        const SizedBox(height: 16),
-                        Wrap(
-                          spacing: 7,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            const Icon(
-                              Icons.fact_check_outlined,
-                              color: green,
-                              size: 17,
-                            ),
-                            Text(
-                              SplyzoLanguageScope.of(context).heroTrust,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: muted,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                      Section(
-                        widget.categoriesOnly
-                            ? SplyzoLanguageScope.of(context).categories
-                            : SplyzoLanguageScope.of(context).shopByCategory,
-                        action: widget.categoriesOnly
-                            ? null
-                            : SplyzoLanguageScope.of(context).seeAll,
-                        onTap: () => push(
-                          context,
-                          Scaffold(
-                            appBar: AppBar(
-                              title: Text(
-                                SplyzoLanguageScope.of(context).categories2,
-                              ),
-                            ),
-                            body: const SafeArea(
-                              child: CustomerHome(categoriesOnly: true),
-                            ),
-                          ),
-                        ),
-                      ),
-                      if (categories.isEmpty)
-                        Text(
-                          SplyzoLanguageScope.of(
-                            context,
-                          ).categoriesAppearCatalogPublished,
-                          style: const TextStyle(color: muted),
-                        ),
-                      CategoryGrid(
-                        categories: categories,
-                        selected: category,
-                        horizontal: !widget.categoriesOnly,
-                        onChanged: (value) => setState(() => category = value),
-                      ),
-                      Section(
-                        search.isNotEmpty
-                            ? SplyzoLanguageScope.of(
-                                context,
-                              ).resultsLine(search)
-                            : SplyzoLanguageScope.of(context).exploreMaterials,
-                        action: category != null
-                            ? SplyzoLanguageScope.of(context).clearFilter
-                            : null,
-                        onTap: () => setState(() => category = null),
-                      ),
-                      ProductGrid(
-                        products: page.items,
-                        empty: page.capped
-                            ? SplyzoLanguageScope.of(context)
-                                .moreMaterialsExistBeyondList
-                            : SplyzoLanguageScope.of(context)
-                                .noMaterialsFoundTryAnotherCategory,
-                      ),
-                      MoreItemsDisclosure(show: page.capped),
-                      if (!widget.categoriesOnly &&
-                          search.isEmpty &&
-                          category == null) ...[
-                        Section(
-                          SplyzoLanguageScope.of(context).materialPartners,
-                        ),
-                        const SupplierStrip(),
-                      ],
-                      if (page.nextCursor != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 16),
-                          child: OutlinedButton(
-                            onPressed: () => push(
+                          IconButton(
+                            tooltip: SplyzoLanguageScope.of(
                               context,
-                              CatalogPage(category: category, search: search),
-                            ),
-                            child: Text(
-                              SplyzoLanguageScope.of(context).viewMoreMaterials,
-                            ),
+                            ).getSupport,
+                            onPressed: () => push(context, const SupportPage()),
+                            icon: const Icon(Icons.arrow_forward_rounded),
                           ),
-                        ),
-                      const SizedBox(height: 24),
-                      Panel(
-                        color: SplyzoColors.mintSoft,
-                        child: Row(
-                          children: [
-                            const Icon(
-                              Icons.support_agent_rounded,
-                              size: 30,
-                              color: ink,
-                            ),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    SplyzoLanguageScope.of(
-                                      context,
-                                    ).littleHelpBigBuild,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 5),
-                                  Text(
-                                    SplyzoLanguageScope.of(
-                                      context,
-                                    ).questionsAboutOrderMaterial,
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      color: muted,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            IconButton(
-                              tooltip: SplyzoLanguageScope.of(
-                                context,
-                              ).getSupport,
-                              onPressed: () =>
-                                  push(context, const SupportPage()),
-                              icon: const Icon(Icons.arrow_forward_rounded),
-                            ),
-                          ],
-                        ),
+                        ],
                       ),
-                    ],
-                  );
-                },
+                    ),
+                  ],
+                ),
               ),
             ),
           ],
@@ -2605,6 +2632,8 @@ class _ProductGalleryState extends State<ProductGallery> {
     final images = rows(
       widget.product['images'],
     ).where((image) => field(image, 'id').isNotEmpty).toList();
+    // Backend cap disclosed, never presented as the whole gallery.
+    final imagesTruncated = widget.product['imagesTruncated'] == true;
     final height = (MediaQuery.sizeOf(context).width * .74).clamp(220.0, 320.0);
     if (images.isEmpty) return ProductPhoto(widget.product, height: height);
     return Column(
@@ -2625,6 +2654,16 @@ class _ProductGalleryState extends State<ProductGallery> {
             ),
           ),
         ),
+        if (imagesTruncated)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              SplyzoLanguageScope.of(context).productPhotosTruncated,
+              key: const Key('product-photos-truncated'),
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: muted, fontSize: 12),
+            ),
+          ),
         if (images.length > 1)
           Row(
             mainAxisAlignment: MainAxisAlignment.center,

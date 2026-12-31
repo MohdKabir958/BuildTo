@@ -1,7 +1,7 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {Bell,X} from 'lucide-react';
 import {useOptionalV21Api} from '../../lib/ApiProvider';
-import {asPage,assertNotRepeatedCursor,badgeLabel,mergePage} from '../../lib/pagination';
+import {asPage,assertFreshCursor,badgeLabel,mergePage} from '../../lib/pagination';
 import {humanEnumLabel,roleLabel} from '../../lib/labels';
 import type {SectionId} from '../../navigation';
 import {canViewSection} from '../../auth/roles';
@@ -119,6 +119,7 @@ function AdminInboxInner({api,role,onOpen}:
   return ()=>{alive.current=false;};},[]);
  const readOverrides=useRef(new Map<string,string>());
  const itemsRef=useRef<Notice[]>([]);
+ const seenCursors=useRef(new Set<string>());
  const setItemsBoth=(next:Notice[])=>{itemsRef.current=next;setItems(next);};
  const withOverrides=(list:Notice[])=>list.map(n=>{
   const readAt=readOverrides.current.get(n.id);
@@ -132,8 +133,10 @@ function AdminInboxInner({api,role,onOpen}:
   const path='/api/v2/me/notifications'+(next?'?cursor='+encodeURIComponent(next):'');
   const response=await api.get<InboxPage>(path);
   const page=asPage<unknown>(response.data);
-  // Repeated cursor is a contract break, not end-of-list.
-  assertNotRepeatedCursor(page.nextCursor,next??null);
+  // Repeated/A-B-A cursor is a contract break, not end-of-list.
+  // A first-page fetch starts a new paging sequence.
+  if(!next)seenCursors.current.clear();
+  assertFreshCursor(page.nextCursor,seenCursors.current,next??null);
   const count=(response.data as InboxPage)?.unreadCount;
   if(!Number.isSafeInteger(count)||count<0)throw new Error('Invalid unread count');
   // Surface truncated/hasMore even when nextCursor is null (capped page

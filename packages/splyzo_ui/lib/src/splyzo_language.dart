@@ -3634,6 +3634,21 @@ class SplyzoStrings {
       _pick('Latest suggestions', 'नए सुझाव', 'Naye sujhav');
   String get productSuggestion =>
       _pick('Product suggestion', 'प्रोडक्ट सुझाव', 'Product sujhav');
+  String suggestionOriginCustomer(String? name) => name == null || name.isEmpty
+      ? _pick('Requested by you (customer)', 'आपने मांगा (ग्राहक)',
+          'Aapne manga (customer)')
+      : _pick('Requested by customer: $name', 'ग्राहक ने मांगा: $name',
+          'Customer ne manga: $name');
+  String get suggestionHistoryTruncated => _pick(
+        'Older updates exist beyond this list.',
+        'इस सूची के बाद पुराने अपडेट भी हैं।',
+        'Is list ke baad purane update bhi hain.',
+      );
+  String get productPhotosTruncated => _pick(
+        'More photos exist beyond the ones shown.',
+        'दिखाई गई फोटो के अलावा और फोटो भी हैं।',
+        'Dikhayi gayi photo ke alawa aur photo bhi hain.',
+      );
   String get reference => _pick('Reference', 'नंबर', 'Number');
   String get brand => _pick('Brand', 'ब्रांड', 'Brand ka naam');
   String get size => _pick('Size', 'आकार', 'Size (aakaar)');
@@ -7059,6 +7074,10 @@ class SplyzoStrings {
         earlierSuggestions,
         latestSuggestions,
         productSuggestion,
+        suggestionOriginCustomer('Asha'),
+        suggestionOriginCustomer(null),
+        suggestionHistoryTruncated,
+        productPhotosTruncated,
         reference,
         brand,
         size,
@@ -7692,6 +7711,7 @@ class SplyzoStrings {
         pickerRetryAll,
         pickerLoadFailed,
         pickerNoProducts,
+        pickerNoMasterProductsHelp,
         pickerNoMyProducts,
         pickerNoMyProductsHelp,
         pickerSeeAllProducts,
@@ -7734,6 +7754,10 @@ class SplyzoStrings {
         pickerCheckDelivery,
         pickerCheckStock,
         pickerTiersRetired,
+        pickerListingNotApproved,
+        pickerPolicyUnverified,
+        pickerCodDisabled,
+        pickerBlockerUnknown,
       ];
 
   String get documentChecklist => _pick(
@@ -7749,15 +7773,15 @@ class SplyzoStrings {
   String get pickerAllProducts =>
       _pick('All products', 'सभी प्रोडक्ट', 'Sabhi product');
   String get pickerHelp => _pick(
-    'Turn ON what you sell. Set your price.',
-    'जो बेचते हैं, उसे ON करें। अपना रेट डालें।',
-    'Jo bechte hain, use ON karein. Apna rate daalein.',
-  );
+        'Turn ON what you sell. Set your price.',
+        'जो बेचते हैं, उसे ON करें। अपना रेट डालें।',
+        'Jo bechte hain, use ON karein. Apna rate daalein.',
+      );
   String get pickerSearch => _pick(
-    'Search product name',
-    'प्रोडक्ट का नाम खोजें',
-    'Product ka naam khojein',
-  );
+        'Search product name',
+        'प्रोडक्ट का नाम खोजें',
+        'Product ka naam khojein',
+      );
   String get pickerSelling => _pick('Selling', 'बेच रहे हैं', 'Bech rahe hain');
   String get pickerNotSelling =>
       _pick('Not selling', 'नहीं बेच रहे', 'Nahi bech rahe');
@@ -7766,125 +7790,130 @@ class SplyzoStrings {
   String get pickerStopSelling =>
       _pick('Stop selling', 'बेचना बंद करें', 'Bechna band karein');
   String get pickerStopQuestion => _pick(
-    'Stop selling this?',
-    'क्या यह बेचना बंद करें?',
-    'Kya yeh bechna band karein?',
-  );
+        'Stop selling this?',
+        'क्या यह बेचना बंद करें?',
+        'Kya yeh bechna band karein?',
+      );
   String get pickerStopHelp => _pick(
-    'Customers will not see this product from your shop.',
-    'ग्राहकों को आपकी दुकान से यह प्रोडक्ट नहीं दिखेगा।',
-    'Customer ko aapki dukaan se yeh product nahi dikhega.',
-  );
+        'Customers will not see this product from your shop.',
+        'ग्राहकों को आपकी दुकान से यह प्रोडक्ट नहीं दिखेगा।',
+        'Customer ko aapki dukaan se yeh product nahi dikhega.',
+      );
   String get pickerChangePrice =>
       _pick('Change price', 'रेट बदलें', 'Rate badlein');
   String get pickerSavePrice => _pick('Save', 'सेव करें', 'Save karein');
   String get pickerChooseUnit =>
       _pick('Choose unit', 'इकाई चुनें', 'Ikai chunein');
   String get pickerCheckPriceMin => _pick(
-    'Check price and minimum order. Both must be more than 0.',
-    'रेट और कम से कम ऑर्डर जांचें। दोनों 0 से ज़्यादा हों।',
-    'Rate aur kam se kam order check karein. Dono 0 se zyada hon.',
-  );
+        'Check price and minimum order. Both must be more than 0.',
+        'रेट और कम से कम ऑर्डर जांचें। दोनों 0 से ज़्यादा हों।',
+        'Rate aur kam se kam order check karein. Dono 0 se zyada hon.',
+      );
   String get pickerStockNote => _pick(
-    'Stock is managed in the Stock tab.',
-    'स्टॉक, स्टॉक टैब में संभाला जाता है।',
-    'Stock, Stock tab mein sambhala jata hai.',
-  );
+        'Stock is managed in the Stock tab.',
+        'स्टॉक, स्टॉक टैब में संभाला जाता है।',
+        'Stock, Stock tab mein sambhala jata hai.',
+      );
   String get pickerOpenStock =>
       _pick('Open stock', 'स्टॉक खोलें', 'Stock kholein');
   String get pickerDeliveryNote => _pick(
-    'Delivery area and time are in Delivery areas.',
-    'डिलीवरी इलाका और समय, डिलीवरी इलाकों में है।',
-    'Delivery ilaaka aur samay, Delivery ilaakon mein hai.',
-  );
+        'Delivery area and time are in Delivery areas.',
+        'डिलीवरी इलाका और समय, डिलीवरी इलाकों में है।',
+        'Delivery ilaaka aur samay, Delivery ilaakon mein hai.',
+      );
   String get pickerSaved => _pick(
-    'Saved. Customers can see it now.',
-    'सेव हो गया। ग्राहक अब इसे देख सकते हैं।',
-    'Save ho gaya. Customer ab ise dekh sakte hain.',
-  );
+        'Saved. Customers can see it now.',
+        'सेव हो गया। ग्राहक अब इसे देख सकते हैं।',
+        'Save ho gaya. Customer ab ise dekh sakte hain.',
+      );
   String get pickerStopped => _pick(
-    'Stopped. Customers will not see it.',
-    'बंद हो गया। ग्राहक इसे नहीं देखेंगे।',
-    'Band ho gaya. Customer ise nahi dekhenge.',
-  );
+        'Stopped. Customers will not see it.',
+        'बंद हो गया। ग्राहक इसे नहीं देखेंगे।',
+        'Band ho gaya. Customer ise nahi dekhenge.',
+      );
   String get pickerSaveFailed => _pick(
-    'Not saved. Check internet, then try again.',
-    'सेव नहीं हुआ। इंटरनेट जांचकर फिर कोशिश करें।',
-    'Save nahi hua. Internet check karke phir try karein.',
-  );
+        'Not saved. Check internet, then try again.',
+        'सेव नहीं हुआ। इंटरनेट जांचकर फिर कोशिश करें।',
+        'Save nahi hua. Internet check karke phir try karein.',
+      );
   String get pickerSomeNotSaved => _pick(
-    'Some products are not saved. Tap Retry on them.',
-    'कुछ प्रोडक्ट सेव नहीं हुए। उन पर फिर कोशिश दबाएं।',
-    'Kuch product save nahi hue. Un par Retry dabayein.',
-  );
+        'Some products are not saved. Tap Retry on them.',
+        'कुछ प्रोडक्ट सेव नहीं हुए। उन पर फिर कोशिश दबाएं।',
+        'Kuch product save nahi hue. Un par Retry dabayein.',
+      );
   String get pickerRetryAll =>
       _pick('Retry all', 'सभी फिर कोशिश करें', 'Sabhi phir try karein');
   String get pickerLoadFailed => _pick(
-    'Products did not load. Try again.',
-    'प्रोडक्ट नहीं खुले। फिर कोशिश करें।',
-    'Product nahi khule. Phir try karein.',
-  );
+        'Products did not load. Try again.',
+        'प्रोडक्ट नहीं खुले। फिर कोशिश करें।',
+        'Product nahi khule. Phir try karein.',
+      );
   String get pickerNoProducts => _pick(
-    'No products here yet.',
-    'यहां अभी कोई प्रोडक्ट नहीं है।',
-    'Yahan abhi koi product nahi hai.',
-  );
+        'No products here yet.',
+        'यहां अभी कोई प्रोडक्ट नहीं है।',
+        'Yahan abhi koi product nahi hai.',
+      );
+  String get pickerNoMasterProductsHelp => _pick(
+        'No master products are published yet. When admin publishes products, they will appear here for you to turn ON.',
+        'अभी कोई मास्टर प्रोडक्ट प्रकाशित नहीं है। जब एडमिन प्रोडक्ट प्रकाशित करेगा, वे यहां ON करने के लिए दिखेंगे।',
+        'Abhi koi master product publish nahi hai. Jab admin product publish karega, woh yahan ON karne ke liye dikhenge.',
+      );
   String get pickerNoMyProducts => _pick(
-    'You have not turned ON any product yet.',
-    'आपने अभी कोई प्रोडक्ट ON नहीं किया है।',
-    'Aapne abhi koi product ON nahi kiya hai.',
-  );
+        'You have not turned ON any product yet.',
+        'आपने अभी कोई प्रोडक्ट ON नहीं किया है।',
+        'Aapne abhi koi product ON nahi kiya hai.',
+      );
   String get pickerNoMyProductsHelp => _pick(
-    'Go to All products. Turn ON what you sell.',
-    'सभी प्रोडक्ट में जाएं। जो बेचते हैं, उसे ON करें।',
-    'Sabhi product mein jayein. Jo bechte hain, use ON karein.',
-  );
+        'Go to All products. Turn ON what you sell.',
+        'सभी प्रोडक्ट में जाएं। जो बेचते हैं, उसे ON करें।',
+        'Sabhi product mein jayein. Jo bechte hain, use ON karein.',
+      );
   String get pickerSeeAllProducts =>
       _pick('See all products', 'सभी प्रोडक्ट देखें', 'Sabhi product dekhein');
   String get pickerMissingButton => _pick(
-    'Product not found? Tell us',
-    'प्रोडक्ट नहीं मिला? हमें बताएं',
-    'Product nahi mila? Humein batayein',
-  );
+        'Product not found? Tell us',
+        'प्रोडक्ट नहीं मिला? हमें बताएं',
+        'Product nahi mila? Humein batayein',
+      );
   String get pickerMissingTitle => _pick(
-    'Tell us the missing product',
-    'जो प्रोडक्ट नहीं है, वह बताएं',
-    'Jo product nahi hai, woh batayein',
-  );
+        'Tell us the missing product',
+        'जो प्रोडक्ट नहीं है, वह बताएं',
+        'Jo product nahi hai, woh batayein',
+      );
   String get pickerMissingHelp => _pick(
-    'Write the name. Our team will check and add it.',
-    'नाम लिखें। हमारी टीम जांचकर जोड़ेगी।',
-    'Naam likhein. Hamari team check karke jodegi.',
-  );
+        'Write the name. Our team will check and add it.',
+        'नाम लिखें। हमारी टीम जांचकर जोड़ेगी।',
+        'Naam likhein. Hamari team check karke jodegi.',
+      );
   String get pickerMissingName =>
       _pick('Product name', 'प्रोडक्ट का नाम', 'Product ka naam');
   String get pickerMissingNote => _pick(
-    'Brand or size (if you know)',
-    'ब्रांड या साइज़ (अगर पता है)',
-    'Brand ya size (agar pata hai)',
-  );
+        'Brand or size (if you know)',
+        'ब्रांड या साइज़ (अगर पता है)',
+        'Brand ya size (agar pata hai)',
+      );
   String get pickerSendRequest =>
       _pick('Send request', 'मांग भेजें', 'Maang bhejein');
   String get pickerRequestSent => _pick(
-    'Request sent. Our team will check.',
-    'मांग भेज दी। हमारी टीम जांचेगी।',
-    'Maang bhej di. Hamari team check karegi.',
-  );
+        'Request sent. Our team will check.',
+        'मांग भेज दी। हमारी टीम जांचेगी।',
+        'Maang bhej di. Hamari team check karegi.',
+      );
   String get pickerRequestFailed => _pick(
-    'Request not sent. Try again.',
-    'मांग नहीं गई। फिर कोशिश करें।',
-    'Maang nahi gayi. Phir try karein.',
-  );
+        'Request not sent. Try again.',
+        'मांग नहीं गई। फिर कोशिश करें।',
+        'Maang nahi gayi. Phir try karein.',
+      );
   String get pickerWriteName => _pick(
-    'Write the product name.',
-    'प्रोडक्ट का नाम लिखें।',
-    'Product ka naam likhein.',
-  );
+        'Write the product name.',
+        'प्रोडक्ट का नाम लिखें।',
+        'Product ka naam likhein.',
+      );
   String get pickerViewOnly => _pick(
-    'You can only see products. Owner or manager can change.',
-    'आप सिर्फ़ प्रोडक्ट देख सकते हैं। मालिक या मैनेजर बदल सकता है।',
-    'Aap sirf product dekh sakte hain. Malik ya manager badal sakta hai.',
-  );
+        'You can only see products. Owner or manager can change.',
+        'आप सिर्फ़ प्रोडक्ट देख सकते हैं। मालिक या मैनेजर बदल सकता है।',
+        'Aap sirf product dekh sakte hain. Malik ya manager badal sakta hai.',
+      );
   String get pickerBackToCategories =>
       _pick('All types', 'सभी प्रकार', 'Sabhi type');
   String get pickerPhotoComing => _pick(
@@ -8021,6 +8050,26 @@ class SplyzoStrings {
         'Stock is not ready. Open Stock and add stock.',
         'स्टॉक तैयार नहीं है। स्टॉक खोलकर स्टॉक डालें।',
         'Stock taiyaar nahi hai. Stock kholkar stock daalein.',
+      );
+  String get pickerListingNotApproved => _pick(
+        'This product is not approved yet. You can sell after approval.',
+        'यह प्रोडक्ट अभी मंज़ूर नहीं है। मंज़ूरी के बाद बेच सकते हैं।',
+        'Yeh product abhi manzoor nahi hai. Manzoori ke baad bech sakte hain.',
+      );
+  String get pickerPolicyUnverified => _pick(
+        'Shop policy is not verified yet. Complete policy checks first.',
+        'दुकान की नीति अभी जांची नहीं है। पहले नीति जांच पूरी करें।',
+        'Dukaan ki policy abhi check nahi hai. Pehle policy check poori karein.',
+      );
+  String get pickerCodDisabled => _pick(
+        'Cash on delivery is off for your shop. Turn it on to sell.',
+        'आपकी दुकान के लिए कैश ऑन डिलीवरी बंद है। बेचने के लिए चालू करें।',
+        'Aapki dukaan ke liye cash on delivery band hai. Bechne ke liye chalu karein.',
+      );
+  String get pickerBlockerUnknown => _pick(
+        'Customers cannot see it yet. Refresh, or ask our team.',
+        'ग्राहक अभी इसे नहीं देख सकते। फिर देखें, या हमारी टीम से पूछें।',
+        'Customer abhi ise nahi dekh sakte. Phir dekhein, ya hamari team se poochein.',
       );
   String get pickerTiersRetired => _pick(
         'Old quantity prices did not match the new price, so they were removed.',

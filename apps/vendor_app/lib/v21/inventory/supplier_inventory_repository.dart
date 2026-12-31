@@ -27,6 +27,7 @@ class SupplierInventoryRepository {
         limit: 100,
       ),
       maxItems: 1000,
+      idOf: (SupplierWarehouse row) => row.id,
     );
   }
 

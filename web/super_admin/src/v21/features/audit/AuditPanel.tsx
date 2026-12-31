@@ -1,9 +1,9 @@
-import {useCallback,useEffect,useState} from 'react';
+import {useCallback,useEffect,useRef,useState} from 'react';
 import type {FormEvent} from 'react';
 import {FileClock,RefreshCw} from 'lucide-react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
-import {assertNotRepeatedCursor,cappedPage,mergePage,TruncationBanner} from '../../lib/pagination';
+import {assertFreshCursor,cappedPage,mergePage,TruncationBanner} from '../../lib/pagination';
 import {humanEnumLabel,roleLabel} from '../../lib/labels';
 
 type AuditRow={
@@ -24,6 +24,7 @@ export function AuditPanel(){
   const [action,setAction]=useState('');
   const [applied,setApplied]=useState({entityType:'',action:''});
   const [loading,setLoading]=useState(true);
+  const seenCursors=useRef(new Set<string>());
   const [error,setError]=useState('');
   const load=useCallback(async(reset:boolean,next?:string,signal?:AbortSignal)=>{
     setLoading(true);setError('');
@@ -33,16 +34,24 @@ export function AuditPanel(){
     if(next)q.set('cursor',next);
     try{
       const response=await api.get<unknown>('/api/v2/admin/audit?'+q.toString(),signal);
+      // Exact DTO: hasMore/truncated are booleans and hasMore agrees
+      // with nextCursor; a contradiction is a contract break.
+      const raw=response.data as {hasMore?:unknown;truncated?:unknown;nextCursor?:unknown};
+      if(!raw||typeof raw!=='object'||typeof raw.hasMore!=='boolean'||
+       typeof raw.truncated!=='boolean'||
+       raw.hasMore!==(raw.nextCursor!==null&&raw.nextCursor!==undefined))
+       throw new Error('Invalid audit page');
       const page=cappedPage<AuditRow>(response.data,25);
       if(!signal?.aborted){
         if(reset){
+          seenCursors.current.clear();
           setItems(page.items);
           setCursor(page.nextCursor);
           setCapped(page.nextCursor?{truncated:false,maybe:false}:page);
         }else{
           // Repeated cursor: error and retain rows/cursor, never silently
           // present a truncated trail as complete.
-          assertNotRepeatedCursor(page.nextCursor,next??null);
+          assertFreshCursor(page.nextCursor,seenCursors.current,next??null);
           setItems(old=>{const merged=mergePage(old,page,next??null);
             setCursor(merged.nextCursor);
             setCapped({truncated:merged.truncated&&!merged.nextCursor,maybe:false});

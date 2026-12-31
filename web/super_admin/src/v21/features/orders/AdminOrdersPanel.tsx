@@ -1,8 +1,8 @@
-import {useCallback,useEffect,useState} from 'react';
+import {useCallback,useEffect,useState,useRef} from 'react';
 import {ClipboardList,RefreshCw,Search,ShieldCheck} from 'lucide-react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
-import {assertNotRepeatedCursor,cappedPage,mergePage,TruncationBanner} from '../../lib/pagination';
+import {assertFreshCursor,cappedPage,mergePage,TruncationBanner} from '../../lib/pagination';
 import {humanEnumLabel} from '../../lib/labels';
 
 type Order={id:string;publicNumber:string;status:string;currency:string;totalPaise:string;placedAt:string;
@@ -34,6 +34,7 @@ export function AdminOrdersPanel({initialId}:{initialId?:string}={}){
  const [search,setSearch]=useState('');
  const [items,setItems]=useState<Order[]>([]);
  const [cursor,setCursor]=useState<string|null>(null);
+ const seenCursors=useRef(new Set<string>());
  const [capped,setCapped]=useState<{truncated:boolean;maybe:boolean}>({truncated:false,maybe:false});
  const [loading,setLoading]=useState(true);
  const [detailId,setDetailId]=useState(initialId??'');
@@ -54,9 +55,9 @@ export function AdminOrdersPanel({initialId}:{initialId?:string}={}){
    const response=await api.get<unknown>('/api/v2/admin/orders?'+q,signal);
    const page=cappedPage<Order>(response.data,25);
    if(!signal?.aborted){
-    if(reset){setItems(page.items);setCursor(page.nextCursor);
+    if(reset){seenCursors.current.clear();setItems(page.items);setCursor(page.nextCursor);
      setCapped(page.nextCursor?{truncated:false,maybe:false}:page);}
-    else{assertNotRepeatedCursor(page.nextCursor,next??null);setItems(old=>{const merged=mergePage(old,page,next??null);setCursor(merged.nextCursor);setCapped({truncated:merged.truncated&&!merged.nextCursor,maybe:false});return merged.items;});}
+    else{assertFreshCursor(page.nextCursor,seenCursors.current,next??null);setItems(old=>{const merged=mergePage(old,page,next??null);setCursor(merged.nextCursor);setCapped({truncated:merged.truncated&&!merged.nextCursor,maybe:false});return merged.items;});}
    }
   }catch(e){if(!signal?.aborted)setError(msg(e));}
   finally{if(!signal?.aborted)setLoading(false);}

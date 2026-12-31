@@ -18,14 +18,31 @@ String? readinessBlockerMessage(SplyzoStrings strings, List<String> blockers) {
       'OUT_OF_STOCK' || 'STOCK_UNVERIFIED' => strings.pickerCheckStock,
       'NO_SERVICE_AREA' || 'NO_DELIVERY_RATE' => strings.pickerCheckDelivery,
       'STORE_CLOSED' || 'HOURS_UNVERIFIED' => strings.pickerShopClosed,
-      'GST_UNVERIFIED' => strings.pickerGstNotVerified,
-      'NO_APPROVED_PHOTO' => strings.pickerPhotoComingHelp,
-      'UNIT_INACTIVE' || 'UNIT_NOT_ALLOWED' => strings.pickerUnitNotAllowed,
-      'ADMIN_LOCKED' => strings.pickerSuspended,
+      'GST_UNVERIFIED' ||
+      'GST_SUPPLIER_UNVERIFIED' =>
+        strings.pickerGstNotVerified,
+      'NO_APPROVED_PHOTO' ||
+      'MASTER_PHOTO_REQUIRED' =>
+        strings.pickerPhotoComingHelp,
+      'UNIT_INACTIVE' ||
+      'UNIT_NOT_ALLOWED' ||
+      'CATEGORY_UNIT_NOT_ALLOWED' =>
+        strings.pickerUnitNotAllowed,
+      'ADMIN_LOCKED' ||
+      'LISTING_LOCKED' ||
+      'LISTING_SUSPENDED' ||
+      'LISTING_SUSPENDED_LOCKED' ||
+      'LISTING_ARCHIVED_LOCKED' =>
+        strings.pickerSuspended,
       'LISTING_PENDING_REVIEW' => strings.pickerAdminReviewPending,
       'LISTING_REJECTED_LOCKED' => strings.pickerAdminRejected,
+      'LISTING_NOT_APPROVED' => strings.pickerListingNotApproved,
+      'POLICY_UNVERIFIED' => strings.pickerPolicyUnverified,
+      'COD_DISABLED' => strings.pickerCodDisabled,
       'SUPPLIER_NOT_APPROVED' => strings.pickerNotApproved,
+      'LISTING_OFF' => strings.pickerNotSelling,
       'PRODUCT_INACTIVE' ||
+      'PRODUCT_NOT_PUBLISHED' ||
       'CATEGORY_INACTIVE' ||
       'FAMILY_INACTIVE' ||
       'LISTING_NOT_YET_PUBLISHED' =>
@@ -38,9 +55,11 @@ String? readinessBlockerMessage(SplyzoStrings strings, List<String> blockers) {
       'INVALID_TAX_RATE' ||
       'INVALID_PRICE_TIERS' =>
         strings.pickerCheckTerms,
-      _ => null,
+      // Every blocker gets words in the supplier's language; an
+      // unrecognised code is a generic reason, never silence.
+      _ => strings.pickerBlockerUnknown,
     };
-    if (message != null) return message;
+    return message;
   }
   return null;
 }
@@ -191,8 +210,39 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
   /// ON alone is never "Selling": stock, service area, delivery
   /// rate, shop hours, approval, photo and master-active all gate it.
   bool? _customerVisible(MasterProduct product) {
-    final listing = product.myListing;
-    if (listing == null || !listing.on) return false;
+    // Exact ON row(s) only: the preferred myListing may be an OFF
+    // sibling while another unit row is ON (or the reverse), and
+    // its readiness/terms must not speak for the ON row.
+    final onRows = [
+      for (final row in product.myListings)
+        if (row.on) row,
+      if (product.myListings.isEmpty &&
+          product.myListing != null &&
+          product.myListing!.on)
+        product.myListing!,
+    ];
+    if (onRows.isEmpty) return false;
+    bool? result = false;
+    for (final row in onRows) {
+      final visible = _rowVisible(product, row);
+      if (visible == true) return true;
+      if (visible == null) result = null;
+    }
+    return result;
+  }
+
+  /// Blockers of the exact ON row(s), never an OFF preferred sibling.
+  List<String> _onBlockers(MasterProduct product) => [
+        for (final row in product.myListings)
+          if (row.on &&
+              (row.readiness?.listingId == null ||
+                  row.readiness!.listingId == row.id))
+            ...?row.readiness?.blockers,
+        if (product.myListings.isEmpty && product.myListing?.on == true)
+          ...?product.myListing!.readiness?.blockers,
+      ];
+
+  bool? _rowVisible(MasterProduct product, MasterListing listing) {
     // A suspended/archived admin lock stops selling in every unit,
     // whatever readiness last said.
     if (listing.adminLocked) return false;
@@ -204,8 +254,9 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
     // without per-listing readiness the truth is "Turned ON" (null),
     // unless a known blocker already proves not-visible (false).
     final readiness = listing.readiness;
-    if (readiness == null) {
-      if (!product.hasApprovedPhoto ||
+    if (readiness == null ||
+        (readiness.listingId != null && readiness.listingId != listing.id)) {
+      if ((product.hasApprovedPhotoKnown && !product.hasApprovedPhoto) ||
           product.productActive == false ||
           !listing.termsValid ||
           listing.stockStatus == 'OUT_OF_STOCK' ||
@@ -258,9 +309,13 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
             product.allowedUnitCodes.isNotEmpty &&
             !product.allowedUnitCodes.contains(listing.unitCode)) ||
         !product.hasApprovedPhoto ||
-        product.productActive == false ||
         listing.adminLocked) {
       return false;
+    }
+    // Unknown photo/active truth never supports Selling, even with
+    // a visible-now readiness object.
+    if (!product.hasApprovedPhotoKnown || product.productActive != true) {
+      return null;
     }
     return true;
   }
@@ -795,9 +850,13 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
       });
       // "Customers can see it" only when backend readiness says so;
       // ON-but-blocked and readiness-unknown get truthful messages.
+      final savedProduct = _items.where((x) => x.id == product.id).firstOrNull;
       final savedMessage = !input.on
           ? strings.pickerStopped
-          : switch (listing?.readiness == null
+          : switch (listing?.readiness == null ||
+                  savedProduct == null ||
+                  !savedProduct.hasApprovedPhotoKnown ||
+                  savedProduct.productActive != true
               ? null
               : listing!.readiness!.customerVisibleNow &&
                   listing.readiness!.blockers.isEmpty) {
@@ -1278,9 +1337,13 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
               title: myEmpty
                   ? strings.pickerNoMyProducts
                   : strings.pickerNoProducts,
+              // Honest empty state: unfiltered empty means no master
+              // product is published yet, not a wrong search.
               message: myEmpty
                   ? strings.pickerNoMyProductsHelp
-                  : strings.tryAnotherProductName,
+                  : (_keyword.isEmpty && _category == null)
+                      ? strings.pickerNoMasterProductsHelp
+                      : strings.tryAnotherProductName,
               icon: Icons.inventory_2_outlined,
               actionLabel: myEmpty
                   ? strings.pickerSeeAllProducts
@@ -1589,8 +1652,8 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
                     ),
                     if (visible == false)
                       Text(
-                        readinessBlockerMessage(strings,
-                                listing.readiness?.blockers ?? const []) ??
+                        readinessBlockerMessage(
+                                strings, _onBlockers(product)) ??
                             strings.pickerNotVisibleHelp,
                         key: Key('picker-not-visible-${product.id}'),
                         maxLines: 3,
@@ -1905,6 +1968,16 @@ class _ToggleSheetState extends State<_ToggleSheet> {
   Widget build(BuildContext context) {
     final strings = context.splyzo;
     final product = widget.product;
+    // Exact ON row(s) blockers, never an OFF preferred sibling.
+    final onBlockers = <String>[
+      for (final row in product.myListings)
+        if (row.on &&
+            (row.readiness?.listingId == null ||
+                row.readiness!.listingId == row.id))
+          ...?row.readiness?.blockers,
+      if (product.myListings.isEmpty && product.myListing?.on == true)
+        ...?product.myListing!.readiness?.blockers,
+    ];
     return SafeArea(
       child: SingleChildScrollView(
         padding: EdgeInsets.fromLTRB(
@@ -1997,12 +2070,9 @@ class _ToggleSheetState extends State<_ToggleSheet> {
                 key: const Key('picker-sheet-truncated-units'),
                 style: const TextStyle(color: BuildToPalette.danger),
               ),
-            if (readinessBlockerMessage(strings,
-                    product.myListing?.readiness?.blockers ?? const []) !=
-                null)
+            if (readinessBlockerMessage(strings, onBlockers) != null)
               Text(
-                readinessBlockerMessage(
-                    strings, product.myListing!.readiness!.blockers)!,
+                readinessBlockerMessage(strings, onBlockers)!,
                 key: const Key('picker-sheet-blocker'),
                 style: const TextStyle(color: BuildToPalette.danger),
               ),

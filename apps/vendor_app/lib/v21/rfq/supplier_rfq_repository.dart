@@ -42,6 +42,7 @@ class SupplierRfqRepository {
         (SupplierQuote quote) => quote.id,
         max: 50,
       ),
+      idOf: (SupplierQuote quote) => quote.id,
     );
   }
 
@@ -73,6 +74,7 @@ class SupplierRfqRepository {
         );
       },
       maxItems: 1000,
+      idOf: (row) => catalogId(row['areaId']),
     );
     final rates = <({String id, String areaName, String? vehicleClass})>[];
     for (final area in areas) {

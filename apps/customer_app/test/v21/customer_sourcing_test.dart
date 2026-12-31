@@ -30,6 +30,12 @@ class SourcingFixture extends CustomerFixture {
         'id': id(98),
         'publicNumber': 'SRC-TEST',
         'status': 'NEW',
+        'originType': 'CUSTOMER',
+        'originSupplierId': null,
+        'originSupplierName': null,
+        'customerId': id(99),
+        'customerName': 'Asha',
+        'historyTruncated': true,
         'history': [
           {'status': 'NEW', 'createdAt': '2026-12-07T06:00:00Z'},
         ],
@@ -72,5 +78,7 @@ void main() {
     expect(fixture.stored?['categoryId'], id(13));
     expect(find.text('Product suggestion'), findsOneWidget);
     expect(find.text('SRC-TEST'), findsOneWidget);
+    expect(find.textContaining('Requested by customer: Asha'), findsOneWidget);
+    expect(find.textContaining('Older updates exist'), findsOneWidget);
   });
 }

@@ -294,9 +294,18 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
       }
     }
 
-    final categories = await safeCategories();
-    final products = await safeProducts();
-    final suppliers = await safeSuppliers();
+    // Parallel per-section fetch: each safe* call already converts
+    // failure to null for its own section, and running them together
+    // means one slow/hanging endpoint cannot delay products behind
+    // categories and suppliers (the manual-test "not loading" feel).
+    final results = await Future.wait<dynamic>([
+      safeCategories(),
+      safeProducts(),
+      safeSuppliers(),
+    ]);
+    final categories = results[0] as List<Data>?;
+    final products = results[1] as CustomerPage?;
+    final suppliers = results[2] as CustomerPage?;
     return _HomeContent(
       categories,
       products?.items,

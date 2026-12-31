@@ -1,9 +1,9 @@
-import {useCallback,useEffect,useState} from 'react';
+import {useCallback,useEffect,useState,useRef} from 'react';
 import type {FormEvent} from 'react';
 import {Banknote,Landmark,RefreshCw} from 'lucide-react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
-import {assertNotRepeatedCursor,cappedPage,mergePage,TruncationBanner} from '../../lib/pagination';
+import {assertFreshCursor,cappedPage,mergePage,TruncationBanner} from '../../lib/pagination';
 import {humanEnumLabel} from '../../lib/labels';
 
 type Choice={id:string;displayName:string;approval:string;suspended:boolean};
@@ -25,6 +25,7 @@ const field='w-full rounded-lg border border-slate-300 p-2 text-sm';
 
 export function FinanceOperationsPanel({initialCodId}:{initialCodId?:string}={}){
  const api=useV21Api();
+ const seenCursors=useRef<Record<string,Set<string>>>({});const seenFor=(k:string)=>seenCursors.current[k]??=new Set<string>();
  const [tab,setTab]=useState<'settlements'|'cod'|'journals'>(initialCodId?'cod':'settlements');
  const [suppliers,setSuppliers]=useState<Choice[]>([]);
  const [supplierCursor,setSupplierCursor]=useState<string|null>(null);
@@ -57,7 +58,7 @@ export function FinanceOperationsPanel({initialCodId}:{initialCodId?:string}={})
    const supplierPage=cappedPage<Choice>(choice.data,25);
    const codPage=cappedPage<Receipt>(cod.data,25);
    if(!signal?.aborted){
-    setSuppliers(supplierPage.items);setSupplierCursor(supplierPage.nextCursor);
+    seenCursors.current={};setSuppliers(supplierPage.items);setSupplierCursor(supplierPage.nextCursor);
     setSupplierCapped(supplierPage.nextCursor?{truncated:false,maybe:false}:supplierPage);
     setReceipts(codPage.items);setCodCursor(codPage.nextCursor);
     setCodCapped(codPage.nextCursor?{truncated:false,maybe:false}:codPage);
@@ -90,14 +91,14 @@ export function FinanceOperationsPanel({initialCodId}:{initialCodId?:string}={})
   if(!supplierCursor||busy)return;setBusy(true);
   try{const x=await api.get<unknown>('/api/v2/admin/finance/suppliers?limit=25&cursor='+encodeURIComponent(supplierCursor));
    const supplierPage=cappedPage<Choice>(x.data,25);
-   assertNotRepeatedCursor(supplierPage.nextCursor,supplierCursor);setSuppliers(old=>{const merged=mergePage(old,supplierPage,supplierCursor);setSupplierCursor(merged.nextCursor);setSupplierCapped({truncated:merged.truncated&&!merged.nextCursor,maybe:false});return merged.items;});
+   assertFreshCursor(supplierPage.nextCursor,seenFor('suppliers'),supplierCursor);setSuppliers(old=>{const merged=mergePage(old,supplierPage,supplierCursor);setSupplierCursor(merged.nextCursor);setSupplierCapped({truncated:merged.truncated&&!merged.nextCursor,maybe:false});return merged.items;});
   }catch(e){setError(err(e));}finally{setBusy(false);}
  }
  async function moreCod(){
   if(!codCursor||busy)return;setBusy(true);
   try{const x=await api.get<unknown>('/api/v2/admin/finance/cod?limit=25&status='+codStatus+'&cursor='+encodeURIComponent(codCursor));
    const codPage=cappedPage<Receipt>(x.data,25);
-   assertNotRepeatedCursor(codPage.nextCursor,codCursor);setReceipts(old=>{const merged=mergePage(old,codPage,codCursor);setCodCursor(merged.nextCursor);setCodCapped({truncated:merged.truncated&&!merged.nextCursor,maybe:false});return merged.items;});
+   assertFreshCursor(codPage.nextCursor,seenFor('cod'),codCursor);setReceipts(old=>{const merged=mergePage(old,codPage,codCursor);setCodCursor(merged.nextCursor);setCodCapped({truncated:merged.truncated&&!merged.nextCursor,maybe:false});return merged.items;});
   }catch(e){setError(err(e));}finally{setBusy(false);}
  }
  function draft(e:FormEvent<HTMLFormElement>){

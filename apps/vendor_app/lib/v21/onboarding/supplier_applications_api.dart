@@ -49,6 +49,7 @@ class SupplierApplicationsApi {
         (SupplierApplicationSummary item) => item.id,
         max: 50,
       ),
+      idOf: (SupplierApplicationSummary item) => item.id,
     );
     if (applications.map((item) => item.id).toSet().length !=
         applications.length) {

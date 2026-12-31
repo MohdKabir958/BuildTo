@@ -134,3 +134,23 @@ describe('Batch3 settings',()=>{
    .toBe('configured');
  });
 });
+
+describe('settings placement and per-section loading',()=>{
+ it('reason sits before both save cards and one slow section does not blank the other',async()=>{
+  // Commission resolves, settings hangs: commission card is usable and
+  // the reason field is above the cards, not below the save buttons.
+  const api={
+   get:vi.fn((path:string)=>path.includes('commission')
+    ?Promise.resolve({data:{configured:true,rateBps:250,version:2},requestId:'c'})
+    :new Promise(()=>{})),
+   write:vi.fn(async()=>({data:{},requestId:'x'})),
+  };
+  render(<V21ApiProvider client={api as unknown as V21ApiClient}><SettingsPanel canEditCommission canEditSettings/></V21ApiProvider>);
+  expect(await screen.findByText(/Abhi commission: 2.5%/)).toBeTruthy();
+  expect(screen.getByText(/Settings load ho rahi hain/)).toBeTruthy();
+  const reason=screen.getByLabelText(/Wajah likho/);
+  const save=screen.getByRole('button',{name:'Commission save karo'});
+  // DOM order: reason comes before the save button.
+  expect(reason.compareDocumentPosition(save)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+ });
+});
