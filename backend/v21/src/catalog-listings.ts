@@ -976,6 +976,9 @@ export async function toggleMasterProduct(db:PrismaClient,actorId:string,supplie
      taxInclusive:null,status:null,active:false,version:0,productName:null,
      imageUrl:null,publishedAt:null,priceTiers:[],priceTiersTruncated:false,
      on:false,myListing:null,myListings:[],myListingsTruncated:false,
+     // Always present (0 here and on OFF) so every toggle reply has
+     // the one documented MasterToggleData shape.
+     priceTiersRetired:0,
      readiness:await listingReadinessDb(tx,supplierId,null,false,base)};
    }
    // Primary = the exact claimed row (expectedListingId, already
@@ -1027,7 +1030,7 @@ export async function toggleMasterProduct(db:PrismaClient,actorId:string,supplie
      adminLockStatus(freshSiblings),readiness),
     myListings:await perUnitStates(tx,supplierId,productId,bounded.rows,
      freshSiblings,base,now),
-    myListingsTruncated:bounded.truncated,
+    myListingsTruncated:bounded.truncated,priceTiersRetired:0,
     readiness};
   }
   const supplier=base.supplier;
