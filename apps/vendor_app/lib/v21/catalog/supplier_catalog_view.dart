@@ -127,6 +127,9 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
   bool _searchTooLong = false;
   bool _sheetOpen = false;
   bool _retryingAll = false;
+  // New supplier (nothing ON yet) starts in All products once, so the
+  // first screen is products to turn ON, not an empty My list.
+  bool _autoAllChecked = false;
   int _generation = 0;
   int _categoryGeneration = 0;
   // Failed saves keep the product snapshot: retry-all must still work
@@ -173,6 +176,7 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
       _searchTooLong = false;
       _failed.clear();
       _saving.clear();
+      _autoAllChecked = false;
       unawaited(_loadCategories());
       unawaited(_loadFirst());
     }
@@ -418,6 +422,21 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
         _supplierReadiness = page.supplierReadiness;
         _loading = false;
       });
+      if (!_autoAllChecked &&
+          _tab == _PickerTab.my &&
+          _keyword.isEmpty &&
+          page.items.isEmpty) {
+        _autoAllChecked = true;
+        // Straight to the product grid (ON first), not category tiles:
+        // a new supplier's first job is turning products ON.
+        setState(() {
+          _tab = _PickerTab.all;
+          _browsingCategories = false;
+        });
+        unawaited(_loadFirst());
+      } else {
+        _autoAllChecked = true;
+      }
     } catch (_) {
       if (!_sameScope(supplierId, repo) || generation != _generation) return;
       setState(() {
@@ -525,7 +544,12 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
     if (tooLong) return;
     _debounce = Timer(const Duration(milliseconds: 350), () {
       if (!mounted) return;
-      setState(() => _browsingCategories = false);
+      // One filter at a time: typing a search clears the category
+      // chip, so the chip never looks active while search ignores it.
+      setState(() {
+        _browsingCategories = false;
+        if (_keyword.isNotEmpty) _category = null;
+      });
       unawaited(_loadFirst());
     });
   }
@@ -1009,33 +1033,20 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
               Row(
                 children: [
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          strings.yourProducts,
-                          style: Theme.of(context).textTheme.headlineMedium,
-                        ),
-                        Text(
-                          strings.pickerHelp,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodyMedium,
-                        ),
-                      ],
+                    child: Text(
+                      strings.yourProducts,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleLarge,
                     ),
                   ),
-                  TextButton.icon(
+                  IconButton(
                     key: const Key('picker-refresh'),
-                    style: TextButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                    ),
+                    tooltip: strings.refresh,
                     onPressed: _loading && _items.isEmpty
                         ? null
                         : () => unawaited(_refresh()),
                     icon: const Icon(Icons.refresh_rounded),
-                    label: Text(strings.refresh, maxLines: 1),
                   ),
                 ],
               ),
@@ -1088,36 +1099,6 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
                   ),
                 ],
               ),
-              if (_tab == _PickerTab.my &&
-                  (widget.onOpenStock != null ||
-                      widget.onOpenDelivery != null)) ...[
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    if (widget.onOpenStock != null)
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          key: const Key('picker-open-stock'),
-                          onPressed: widget.onOpenStock,
-                          icon: const Icon(Icons.warehouse_outlined),
-                          label: Text(strings.stock),
-                        ),
-                      ),
-                    if (widget.onOpenStock != null &&
-                        widget.onOpenDelivery != null)
-                      const SizedBox(width: 10),
-                    if (widget.onOpenDelivery != null)
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          key: const Key('picker-open-delivery'),
-                          onPressed: widget.onOpenDelivery,
-                          icon: const Icon(Icons.local_shipping_outlined),
-                          label: Text(strings.deliveryAreas),
-                        ),
-                      ),
-                  ],
-                ),
-              ],
               if (!widget.canWrite) ...[
                 const SizedBox(height: 8),
                 Row(
@@ -1142,8 +1123,11 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
+                          // Cap names so the banner never squeezes the
+                          // Retry button off a small screen.
                           '${strings.pickerSomeNotSaved}\n'
-                          '${_failed.values.map((x) => x.product.name).join(', ')}',
+                          '${_failed.values.take(2).map((x) => x.product.name).join(', ')}'
+                          '${_failed.length > 2 ? ' +${_failed.length - 2}' : ''}',
                         ),
                       ),
                       if (_failed.values.any((x) => x.retryable))
@@ -1237,6 +1221,8 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
     // subtree) or its siblings when a child is chosen.
     final selected = _category;
     final chipCategories = <CatalogCategory>[
+      // Selected type first: it is never scrolled off-screen.
+      if (selected != null) selected,
       ..._rootCategories,
       if (selected != null) ..._childrenOf(selected.id),
       if (selected?.parentId != null) ..._childrenOf(selected!.parentId),
@@ -1366,9 +1352,11 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final scale = MediaQuery.textScalerOf(context).scale(1);
+                // One column on narrow screens or large text: two
+                // squeezed cards are unreadable at 320px / 1.3 scale.
                 final columns = constraints.maxWidth >= 560
                     ? 3
-                    : (constraints.maxWidth < 340 && scale > 1.4 ? 1 : 2);
+                    : (constraints.maxWidth < 340 || scale > 1.3 ? 1 : 2);
                 return RefreshIndicator(
                   onRefresh: _refresh,
                   child: GridView.builder(
@@ -1380,7 +1368,7 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
                       crossAxisCount: columns,
                       mainAxisSpacing: 12,
                       crossAxisSpacing: 12,
-                      mainAxisExtent: 276 * scale.clamp(1, 1.5),
+                      mainAxisExtent: 284 * scale.clamp(1, 1.35),
                     ),
                     itemCount: _items.length,
                     itemBuilder: (context, index) =>
@@ -1537,7 +1525,7 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               SizedBox(
-                height: 58,
+                height: 76,
                 child: product.imageUrl == null
                     ? const Icon(
                         Icons.construction_rounded,
@@ -1663,12 +1651,9 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
                   ],
                 )
               else
-                Text(
-                  product.categoryName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
+                // Brand/category already shown under the name; do not
+                // repeat it as a second status line.
+                const SizedBox.shrink(),
               if (product.myListingsTruncated ||
                   product.allowedUnitCodesTruncated)
                 Text(
@@ -1978,207 +1963,204 @@ class _ToggleSheetState extends State<_ToggleSheet> {
       if (product.myListings.isEmpty && product.myListing?.on == true)
         ...?product.myListing!.readiness?.blockers,
     ];
+    // Save stays pinned below the scroll area: with keyboard open on
+    // a small phone the main action must never scroll away.
     return SafeArea(
-      child: SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(
-          20,
-          8,
-          20,
-          MediaQuery.viewInsetsOf(context).bottom + 20,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                SizedBox(
-                  width: 64,
-                  height: 64,
-                  child: product.imageUrl == null
-                      ? const Icon(Icons.construction_rounded, size: 40)
-                      : Image.network(
-                          widget.repository.client.origin
-                              .resolve(product.imageUrl!)
-                              .toString(),
-                          fit: BoxFit.contain,
-                          errorBuilder: (_, __, ___) =>
-                              const Icon(Icons.construction_rounded, size: 40),
-                        ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
                     children: [
-                      Text(
-                        product.name,
-                        style: Theme.of(context).textTheme.titleLarge,
+                      SizedBox(
+                        width: 64,
+                        height: 64,
+                        child: product.imageUrl == null
+                            ? const Icon(Icons.construction_rounded, size: 40)
+                            : Image.network(
+                                widget.repository.client.origin
+                                    .resolve(product.imageUrl!)
+                                    .toString(),
+                                fit: BoxFit.contain,
+                                errorBuilder: (_, __, ___) => const Icon(
+                                    Icons.construction_rounded,
+                                    size: 40),
+                              ),
                       ),
-                      Text(product.brandName ?? product.categoryName),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              product.name,
+                              style: Theme.of(context).textTheme.titleLarge,
+                            ),
+                            Text(product.brandName ?? product.categoryName),
+                          ],
+                        ),
+                      ),
                     ],
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              key: const Key('picker-price'),
-              controller: _price,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              decoration: InputDecoration(
-                prefixIcon: const Icon(Icons.currency_rupee_rounded),
-                labelText: strings.unitPrice,
-              ),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                const Icon(Icons.straighten_rounded, size: 20),
-                const SizedBox(width: 6),
-                Text(strings.pickerChooseUnit),
-              ],
-            ),
-            const SizedBox(height: 6),
-            if (product.allowedUnitCodes.isEmpty)
-              Text(
-                strings.pickerNoUnit,
-                key: const Key('picker-no-unit'),
-                style: const TextStyle(color: BuildToPalette.danger),
-              ),
-            if (!product.hasApprovedPhoto)
-              Text(
-                strings.pickerPhotoComingHelp,
-                key: const Key('picker-sheet-photo'),
-                style: const TextStyle(color: BuildToPalette.danger),
-              ),
-            if (adminLockMessage(strings, product.adminLockStatus) != null)
-              Text(
-                adminLockMessage(strings, product.adminLockStatus)!,
-                key: const Key('picker-sheet-admin-lock'),
-                style: const TextStyle(color: BuildToPalette.danger),
-              ),
-            if (product.myListingsTruncated)
-              Text(
-                strings.pickerMoreRowsExist,
-                key: const Key('picker-sheet-truncated-rows'),
-                style: const TextStyle(color: BuildToPalette.danger),
-              ),
-            if (product.allowedUnitCodesTruncated)
-              Text(
-                strings.pickerMoreUnitsExist,
-                key: const Key('picker-sheet-truncated-units'),
-                style: const TextStyle(color: BuildToPalette.danger),
-              ),
-            if (readinessBlockerMessage(strings, onBlockers) != null)
-              Text(
-                readinessBlockerMessage(strings, onBlockers)!,
-                key: const Key('picker-sheet-blocker'),
-                style: const TextStyle(color: BuildToPalette.danger),
-              ),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                // Chosen unit first, then every other allowed unit.
-                for (final unit in [
-                  if (_unit != null && product.allowedUnitCodes.contains(_unit))
-                    _unit!,
-                  ...product.allowedUnitCodes.where((x) => x != _unit),
-                ])
-                  ChoiceChip(
-                    key: Key('picker-unit-$unit'),
-                    label: Text(unit),
-                    selected: _unit == unit,
-                    // Admin-locked units cannot be chosen; the lock
-                    // reason is shown above the chips.
-                    onSelected:
-                        _lockBlocks(unit) ? null : (_) => _selectUnit(unit),
+                  const SizedBox(height: 16),
+                  TextField(
+                    key: const Key('picker-price'),
+                    controller: _price,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: InputDecoration(
+                      prefixIcon: const Icon(Icons.currency_rupee_rounded),
+                      labelText: strings.unitPrice,
+                    ),
                   ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              key: const Key('picker-min'),
-              controller: _min,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              decoration: InputDecoration(
-                prefixIcon: const Icon(Icons.shopping_basket_outlined),
-                labelText: strings.minimumOrder2,
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              key: const Key('picker-gst'),
-              controller: _gst,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              decoration: InputDecoration(
-                prefixIcon: const Icon(Icons.percent_rounded),
-                labelText: strings.gstRate2,
-                helperText: product.gstVerified == false
-                    ? strings.pickerGstNotVerified
-                    : _targetRow?.taxRateBps == null &&
-                            product.prefillGstPercent != null
-                        ? strings.pickerGstVerifiedFilled
-                        : _targetRow?.taxRateBps == null
-                            ? strings.pickerGstEnterRate
-                            : null,
-                helperMaxLines: 3,
-              ),
-            ),
-            SwitchListTile(
-              key: const Key('picker-gst-included'),
-              contentPadding: EdgeInsets.zero,
-              title: Text(strings.gstIncludedPrice),
-              value: _gstIncluded,
-              onChanged: (value) => setState(() => _gstIncluded = value),
-            ),
-            if (widget.onOpenStock != null) ...[
-              const Divider(),
-              Row(
-                children: [
-                  const Icon(Icons.warehouse_outlined),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text(strings.pickerStockNote)),
-                  TextButton(
-                    key: const Key('picker-sheet-stock'),
-                    onPressed: () {
-                      Navigator.pop(context);
-                      widget.onOpenStock!();
-                    },
-                    child: Text(strings.pickerOpenStock),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      const Icon(Icons.straighten_rounded, size: 20),
+                      const SizedBox(width: 6),
+                      Text(strings.pickerChooseUnit),
+                    ],
                   ),
+                  const SizedBox(height: 6),
+                  if (product.allowedUnitCodes.isEmpty)
+                    Text(
+                      strings.pickerNoUnit,
+                      key: const Key('picker-no-unit'),
+                      style: const TextStyle(color: BuildToPalette.danger),
+                    )
+                  // One warning at a time (first blocker): stacked red
+                  // lines bury the price/unit job.
+                  else if (!product.hasApprovedPhoto)
+                    Text(
+                      strings.pickerPhotoComingHelp,
+                      key: const Key('picker-sheet-photo'),
+                      style: const TextStyle(color: BuildToPalette.danger),
+                    )
+                  else if (adminLockMessage(strings, product.adminLockStatus) !=
+                      null)
+                    Text(
+                      adminLockMessage(strings, product.adminLockStatus)!,
+                      key: const Key('picker-sheet-admin-lock'),
+                      style: const TextStyle(color: BuildToPalette.danger),
+                    )
+                  else if (product.myListingsTruncated)
+                    Text(
+                      strings.pickerMoreRowsExist,
+                      key: const Key('picker-sheet-truncated-rows'),
+                      style: const TextStyle(color: BuildToPalette.danger),
+                    )
+                  else if (product.allowedUnitCodesTruncated)
+                    Text(
+                      strings.pickerMoreUnitsExist,
+                      key: const Key('picker-sheet-truncated-units'),
+                      style: const TextStyle(color: BuildToPalette.danger),
+                    )
+                  else if (readinessBlockerMessage(strings, onBlockers) != null)
+                    Text(
+                      readinessBlockerMessage(strings, onBlockers)!,
+                      key: const Key('picker-sheet-blocker'),
+                      style: const TextStyle(color: BuildToPalette.danger),
+                    ),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      // Chosen unit first, then every other allowed unit.
+                      for (final unit in [
+                        if (_unit != null &&
+                            product.allowedUnitCodes.contains(_unit))
+                          _unit!,
+                        ...product.allowedUnitCodes.where((x) => x != _unit),
+                      ])
+                        ChoiceChip(
+                          key: Key('picker-unit-$unit'),
+                          label: Text(unit),
+                          selected: _unit == unit,
+                          // Admin-locked units cannot be chosen; the lock
+                          // reason is shown above the chips.
+                          onSelected: _lockBlocks(unit)
+                              ? null
+                              : (_) => _selectUnit(unit),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    key: const Key('picker-min'),
+                    controller: _min,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: InputDecoration(
+                      prefixIcon: const Icon(Icons.shopping_basket_outlined),
+                      labelText: strings.minimumOrder2,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    key: const Key('picker-gst'),
+                    controller: _gst,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: InputDecoration(
+                      prefixIcon: const Icon(Icons.percent_rounded),
+                      labelText: strings.gstRate2,
+                      helperText: product.gstVerified == false
+                          ? strings.pickerGstNotVerified
+                          : _targetRow?.taxRateBps == null &&
+                                  product.prefillGstPercent != null
+                              ? strings.pickerGstVerifiedFilled
+                              : _targetRow?.taxRateBps == null
+                                  ? strings.pickerGstEnterRate
+                                  : null,
+                      helperMaxLines: 3,
+                    ),
+                  ),
+                  SwitchListTile(
+                    key: const Key('picker-gst-included'),
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(strings.gstIncludedPrice),
+                    value: _gstIncluded,
+                    onChanged: (value) => setState(() => _gstIncluded = value),
+                  ),
+                  // Notes only here: leaving for Stock/Delivery would lose
+                  // the typed price draft. Those tabs stay in bottom nav.
+                  const Divider(),
+                  Row(children: [
+                    const Icon(Icons.warehouse_outlined, size: 20),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(strings.pickerStockNote)),
+                  ]),
+                  const SizedBox(height: 6),
+                  Row(children: [
+                    const Icon(Icons.local_shipping_outlined, size: 20),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(strings.pickerDeliveryNote)),
+                  ]),
+                  if (_error != null) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      _error!,
+                      key: const Key('picker-sheet-error'),
+                      style: const TextStyle(color: BuildToPalette.danger),
+                    ),
+                  ],
                 ],
               ),
-            ],
-            if (widget.onOpenDelivery != null)
-              Row(
-                children: [
-                  const Icon(Icons.local_shipping_outlined),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text(strings.pickerDeliveryNote)),
-                  TextButton(
-                    key: const Key('picker-sheet-delivery'),
-                    onPressed: () {
-                      Navigator.pop(context);
-                      widget.onOpenDelivery!();
-                    },
-                    child: Text(strings.deliveryAreas),
-                  ),
-                ],
-              ),
-            if (_error != null) ...[
-              const SizedBox(height: 10),
-              Text(
-                _error!,
-                key: const Key('picker-sheet-error'),
-                style: const TextStyle(color: BuildToPalette.danger),
-              ),
-            ],
-            const SizedBox(height: 16),
-            BuildToPrimaryButton(
+            ),
+          ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              8,
+              20,
+              MediaQuery.viewInsetsOf(context).bottom + 16,
+            ),
+            child: BuildToPrimaryButton(
               key: const Key('picker-sheet-save'),
               label: product.on
                   ? strings.pickerChangePrice
@@ -2190,8 +2172,8 @@ class _ToggleSheetState extends State<_ToggleSheet> {
                   ? null
                   : _save,
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

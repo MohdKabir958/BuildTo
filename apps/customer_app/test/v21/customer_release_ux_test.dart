@@ -286,27 +286,21 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets(
-      'home always shows the three merchandising headings with no address',
+  testWidgets('home does not repeat merchandising headings with no address',
       (tester) async {
     final f = CustomerFixture();
     addTearDown(f.dispose);
     await pumpCustomer(tester, f, const SplyzoReferenceHome(),
         size: const Size(320, 680), textScale: 1.5);
-    final scroll = find
-        .descendant(
-            of: find.byKey(const Key('reference-home-scroll')),
-            matching: find.byType(Scrollable))
-        .first;
+    // Neo C1: with no address, the three rails stay hidden instead of
+    // repeating "choose location" three times; categories/products
+    // and the nearby-suppliers explanation carry the home screen.
     for (final heading in [
       'Deal of the Day',
       'Featured Products',
       'Best Selling Products'
     ]) {
-      await tester.scrollUntilVisible(find.text(heading), 160,
-          scrollable: scroll);
-      await tester.pumpAndSettle();
-      expect(find.text(heading), findsOneWidget);
+      expect(find.text(heading), findsNothing);
     }
     expect(f.requests.where((r) => r.url.path.startsWith('/api/v2/me/home/')),
         isEmpty);

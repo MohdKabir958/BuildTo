@@ -44,9 +44,9 @@ describe('Splyzo A01 admin shell',()=>{
     const {container}=render(<V21ApiProvider client={api as unknown as V21ApiClient}>
       <AdminShell apiBaseUrl="" administrator={{id:'11111111-1111-4111-a111-111111111111',
         displayName:'Ops Admin',role:'OPERATIONS'}}/></V21ApiProvider>);
-    // Sidebar session line and header badge both use the label.
+    // Role label shown once (sidebar); header badge duplicate removed.
     expect(container.textContent).toContain('Ops Admin · Operations · Permissions enforced by the server.');
-    expect(screen.getAllByText('Operations').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText('Operations').length).toBe(1);
     expect(container.textContent).not.toContain('OPERATIONS');
   });
 

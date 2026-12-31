@@ -107,8 +107,8 @@ export function GalleryAdminPanel({products,moreProducts,loadingProducts,initial
     <button type="button" className={primary} disabled={busy||dirty||!file||ids.length>=12} onClick={upload}>Upload gallery photo (approved immediately)</button></>}
    </>}
   </section>
-  <section aria-label="Legacy pending photo queue" className="space-y-3 rounded-xl border p-4">
-   <h3 className="text-lg font-bold">Legacy pending photos</h3>
+  <details aria-label="Legacy pending photo queue" className="space-y-3 rounded-xl border p-4">
+   <summary className="cursor-pointer text-lg font-bold">Legacy pending photos</summary>
    <p className="text-sm text-slate-500">Migration policy: these photos were uploaded before the master-catalog lock, when suppliers could still submit product photos. Suppliers cannot upload new product photos. Keep this queue until it is empty: approve a photo only if it truly shows the named product (approval attaches it to that product gallery), otherwise reject it. Photos you upload yourself in the gallery above are approved immediately, so check them before uploading; a legacy supplier photo may need a different admin to approve it.</p>
    {queueError?<div role="alert"><p>{queueError}</p><button type="button" className={button} disabled={busy} onClick={()=>void run(async()=>{setQueueError('');await loadQueue();},'Legacy photo queue reloaded.')}>Retry legacy photo queue</button></div>
    :queueLoading?<p role="status">Loading legacy pending photos…</p>
@@ -129,7 +129,7 @@ export function GalleryAdminPanel({products,moreProducts,loadingProducts,initial
      <button type="button" className={button} disabled={busy||photo.canReject!==true} onClick={()=>setConfirm({id:photo.id,decision:'REJECTED',legacy:true})}>Reject legacy photo {i+1}</button>
     </li>;})}</ol>
    {queueCursor&&<button type="button" className={button} disabled={busy} onClick={()=>void run(async()=>{await loadQueue(queueCursor);},'More legacy pending photos loaded.')}>Load more legacy photos</button>}</>}
-  </section>
+  </details>
   {previewId&&<section aria-label="Private photo preview" className="rounded-xl border p-4"><div className="flex justify-between gap-2"><h3 className="font-bold">Private photo preview</h3><button type="button" className={button} onClick={()=>setPreviewId('')}>Close photo preview</button></div>{previewError?<p role="alert">{previewError}</p>:preview?<img alt="Selected catalog photo" src={preview} className="mx-auto max-h-80 max-w-full object-contain"/>:<p role="status">Loading private preview…</p>}</section>}
   {confirm&&<div role="dialog" aria-modal="true" aria-label="Confirm gallery change" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4"><div className="w-full max-w-md rounded-xl bg-white p-5"><h3 className="font-bold">Confirm gallery change</h3><p className="my-3 text-sm">{confirm==='save'?'Removed photos will be detached from this product, not deleted from storage.':confirm.legacy&&confirm.decision==='APPROVED'?'Approve this legacy photo? It will join the named product gallery and can become the cover customers see.':confirm.revoke?'Revoke approval everywhere? The photo will become private and be removed from every product gallery and category cover.':'Reject this pending photo and release its gallery slot?'}</p><div className="flex flex-wrap gap-2"><button type="button" className={primary} disabled={busy} onClick={()=>{const target=confirm;setConfirm(null);if(target==='save')save();else review(target.id,target.decision,target.revoke);}}>{confirm==='save'?'Confirm gallery save':'Confirm photo decision'}</button><button type="button" className={button} onClick={()=>setConfirm(null)}>Cancel</button></div></div></div>}
  </div>;

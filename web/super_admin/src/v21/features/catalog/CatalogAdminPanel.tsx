@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import type {FormEvent} from 'react';
-import {Layers3,PackageCheck,RefreshCw} from 'lucide-react';
+import {Layers3,PackageCheck} from 'lucide-react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
 import {asPage,assertFreshCursor,cappedPage,mergePage,TruncationBanner} from '../../lib/pagination';
@@ -179,7 +179,7 @@ export function CatalogAdminPanel(){
    <div className="flex flex-wrap justify-between gap-3"><div className="flex items-center gap-3">
     <Layers3 className="text-[#174C86]"/><div><h2 className="text-xl font-extrabold tracking-tight text-[#173251]">Construction materials catalog</h2>
      <p className="text-sm text-slate-500">Admin creates the master catalog. Suppliers only switch a product on and set their own price, stock and delivery terms.</p></div>
-   </div><button type="button" disabled={loading||busy} onClick={()=>void load()} className="v21-outline-button disabled:opacity-50"><RefreshCw size={16} className="mr-2 inline"/>Refresh</button></div>
+   </div></div>
    <p className="mt-4 text-xs font-semibold text-slate-600">Process: Category → Brand → Master product → Photo → Publish. Publish happens on the Master product step, only when its category is active and it has an approved gallery photo.</p>
    <div className="mt-3 flex flex-wrap gap-2" role="tablist" aria-label="Catalog process: Category, Brand, Master product, Photo, Publish">
     {TAB_ORDER.map(t=><button type="button" key={t} role="tab" aria-selected={tab===t}
@@ -221,7 +221,7 @@ export function CatalogAdminPanel(){
    </>}
   </section>
   {tab==='products'&&!catalogDenied&&(failed.includes('units')||failed.includes('products'))&&<p role="alert" className="rounded-[24px] border border-rose-200 bg-rose-50 p-5 text-sm text-rose-700">Exact product unit conversion is unavailable because {failed.includes('units')?'selling units':'products'} could not load. The master product step above is unaffected. <button type="button" disabled={loading||busy} className="v21-outline-button" onClick={()=>void load()}>Try again</button></p>}
-  {tab==='products'&&!catalogDenied&&!pendingSections.includes('products')&&!pendingSections.includes('units')&&!failed.includes('products')&&!failed.includes('units')&&<form onSubmit={conversion} className="v21-surface rounded-[24px] border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+  {tab==='products'&&!catalogDenied&&!pendingSections.includes('products')&&!pendingSections.includes('units')&&!failed.includes('products')&&!failed.includes('units')&&<details className="v21-surface rounded-[24px] border border-slate-200 bg-white p-6 shadow-sm sm:p-8"><summary className="cursor-pointer font-bold">Advanced: exact product unit conversion</summary><form onSubmit={conversion} className="mt-4">
    <div className="flex items-center gap-2"><PackageCheck size={18}/><h3 className="font-bold">Exact product unit conversion</h3></div>
    <p className="mt-2 text-xs text-slate-500">This only converts units for a product that already exists, such as bag to kg.</p>
    <div className="mt-4 grid gap-3 sm:grid-cols-4">
@@ -231,7 +231,7 @@ export function CatalogAdminPanel(){
     <label className="text-xs font-bold">Exact multiplier<input className={fieldClass+' mt-1'} required pattern="[0-9]+(\.[0-9]{1,9})?" value={multiplier} onChange={e=>setMultiplier(e.target.value)}/></label>
    </div>
    <button type="submit" disabled={busy||!conversionProduct||!fromUnit||!toUnit||fromUnit===toUnit} className="mt-3 rounded-lg bg-[#174C86] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Add conversion</button>
-  </form>}
+  </form></details>}
   {confirm&&<div role="dialog" aria-modal="true" aria-label="Confirm catalog change" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
    <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-lg"><h3 className="text-lg font-bold">Confirm catalog change</h3>
     <p className="mt-3 text-sm text-slate-600">Change {confirm.name}? This action affects marketplace catalog visibility and may be rejected if dependent records exist.</p>

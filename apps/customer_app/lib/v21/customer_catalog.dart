@@ -2038,45 +2038,47 @@ class ProductCard extends StatelessWidget {
                   style: const TextStyle(color: muted, fontSize: 11),
                 ),
               const SizedBox(height: 8),
-              Semantics(
-                button: true,
-                label:
-                    '${SplyzoLanguageScope.of(context).add} ${field(product, 'name')}',
-                child: InkWell(
-                  key: ValueKey('add-${product['id']}'),
-                  borderRadius: BorderRadius.circular(12),
-                  onTap: sellable
-                      ? () => showAddSupplierSheet(context, product)
-                      : null,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 48),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            sellable
-                                ? SplyzoLanguageScope.of(context).add
-                                : SplyzoLanguageScope.of(context)
-                                    .currentlyUnavailable,
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: sellable ? green : muted,
-                              fontWeight: FontWeight.w800,
+              // Unavailable is said once above; no second grey ADD row.
+              if (sellable)
+                Semantics(
+                  button: true,
+                  label:
+                      '${SplyzoLanguageScope.of(context).add} ${field(product, 'name')}',
+                  child: InkWell(
+                    key: ValueKey('add-${product['id']}'),
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: sellable
+                        ? () => showAddSupplierSheet(context, product)
+                        : null,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 48),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              sellable
+                                  ? SplyzoLanguageScope.of(context).add
+                                  : SplyzoLanguageScope.of(context)
+                                      .currentlyUnavailable,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: sellable ? green : muted,
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
                           ),
-                        ),
-                        Icon(
-                          sellable
-                              ? Icons.add_circle_rounded
-                              : Icons.block_rounded,
-                          size: 22,
-                          color: sellable ? green : muted,
-                        ),
-                      ],
+                          Icon(
+                            sellable
+                                ? Icons.add_circle_rounded
+                                : Icons.block_rounded,
+                            size: 22,
+                            color: sellable ? green : muted,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
             ],
           ),
         ),
@@ -2211,12 +2213,39 @@ Future<void> showAddSupplierSheet(BuildContext context, Data product) async {
                     field(offer, 'supplierName', strings.chooseSupplier),
                     style: const TextStyle(fontWeight: FontWeight.w800),
                   ),
-                  subtitle: Text(offerTermsText(context, offer)),
-                  trailing: Text(
-                    strings.add,
-                    style: const TextStyle(
+                  subtitle: Text.rich(
+                    TextSpan(children: [
+                      // Price first and bold; delivery/minimum/stock
+                      // stay as plain supporting lines below it.
+                      TextSpan(
+                        text: offerTermsText(context, offer).split('\n').first,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: green,
+                        ),
+                      ),
+                      if (offerTermsText(context, offer).contains('\n'))
+                        TextSpan(
+                          text:
+                              '\n${offerTermsText(context, offer).split('\n').skip(1).join('\n')}',
+                        ),
+                    ]),
+                  ),
+                  trailing: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
                       color: green,
-                      fontWeight: FontWeight.w800,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      strings.add,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
                   ),
                   onTap: () => Navigator.pop(sheet, offer),

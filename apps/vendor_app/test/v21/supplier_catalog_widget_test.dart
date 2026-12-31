@@ -487,7 +487,7 @@ void main() {
     }
   });
 
-  testWidgets('My products first, stock/delivery links, no create or photo',
+  testWidgets('My products first, no duplicate stock/delivery, no create',
       (tester) async {
     final server = PickerServer();
     var stock = 0, delivery = 0;
@@ -500,10 +500,12 @@ void main() {
     expect(find.text('Add a product'), findsNothing);
     expect(find.byIcon(Icons.add_a_photo_outlined), findsNothing);
     expect(find.byIcon(Icons.photo_library_outlined), findsNothing);
-    await tester.tap(find.byKey(const Key('picker-open-stock')));
-    await tester.tap(find.byKey(const Key('picker-open-delivery')));
-    expect(stock, 1);
-    expect(delivery, 1);
+    // Stock/Delivery live in bottom navigation; duplicating them in
+    // the picker header squeezed the product grid (Neo S1).
+    expect(find.byKey(const Key('picker-open-stock')), findsNothing);
+    expect(find.byKey(const Key('picker-open-delivery')), findsNothing);
+    expect(stock, 0);
+    expect(delivery, 0);
     expect(tester.takeException(), isNull);
   });
 
@@ -967,11 +969,8 @@ void main() {
       ..cementOn = false
       ..cementLock = 'REJECTED';
     await pumpPicker(tester, server);
-    // My products is empty (cement OFF); browse All to see the card.
-    await tester.tap(find.byKey(const Key('picker-tab-all')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('picker-category-all')));
-    await tester.pumpAndSettle();
+    // My products is empty (cement OFF), so the picker opens All
+    // products directly (new-supplier flow, Neo S2).
     expect(
         find.byKey(const Key('picker-admin-lock-$cementId')), findsOneWidget);
     expect(find.textContaining('Admin did not approve'), findsOneWidget);
