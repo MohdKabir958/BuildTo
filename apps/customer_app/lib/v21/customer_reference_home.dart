@@ -1002,7 +1002,7 @@ class _MaterialCard extends StatelessWidget {
                       child: Text(
                         !hasUsablePrice(product['fromPrice'])
                             ? SplyzoLanguageScope.of(context).viewPrice
-                            : '${(product['optionCount'] is int && (product['optionCount'] as int) > 1) || (product['offerCount'] is int && (product['offerCount'] as int) > 1) ? SplyzoLanguageScope.of(context).from : ''}${price(product['fromPrice'], SplyzoLanguageScope.of(context))}',
+                            : '${priceIsFrom(product) ? SplyzoLanguageScope.of(context).from : ''}${price(product['fromPrice'], SplyzoLanguageScope.of(context))}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(

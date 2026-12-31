@@ -17,6 +17,8 @@ const sandId = '123e4567-e89b-12d3-a456-426614174012';
 const listingId = '123e4567-e89b-12d3-a456-426614174020';
 const cementCat = '123e4567-e89b-12d3-a456-426614174030';
 const steelCat = '123e4567-e89b-12d3-a456-426614174031';
+const cementChildCat = '123e4567-e89b-12d3-a456-426614174032';
+const kgListingId = '123e4567-e89b-12d3-a456-426614174021';
 
 http.Response data(Object object, {int code = 200}) =>
     http.Response(jsonEncode({'data': object}), code);
@@ -36,7 +38,9 @@ Map<String, Object?> product(
         String packSize = '1',
         String stepQty = '1',
         String stockStatus = 'SUFFICIENT',
-        String? adminLock}) =>
+        String? adminLock,
+        bool visible = true,
+        List<Map<String, Object?>> extraListings = const []}) =>
     {
       'id': id,
       'name': name,
@@ -51,7 +55,7 @@ Map<String, Object?> product(
       if (!legacy) 'gstVerified': gstVerified,
       if (!legacy) 'defaultTaxRateBps': gstVerified ? 1800 : 0,
       'allowedUnitCodes': units,
-      'myListing': (on || adminLock != null)
+      'myListing': (on || adminLock != null || extraListings.isNotEmpty)
           ? {
               'id': listingId,
               'on': on,
@@ -61,13 +65,70 @@ Map<String, Object?> product(
               'unitPrice': '315.2500',
               'minOrderQty': '10',
               'taxRateBps': gstVerified ? 1800 : 0,
+              'taxInclusive': true,
               if (!legacy) 'stockStatus': stockStatus,
               if (!legacy) 'gstVerified': gstVerified,
               if (!legacy) 'defaultTaxRateBps': gstVerified ? 1800 : 0,
               if (!legacy) 'adminLockStatus': adminLock,
+              if (!legacy)
+                'readiness': {
+                  'customerVisibleNow': on &&
+                      visible &&
+                      stockStatus == 'SUFFICIENT' &&
+                      adminLock != 'SUSPENDED' &&
+                      adminLock != 'ARCHIVED',
+                  'blockers': on &&
+                          visible &&
+                          stockStatus == 'SUFFICIENT' &&
+                          adminLock != 'SUSPENDED' &&
+                          adminLock != 'ARCHIVED'
+                      ? <String>[]
+                      : ['NO_SERVICE_AREA'],
+                  'stockStatus': stockStatus,
+                  'gstVerified': gstVerified,
+                  'defaultTaxRateBps': gstVerified ? 1800 : 0,
+                },
               'version': version,
             }
           : null,
+      if (!legacy)
+        'myListings': [
+          if (on || adminLock != null || extraListings.isNotEmpty)
+            {
+              'id': listingId,
+              'on': on,
+              'unitCode': listingUnit,
+              'packSize': packSize,
+              'stepQty': stepQty,
+              'unitPrice': '315.2500',
+              'minOrderQty': '10',
+              'taxRateBps': gstVerified ? 1800 : 0,
+              'taxInclusive': true,
+              'stockStatus': stockStatus,
+              'gstVerified': gstVerified,
+              'defaultTaxRateBps': gstVerified ? 1800 : 0,
+              'adminLockStatus': adminLock,
+              'readiness': {
+                'customerVisibleNow': on &&
+                    visible &&
+                    stockStatus == 'SUFFICIENT' &&
+                    adminLock != 'SUSPENDED' &&
+                    adminLock != 'ARCHIVED',
+                'blockers': on &&
+                        visible &&
+                        stockStatus == 'SUFFICIENT' &&
+                        adminLock != 'SUSPENDED' &&
+                        adminLock != 'ARCHIVED'
+                    ? <String>[]
+                    : ['NO_SERVICE_AREA'],
+                'stockStatus': stockStatus,
+                'gstVerified': gstVerified,
+                'defaultTaxRateBps': gstVerified ? 1800 : 0,
+              },
+              'version': version,
+            },
+          ...extraListings,
+        ],
     };
 
 class PickerServer {
@@ -88,6 +149,8 @@ class PickerServer {
   String cementStep = '1';
   String cementStock = 'SUFFICIENT';
   String? cementLock;
+  bool cementKgRow = false;
+  bool childCategory = false;
   // Page-level probe artefacts only: shop itself is ready.
   List<String> readinessBlockers = const ['LISTING_OFF', 'STOCK_UNVERIFIED'];
   String? toggleErrorCode;
@@ -123,6 +186,12 @@ class PickerServer {
           'items': [
             {'id': cementCat, 'name': 'Cement'},
             {'id': steelCat, 'name': 'Steel'},
+            if (childCategory)
+              {
+                'id': cementChildCat,
+                'name': 'White cement',
+                'parentId': cementCat,
+              },
           ],
           'nextCursor': null,
         });
@@ -176,8 +245,35 @@ class PickerServer {
             'gstVerified': gstVerified,
             'defaultTaxRateBps': gstVerified ? 1800 : 0,
             'adminLockStatus': null,
+            'taxInclusive': true,
             'version': 4,
           },
+          'myListings': [
+            {
+              'id': listingId,
+              'on': on,
+              'unitCode': body['unitCode'],
+              'packSize': body['packSize'],
+              'stepQty': body['stepQty'],
+              'unitPrice': body['unitPrice'],
+              'minOrderQty': body['minOrderQty'],
+              'taxRateBps': body['taxRateBps'],
+              'taxInclusive': true,
+              'stockStatus': readinessVisible ? 'SUFFICIENT' : 'UNVERIFIED',
+              'gstVerified': gstVerified,
+              'defaultTaxRateBps': gstVerified ? 1800 : 0,
+              'adminLockStatus': null,
+              'readiness': {
+                'customerVisibleNow': on && readinessVisible,
+                'blockers':
+                    on && readinessVisible ? <String>[] : ['STOCK_UNVERIFIED'],
+                'stockStatus': readinessVisible ? 'SUFFICIENT' : 'UNVERIFIED',
+                'gstVerified': gstVerified,
+                'defaultTaxRateBps': gstVerified ? 1800 : 0,
+              },
+              'version': 4,
+            },
+          ],
           'readiness': {
             'customerVisibleNow': on && readinessVisible,
             'blockers':
@@ -203,7 +299,37 @@ class PickerServer {
             packSize: cementPack,
             stepQty: cementStep,
             stockStatus: cementStock,
-            adminLock: cementLock);
+            adminLock: cementLock,
+            visible: readinessVisible &&
+                !readinessBlockers
+                    .any((b) => b != 'LISTING_OFF' && b != 'STOCK_UNVERIFIED'),
+            extraListings: cementKgRow
+                ? [
+                    {
+                      'id': kgListingId,
+                      'on': false,
+                      'unitCode': 'KG',
+                      'packSize': '2',
+                      'stepQty': '2',
+                      'unitPrice': '8.5000',
+                      'minOrderQty': '50',
+                      'taxRateBps': 1800,
+                      'taxInclusive': false,
+                      'stockStatus': 'UNVERIFIED',
+                      'gstVerified': gstVerified,
+                      'defaultTaxRateBps': 1800,
+                      'adminLockStatus': cementLock,
+                      'readiness': {
+                        'customerVisibleNow': false,
+                        'blockers': ['LISTING_OFF'],
+                        'stockStatus': 'UNVERIFIED',
+                        'gstVerified': gstVerified,
+                        'defaultTaxRateBps': 1800,
+                      },
+                      'version': 5,
+                    },
+                  ]
+                : const []);
         final steel = product(steelId, 'Steel rod', steelCat, 'Steel',
             on: steelOn,
             units: ['KG', 'TONNE'],
@@ -232,6 +358,12 @@ class PickerServer {
         if (q['categoryId'] == cementCat) {
           return data(page({
             'items': [cement, sand],
+            'nextCursor': null
+          }));
+        }
+        if (q['categoryId'] == cementChildCat) {
+          return data(page({
+            'items': [sand],
             'nextCursor': null
           }));
         }
@@ -355,12 +487,19 @@ void main() {
     await tester.enterText(find.byKey(const Key('picker-min')), '100');
     await tester.tap(find.byKey(const Key('picker-unit-TONNE')));
     await tester.pumpAndSettle();
+    // KG terms never carry into TONNE: price blanks, minimum resets.
+    final tonnePrice =
+        tester.widget<TextField>(find.byKey(const Key('picker-price')));
+    expect(tonnePrice.controller!.text, isEmpty);
+    await tester.enterText(find.byKey(const Key('picker-price')), '62500');
+    await tester.enterText(find.byKey(const Key('picker-min')), '1');
     await tester.tap(find.byKey(const Key('picker-sheet-save')));
     await tester.pumpAndSettle();
     expect(server.toggles.single['on'], isTrue);
     expect(server.toggles.single['unitCode'], 'TONNE');
-    expect(server.toggles.single['unitPrice'], '62.50');
-    expect(server.toggles.single['minOrderQty'], '100');
+    expect(server.toggles.single['unitPrice'], '62500');
+    expect(server.toggles.single['minOrderQty'], '1');
+    expect(server.toggles.single.containsKey('expectedListingId'), isFalse);
     expect(server.toggles.single.containsKey('expectedVersion'), isFalse);
     expect(find.text('Selling'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -383,6 +522,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(server.toggles.single['on'], isFalse);
     expect(server.toggles.single['expectedVersion'], 3);
+    expect(server.toggles.single['expectedListingId'], listingId);
     expect(find.text('Cement 43'), findsNothing);
     expect(find.byKey(const Key('picker-empty')), findsOneWidget);
   });
@@ -618,6 +758,7 @@ void main() {
     await tester.tap(find.byKey(const Key('picker-sheet-save')));
     await tester.pumpAndSettle();
     expect(server.toggleAttempts.single['expectedVersion'], 3);
+    expect(server.toggleAttempts.single['expectedListingId'], listingId);
     expect(find.byKey(const Key('picker-retry-$cementId')), findsOneWidget);
     await tester.ensureVisible(find.byKey(const Key('picker-retry-$cementId')));
     await tester.pumpAndSettle();
@@ -626,12 +767,13 @@ void main() {
     // Fresh version 7 from the refetch, same entered price.
     expect(server.toggleAttempts.length, 2);
     expect(server.toggleAttempts.last['expectedVersion'], 7);
+    expect(server.toggleAttempts.last['expectedListingId'], listingId);
     expect(server.toggleAttempts.last['unitPrice'], '300');
     expect(find.byKey(const Key('picker-failed-banner')), findsNothing);
     expect(find.text('Selling'), findsOneWidget);
   });
 
-  testWidgets('switching unit claims held source version, resets pack/step',
+  testWidgets('switching unit blanks source price, claims source id+version',
       (tester) async {
     final server = PickerServer()
       ..cementUnits = const ['BAG', 'KG']
@@ -645,16 +787,26 @@ void main() {
     expect(find.byKey(const Key('picker-unit-KG')), findsOneWidget);
     await tester.tap(find.byKey(const Key('picker-unit-KG')));
     await tester.pumpAndSettle();
+    // No KG row: the BAG price/minimum must not carry into KG.
+    final kgPrice =
+        tester.widget<TextField>(find.byKey(const Key('picker-price')));
+    expect(kgPrice.controller!.text, isEmpty);
+    final kgMin = tester.widget<TextField>(find.byKey(const Key('picker-min')));
+    expect(kgMin.controller!.text, '1');
+    await tester.enterText(find.byKey(const Key('picker-price')), '8.50');
+    await tester.enterText(find.byKey(const Key('picker-min')), '50');
     await tester.ensureVisible(find.byKey(const Key('picker-sheet-save')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('picker-sheet-save')));
     await tester.pumpAndSettle();
     final body = server.toggles.single;
     expect(body['unitCode'], 'KG');
+    expect(body['unitPrice'], '8.50');
     // BAG row is version 3 with pack/step 5. Pack/step restart for KG,
-    // but version 3 is the CAS source claim backend checks; omitting
-    // it made switch-back a blind 409 retry could never pass.
+    // but the source row id+version is the CAS claim backend checks;
+    // omitting it made switch-back a blind 409 retry could never pass.
     expect(body['expectedVersion'], 3);
+    expect(body['expectedListingId'], listingId);
     expect(body['packSize'], '1');
     expect(body['stepQty'], '1');
   });
@@ -813,6 +965,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(server.toggles.single['unitCode'], 'BAG');
     expect(server.toggles.single['expectedVersion'], 3);
+    expect(server.toggles.single['expectedListingId'], listingId);
   });
 
   testWidgets('saved ON with blocked readiness says customers cannot see it',
@@ -915,5 +1068,70 @@ void main() {
     await tester.tap(find.byKey(const Key('picker-load-retry')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('picker-load-retry')), findsNothing);
+  });
+  testWidgets('unit switch prefills target row terms and claims its id',
+      (tester) async {
+    final server = PickerServer()
+      ..cementUnits = const ['BAG', 'KG']
+      ..cementKgRow = true;
+    await pumpPicker(tester, server);
+    await tester.tapAt(
+        tester.getTopLeft(find.byKey(const Key('picker-product-$cementId'))) +
+            const Offset(30, 30));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('picker-unit-KG')));
+    await tester.pumpAndSettle();
+    // KG row terms (8.5000 / min 50), never the BAG 315.2500 / 10.
+    final price =
+        tester.widget<TextField>(find.byKey(const Key('picker-price')));
+    expect(price.controller!.text, '8.5000');
+    final min = tester.widget<TextField>(find.byKey(const Key('picker-min')));
+    expect(min.controller!.text, '50');
+    // Switching back restores the BAG row terms exactly.
+    await tester.tap(find.byKey(const Key('picker-unit-BAG')));
+    await tester.pumpAndSettle();
+    expect(price.controller!.text, '315.2500');
+    expect(min.controller!.text, '10');
+    await tester.tap(find.byKey(const Key('picker-unit-KG')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('picker-sheet-save')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('picker-sheet-save')));
+    await tester.pumpAndSettle();
+    final body = server.toggles.single;
+    expect(body['unitCode'], 'KG');
+    expect(body['unitPrice'], '8.5000');
+    // Exact target row CAS: KG id + version 5, its pack/step 2.
+    expect(body['expectedListingId'], kgListingId);
+    expect(body['expectedVersion'], 5);
+    expect(body['packSize'], '2');
+    expect(body['stepQty'], '2');
+    expect(body['taxInclusive'], isFalse);
+  });
+
+  testWidgets('category grid shows roots; parent covers subtree, child narrows',
+      (tester) async {
+    final server = PickerServer()..childCategory = true;
+    await pumpPicker(tester, server);
+    await tester.tap(find.byKey(const Key('picker-tab-all')));
+    await tester.pumpAndSettle();
+    // Child type is not a second top-level tile beside its parent.
+    expect(find.byKey(const Key('picker-category-$cementCat')), findsOneWidget);
+    expect(
+        find.byKey(const Key('picker-category-$cementChildCat')), findsNothing);
+    await tester.tap(find.byKey(const Key('picker-category-$cementCat')));
+    await tester.pumpAndSettle();
+    expect(server.masterQueries.last.queryParameters['categoryId'], cementCat);
+    // Child chip appears inside the parent subtree and narrows to it.
+    await tester.drag(
+        find.byKey(const Key('picker-category-chips')), const Offset(-300, 0));
+    await tester.pumpAndSettle();
+    expect(
+        find.byKey(const Key('picker-chip-$cementChildCat')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('picker-chip-$cementChildCat')));
+    await tester.pumpAndSettle();
+    expect(server.masterQueries.last.queryParameters['categoryId'],
+        cementChildCat);
+    expect(find.text('River sand'), findsOneWidget);
   });
 }

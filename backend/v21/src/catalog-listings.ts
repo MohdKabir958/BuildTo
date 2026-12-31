@@ -695,14 +695,15 @@ const toggleFields=(x:unknown)=>{
  if(o.expectedVersion!==undefined&&o.expectedVersion!==null)
   out.expectedVersion=integer(o.expectedVersion,'expectedVersion',0,2147483647);
  // Exact CAS claim: a bare version number collides across rows (every
- // row starts at version 0/1), so the held row's id+version pair is the
- // claim. expectedListingId without its version (or vice versa when an
- // id is sent) is never a claim.
- if(o.expectedListingId!==undefined&&o.expectedListingId!==null)
+ // row starts at version 0/1; BAG v3 vs KG v3), so current clients
+ // claim the held row's id+version pair together. An id without its
+ // version is never a claim.
+ if(o.expectedListingId!==undefined&&o.expectedListingId!==null){
+  if(out.expectedVersion===undefined)
+   throw new ApiError(400,'EXPECTED_VERSION_REQUIRED',
+    'expectedListingId must be sent with its expectedVersion.');
   out.expectedListingId=uuid(o.expectedListingId,'expectedListingId');
- if(out.expectedListingId!==undefined&&out.expectedVersion===undefined)
-  throw new ApiError(400,'EXPECTED_VERSION_REQUIRED',
-   'expectedListingId must be sent with its expectedVersion.');
+ }
  return out;
 };
 const isOn=(row:{active:boolean;status:string;publishedAt:Date|null}) =>
@@ -958,9 +959,11 @@ export async function toggleMasterProduct(db:PrismaClient,actorId:string,supplie
      on:false,myListing:null,myListings:[],myListingsTruncated:false,
      readiness:await listingReadinessDb(tx,supplierId,null,false,base)};
    }
-   // Primary = the claimed row, else the ON row for the requested unit,
-   // else that unit's row, else any ON row, else the oldest row. The
-   // response myListing is this row; OFF itself is product-level.
+   // Primary = the exact claimed row (expectedListingId, already
+   // existence+version checked above), else the ON row for the
+   // requested unit, else that unit's row, else any ON row, else the
+   // oldest row. The response myListing is this row; OFF itself is
+   // product-level.
    let primary=claimed;
    if(!primary){
     const found=await tx.$queryRaw<{id:string}[]>(Prisma.sql`
@@ -1038,34 +1041,40 @@ export async function toggleMasterProduct(db:PrismaClient,actorId:string,supplie
   const source=sourceFound.length
    ?await findListing(tx,supplierId,sourceFound[0].id):undefined;
   // Exact CAS. Null/omitted version is only a first-ON claim: with any
-  // existing row it would blind-overwrite terms, so it is a 409. An
-  // id+version claim must name the source or target row exactly. A bare
-  // version is accepted only when it matches exactly one of
-  // source/target; matching both distinct rows is a collision (every
-  // row starts at the same version numbers) and matching neither is a
-  // genuine concurrent change — both 409, never a guessed claim.
+  // existing row it would blind-overwrite terms (the vendor sheet sends
+  // null on a unit switch), so it is a 409. The claim must match the
+  // TARGET unit row (per-unit wire state: myListings) or the SOURCE row
+  // the vendor view held as myListing -- accepting only the target made
+  // the conflict retry resend the source version forever, and accepting
+  // only the source would reject the correct per-unit claim. When the
+  // client sends expectedListingId, the id must name that same row, so
+  // id+version is one exact claim (claimed existence+version was
+  // already checked above). A bare version is accepted only when it
+  // matches exactly one of source/target: matching both distinct rows
+  // is a collision (every row starts at the same version numbers) and
+  // matching neither is a genuine concurrent change -- both 409, never
+  // a guessed claim.
   let sourceClaimSwitch=false;
   if(total===0){
    if(expectedListingId||(expectedVersion!==undefined&&expectedVersion>0))
     throw versionConflict();
-  }else if(claimed){
-   if(claimed.id!==existing?.id&&claimed.id!==source?.id)
-    throw versionConflict();
-   sourceClaimSwitch=claimed.id!==existing?.id;
   }else{
    if(expectedVersion===undefined)throw versionConflict();
    const matchesTarget=existing!==undefined&&
-    expectedVersion===existing.version;
+    expectedVersion===existing.version&&
+    (expectedListingId===undefined||expectedListingId===existing.id);
    const matchesSource=source!==undefined&&
-    expectedVersion===source.version;
-   if(matchesTarget&&matchesSource&&existing!.id!==source!.id)
-    throw versionConflict();
+    expectedVersion===source.version&&
+    (expectedListingId===undefined||expectedListingId===source.id);
    if(!matchesTarget&&!matchesSource)throw versionConflict();
+   if(!claimed&&matchesTarget&&matchesSource&&existing!.id!==source!.id)
+    throw versionConflict();
    sourceClaimSwitch=matchesSource&&!matchesTarget;
   }
   // A source claim switching onto an existing target row replaces that
   // row's terms with the explicitly entered sheet terms; carried target
-  // terms the sheet never showed (MRP/max) must not ride along blind.
+  // terms the sheet never showed (MRP/max) must not ride along blind,
+  // and its staged tiers must not activate unseen.
   const product=await assertCatalogReady(tx,productId,unitCode as string,true);
   const unitPrice=(data.unitPrice as Prisma.Decimal|undefined)
    ??(sourceClaimSwitch?undefined:existing?.unitPrice);

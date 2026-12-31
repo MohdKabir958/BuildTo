@@ -38333,13 +38333,13 @@
             "type": "integer",
             "minimum": 0,
             "nullable": true,
-            "description": "Null/omitted only for first ON when no listing row exists; with any existing row it is a 409. Otherwise claim the target unit row version (myListings) or the source myListing version. Bare version matching both source and target distinct rows is a 409 collision; send expectedListingId+expectedVersion for the exact claim."
+            "description": "Null/omitted only for first ON when no listing row exists; with any existing row it is a 409. Otherwise claim the target unit row version (myListings) or the source myListing version, together with expectedListingId for the exact row; mismatch is a 409. A bare version matching both source and target distinct rows is a 409 collision."
           },
           "expectedListingId": {
             "type": "string",
             "format": "uuid",
             "nullable": true,
-            "description": "Exact CAS claim row id, sent with expectedVersion. A bare version matching both source and target rows is a 409 collision; claim id+version from myListing/myListings."
+            "description": "Exact listing row expectedVersion belongs to (target unit row from myListings, or source myListing row on a unit switch); required together with expectedVersion for current clients, mismatch is a 409. A bare version matching both source and target rows is a 409 collision; claim id+version from myListing/myListings."
           }
         }
       },

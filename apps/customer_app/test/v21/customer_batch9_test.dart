@@ -278,6 +278,47 @@ void main() {
     final deduped = dedupeOffers([bag, kg, other]);
     expect(deduped.map((o) => o['id']), [bag['id'], other['id']]);
     expect(sellableOffers([kg, bag]).single['unitCode'], 'KG');
+    // Same display name, different suppliers: never collapsed.
+    final namesake = _offer(24, 'Nearby Supplier', '392.00');
+    expect(dedupeOffers([bag, namesake]).length, 2);
+    // No supplier id at all: dedupe must not guess by name.
+    final anonA = _offer(25, 'Nearby Supplier', '391.00')
+      ..remove('supplierId');
+    final anonB = _offer(26, 'Nearby Supplier', '393.00')
+      ..remove('supplierId');
+    expect(dedupeOffers([anonA, anonB]).length, 2);
+  });
+
+  test('priceIsFrom: deduped eligible offers raise, never lower', () {
+    final bag = _offer(31, 'Nearby Supplier', '390.00');
+    final kg = _offer(32, 'Nearby Supplier', '8.00')
+      ..['supplierId'] = bag['supplierId']
+      ..['unitCode'] = 'KG';
+    final other = _offer(33, 'Other Supplier', '395.00');
+    // Backend counts missing/understated: two deduped suppliers = from.
+    expect(
+        priceIsFrom({
+          'optionCount': 1,
+          'offerCount': 1,
+          'eligibleOffers': [bag, kg, other],
+        }),
+        isTrue);
+    // One supplier across units is one offer: exact price.
+    expect(
+        priceIsFrom({
+          'optionCount': 1,
+          'offerCount': 1,
+          'eligibleOffers': [bag, kg],
+        }),
+        isFalse);
+    // Truncated eligible subset cannot lower the backend count.
+    expect(
+        priceIsFrom({
+          'optionCount': 1,
+          'offerCount': 2,
+          'eligibleOffers': [bag],
+        }),
+        isTrue);
   });
 
   test('cart line truth: explicit archived/no-photo flags win', () {

@@ -15,12 +15,19 @@ class MasterToggleInput {
     required this.taxRateBps,
     required this.taxInclusive,
     required this.expectedVersion,
+    this.expectedListingId,
   });
   final bool on;
   final String unitCode, packSize, minOrderQty, stepQty, unitPrice;
   final int taxRateBps;
   final bool taxInclusive;
   final int? expectedVersion;
+
+  /// Exact listing row [expectedVersion] belongs to. Version alone is
+  /// ambiguous across unit rows (BAG v3 and KG v3 are different rows),
+  /// so an existing-row save always claims id+version together;
+  /// first ON (no row yet) claims neither.
+  final String? expectedListingId;
 
   void validate() {
     if (unitCode.length > 20 ||
@@ -37,11 +44,17 @@ class MasterToggleInput {
     if (expectedVersion != null && expectedVersion! < 0) {
       throw const FormatException('Invalid listing version');
     }
+    if ((expectedListingId == null) != (expectedVersion == null)) {
+      throw const FormatException(
+          'Listing id and version must be claimed together');
+    }
+    if (expectedListingId != null) catalogId(expectedListingId);
   }
 
-  /// Same selling terms with a fresher listing version (retry after a
-  /// refresh must never resend a stale version).
-  MasterToggleInput withExpectedVersion(int? version) => MasterToggleInput(
+  /// Same selling terms with a fresher CAS claim (retry after a
+  /// refresh must never resend a stale id+version).
+  MasterToggleInput withCas(String? listingId, int? version) =>
+      MasterToggleInput(
         on: on,
         unitCode: unitCode,
         packSize: packSize,
@@ -51,7 +64,11 @@ class MasterToggleInput {
         taxRateBps: taxRateBps,
         taxInclusive: taxInclusive,
         expectedVersion: version,
+        expectedListingId: listingId,
       );
+
+  MasterToggleInput withExpectedVersion(int? version) =>
+      withCas(version == null ? null : expectedListingId, version);
 
   Map<String, Object?> toJson() {
     validate();
@@ -67,6 +84,7 @@ class MasterToggleInput {
       // First ON has no listing version yet: omit the field. Sending
       // null is rejected by the backend integer validator.
       if (expectedVersion != null) 'expectedVersion': expectedVersion,
+      if (expectedListingId != null) 'expectedListingId': expectedListingId,
     };
   }
 }
@@ -113,6 +131,18 @@ class SupplierCatalogRepository {
     required String supplierId,
     required String productId,
     required MasterToggleInput input,
+  }) async =>
+      (await toggleMasterProductResult(
+              supplierId: supplierId, productId: productId, input: input))
+          .listing;
+
+  /// Toggle plus the fresh per-unit rows (`myListings`) from the
+  /// reply, so the picker never keeps stale sibling rows after a save.
+  Future<({MasterListing? listing, List<MasterListing> listings})>
+      toggleMasterProductResult({
+    required String supplierId,
+    required String productId,
+    required MasterToggleInput input,
   }) async {
     final result = await client.request(
       'PUT',
@@ -132,32 +162,57 @@ class SupplierCatalogRepository {
         catalogId(data['supplierId']) != supplierId) {
       throw const FormatException('Toggle response for another supplier');
     }
+    // Fresh per-unit rows; garbled/duplicated rows are a contract
+    // break, never silently dropped back to stale siblings.
+    List<MasterListing> perUnit() {
+      final raw = data['myListings'];
+      if (raw == null) return const [];
+      if (raw is! List<dynamic> || raw.length > 500) {
+        throw const FormatException('Invalid per-unit listing list');
+      }
+      final rows = [for (final row in raw) MasterListing.fromJson(row)];
+      if (rows.map((x) => x.id).toSet().length != rows.length) {
+        throw const FormatException('Duplicate per-unit listing identity');
+      }
+      return List.unmodifiable(rows);
+    }
+
     if (data.containsKey('myListing')) {
       final listing = data['myListing'];
       if (listing == null) {
-        if (!input.on) return null;
+        if (!input.on) return (listing: null, listings: perUnit());
         throw const FormatException('Toggle ON returned no listing');
       }
-      final parsed = MasterListing.fromJson(listing);
+      var parsed = MasterListing.fromJson(listing);
       if (parsed.on != input.on) {
         throw const FormatException('Toggle response state mismatch');
       }
       // Readiness rides beside myListing in the toggle reply; keep it
       // so "saved" never claims customers can see a blocked offer.
       final readiness = MasterReadiness.fromJson(data['readiness']);
-      return readiness == null ? parsed : parsed.copyWith(readiness: readiness);
+      if (readiness != null && parsed.readiness == null) {
+        parsed = parsed.copyWith(readiness: readiness);
+      }
+      final rows = perUnit();
+      return (
+        listing: parsed,
+        listings: rows.isEmpty ? [parsed] : rows,
+      );
     }
     if (data['on'] is bool && data.containsKey('version')) {
       if (data['id'] == null) {
         // OFF with nothing to hide: idempotent success, no listing.
-        if (data['on'] == false && !input.on) return null;
+        if (data['on'] == false && !input.on) {
+          return (listing: null, listings: perUnit());
+        }
         throw const FormatException('Toggle response has no listing id');
       }
       final listing = MasterListing.fromJson(data);
       if (listing.on != input.on) {
         throw const FormatException('Toggle response state mismatch');
       }
-      return listing;
+      final rows = perUnit();
+      return (listing: listing, listings: rows.isEmpty ? [listing] : rows);
     }
     throw const FormatException('Invalid toggle response');
   }
