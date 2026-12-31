@@ -311,6 +311,79 @@ class CatalogListing {
   }
 }
 
+/// Backend readiness truth for a master listing / supplier. ON alone
+/// never means customers can see the offer: stock, service area,
+/// delivery rate, shop hours and approval all gate visibility, and
+/// only the server knows them. A missing readiness object (legacy
+/// rollout) is unknown, never read as ready.
+class MasterReadiness {
+  const MasterReadiness({
+    required this.customerVisibleNow,
+    required this.blockers,
+    this.gstVerified,
+    this.defaultTaxRateBps,
+    this.storeStatus,
+    this.stockStatus,
+    this.serviceAreaCount,
+    this.deliveryRateCount,
+  });
+  final bool customerVisibleNow;
+  final List<String> blockers;
+  final bool? gstVerified;
+  final int? defaultTaxRateBps;
+  final String? storeStatus, stockStatus;
+  final int? serviceAreaCount, deliveryRateCount;
+
+  static MasterReadiness? fromJson(Object? input) {
+    if (input == null) return null;
+    final data = catalogObject(input);
+    if (data['customerVisibleNow'] is! bool) {
+      throw const FormatException('Invalid readiness state');
+    }
+    final rawBlockers = data['blockers'];
+    if (rawBlockers is! List<dynamic> || rawBlockers.length > 32) {
+      throw const FormatException('Invalid readiness blockers');
+    }
+    bool? flag(String key) {
+      final value = data[key];
+      if (value == null) return null;
+      if (value is! bool) {
+        throw const FormatException('Invalid readiness flag');
+      }
+      return value;
+    }
+
+    String? text(String key) =>
+        data[key] == null ? null : catalogString(data[key], max: 40);
+    int? count(String key) =>
+        data[key] == null ? null : catalogInt(data[key], max: 1000000);
+    return MasterReadiness(
+      customerVisibleNow: data['customerVisibleNow'] as bool,
+      blockers: List.unmodifiable([
+        for (final blocker in rawBlockers) catalogString(blocker, max: 60),
+      ]),
+      gstVerified: flag('gstVerified'),
+      defaultTaxRateBps: data['defaultTaxRateBps'] == null
+          ? null
+          : catalogInt(data['defaultTaxRateBps'], max: 10000),
+      storeStatus: text('storeStatus'),
+      stockStatus: text('stockStatus'),
+      serviceAreaCount: count('serviceAreaCount'),
+      deliveryRateCount: count('deliveryRateCount'),
+    );
+  }
+
+  /// Supplier-level blockers from the page-level readiness. That
+  /// object is computed with no listing row, so LISTING_OFF and
+  /// STOCK_UNVERIFIED are artefacts of the probe, not shop truth;
+  /// per-product stock comes from the listing's own stockStatus.
+  List<String> get supplierBlockers => [
+        for (final blocker in blockers)
+          if (blocker != 'LISTING_OFF' && blocker != 'STOCK_UNVERIFIED')
+            blocker,
+      ];
+}
+
 /// Batch 9: a ready master product the supplier can only turn ON/OFF.
 /// The supplier never creates it, uploads its photo or picks its category;
 /// name, photo, category and allowed units all come from the master list.
@@ -326,6 +399,11 @@ class MasterListing {
     this.stepQty,
     this.taxRateBps,
     this.taxInclusive,
+    this.stockStatus,
+    this.gstVerified,
+    this.defaultTaxRateBps,
+    this.adminLockStatus,
+    this.readiness,
   });
   final String id;
   final bool on;
@@ -334,10 +412,64 @@ class MasterListing {
   final int? taxRateBps;
   final bool? taxInclusive;
 
+  /// Backend stock truth for this listing (SUFFICIENT / OUT_OF_STOCK /
+  /// UNVERIFIED). Null on a legacy row: unknown, never "in stock".
+  final String? stockStatus;
+
+  /// GST truth carried on the listing state itself (backend
+  /// MasterListingState): whether this supplier's GST is verified and
+  /// the backend default rate. Null on a legacy row: unknown, so the
+  /// sheet must not guess an 18% default.
+  final bool? gstVerified;
+  final int? defaultTaxRateBps;
+
+  /// Admin lock across every unit row for this product
+  /// (REJECTED / SUSPENDED / ARCHIVED / PENDING), or null when no
+  /// admin decision locks it. SUSPENDED/ARCHIVED always block ON;
+  /// REJECTED/PENDING block unless repricing the already-approved
+  /// same unit. Null on a legacy row: unknown, backend still gates.
+  final String? adminLockStatus;
+
+  bool get adminLocked =>
+      adminLockStatus == 'SUSPENDED' || adminLockStatus == 'ARCHIVED';
+
+  /// Would the admin lock block turning ON / saving [unitCode]?
+  /// Mirrors the backend publish gate exactly.
+  bool adminLockBlocks(String? unitCode) {
+    if (adminLockStatus == null) return false;
+    if (adminLocked) return true;
+    // REJECTED / PENDING: repricing the approved ON row in its own
+    // unit is not a sidestep; every other unit (and OFF -> ON) is.
+    return !(on && unitCode != null && unitCode == this.unitCode);
+  }
+
+  /// Toggle-response readiness. Null in picker rows (the page carries
+  /// supplier readiness instead) and on legacy replies.
+  final MasterReadiness? readiness;
+
   factory MasterListing.fromJson(Object? input) {
     final data = catalogObject(input);
     if (data['on'] is! bool) {
       throw const FormatException('Invalid master listing state');
+    }
+    final stock = data['stockStatus'];
+    if (stock != null &&
+        stock != 'SUFFICIENT' &&
+        stock != 'OUT_OF_STOCK' &&
+        stock != 'UNVERIFIED') {
+      throw const FormatException('Invalid master stock state');
+    }
+    final lock = data['adminLockStatus'];
+    if (lock != null &&
+        lock != 'REJECTED' &&
+        lock != 'SUSPENDED' &&
+        lock != 'ARCHIVED' &&
+        lock != 'PENDING') {
+      throw const FormatException('Invalid admin lock state');
+    }
+    final gst = data['gstVerified'];
+    if (gst != null && gst is! bool) {
+      throw const FormatException('Invalid listing GST state');
     }
     return MasterListing(
       id: catalogId(data['id']),
@@ -360,10 +492,22 @@ class MasterListing {
           : data['taxInclusive'] is bool
               ? data['taxInclusive'] as bool
               : throw const FormatException('Invalid master tax flag'),
+      stockStatus: stock as String?,
+      gstVerified: gst as bool?,
+      defaultTaxRateBps: data['defaultTaxRateBps'] == null
+          ? null
+          : catalogInt(data['defaultTaxRateBps'], max: 10000),
+      adminLockStatus: lock as String?,
+      readiness: MasterReadiness.fromJson(data['readiness']),
     );
   }
 
-  MasterListing copyWith({bool? on, int? version}) => MasterListing(
+  MasterListing copyWith({
+    bool? on,
+    int? version,
+    MasterReadiness? readiness,
+  }) =>
+      MasterListing(
         id: id,
         on: on ?? this.on,
         version: version ?? this.version,
@@ -374,6 +518,11 @@ class MasterListing {
         stepQty: stepQty,
         taxRateBps: taxRateBps,
         taxInclusive: taxInclusive,
+        stockStatus: readiness?.stockStatus ?? stockStatus,
+        gstVerified: readiness?.gstVerified ?? gstVerified,
+        defaultTaxRateBps: readiness?.defaultTaxRateBps ?? defaultTaxRateBps,
+        adminLockStatus: adminLockStatus,
+        readiness: readiness ?? this.readiness,
       );
 }
 
@@ -392,8 +541,12 @@ class MasterProduct {
     this.coverImageId,
     this.imageUrl,
     this.hasApprovedPhoto = true,
+    this.productActive,
+    bool? gstVerified,
+    int? defaultTaxRateBps,
     this.myListing,
-  });
+  })  : _gstVerified = gstVerified,
+        _defaultTaxRateBps = defaultTaxRateBps;
   final String id, name, code, categoryId, categoryName;
   final String? categorySlug, brandId, brandName, brandSlug;
   final String? coverImageId, imageUrl;
@@ -403,10 +556,39 @@ class MasterProduct {
   /// blocks ON in the picker; a legacy flat row without the flag is
   /// unknown (true here) and the backend gate still decides.
   final bool hasApprovedPhoto;
+
+  /// Backend `productActive` (master + category + family all live).
+  /// Null on a legacy row: unknown, never assumed active for a
+  /// "Selling" claim.
+  final bool? productActive;
+
+  final bool? _gstVerified;
+  final int? _defaultTaxRateBps;
   final List<String> allowedUnitCodes;
   final MasterListing? myListing;
 
   bool get on => myListing?.on ?? false;
+
+  /// Backend GST truth for this supplier. The listing state carries
+  /// it (MasterListingState.gstVerified/defaultTaxRateBps) and wins
+  /// over the product-level copy; either way the sheet may prefill a
+  /// GST rate only when verified, using the backend default.
+  /// Unverified or unknown means the supplier writes the rate
+  /// explicitly, 0 included. Never default 18.
+  bool? get gstVerified => myListing?.gstVerified ?? _gstVerified;
+  int? get defaultTaxRateBps =>
+      myListing?.defaultTaxRateBps ?? _defaultTaxRateBps;
+
+  /// Admin lock on this product, from the listing state.
+  String? get adminLockStatus => myListing?.adminLockStatus;
+
+  /// GST percent the sheet may prefill for a listing with no saved
+  /// rate: the backend default, and only for a verified supplier.
+  /// Null means leave the field blank for an explicit entry.
+  String? get prefillGstPercent =>
+      gstVerified == true && defaultTaxRateBps != null
+          ? catalogPercentFromBps(defaultTaxRateBps!)
+          : null;
 
   MasterProduct withListing(MasterListing? listing) => MasterProduct(
         id: id,
@@ -421,6 +603,9 @@ class MasterProduct {
         coverImageId: coverImageId,
         imageUrl: imageUrl,
         hasApprovedPhoto: hasApprovedPhoto,
+        productActive: productActive,
+        gstVerified: _gstVerified,
+        defaultTaxRateBps: _defaultTaxRateBps,
         allowedUnitCodes: allowedUnitCodes,
         myListing: listing,
       );
@@ -481,6 +666,15 @@ class MasterProduct {
     if (hasPhoto != null && hasPhoto is! bool) {
       throw const FormatException('Invalid master photo state');
     }
+    bool? flag(String key) {
+      final value = data[key];
+      if (value == null) return null;
+      if (value is! bool) {
+        throw const FormatException('Invalid master product flag');
+      }
+      return value;
+    }
+
     // Only our own catalog image path is ever rendered; anything else
     // from the wire is dropped, never loaded as a remote URL.
     final cover = data['coverImageUrl'] ?? data['imageUrl'];
@@ -500,6 +694,11 @@ class MasterProduct {
           : null,
       hasApprovedPhoto: (hasPhoto as bool?) ??
           (coverId != null || !data.containsKey('coverImageId')),
+      productActive: flag('productActive'),
+      gstVerified: flag('gstVerified'),
+      defaultTaxRateBps: data['defaultTaxRateBps'] == null
+          ? null
+          : catalogInt(data['defaultTaxRateBps'], max: 10000),
       allowedUnitCodes: _allowedUnits(data['allowedUnitCodes']),
       myListing: data['myListing'] == null
           ? null
@@ -524,13 +723,18 @@ class MasterProduct {
 
 class MasterProductPage {
   const MasterProductPage(this.items, this.nextCursor,
-      {this.truncated = false});
+      {this.truncated = false, this.supplierReadiness});
   final List<MasterProduct> items;
   final String? nextCursor;
 
   /// More rows exist beyond this page. With a null [nextCursor] this is
   /// a capped page: the picker must say so, never imply the list ended.
   final bool truncated;
+
+  /// Page-level backend readiness (service area / delivery rate /
+  /// hours / approval / GST). Null on a legacy page: unknown, so the
+  /// picker must not claim an ON product is selling to customers.
+  final MasterReadiness? supplierReadiness;
   factory MasterProductPage.fromJson(Object? input) {
     final page = catalogPageList(
       input,
@@ -542,6 +746,9 @@ class MasterProductPage {
       page.items,
       page.nextCursor == null ? null : catalogId(page.nextCursor),
       truncated: page.truncated,
+      supplierReadiness: input is Map<String, dynamic>
+          ? MasterReadiness.fromJson(input['supplierReadiness'])
+          : null,
     );
   }
 }

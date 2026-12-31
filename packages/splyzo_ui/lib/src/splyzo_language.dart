@@ -7717,6 +7717,16 @@ class SplyzoStrings {
         pickerUnitNotAllowed,
         pickerProductGone,
         pickerNoUnit,
+        pickerTurnedOn,
+        pickerOnNotVisible,
+        pickerNotVisibleHelp,
+        pickerSavedOn,
+        pickerSavedNotVisible,
+        pickerGstEnterRate,
+        pickerGstVerifiedFilled,
+        pickerGstNotVerified,
+        pickerAdminRejected,
+        pickerAdminReviewPending,
       ];
 
   String get documentChecklist => _pick(
@@ -7924,6 +7934,56 @@ class SplyzoStrings {
         'Unit is not ready for this product. Try again later.',
         'इस प्रोडक्ट की इकाई तैयार नहीं है। बाद में फिर कोशिश करें।',
         'Is product ki ikai taiyaar nahi hai. Baad mein phir try karein.',
+      );
+  String get pickerTurnedOn => _pick(
+        'Turned ON',
+        'ON है',
+        'ON hai',
+      );
+  String get pickerOnNotVisible => _pick(
+        'ON, not visible yet',
+        'ON है, अभी नहीं दिख रहा',
+        'ON hai, abhi nahi dikh raha',
+      );
+  String get pickerNotVisibleHelp => _pick(
+        'Customers cannot see it yet. Check stock, delivery area, delivery rate and shop time.',
+        'ग्राहक अभी इसे नहीं देख सकते। स्टॉक, डिलीवरी इलाका, डिलीवरी रेट और दुकान का समय जांचें।',
+        'Customer abhi ise nahi dekh sakte. Stock, delivery ilaaka, delivery rate aur dukaan ka time check karein.',
+      );
+  String get pickerSavedOn => _pick(
+        'Saved and turned ON.',
+        'सेव हो गया और ON है।',
+        'Save ho gaya aur ON hai.',
+      );
+  String get pickerSavedNotVisible => _pick(
+        'Saved and ON. Customers cannot see it yet. Check stock, delivery and shop time.',
+        'सेव हो गया और ON है। ग्राहक अभी इसे नहीं देख सकते। स्टॉक, डिलीवरी और दुकान का समय जांचें।',
+        'Save ho gaya aur ON hai. Customer abhi ise nahi dekh sakte. Stock, delivery aur dukaan ka time check karein.',
+      );
+  String get pickerGstEnterRate => _pick(
+        'Write your GST rate. Write 0 if there is no GST.',
+        'अपनी GST दर लिखें। GST न हो तो 0 लिखें।',
+        'Apni GST dar likhein. GST na ho to 0 likhein.',
+      );
+  String get pickerGstVerifiedFilled => _pick(
+        'Your GST is verified, so this rate is filled. Change it if needed.',
+        'आपका GST जांचा हुआ है, इसलिए यह दर भरी है। ज़रूरत हो तो बदलें।',
+        'Aapka GST check hua hai, isliye yeh dar bhari hai. Zaroorat ho to badlein.',
+      );
+  String get pickerGstNotVerified => _pick(
+        'GST is not verified. Write 0, or get GST verified first.',
+        'GST जांचा नहीं है। 0 लिखें, या पहले GST जांच कराएं।',
+        'GST check nahi hai. 0 likhein, ya pehle GST check karayein.',
+      );
+  String get pickerAdminRejected => _pick(
+        'Admin did not approve this. You cannot sell it now.',
+        'एडमिन ने इसे मंज़ूर नहीं किया। आप अभी इसे नहीं बेच सकते।',
+        'Admin ne ise manzoor nahi kiya. Aap abhi ise nahi bech sakte.',
+      );
+  String get pickerAdminReviewPending => _pick(
+        'Admin is checking this. You can sell after approval.',
+        'एडमिन इसे जांच रहा है। मंज़ूरी के बाद आप बेच सकते हैं।',
+        'Admin ise check kar raha hai. Manzoori ke baad aap bech sakte hain.',
       );
 }
 

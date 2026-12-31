@@ -142,7 +142,10 @@ class SupplierCatalogRepository {
       if (parsed.on != input.on) {
         throw const FormatException('Toggle response state mismatch');
       }
-      return parsed;
+      // Readiness rides beside myListing in the toggle reply; keep it
+      // so "saved" never claims customers can see a blocked offer.
+      final readiness = MasterReadiness.fromJson(data['readiness']);
+      return readiness == null ? parsed : parsed.copyWith(readiness: readiness);
     }
     if (data['on'] is bool && data.containsKey('version')) {
       if (data['id'] == null) {
