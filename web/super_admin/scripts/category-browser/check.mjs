@@ -180,7 +180,7 @@ try{
  async function galleryMore(n,name){const btn=gallery.getByRole('button',{name,exact:true});if(!await btn.isVisible())await page.locator('summary[aria-label="More actions for photo '+n+'"]').click();await btn.click();}
  // Batch 9: no supplier-photo review queue in the Admin UI any more.
  assert.equal(await page.getByLabel('Photo review queue').count(),0);
- await page.getByLabel('Gallery product').selectOption({label:'CI Listed cement 50 kg (CI-LOCKED-50) · CI Product Review'});
+ await page.getByLabel('Gallery product',{exact:true}).selectOption({label:'CI Listed cement 50 kg (CI-LOCKED-50) · CI Product Review'});
  await visible(gallery.getByText(/No gallery photos yet/));
  const pending=await page.request.get('http://127.0.0.1:4174/api/v2/admin/catalog/photos',{headers});
  const pendingItems=(await pending.json()).data.items;assert.equal(pendingItems.length,2);
@@ -205,14 +205,14 @@ try{
  const before=await readGallery();assert.equal(before.length,3);assert.equal(before[0],first);
  await gallery.getByRole('button',{name:'Set cover photo 3'}).click();await action('Save gallery order');await notice('Gallery saved.');
  const order=[before[2],before[0],before[1]];assert.deepEqual(await readGallery(),order);
- await page.reload();await page.getByRole('tab',{name:/Gallery and photos/}).click();await page.getByLabel('Gallery product').selectOption({label:'CI Listed cement 50 kg (CI-LOCKED-50) · CI Product Review'});await visible(gallery.getByText('3 / 12 photos'));
+ await page.reload();await page.getByRole('tab',{name:/Gallery and photos/}).click();await page.getByLabel('Gallery product',{exact:true}).selectOption({label:'CI Listed cement 50 kg (CI-LOCKED-50) · CI Product Review'});await visible(gallery.getByText('3 / 12 photos'));
  assert.deepEqual(await readGallery(),order);
  await galleryMore(2,'Remove photo 2');await action('Save gallery order');await action('Confirm gallery save');await notice('Gallery saved.');
  assert.deepEqual(await readGallery(),[order[0],order[2]]);assert.equal((await publicPhoto(first)).status(),404);
  await page.screenshot({path:out+'/13-gallery-reloaded.png',fullPage:true});console.log('PASS Admin private preview, independent approval/rejection, 3 ordered photos, cover reorder, reload and detach.');
- await page.getByLabel('Gallery product').selectOption({label:'CI Shared photo A (CI-SHARED-A) · CI Shared gallery'});
+ await page.getByLabel('Gallery product',{exact:true}).selectOption({label:'CI Shared photo A (CI-SHARED-A) · CI Shared gallery'});
  await visible(gallery.getByText('1 / 12 photos'));
- const sharedProductId=await page.getByLabel('Gallery product').inputValue();
+ const sharedProductId=await page.getByLabel('Gallery product',{exact:true}).inputValue();
  const sharedPath='http://127.0.0.1:4174/api/v2/admin/catalog/products/'+sharedProductId+'/gallery';
  const shared=(await (await page.request.get(sharedPath,{headers})).json()).data.items[0].imageId;
  assert.equal((await publicPhoto(shared)).status(),200);
@@ -223,7 +223,7 @@ try{
  await notice('Photo approval revoked.');await visible(gallery.getByText(/No gallery photos yet/));
  assert.equal((await publicPhoto(shared)).status(),404);
  await page.reload();await page.getByRole('tab',{name:/Gallery and photos/}).click();
- await page.getByLabel('Gallery product').selectOption({label:'CI Shared photo B (CI-SHARED-B) · CI Shared gallery'});await visible(gallery.getByText(/No gallery photos yet/));
+ await page.getByLabel('Gallery product',{exact:true}).selectOption({label:'CI Shared photo B (CI-SHARED-B) · CI Shared gallery'});await visible(gallery.getByText(/No gallery photos yet/));
  assert.equal((await publicPhoto(shared)).status(),404);
  await page.screenshot({path:out+'/14-gallery-revoked-shared.png',fullPage:true});console.log('PASS revoke approval across shared product galleries and category cover, public photo unavailable after reload.');
  await page.getByRole('tab',{name:'Supplier offers',exact:true}).click();
