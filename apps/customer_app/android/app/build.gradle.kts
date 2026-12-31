@@ -53,6 +53,22 @@ android {
     if (releaseRequested && signingKeys.any { System.getenv(it).isNullOrBlank() }) {
         throw GradleException("Release requires an owned keystore: configure ANDROID_KEYSTORE_PATH, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD.")
     }
+    // Shared staging keystore (scripts/qa/prepare_staging_signing.sh):
+    // one stable signer for both apps' profile builds so CI can pin it.
+    // All four env values or none; partial wiring fails instead of
+    // silently falling back to the ephemeral debug key. With none set
+    // the profile build keeps the debug signer and CI labels it
+    // UNPINNED. Release signing below is separate and unchanged.
+    val stagingKeys = listOf(
+        "SPLYZO_STAGING_KEYSTORE_PATH", "SPLYZO_STAGING_KEYSTORE_PASSWORD",
+        "SPLYZO_STAGING_KEY_ALIAS", "SPLYZO_STAGING_KEY_PASSWORD")
+    val stagingPresent = stagingKeys.filter { !System.getenv(it).isNullOrBlank() }
+    if (stagingPresent.isNotEmpty() && stagingPresent.size != stagingKeys.size) {
+        throw GradleException(
+            "Partial shared staging signing env: set all of " +
+            stagingKeys.joinToString(", ") + " or none.")
+    }
+    val useStagingSigner = stagingPresent.size == stagingKeys.size
     signingConfigs {
         create("ownedRelease") {
             System.getenv("ANDROID_KEYSTORE_PATH")?.let { storeFile = file(it) }
@@ -60,10 +76,23 @@ android {
             keyAlias = System.getenv("ANDROID_KEY_ALIAS")
             keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
         }
+        if (useStagingSigner) {
+            create("sharedStaging") {
+                storeFile = file(System.getenv("SPLYZO_STAGING_KEYSTORE_PATH"))
+                storePassword = System.getenv("SPLYZO_STAGING_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("SPLYZO_STAGING_KEY_ALIAS")
+                keyPassword = System.getenv("SPLYZO_STAGING_KEY_PASSWORD")
+            }
+        }
     }
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("ownedRelease")
+        }
+        if (useStagingSigner) {
+            getByName("profile") {
+                signingConfig = signingConfigs.getByName("sharedStaging")
+            }
         }
     }
 }
