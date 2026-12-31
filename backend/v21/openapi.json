@@ -1,7 +1,7 @@
 {
   "openapi": "3.0.3",
   "info": {
-    "title": "Buildto V2 API — Foundation",
+    "title": "Buildto V2 API \u2014 Foundation",
     "version": "0.25.0",
     "description": "Buildto V2.1 staging candidate: full modular construction materials marketplace, controlled COD/capture, GST and full-return credit notes, supplier ledger and payout reconciliation. Migration, auth and finance release gates remain mandatory. No automatic merchant refunds, payout bank transfers, bank-statement API reconciliation or production cutover is enabled. Private uploads, product images, owned projects/sites, supplier RFQ freight, content and encrypted device registration are additive capabilities; external execution remains gated."
   },
@@ -37893,7 +37893,9 @@
           "hasPhoto",
           "productActive",
           "defaultTaxRateBps",
-          "gstVerified"
+          "gstVerified",
+          "myListings",
+          "readiness"
         ],
         "properties": {
           "id": {
@@ -38025,6 +38027,22 @@
           },
           "gstVerified": {
             "type": "boolean"
+          },
+          "myListings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MasterListingState"
+            },
+            "description": "Per-unit listing state for every row of this product: claim the target unit version from here on a unit switch."
+          },
+          "readiness": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MasterReadiness"
+              }
+            ],
+            "nullable": true,
+            "description": "Readiness of myListing; null when never listed."
           }
         }
       },
@@ -38050,7 +38068,8 @@
           "stockStatus",
           "gstVerified",
           "defaultTaxRateBps",
-          "adminLockStatus"
+          "adminLockStatus",
+          "readiness"
         ],
         "properties": {
           "id": {
@@ -38134,6 +38153,15 @@
               "PENDING",
               null
             ]
+          },
+          "readiness": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MasterReadiness"
+              }
+            ],
+            "nullable": true,
+            "description": "Per-listing server-truth readiness; null only on legacy rows."
           }
         }
       },
@@ -38233,7 +38261,7 @@
             "type": "integer",
             "minimum": 0,
             "nullable": true,
-            "description": "Null or omitted on first toggle (no listing yet); otherwise the current listing version."
+            "description": "Null/omitted only for first ON when no listing row exists; with any existing row it is a 409. Otherwise claim the target unit row version (myListings) or the source myListing version."
           }
         }
       },
@@ -38351,6 +38379,12 @@
           },
           "readiness": {
             "$ref": "#/components/schemas/MasterReadiness"
+          },
+          "myListings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MasterListingState"
+            }
           }
         },
         "required": [
@@ -38378,14 +38412,15 @@
           "priceTiersTruncated",
           "on",
           "myListing",
-          "readiness"
+          "readiness",
+          "myListings"
         ],
         "additionalProperties": false
       },
       "MasterReadiness": {
         "type": "object",
         "additionalProperties": false,
-        "description": "Server-truth sellability: ON is not selling without stock, service area, flat delivery rate and open hours.",
+        "description": "Server-truth sellability: ON is not selling without stock, service area (valid PIN + coherent geo tier), flat delivery rate, open hours, approved photo, active product/category/family, allowed active unit, valid price/MRP/tiers, no admin lock and verified GST for taxable offers.",
         "required": [
           "customerVisibleNow",
           "blockers",
@@ -38419,7 +38454,19 @@
                 "NO_APPROVED_PHOTO",
                 "POLICY_UNVERIFIED",
                 "COD_DISABLED",
-                "GST_UNVERIFIED"
+                "GST_UNVERIFIED",
+                "CATEGORY_INACTIVE",
+                "FAMILY_INACTIVE",
+                "UNIT_INACTIVE",
+                "UNIT_NOT_ALLOWED",
+                "INVALID_PRICE",
+                "MRP_BELOW_PRICE",
+                "INVALID_PRICE_TIERS",
+                "ADMIN_LOCKED",
+                "LISTING_PENDING_REVIEW",
+                "LISTING_REJECTED_LOCKED",
+                "LISTING_NOT_APPROVED",
+                "LISTING_NOT_YET_PUBLISHED"
               ]
             }
           },

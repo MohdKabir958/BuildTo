@@ -33,7 +33,14 @@ vendor app must consume the flat picker fields, accept `id:null` /
   `coverImageId/coverImageUrl`, `hasApprovedPhoto`), plus `productActive`,
   `allowedUnitCodes`, `defaultTaxRateBps`, `gstVerified`, and `myListing`
   (unit, pack/step/min/max, price, `mrpPaise`, tax, status, version,
-  `availableQty`, `stockStatus`). The page carries `supplierReadiness`.
+  `availableQty`, `stockStatus`, `readiness`), `myListings` (the same
+  state **per unit row**, so a unit switch claims the target row's
+  version and prefills its terms) and item `readiness`. The page carries
+  `supplierReadiness`. Readiness is server truth: blockers cover photo,
+  product/category/family, unit, price/MRP/tiers, admin lock, GST, stock,
+  service area (valid PIN + coherent geo tier: boundary, centre+radius
+  with matching PostGIS centre, or postal-only), flat rate overlap,
+  hours and policy — the vendor never guesses "Selling" client-side.
   `selectedOnly=true` is the supplier "My Products" list: it shows every
   ON product **even if** the master/category/family was deactivated or the
   photo revoked, so the supplier can always switch it off. A suspended or
@@ -42,8 +49,12 @@ vendor app must consume the flat picker fields, accept `id:null` /
 - `PUT /api/v2/suppliers/:supplierId/master-products/:productId/toggle`
   body `{on, unitCode?, packSize, minOrderQty, stepQty, maxOrderQty,
   unitPrice, mrpPaise, taxRateBps, taxInclusive, expectedVersion?}`.
-  `expectedVersion:null` means omitted (first ON); `unitCode` may be null
-  or omitted on OFF.
+  `expectedVersion:null` means omitted and is only valid for first ON
+  when no listing row exists; with any existing row it is a
+  `409 LISTING_VERSION_CONFLICT`, never a blind overwrite. A claimed
+  version must match the target unit row (`myListings`) or the source
+  `myListing` row the view held, so conflict retry cannot loop.
+  `unitCode` may be null or omitted on OFF.
   - **One visible offer per supplier+product across ALL units** (B3):
     toggling ON collapses every other unit/duplicate row off with audit;
     OFF switches every unit and duplicate off. A partial unique index
@@ -61,7 +72,7 @@ vendor app must consume the flat picker fields, accept `id:null` /
     `active=false, publishedAt=null`, audit `MASTER_TOGGLE_OFF` per row.
     Idempotent: already-off is a no-op; never-listed returns `id:null`,
     `myListing:null`, `on:false`. Both directions return the listing DTO
-    + `on` + `myListing` + `readiness`.
+    + `on` + `myListing` + `myListings` + `readiness`.
   - Terms truth (B7): explicit MRP zero or below the selling price →
     `422 MRP_BELOW_PRICE`; a stale carried MRP/max overtaken by a price/min
     rise is cleared instead of trapping the supplier; pack/step/max/MRP
@@ -124,8 +135,14 @@ Migration `20261230_splyzo_batch9_master_catalog_invariants`:
 - Forces off, with per-listing audit/outbox mapping: (1) non-`APPROVED`
   active/published rows (`ADMIN_DECISION`), (2) active/published rows
   whose product has no approved gallery photo (`LEGACY_NO_PHOTO`),
-  (3) duplicate visible rows per supplier+product keeping the oldest
-  (`DUPLICATE_COLLAPSED`).
+  (3) invalid publish terms in every visibility state for `APPROVED`
+  rows — supplier/product/category/family/photo/unit/GST/price/MRP,
+  invalid quantity-tier sets, partial or future publish states —
+  including fully-off inactive legacy rows, and only then
+  (4) duplicate offers per supplier+product, keeping the oldest
+  **valid** offer (`DUPLICATE_COLLAPSED`). Collapse after invalid-row
+  removal means a valid duplicate is never killed for an invalid
+  canonical row.
 - Creates partial unique index
   `SupplierListing_one_visible_offer_per_product` on
   `("supplierId","productId")` where active + APPROVED + published +

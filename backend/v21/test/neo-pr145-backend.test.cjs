@@ -233,8 +233,10 @@ test('B3 OFF hides every unit/duplicate; DB forbids second visible offer',async(
  assert.equal(never.body.data.myListing,null);
  assert.equal(never.body.data.on,false);
  // Re-ON collapses a seeded other-unit row that is active but unpublished.
+ // Null version with existing rows is a CAS 409 (Neo r3); claim the
+ // version the OFF reply returned.
  const on=await send('put',toggleUrl(st.main.id),'seller',
-  {on:true,unitCode:'BAG',unitPrice:'310',expectedVersion:null});
+  {on:true,unitCode:'BAG',unitPrice:'310',expectedVersion:off.body.data.version});
  assert.equal(on.status,200,JSON.stringify(on.body));
  st.version=on.body.data.version;
 });
@@ -353,7 +355,7 @@ test('B5 deactivation/photo-revoke force off; reactivation never resurrects',asy
  assert.equal(row.active,false,'reactivation must not resurrect the offer');
  // Photo revoke forces off again after an explicit re-toggle.
  const reOn=await send('put',toggleUrl(p.id),'seller',
-  {on:true,unitCode:'BAG',unitPrice:'300',expectedVersion:null});
+  {on:true,unitCode:'BAG',unitPrice:'300',expectedVersion:row.version});
  assert.equal(reOn.status,200,JSON.stringify(reOn.body));
  const revoke=await send('post',
   '/api/v2/admin/catalog/photos/'+p.coverId+'/review','admin',

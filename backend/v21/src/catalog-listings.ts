@@ -18,9 +18,9 @@ const serial=serializable;
 const select={
  id:true,productId:true,supplierId:true,sku:true,unitCode:true,packSize:true,
  minOrderQty:true,stepQty:true,maxOrderQty:true,unitPrice:true,mrpPaise:true,
- taxRateBps:true,taxInclusive:true,status:true,active:true,version:true,publishedAt:true,deletedAt:true,
+ taxRateBps:true,taxInclusive:true,status:true,active:true,version:true,publishedAt:true,deletedAt:true,updatedAt:true,
  priceTiers:{where:{effectiveUntil:null},select:{
-   minQty:true,pricePerUnit:true,effectiveFrom:true,effectiveUntil:true
+   minQty:true,pricePerUnit:true,effectiveFrom:true,effectiveUntil:true,active:true
  },orderBy:[{minQty:'asc' as const},{effectiveFrom:'desc' as const},{id:'asc' as const}]}, // complete tiers
  product:{select:{name:true,imageUrl:true,
   gallery:{where:{image:{reviewStatus:'APPROVED'}},select:{imageId:true},
@@ -104,6 +104,47 @@ function assertNoAdminLock(rows:{status:string;unitCode:string}[],unitCode:strin
  if(rows.some(r=>r.status==='PENDING'))
   throw new ApiError(409,'LISTING_PENDING_REVIEW',
    'This product offer is waiting for admin review and cannot be toggled on in any unit yet.');
+}
+// One tier-set validity rule for every publish/reprice path (toggle,
+// update, submit, admin approve, readiness, migration): at most 12 current
+// tiers, strictly increasing quantities at/above the listing minimum,
+// positive prices at/below the base price, never rising with quantity.
+// A path that checks only price (or only quantity) lets a legacy tier set
+// resurrect through the sibling path that forgot the other half.
+export function validTierSet(
+ tiers:{minQty:Prisma.Decimal;pricePerUnit:Prisma.Decimal}[],
+ unitPrice:Prisma.Decimal,minOrderQty:Prisma.Decimal):boolean{
+ if(tiers.length>12)return false;
+ const sorted=[...tiers].sort((a,b)=>a.minQty.cmp(b.minQty));
+ return sorted.every((t,i)=>t.minQty.gte(minOrderQty)&&
+  t.pricePerUnit.gt(0)&&t.pricePerUnit.lte(unitPrice)&&
+  (i===0||(t.minQty.gt(sorted[i-1].minQty)&&
+   t.pricePerUnit.lte(sorted[i-1].pricePerUnit))));
+}
+function assertTierSet(
+ tiers:{minQty:Prisma.Decimal;pricePerUnit:Prisma.Decimal}[],
+ unitPrice:Prisma.Decimal,minOrderQty:Prisma.Decimal){
+ if(!validTierSet(tiers,unitPrice,minOrderQty))
+  throw new ApiError(422,'INVALID_PRICE_TIERS',
+   'Quantity tiers must match the selling price and minimum order. Replace the quantity prices first.');
+}
+// The admin lock is product-level, so every supplier write path asserts it
+// against the siblings, not just toggle/create/submit: repricing (update)
+// or replacing tiers on an APPROVED row while a PENDING/SUSPENDED sibling
+// exists is the same sidestep toggle already rejects. An APPROVED row may
+// still be repriced past a REJECTED sibling (admin already approved this
+// unit); DRAFT/REJECTED/PENDING rows may not move past any locked sibling.
+async function assertSiblingLock(tx:Tx,row:{id:string;supplierId:string;
+ productId:string;unitCode:string;status:string}){
+ const siblings=await tx.supplierListing.findMany({
+  where:{supplierId:row.supplierId,productId:row.productId,
+   deletedAt:null,id:{not:row.id}},
+  select:{status:true,unitCode:true}});
+ assertNoAdminLock(siblings,row.unitCode,row.status==='APPROVED');
+}
+export function mrpOk(mrpPaise:bigint|null,unitPrice:Prisma.Decimal):boolean{
+ return mrpPaise===null||(mrpPaise>0n&&
+  !new Prisma.Decimal(mrpPaise.toString()).lt(unitPrice.mul(100)));
 }
 // Taxable offers need a verified REGULAR GST registration at checkout
 // (splitOrderGst); reject at publish time instead of selling an offer whose
@@ -254,9 +295,13 @@ export async function updateListing(db:PrismaClient,actorId:string,supplierId:st
   if(!['DRAFT','REJECTED','APPROVED','PENDING'].includes(row.status))
    throw new ApiError(409,'LISTING_LOCKED','Listing cannot be edited in this state.');
   if(row.version!==expectedVersion)throw new ApiError(409,'LISTING_VERSION_CONFLICT','Refresh listing before editing.');
+  await assertSiblingLock(tx,row);
   const nextPrice=(data.unitPrice as Prisma.Decimal|undefined)??row.unitPrice;
-  if(row.priceTiers.some(tier=>tier.pricePerUnit.gt(nextPrice)))
-   throw new ApiError(422,'INVALID_PRICE_TIERS','Lower the quantity prices before lowering the selling price.');
+  // Full tier set against the NEXT price and NEXT minimum: raising the
+  // minimum above a tier quantity strands that tier exactly like lowering
+  // the price below a tier price does.
+  assertTierSet(row.priceTiers,nextPrice,
+   (data.minOrderQty as Prisma.Decimal|undefined)??row.minOrderQty);
   // Editing commercial fields must not bypass catalog review or reactivate a hidden offer.
   const normalized={...data};
   const nextMin=data.minOrderQty as Prisma.Decimal|undefined;
@@ -302,6 +347,8 @@ export async function submitListing(db:PrismaClient,actorId:string,supplierId:st
   assertNoAdminLock(siblings,row.unitCode,false);
   await assertCatalogReady(tx,row.productId,row.unitCode,true);
   if(row.unitPrice.lte(0))throw new ApiError(422,'INVALID_PUBLIC_PRICE','Publishable price must be positive.');
+  assertTierSet(row.priceTiers,row.unitPrice,row.minOrderQty);
+  resolveMrp(row.mrpPaise,null,row.unitPrice);
   await assertTaxableSupplier(tx,supplierId,row.taxRateBps);
   await casUpdate(tx,id,version,{status:'PENDING',active:false,publishedAt:null});
   await audit(tx,actorId,id,'SUPPLIER_LISTING_SUBMITTED','SUPPLIER_'+access.role);
@@ -329,6 +376,14 @@ export async function replacePriceTiers(db:PrismaClient,actorId:string,supplierI
   if(row.version!==version)throw new ApiError(409,'LISTING_VERSION_CONFLICT','Refresh listing before replacing tiers.');
   if(!['DRAFT','REJECTED','APPROVED','PENDING'].includes(row.status))
    throw new ApiError(409,'LISTING_LOCKED','Tier prices cannot change in this state.');
+  await assertSiblingLock(tx,row);
+  // Publishing new active tiers on a visible offer is a publish path:
+  // same photo/product/category/unit + GST gates as toggle/update.
+  if(row.status==='APPROVED'&&row.active&&row.publishedAt!==null){
+   await assertCatalogReady(tx,row.productId,row.unitCode,true);
+   await assertTaxableSupplier(tx,supplierId,row.taxRateBps);
+   resolveMrp(row.mrpPaise,null,row.unitPrice);
+  }
   if(tiers.length&&tiers[0].pricePerUnit.gt(row.unitPrice))
    throw new ApiError(400,'INVALID_PRICE_TIERS','Tier price cannot exceed base unit price.');
   for(const tier of tiers)if(tier.minQty.lt(row.minOrderQty))
@@ -396,15 +451,7 @@ export async function reviewListing(db:PrismaClient,actor:string,id:string,paylo
     where:{supplierId:row.supplierId,productId:row.productId,deletedAt:null,
      id:{not:id}},select:{status:true,unitCode:true}});
    assertNoAdminLock(siblings,row.unitCode,true);
-   const currentTiers=[...row.priceTiers].sort((a,b)=>a.minQty.cmp(b.minQty));
-   for(let i=0;i<currentTiers.length;i++){
-     const tier=currentTiers[i];
-     if(tier.minQty.lt(row.minOrderQty)||tier.pricePerUnit.gt(row.unitPrice)||tier.pricePerUnit.lte(0))
-       throw new ApiError(422,'INVALID_PRICE_TIERS','Existing quantity tiers must match the submitted base price and minimum order.');
-     if(i>0 && (tier.minQty.lte(currentTiers[i-1].minQty)||
-       tier.pricePerUnit.gt(currentTiers[i-1].pricePerUnit)))
-       throw new ApiError(422,'INVALID_PRICE_TIERS','Quantity-tier prices must decrease as quantity increases.');
-   }
+   assertTierSet(row.priceTiers,row.unitPrice,row.minOrderQty);
    await tx.supplierPriceTier.updateMany({where:{listingId:id,active:false,effectiveUntil:null},
     data:{active:true}});
    // Collapse duplicates BEFORE publishing: the partial unique index
@@ -442,18 +489,17 @@ export async function adminListingPage(db:PrismaClient,actor:string,status?:stri
   return {items:await Promise.all(rows.slice(0,50).map(async row=>{
    const productActive=row.product.active&&ids.includes(row.product.categoryId)&&(!row.product.familyId||row.product.family?.active===true);
    const hasApprovedPhoto=row.product.gallery.length>0;
-   const tiers=row.priceTiers;const validTiers=tiers.every((t,i)=>t.minQty.gte(row.minOrderQty)&&t.pricePerUnit.gt(0)&&t.pricePerUnit.lte(row.unitPrice)&&(i===0||(t.minQty.gt(tiers[i-1].minQty)&&t.pricePerUnit.lte(tiers[i-1].pricePerUnit))));
+   const validTiers=validTierSet(row.priceTiers,row.unitPrice,row.minOrderQty);
    const categoryUnits=await tx.categoryAllowedUnit.findMany({where:{categoryId:row.product.categoryId,active:true,unit:{active:true}},select:{unitCode:true}});
    const allowedUnit=!categoryUnits.length||categoryUnits.some(x=>x.unitCode===row.unitCode);
-   const mrpOk=row.mrpPaise===null||(row.mrpPaise>0n&&
-    !new Prisma.Decimal(row.mrpPaise.toString()).lt(row.unitPrice.mul(100)));
+   const mrpValid=mrpOk(row.mrpPaise,row.unitPrice);
    // Product-level admin lock: a SUSPENDED/ARCHIVED sibling in any unit
    // blocks approving this row, matching reviewListing enforcement.
    const lockSibling=await tx.supplierListing.findFirst({
     where:{supplierId:row.supplierId,productId:row.productId,deletedAt:null,
      id:{not:row.id},status:{in:['SUSPENDED','ARCHIVED']}},
     select:{status:true,unitCode:true}});
-   const approvalBlockReason=row.supplier.members.length?'Independent reviewer required.':lockSibling?'Another unit of this product is '+lockSibling.status.toLowerCase()+' ('+lockSibling.unitCode+'); resolve that first.':row.supplier.approval!=='APPROVED'||row.supplier.suspendedAt?'Supplier is not eligible.':!productActive?'Product is not published.':!hasApprovedPhoto?'Master product has no approved photo.':!row.unit.active?'Selling unit is inactive.':!allowedUnit?'Selling unit is not allowed in this category.':row.taxRateBps>0&&!gstVerified(row.supplier)?'Taxable offer needs verified regular GST registration.':!mrpOk?'MRP is below the selling price.':row.unitPrice.lte(0)||!validTiers?'Invalid price or quantity tiers.':null;
+   const approvalBlockReason=row.supplier.members.length?'Independent reviewer required.':lockSibling?'Another unit of this product is '+lockSibling.status.toLowerCase()+' ('+lockSibling.unitCode+'); resolve that first.':row.supplier.approval!=='APPROVED'||row.supplier.suspendedAt?'Supplier is not eligible.':!productActive?'Product is not published.':!hasApprovedPhoto?'Master product has no approved photo.':!row.unit.active?'Selling unit is inactive.':!allowedUnit?'Selling unit is not allowed in this category.':row.taxRateBps>0&&!gstVerified(row.supplier)?'Taxable offer needs verified regular GST registration.':!mrpValid?'MRP is below the selling price.':row.unitPrice.lte(0)||!validTiers?'Invalid price or quantity tiers.':null;
    return {...listingDTO(row),productCode:row.product.code,productActive,hasApprovedPhoto,supplierApproval:row.supplier.approval,supplierSuspended:!!row.supplier.suspendedAt,approvalBlockReason,canApprove:['PENDING','SUSPENDED'].includes(row.status)&&!approvalBlockReason,canReject:['PENDING','SUSPENDED'].includes(row.status)&&!row.supplier.members.length,canSuspend:row.status==='APPROVED'&&!row.supplier.members.length};
   })),nextCursor:rows.length>50?rows[49].id:null};
  });
@@ -507,9 +553,14 @@ async function listingStock(tx:Tx,supplierId:string,
   stockStatus:!balances.length?'UNVERIFIED'
    :available.gte(row.minOrderQty)?'SUFFICIENT':'OUT_OF_STOCK'};
 }
-function masterListingState(row:ListingRow,stock:Stock,
+type MasterStateRow={id:string;unitCode:string;packSize:Prisma.Decimal;
+ minOrderQty:Prisma.Decimal;stepQty:Prisma.Decimal;
+ maxOrderQty:Prisma.Decimal|null;unitPrice:Prisma.Decimal;
+ mrpPaise:bigint|null;taxRateBps:number;taxInclusive:boolean;status:string;
+ active:boolean;version:number;publishedAt:Date|null};
+function masterListingState(row:MasterStateRow,stock:Stock,
  base:{gstVerified:boolean;defaultTaxRateBps:number},
- lockStatus:string|null){
+ lockStatus:string|null,readiness:unknown=null){
  return {id:row.id,on:isOn(row),unitCode:row.unitCode,
   packSize:row.packSize.toString(),minOrderQty:row.minOrderQty.toString(),
   stepQty:row.stepQty.toString(),maxOrderQty:row.maxOrderQty?.toString()??null,
@@ -518,7 +569,73 @@ function masterListingState(row:ListingRow,stock:Stock,
   active:row.active,version:row.version,
   availableQty:stock.availableQty,stockStatus:stock.stockStatus,
   gstVerified:base.gstVerified,defaultTaxRateBps:base.defaultTaxRateBps,
-  adminLockStatus:lockStatus};
+  adminLockStatus:lockStatus,readiness};
+}
+// The row the vendor view holds as myListing: the ON row first, then the
+// most recently touched. CAS source claims and readiness must use this
+// same row or the retry loop claims a version the backend never compares.
+function preferredRow<T extends {active:boolean;status:string;
+ publishedAt:Date|null;updatedAt:Date}>(rows:T[]):T|undefined{
+ return [...rows].sort((a,b)=>Number(isOn(b))-Number(isOn(a))||
+  b.updatedAt.getTime()-a.updatedAt.getTime())[0];
+}
+// Catalog-truth readiness blockers for one listing row: photo, product,
+// category, family, unit, price, MRP, tiers and the product-level admin
+// lock. The vendor fallback used to guess a subset of these client-side
+// (and could not see MRP/tiers at all); the server now reports all of
+// them, in the picker and in the toggle reply, so "Selling" is never a
+// client inference.
+function catalogBlockers(input:{
+ row:MasterStateRow&{priceTiers:{minQty:Prisma.Decimal;
+  pricePerUnit:Prisma.Decimal}[]};
+ hasPhoto:boolean;productActive:boolean;categoryActive:boolean;
+ familyActive:boolean;unitActive:boolean;unitAllowed:boolean;
+ lockStatus:string|null;now:Date}):string[]{
+ const {row}=input;const blockers:string[]=[];
+ if(!input.hasPhoto)blockers.push('NO_APPROVED_PHOTO');
+ if(!input.productActive)blockers.push('PRODUCT_INACTIVE');
+ if(!input.categoryActive)blockers.push('CATEGORY_INACTIVE');
+ if(!input.familyActive)blockers.push('FAMILY_INACTIVE');
+ if(!input.unitActive)blockers.push('UNIT_INACTIVE');
+ else if(!input.unitAllowed)blockers.push('UNIT_NOT_ALLOWED');
+ if(row.unitPrice.lte(0))blockers.push('INVALID_PRICE');
+ if(!mrpOk(row.mrpPaise,row.unitPrice))blockers.push('MRP_BELOW_PRICE');
+ if(!validTierSet(row.priceTiers,row.unitPrice,row.minOrderQty))
+  blockers.push('INVALID_PRICE_TIERS');
+ if(input.lockStatus==='SUSPENDED'||input.lockStatus==='ARCHIVED')
+  blockers.push('ADMIN_LOCKED');
+ else if(input.lockStatus==='PENDING')
+  blockers.push('LISTING_PENDING_REVIEW');
+ else if(input.lockStatus==='REJECTED'&&!isOn(row))
+  blockers.push('LISTING_REJECTED_LOCKED');
+ else if(row.status!=='APPROVED')blockers.push('LISTING_NOT_APPROVED');
+ if(row.publishedAt!==null&&row.publishedAt>input.now)
+  blockers.push('LISTING_NOT_YET_PUBLISHED');
+ return blockers;
+}
+async function productCatalogBlockers(tx:Tx,productId:string,
+ row:ListingRow,rows:{status:string}[],now:Date):Promise<string[]>{
+ const ids=await activeCategoryIds(tx);
+ const [product,unit]=await Promise.all([
+  tx.product.findUnique({where:{id:productId},select:{active:true,
+   categoryId:true,familyId:true,category:{select:{active:true}},
+   family:{select:{active:true}},
+   gallery:{where:{image:{reviewStatus:'APPROVED'}},
+    select:{imageId:true},take:1}}}),
+  tx.unitOfMeasure.findUnique({where:{code:row.unitCode},
+   select:{active:true}}),
+ ]);
+ if(!product)return ['PRODUCT_INACTIVE'];
+ const allowed=await tx.categoryAllowedUnit.findMany({
+  where:{categoryId:product.categoryId,active:true,unit:{active:true}},
+  select:{unitCode:true}});
+ return catalogBlockers({row,hasPhoto:product.gallery.length>0,
+  productActive:product.active,
+  categoryActive:product.category.active&&ids.includes(product.categoryId),
+  familyActive:!product.familyId||product.family?.active===true,
+  unitActive:unit?.active===true,
+  unitAllowed:!allowed.length||allowed.some(a=>a.unitCode===row.unitCode),
+  lockStatus:adminLockStatus(rows),now});
 }
 // Server-truth readiness: toggling ON publishes the listing, but a customer
 // only sees it with stock >= minimum, a configured service area (PIN/geo),
@@ -528,10 +645,38 @@ async function supplierReadiness(tx:Tx,supplierId:string,now:Date){
  const [supplier,areas,rates,hours]=await Promise.all([
   tx.supplier.findUnique({where:{id:supplierId},
    select:{approval:true,suspendedAt:true,gstRegistration:true,gstin:true,verifiedAt:true}}),
-  tx.supplierServiceArea.findMany({
-   where:{supplierId,active:true,area:{active:true,city:{active:true}}},
-   select:{areaId:true,area:{select:{postalCodes:true,centerLat:true,
-    centerLng:true,radiusKm:true}}}}),
+  // Geo/postal coherence is server truth mirroring checkout exactly:
+  // a valid Indian PIN, and one coherent geo tier — a non-empty valid
+  // boundary, OR centre+radius where the PostGIS centre still matches
+  // the stored centre coordinates, OR postal-only with no geo fields
+  // at all. A boundary with no centre, a centre with no radius, a
+  // radius whose geoCentre desynced (legacy row), or only invalid
+  // PINs can never match a customer address, so readiness must not
+  // count the area however the admin form last saved it.
+  tx.$queryRaw<{areaId:string}[]>(Prisma.sql`
+   SELECT sa.id AS "areaId"
+   FROM "SupplierServiceArea" ssa
+   JOIN "ServiceArea" sa ON sa.id=ssa."areaId" AND sa.active
+   JOIN "City" city ON city.id=sa."cityId" AND city.active
+   WHERE ssa."supplierId"=${supplierId}::uuid AND ssa.active
+    AND EXISTS (SELECT 1 FROM unnest(sa."postalCodes") pin
+     WHERE pin ~ '^[1-9][0-9]{5}$')
+    AND (
+     (sa."geoBoundary" IS NOT NULL
+      AND NOT ST_IsEmpty(sa."geoBoundary"::geometry)
+      AND ST_IsValid(sa."geoBoundary"::geometry))
+     OR (sa."geoBoundary" IS NULL AND sa."geoCenter" IS NOT NULL
+      AND sa."radiusKm" IS NOT NULL AND sa."radiusKm">0
+      AND sa."radiusKm"<=500
+      AND sa."centerLat" IS NOT NULL AND sa."centerLng" IS NOT NULL
+      AND abs(ST_Y(sa."geoCenter"::geometry)
+       -sa."centerLat"::double precision)<0.0000001
+      AND abs(ST_X(sa."geoCenter"::geometry)
+       -sa."centerLng"::double precision)<0.0000001)
+     OR (sa."geoBoundary" IS NULL AND sa."geoCenter" IS NULL
+      AND sa."radiusKm" IS NULL AND sa."centerLat" IS NULL
+      AND sa."centerLng" IS NULL)
+    )`),
   tx.supplierDeliveryRate.findMany({where:{supplierId,active:true,
    effectiveFrom:{lte:now},OR:[{effectiveTo:null},{effectiveTo:{gt:now}}],
    vehicleClass:null,weightCapacityKg:null,volumeCapacityM3:null,
@@ -540,15 +685,7 @@ async function supplierReadiness(tx:Tx,supplierId:string,now:Date){
    select:{areaId:true}}),
   supplierOperatingHours(tx,supplierId,now),
  ]);
- // City/postal/geo tiers: an area only counts when its city is active,
- // it has postal codes, and its geo tier is coherent (postal-only, or
- // centre+radius together). A partial geo tier can never match a
- // customer address at checkout, so readiness must not claim it.
- const validAreas=areas.filter(a=>a.area.postalCodes.length>0&&(
-  (a.area.centerLat===null&&a.area.centerLng===null&&a.area.radiusKm===null)||
-  (a.area.centerLat!==null&&a.area.centerLng!==null&&
-   a.area.radiusKm!==null&&a.area.radiusKm.gt(0))));
- const serviceAreaIds=new Set(validAreas.map(a=>a.areaId));
+ const serviceAreaIds=new Set(areas.map(a=>a.areaId));
  const settings=await readMarketplaceSettings(tx).catch(()=>null);
  return {supplier,serviceAreaCount:serviceAreaIds.size,
   // A rate only counts where it overlaps a configured service area: an
@@ -563,10 +700,11 @@ async function supplierReadiness(tx:Tx,supplierId:string,now:Date){
   defaultTaxRateBps:gstVerified(supplier)?1800:0};
 }
 type Readiness= Awaited<ReturnType<typeof supplierReadiness>>;
-async function listingReadiness(tx:Tx,supplierId:string,
- row:{id:string;minOrderQty:Prisma.Decimal}|null,on:boolean,
- base:Readiness,extraBlockers:string[]=[],supplierLevel=false){
- const stock=row?await listingStock(tx,supplierId,row):null;
+type StockTruth=Stock&{available:Prisma.Decimal;hasStockRows:boolean};
+function listingReadiness(
+ row:{minOrderQty:Prisma.Decimal;taxRateBps?:number}|null,on:boolean,
+ base:Readiness,stock:StockTruth|null,extraBlockers:string[] =[],
+ supplierLevel=false){
  const blockers=[...extraBlockers];
  if(!supplierLevel&&!on)blockers.push('LISTING_OFF');
  if(base.supplier?.approval!=='APPROVED'||base.supplier.suspendedAt)
@@ -584,13 +722,35 @@ async function listingReadiness(tx:Tx,supplierId:string,
  const taxRate=(row as {taxRateBps?:number}|null)?.taxRateBps;
  if(taxRate!==undefined&&taxRate>0&&!base.gstVerified)
   blockers.push('GST_UNVERIFIED');
- return {customerVisibleNow:!supplierLevel&&on&&blockers.length===0,blockers,
+ const unique=[...new Set(blockers)];
+ return {customerVisibleNow:!supplierLevel&&on&&unique.length===0,
+  blockers:unique,
   stockStatus:stock?.stockStatus??'UNVERIFIED',
   availableQty:stock?.availableQty??null,
   serviceAreaCount:base.serviceAreaCount,
   deliveryRateCount:base.deliveryRateCount,
   storeStatus:base.storeStatus,nextOpening:base.nextOpening,
   gstVerified:base.gstVerified,defaultTaxRateBps:base.defaultTaxRateBps};
+}
+async function listingReadinessDb(tx:Tx,supplierId:string,
+ row:(ListingRow)|null,on:boolean,base:Readiness,
+ extraBlockers:string[]=[],supplierLevel=false){
+ const stock=row?await listingStock(tx,supplierId,row):null;
+ return listingReadiness(row,on,base,stock,extraBlockers,supplierLevel);
+}
+// Per-unit wire state: every listing row for the product, each with its
+// own version/terms/stock/readiness, so a unit switch can claim the
+// TARGET unit's version (and prefill its terms) instead of sending the
+// source unit's version or null and looping on 409.
+async function perUnitStates(tx:Tx,supplierId:string,productId:string,
+ rows:ListingRow[],base:Readiness,now:Date){
+ const lock=adminLockStatus(rows);
+ return Promise.all(rows.map(async row=>{
+  const stock=await listingStock(tx,supplierId,row);
+  const readiness=listingReadiness(row,isOn(row),base,stock,
+   await productCatalogBlockers(tx,productId,row,rows,now));
+  return masterListingState(row,stock,base,lock,readiness);
+ }));
 }
 export async function toggleMasterProduct(db:PrismaClient,actorId:string,supplierId:string,productId:string,payload:unknown){
  uuid(supplierId,'supplierId');uuid(productId,'productId');
@@ -622,8 +782,8 @@ export async function toggleMasterProduct(db:PrismaClient,actorId:string,supplie
     maxOrderQty:null,unitPrice:null,mrpPaise:null,taxRateBps:null,
     taxInclusive:null,status:null,active:false,version:0,productName:null,
     imageUrl:null,publishedAt:null,priceTiers:[],priceTiersTruncated:false,
-    on:false,myListing:null,
-    readiness:await listingReadiness(tx,supplierId,null,false,base)};
+    on:false,myListing:null,myListings:[],
+    readiness:await listingReadinessDb(tx,supplierId,null,false,base)};
    // OFF is product-level: every unit and every duplicate goes off, so no
    // other-unit/duplicate offer stays customer-visible. Idempotent.
    for(const row of rows)if(row.active||row.publishedAt!==null){
@@ -631,10 +791,17 @@ export async function toggleMasterProduct(db:PrismaClient,actorId:string,supplie
     await audit(tx,actorId,row.id,'MASTER_TOGGLE_OFF','SUPPLIER_'+access.role,supplierId);
    }
    const fresh=await findListing(tx,supplierId,primary.id);
+   const freshRows=await tx.supplierListing.findMany({
+    where:{supplierId,productId,deletedAt:null},
+    select,orderBy:[{createdAt:'asc'},{id:'asc'}]});
+   const readiness=await listingReadinessDb(tx,supplierId,fresh,false,base,
+    await productCatalogBlockers(tx,productId,fresh,freshRows,now));
    return {...listingDTO(fresh),on:false,
     myListing:masterListingState(fresh,
-     await listingStock(tx,supplierId,fresh),base,adminLockStatus(rows)),
-    readiness:await listingReadiness(tx,supplierId,fresh,false,base)};
+     await listingStock(tx,supplierId,fresh),base,
+     adminLockStatus(freshRows),readiness),
+    myListings:await perUnitStates(tx,supplierId,productId,freshRows,base,now),
+    readiness};
   }
   const supplier=base.supplier;
   if(supplier?.approval!=='APPROVED'||supplier.suspendedAt)
@@ -646,34 +813,45 @@ export async function toggleMasterProduct(db:PrismaClient,actorId:string,supplie
   // Prefer the currently-on row, then the oldest reusable row; a fresh row
   // is created only when no reusable row for this unit exists.
   const existing=reusable.find(isOn)??reusable[0];
-  if(expectedVersion!==undefined&&existing&&existing.version!==expectedVersion)
+  // Unit CAS. Null/omitted version is only a first-ON claim: when ANY
+  // listing row already exists for this product, a null version would
+  // blind-overwrite that row's terms (the vendor sheet sends null on a
+  // unit switch), so it is a 409, never a silent CAS. A claimed version
+  // must match the TARGET unit row (per-unit wire state: myListings) or
+  // the SOURCE row the vendor view held as myListing — accepting only
+  // the target made the conflict retry resend the source version
+  // forever, and accepting only the source would reject the correct
+  // per-unit claim. Matching neither is a genuine concurrent change.
+  const source=preferredRow(rows);
+  const claimMatchesTarget=existing!==undefined&&
+   expectedVersion===existing.version;
+  const claimMatchesSource=source!==undefined&&
+   expectedVersion===source.version;
+  if(rows.length&&expectedVersion===undefined)
    throw new ApiError(409,'LISTING_VERSION_CONFLICT','Refresh the product and retry with the current version.');
-  if(expectedVersion!==undefined&&!existing){
-   // Unit switch to a unit with no reusable row: the claimed version
-   // belongs to the source row this view held. It must still match a
-   // current row, otherwise a concurrent change is being overwritten.
-   const source=rows.find(isOn)??rows[0];
-   if(source?source.version!==expectedVersion:expectedVersion!==0)
-    throw new ApiError(409,'LISTING_VERSION_CONFLICT','Refresh the product and retry with the current version.');
-  }
-  if(expectedVersion===undefined&&existing&&rows.some(r=>isOn(r)&&r.id!==existing.id))
-   // Switching units onto an existing target row without claiming any
-   // version would CAS-overwrite that row's terms blind.
+  if(expectedVersion!==undefined&&!claimMatchesTarget&&!claimMatchesSource&&
+   !(rows.length===0&&expectedVersion===0))
    throw new ApiError(409,'LISTING_VERSION_CONFLICT','Refresh the product and retry with the current version.');
+  // A source-only claim switching onto an existing target row replaces
+  // that row's terms with the explicitly entered sheet terms; carried
+  // target terms the sheet never showed (MRP/max) must not ride along
+  // blind, and its staged tiers must not activate unseen.
+  const sourceClaimSwitch=!!existing&&!claimMatchesTarget&&claimMatchesSource;
   const product=await assertCatalogReady(tx,productId,unitCode as string,true);
-  const unitPrice=(data.unitPrice as Prisma.Decimal|undefined)??existing?.unitPrice;
+  const unitPrice=(data.unitPrice as Prisma.Decimal|undefined)
+   ??(sourceClaimSwitch?undefined:existing?.unitPrice);
   if(!unitPrice)throw new ApiError(422,'UNIT_PRICE_REQUIRED','Enter your selling price.');
   if(unitPrice.lte(0))throw new ApiError(422,'INVALID_PUBLIC_PRICE','Unit price must be positive.');
-  const minOrderQty=(data.minOrderQty as Prisma.Decimal|undefined)??existing?.minOrderQty??new Prisma.Decimal(1);
+  const minOrderQty=(data.minOrderQty as Prisma.Decimal|undefined)
+   ??(sourceClaimSwitch?undefined:existing?.minOrderQty)??new Prisma.Decimal(1);
   let maxOrderQty=data.maxOrderQty!==undefined?data.maxOrderQty as Prisma.Decimal|null
-   :existing?.maxOrderQty??null;
+   :sourceClaimSwitch?null:existing?.maxOrderQty??null;
   if(maxOrderQty!==null&&maxOrderQty.lt(minOrderQty)){
    if(data.maxOrderQty!==undefined)
     throw new ApiError(422,'INVALID_QUANTITY_RANGE','Maximum must not be below minimum.');
    maxOrderQty=null; // stale carried maximum must not trap a minimum rise
   }
-  if(existing&&existing.priceTiers.some(t=>t.pricePerUnit.gt(unitPrice)||t.minQty.lt(minOrderQty)))
-   throw new ApiError(422,'INVALID_PRICE_TIERS','Lower the quantity prices before lowering the selling price.');
+  if(existing)assertTierSet(existing.priceTiers,unitPrice,minOrderQty);
   // GST truth: a brand-new toggle defaults to 18% only for a verified
   // regular GST supplier; otherwise 0. A legacy DRAFT row's stored rate
   // is a schema default nobody chose (0, or a stale 18% from before
@@ -683,18 +861,21 @@ export async function toggleMasterProduct(db:PrismaClient,actorId:string,supplie
   // is kept. An explicit taxable rate without verification is rejected,
   // never stored as an offer whose checkout must fail.
   const taxRateBps=(data.taxRateBps as number|undefined)
-   ??(existing&&existing.status==='APPROVED'
+   ??(existing&&existing.status==='APPROVED'&&!sourceClaimSwitch
     ?existing.taxRateBps:base.defaultTaxRateBps);
   await assertTaxableSupplier(tx,supplierId,taxRateBps);
   const values={
-   packSize:(data.packSize as Prisma.Decimal|undefined)??existing?.packSize??new Prisma.Decimal(1),
+   packSize:(data.packSize as Prisma.Decimal|undefined)
+    ??(sourceClaimSwitch?undefined:existing?.packSize)??new Prisma.Decimal(1),
    minOrderQty,
-   stepQty:(data.stepQty as Prisma.Decimal|undefined)??existing?.stepQty??new Prisma.Decimal(1),
+   stepQty:(data.stepQty as Prisma.Decimal|undefined)
+    ??(sourceClaimSwitch?undefined:existing?.stepQty)??new Prisma.Decimal(1),
    maxOrderQty,unitPrice,
    mrpPaise:resolveMrp(data.mrpPaise as bigint|null|undefined,
-    existing?.mrpPaise??null,unitPrice),
+    sourceClaimSwitch?null:existing?.mrpPaise??null,unitPrice),
    taxRateBps,
-   taxInclusive:(data.taxInclusive as boolean|undefined)??existing?.taxInclusive??true,
+   taxInclusive:(data.taxInclusive as boolean|undefined)
+    ??(sourceClaimSwitch?undefined:existing?.taxInclusive)??true,
    status:'APPROVED' as const,active:true,publishedAt:now,
   };
   // Collapse every other visible row (duplicate same unit AND other units)
@@ -716,14 +897,21 @@ export async function toggleMasterProduct(db:PrismaClient,actorId:string,supplie
     select:{id:true}});
    listingId=created.id;
   }
-  await tx.supplierPriceTier.updateMany({
+  if(!sourceClaimSwitch)await tx.supplierPriceTier.updateMany({
    where:{listingId,active:false,effectiveUntil:null},data:{active:true}});
   await audit(tx,actorId,listingId,'MASTER_TOGGLE_ON','SUPPLIER_'+access.role,supplierId);
   const fresh=await findListing(tx,supplierId,listingId);
+  const freshRows=await tx.supplierListing.findMany({
+   where:{supplierId,productId,deletedAt:null},
+   select,orderBy:[{createdAt:'asc'},{id:'asc'}]});
+  const readiness=await listingReadinessDb(tx,supplierId,fresh,true,base,
+   await productCatalogBlockers(tx,productId,fresh,freshRows,now));
   return {...listingDTO(fresh),on:true,
    myListing:masterListingState(fresh,
-    await listingStock(tx,supplierId,fresh),base,adminLockStatus(rows)),
-   readiness:await listingReadiness(tx,supplierId,fresh,true,base)};
+    await listingStock(tx,supplierId,fresh),base,
+    adminLockStatus(freshRows),readiness),
+   myListings:await perUnitStates(tx,supplierId,productId,freshRows,base,now),
+   readiness};
  });
 }
 
@@ -763,7 +951,7 @@ export async function supplierMasterProducts(db:PrismaClient,actorId:string,supp
    :{...visibleProductWhere(ids),...searchWhere};
   if(!selectedOnly&&!ids.length)
    return {items:[],nextCursor:null,hasMore:false,truncated:false,
-    supplierReadiness:await listingReadiness(tx,supplierId,null,false,base,[],true)};
+    supplierReadiness:await listingReadinessDb(tx,supplierId,null,false,base,[],true)};
   const anchor=cursor?await tx.product.findFirst({
    where:{AND:[where,{id:uuid(cursor,'cursor')}]},select:{id:true,name:true}}):null;
   if(cursor&&!anchor)throw new ApiError(404,'NOT_FOUND','Master product cursor not found.');
@@ -781,7 +969,11 @@ export async function supplierMasterProducts(db:PrismaClient,actorId:string,supp
      select:{id:true,unitCode:true,packSize:true,minOrderQty:true,stepQty:true,
       maxOrderQty:true,unitPrice:true,mrpPaise:true,taxRateBps:true,
       taxInclusive:true,status:true,active:true,version:true,publishedAt:true,
-      updatedAt:true,
+      updatedAt:true,unit:{select:{active:true}},
+      priceTiers:{where:{effectiveUntil:null},select:{
+       minQty:true,pricePerUnit:true,effectiveFrom:true,
+       effectiveUntil:true,active:true},
+       orderBy:[{minQty:'asc'},{effectiveFrom:'desc'},{id:'asc'}]},
       balances:{where:{warehouse:{active:true,supplierId}},
        select:{onHandQty:true,reservedQty:true}}},
      orderBy:[{createdAt:'asc'},{id:'asc'}]}},
@@ -793,12 +985,38 @@ export async function supplierMasterProducts(db:PrismaClient,actorId:string,supp
    const cover=gallery[0]?.imageId??null;
    const coverUrl=cover?'/api/v2/catalog/images/'+cover:null;
    // Prefer the toggled-on listing, then the most recently touched one.
-   const mine=[...listings].sort((a,b)=>
-    Number(isOn(b))-Number(isOn(a))||b.updatedAt.getTime()-a.updatedAt.getTime())[0];
-   const available=mine?mine.balances.reduce(
-    (sum,b)=>sum.plus(b.onHandQty.minus(b.reservedQty)),new Prisma.Decimal(0)):null;
+   const mine=preferredRow(listings);
    const productActive=row.active&&category.active&&ids.includes(category.id)&&
     (!row.familyId||family?.active===true);
+   const allowedUnitCodes=category.allowedUnits.length
+    ?category.allowedUnits.map(u=>u.unitCode):allUnits;
+   const lock=adminLockStatus(listings);
+   // Per-unit state for EVERY row (not just the preferred myListing):
+   // version/terms/stock/readiness per unit, so switching units claims
+   // the target row's version and prefills its terms. Readiness is
+   // computed here from catalog truth; the vendor never guesses
+   // photo/product/category/unit/MRP/tiers/lock client-side.
+   const stateFor=(listing:typeof listings[number])=>{
+    const available=listing.balances.reduce(
+     (sum,b)=>sum.plus(b.onHandQty.minus(b.reservedQty)),
+     new Prisma.Decimal(0));
+    const stock:StockTruth={available,
+     hasStockRows:listing.balances.length>0,
+     availableQty:listing.balances.length?available.toString():null,
+     stockStatus:!listing.balances.length?'UNVERIFIED'
+      :available.gte(listing.minOrderQty)?'SUFFICIENT':'OUT_OF_STOCK'};
+    const readiness=listingReadiness(listing,isOn(listing),base,stock,
+     catalogBlockers({row:listing,hasPhoto:cover!==null,
+      productActive:row.active,
+      categoryActive:category.active&&ids.includes(category.id),
+      familyActive:!row.familyId||family?.active===true,
+      unitActive:listing.unit.active,
+      unitAllowed:allowedUnitCodes.includes(listing.unitCode),
+      lockStatus:lock,now}));
+    return masterListingState(listing,stock,base,lock,readiness);
+   };
+   const myListings=listings.map(stateFor);
+   const myListing=mine?myListings[listings.indexOf(mine)]:null;
    // Flat vendor contract first (categoryId/categoryName/brandName/imageUrl/
    // hasPhoto); nested category/brand and cover* are kept for admin/other
    // clients. brandName/brandId are null, never a missing key, when the
@@ -814,23 +1032,11 @@ export async function supplierMasterProducts(db:PrismaClient,actorId:string,supp
     gstVerified:base.gstVerified,
     // No category unit rule means every active unit is allowed, matching
     // assertCategoryUnit; never present an empty choice list as a lock.
-    allowedUnitCodes:category.allowedUnits.length
-     ?category.allowedUnits.map(u=>u.unitCode):allUnits,
-    myListing:mine?{id:mine.id,on:isOn(mine),unitCode:mine.unitCode,
-     packSize:mine.packSize.toString(),minOrderQty:mine.minOrderQty.toString(),
-     stepQty:mine.stepQty.toString(),
-     maxOrderQty:mine.maxOrderQty?.toString()??null,
-     unitPrice:mine.unitPrice.toString(),
-     mrpPaise:mine.mrpPaise?.toString()??null,taxRateBps:mine.taxRateBps,
-     taxInclusive:mine.taxInclusive,status:mine.status,active:mine.active,
-     version:mine.version,
-     availableQty:mine.balances.length?available?.toString()??null:null,
-     stockStatus:!mine.balances.length?'UNVERIFIED'
-      :available!.gte(mine.minOrderQty)?'SUFFICIENT':'OUT_OF_STOCK',
-     gstVerified:base.gstVerified,defaultTaxRateBps:base.defaultTaxRateBps,
-     adminLockStatus:adminLockStatus(listings)}:null};
+    allowedUnitCodes,
+    myListing,myListings,
+    readiness:myListing?.readiness??null};
   });
   return {...page,
-   supplierReadiness:await listingReadiness(tx,supplierId,null,false,base,[],true)};
+   supplierReadiness:await listingReadinessDb(tx,supplierId,null,false,base,[],true)};
  });
 }

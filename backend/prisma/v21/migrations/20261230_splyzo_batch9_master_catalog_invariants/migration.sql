@@ -6,16 +6,17 @@
 --    (active=false, publishedAt=null, version bumped) with an audit row and
 --    outbox event per listing, instead of staying visible until toggled:
 --    a. non-APPROVED rows that are somehow active/published,
---    b. APPROVED rows whose master product has no approved gallery photo,
---    c. duplicate visible rows for one supplier+product (any unit); the
---       oldest (createdAt,id) stays as the canonical offer,
+--    b. rows whose master product has no approved gallery photo,
 --    d. rows whose publish terms are no longer valid: supplier not
---       approved/suspended, master product/category/family inactive,
---       selling unit inactive or not allowed in the category, taxable
---       rate without a verified regular GST registration, or a
---       non-positive price / MRP below the selling price. Leaving any of
---       these merely read-hidden would let it resurrect untouched when
---       the supplier/unit/GST state flips back.
+--       approved/suspended, master product/category/family inactive, no
+--       approved photo, selling unit inactive or not allowed in the
+--       category, taxable rate without a verified regular GST
+--       registration, non-positive price / MRP below the selling price,
+--       an invalid quantity-tier set, or a partial/future publish state.
+--       APPROVED rows are covered in every visibility state, including
+--       fully off (inactive) legacy rows.
+--    c. duplicate offers for one supplier+product (any unit), collapsed
+--       only AFTER invalid rows are off, keeping the oldest valid offer.
 --    Cart lines and order snapshots are untouched: history is preserved,
 --    a cart line on a forced-off listing reads unavailable at checkout.
 -- 3. A partial unique index then makes one-visible-offer-per
@@ -96,40 +97,18 @@ SELECT gen_random_uuid(),'catalog:'||gen_random_uuid()::text,'SupplierListing',u
  jsonb_build_object('listingId',u.id::text,'reason','LEGACY_NO_PHOTO')
 FROM updated u;
 
--- c. Collapse duplicate visible offers per supplier+product (all units).
-WITH ranked AS (
- SELECT l.id,l."supplierId",l."productId",l."unitCode",l.status,l.active,
-  l."publishedAt",l.version,
-  ROW_NUMBER() OVER (PARTITION BY l."supplierId",l."productId"
-   ORDER BY l."createdAt",l.id) AS rn
- FROM "SupplierListing" l
- WHERE l."deletedAt" IS NULL AND l.active AND l.status='APPROVED'
-   AND l."publishedAt" IS NOT NULL
-), candidates AS (SELECT * FROM ranked WHERE rn>1), updated AS (
- UPDATE "SupplierListing" l
- SET active=false,"publishedAt"=NULL,version=l.version+1,"updatedAt"=NOW()
- FROM candidates c WHERE l.id=c.id
- RETURNING l.id,l."supplierId"
-), audited AS (
- INSERT INTO "AuditEvent"(id,"actorSupplierId","actorRole",action,"entityType",
-  "entityId","beforeState","afterState")
- SELECT gen_random_uuid(),c."supplierId",'SYSTEM_MIGRATION','MASTER_FORCED_OFF','SupplierListing',
-  c.id::text,
-  jsonb_build_object('status',c.status,'active',c.active,
-   'publishedAt',c."publishedAt",'version',c.version,
-   'productId',c."productId",'unitCode',c."unitCode"),
-  jsonb_build_object('active',false,'publishedAt',NULL,
-   'version',c.version+1,'reason','DUPLICATE_COLLAPSED')
- FROM candidates c JOIN updated u ON u.id=c.id
- RETURNING id
-)
-INSERT INTO "OutboxEvent"(id,"eventKey","aggregateType","aggregateId","eventType",payload)
-SELECT gen_random_uuid(),'catalog:'||gen_random_uuid()::text,'SupplierListing',u.id::text,
- 'MASTER_FORCED_OFF',
- jsonb_build_object('listingId',u.id::text,'reason','DUPLICATE_COLLAPSED')
-FROM updated u;
-
--- d. Invalid publish terms must not stay visible or resurrect later.
+-- d. Invalid publish terms must not stay visible, partially published,
+-- future-dated, or resurrect later. Full legacy picture: APPROVED rows
+-- are candidates in EVERY visibility state (visible, active-but-
+-- unpublished, published-but-inactive, and fully off), because a fully
+-- off APPROVED row with invalid GST/price/unit/photo/tiers still lifts
+-- admin locks and re-publishes on the next toggle. Non-APPROVED rows are
+-- candidates when active/published (block a covers the rest). A fully
+-- off row already audited at its current version is not re-audited, so
+-- re-running this block (sliced tests) is idempotent. This block runs
+-- BEFORE duplicate collapse: collapsing first could kill the valid
+-- duplicate and then force off the invalid canonical row, losing the
+-- only sellable offer.
 WITH RECURSIVE visible_categories(id) AS (
  SELECT id FROM "Category" WHERE active AND "parentId" IS NULL
  UNION ALL
@@ -145,6 +124,11 @@ WITH RECURSIVE visible_categories(id) AS (
      OR (p."familyId" IS NOT NULL AND NOT EXISTS (
       SELECT 1 FROM "ProductFamily" f WHERE f.id=p."familyId" AND f.active))
     THEN 'PRODUCT_DEACTIVATED'
+   WHEN NOT EXISTS (
+     SELECT 1 FROM "ProductGalleryImage" g
+     JOIN "CatalogImage" i ON i.id=g."imageId" AND i."reviewStatus"='APPROVED'
+     WHERE g."productId"=l."productId")
+    THEN 'LEGACY_NO_PHOTO'
    WHEN NOT EXISTS (SELECT 1 FROM "UnitOfMeasure" u
      WHERE u.code=l."unitCode" AND u.active)
      OR (EXISTS (SELECT 1 FROM "CategoryAllowedUnit" a
@@ -159,24 +143,49 @@ WITH RECURSIVE visible_categories(id) AS (
      s."gstRegistration"='REGULAR' AND s."verifiedAt" IS NOT NULL
      AND s.gstin IS NOT NULL AND s.gstin ~ '^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][A-Z0-9]Z[A-Z0-9]$')
     THEN 'GST_UNVERIFIED'
-   ELSE 'INVALID_PRICE'
+   WHEN l."unitPrice"<=0
+     OR (l."mrpPaise" IS NOT NULL
+      AND (l."mrpPaise"<=0 OR l."mrpPaise" < l."unitPrice"*100))
+    THEN 'INVALID_PRICE'
+   WHEN EXISTS (
+     SELECT 1 FROM (
+      SELECT t."minQty",t."pricePerUnit",
+       LAG(t."minQty") OVER w AS prev_min,
+       LAG(t."pricePerUnit") OVER w AS prev_price,
+       COUNT(*) OVER () AS tier_count
+      FROM "SupplierPriceTier" t
+      WHERE t."listingId"=l.id AND t."effectiveUntil" IS NULL
+      WINDOW w AS (ORDER BY t."minQty",t."effectiveFrom" DESC,t.id)
+     ) x
+     WHERE x.tier_count>12 OR x."minQty"<l."minOrderQty"
+      OR x."pricePerUnit"<=0 OR x."pricePerUnit">l."unitPrice"
+      OR (x.prev_min IS NOT NULL
+       AND (x."minQty"<=x.prev_min OR x."pricePerUnit">x.prev_price)))
+    THEN 'INVALID_PRICE_TIERS'
+   ELSE 'LEGACY_PARTIAL_PUBLISH'
   END AS reason
  FROM "SupplierListing" l
  JOIN "Supplier" s ON s.id=l."supplierId"
  JOIN "Product" p ON p.id=l."productId"
- WHERE l."deletedAt" IS NULL AND (l.active OR l."publishedAt" IS NOT NULL)
+ WHERE l."deletedAt" IS NULL
+   AND (l.status='APPROVED' OR l.active OR l."publishedAt" IS NOT NULL)
    AND (
+    (
     s.approval<>'APPROVED' OR s."suspendedAt" IS NOT NULL
     OR NOT p.active
     OR p."categoryId" NOT IN (SELECT id FROM visible_categories)
     OR (p."familyId" IS NOT NULL AND NOT EXISTS (
      SELECT 1 FROM "ProductFamily" f WHERE f.id=p."familyId" AND f.active))
+    OR NOT EXISTS (
+     SELECT 1 FROM "ProductGalleryImage" g
+     JOIN "CatalogImage" i ON i.id=g."imageId" AND i."reviewStatus"='APPROVED'
+     WHERE g."productId"=l."productId")
     OR NOT EXISTS (SELECT 1 FROM "UnitOfMeasure" u
-     WHERE u.code=l."unitCode" AND u.active)
+      WHERE u.code=l."unitCode" AND u.active)
     OR (EXISTS (SELECT 1 FROM "CategoryAllowedUnit" a
-      WHERE a."categoryId"=p."categoryId" AND a.active
-        AND EXISTS (SELECT 1 FROM "UnitOfMeasure" au
-         WHERE au.code=a."unitCode" AND au.active))
+       WHERE a."categoryId"=p."categoryId" AND a.active
+         AND EXISTS (SELECT 1 FROM "UnitOfMeasure" au
+          WHERE au.code=a."unitCode" AND au.active))
      AND NOT EXISTS (SELECT 1 FROM "CategoryAllowedUnit" a
       WHERE a."categoryId"=p."categoryId" AND a.active
         AND a."unitCode"=l."unitCode"))
@@ -186,7 +195,33 @@ WITH RECURSIVE visible_categories(id) AS (
     OR l."unitPrice"<=0
     OR (l."mrpPaise" IS NOT NULL
      AND (l."mrpPaise"<=0 OR l."mrpPaise" < l."unitPrice"*100))
+    OR EXISTS (
+     SELECT 1 FROM (
+      SELECT t."minQty",t."pricePerUnit",
+       LAG(t."minQty") OVER w AS prev_min,
+       LAG(t."pricePerUnit") OVER w AS prev_price,
+       COUNT(*) OVER () AS tier_count
+      FROM "SupplierPriceTier" t
+      WHERE t."listingId"=l.id AND t."effectiveUntil" IS NULL
+      WINDOW w AS (ORDER BY t."minQty",t."effectiveFrom" DESC,t.id)
+     ) x
+     WHERE x.tier_count>12 OR x."minQty"<l."minOrderQty"
+      OR x."pricePerUnit"<=0 OR x."pricePerUnit">l."unitPrice"
+      OR (x.prev_min IS NOT NULL
+       AND (x."minQty"<=x.prev_min OR x."pricePerUnit">x.prev_price)))
    )
+    OR (l.status='APPROVED' AND (
+     (l.active AND l."publishedAt" IS NULL)
+     OR (NOT l.active AND l."publishedAt" IS NOT NULL)
+     OR l."publishedAt">NOW()))
+   )
+   AND NOT (
+    NOT l.active AND l."publishedAt" IS NULL
+    AND EXISTS (SELECT 1 FROM "AuditEvent" ae
+     WHERE ae."entityType"='SupplierListing' AND ae."entityId"=l.id::text
+      AND ae.action='MASTER_FORCED_OFF'
+      AND ae."afterState"->>'version' ~ '^[0-9]+$'
+      AND (ae."afterState"->>'version')::int=l.version))
 ), updated AS (
  UPDATE "SupplierListing" l
  SET active=false,"publishedAt"=NULL,version=l.version+1,"updatedAt"=NOW()
@@ -209,6 +244,93 @@ INSERT INTO "OutboxEvent"(id,"eventKey","aggregateType","aggregateId","eventType
 SELECT gen_random_uuid(),'catalog:'||gen_random_uuid()::text,'SupplierListing',u.id::text,
  'MASTER_FORCED_OFF',
  jsonb_build_object('listingId',u.id::text,'reason',c.reason)
+FROM updated u JOIN candidates c ON c.id=u.id;
+
+-- c. Collapse duplicate offers per supplier+product (all units), AFTER
+-- invalid rows are forced off above. Ranking prefers a row with valid
+-- publish terms, then a fully visible row, then the oldest, so even
+-- this block sliced on its own never keeps an invalid canonical row
+-- over a valid duplicate. Partial duplicates (active-but-unpublished
+-- or published-but-inactive) collapse too; a lone partial row is
+-- block d's job, not a duplicate.
+WITH RECURSIVE visible_categories(id) AS (
+ SELECT id FROM "Category" WHERE active AND "parentId" IS NULL
+ UNION ALL
+ SELECT c.id FROM "Category" c
+ JOIN visible_categories v ON c."parentId"=v.id WHERE c.active
+), ranked AS (
+ SELECT l.id,l."supplierId",l."productId",l."unitCode",l.status,l.active,
+  l."publishedAt",l.version,
+  ROW_NUMBER() OVER (PARTITION BY l."supplierId",l."productId"
+   ORDER BY (
+    s.approval<>'APPROVED' OR s."suspendedAt" IS NOT NULL
+    OR NOT p.active
+    OR p."categoryId" NOT IN (SELECT id FROM visible_categories)
+    OR (p."familyId" IS NOT NULL AND NOT EXISTS (
+     SELECT 1 FROM "ProductFamily" f WHERE f.id=p."familyId" AND f.active))
+    OR NOT EXISTS (
+     SELECT 1 FROM "ProductGalleryImage" g
+     JOIN "CatalogImage" i ON i.id=g."imageId" AND i."reviewStatus"='APPROVED'
+     WHERE g."productId"=l."productId")
+    OR NOT EXISTS (SELECT 1 FROM "UnitOfMeasure" u
+      WHERE u.code=l."unitCode" AND u.active)
+    OR (EXISTS (SELECT 1 FROM "CategoryAllowedUnit" a
+       WHERE a."categoryId"=p."categoryId" AND a.active
+         AND EXISTS (SELECT 1 FROM "UnitOfMeasure" au
+          WHERE au.code=a."unitCode" AND au.active))
+     AND NOT EXISTS (SELECT 1 FROM "CategoryAllowedUnit" a
+      WHERE a."categoryId"=p."categoryId" AND a.active
+        AND a."unitCode"=l."unitCode"))
+    OR (l."taxRateBps">0 AND NOT (
+     s."gstRegistration"='REGULAR' AND s."verifiedAt" IS NOT NULL
+     AND s.gstin IS NOT NULL AND s.gstin ~ '^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][A-Z0-9]Z[A-Z0-9]$'))
+    OR l."unitPrice"<=0
+    OR (l."mrpPaise" IS NOT NULL
+     AND (l."mrpPaise"<=0 OR l."mrpPaise" < l."unitPrice"*100))
+    OR EXISTS (
+     SELECT 1 FROM (
+      SELECT t."minQty",t."pricePerUnit",
+       LAG(t."minQty") OVER w AS prev_min,
+       LAG(t."pricePerUnit") OVER w AS prev_price,
+       COUNT(*) OVER () AS tier_count
+      FROM "SupplierPriceTier" t
+      WHERE t."listingId"=l.id AND t."effectiveUntil" IS NULL
+      WINDOW w AS (ORDER BY t."minQty",t."effectiveFrom" DESC,t.id)
+     ) x
+     WHERE x.tier_count>12 OR x."minQty"<l."minOrderQty"
+      OR x."pricePerUnit"<=0 OR x."pricePerUnit">l."unitPrice"
+      OR (x.prev_min IS NOT NULL
+       AND (x."minQty"<=x.prev_min OR x."pricePerUnit">x.prev_price)))
+   ) ASC,
+    (l.active AND l."publishedAt" IS NOT NULL AND l."publishedAt"<=NOW()) DESC,
+    l."createdAt",l.id) AS rn
+ FROM "SupplierListing" l
+ JOIN "Supplier" s ON s.id=l."supplierId"
+ JOIN "Product" p ON p.id=l."productId"
+ WHERE l."deletedAt" IS NULL AND l.status='APPROVED'
+   AND (l.active OR l."publishedAt" IS NOT NULL)
+), candidates AS (SELECT * FROM ranked WHERE rn>1), updated AS (
+ UPDATE "SupplierListing" l
+ SET active=false,"publishedAt"=NULL,version=l.version+1,"updatedAt"=NOW()
+ FROM candidates c WHERE l.id=c.id
+ RETURNING l.id,l."supplierId"
+), audited AS (
+ INSERT INTO "AuditEvent"(id,"actorSupplierId","actorRole",action,"entityType",
+  "entityId","beforeState","afterState")
+ SELECT gen_random_uuid(),c."supplierId",'SYSTEM_MIGRATION','MASTER_FORCED_OFF','SupplierListing',
+  c.id::text,
+  jsonb_build_object('status',c.status,'active',c.active,
+   'publishedAt',c."publishedAt",'version',c.version,
+   'productId',c."productId",'unitCode',c."unitCode"),
+  jsonb_build_object('active',false,'publishedAt',NULL,
+   'version',c.version+1,'reason','DUPLICATE_COLLAPSED')
+ FROM candidates c JOIN updated u ON u.id=c.id
+ RETURNING id
+)
+INSERT INTO "OutboxEvent"(id,"eventKey","aggregateType","aggregateId","eventType",payload)
+SELECT gen_random_uuid(),'catalog:'||gen_random_uuid()::text,'SupplierListing',u.id::text,
+ 'MASTER_FORCED_OFF',
+ jsonb_build_object('listingId',u.id::text,'reason','DUPLICATE_COLLAPSED')
 FROM updated u JOIN candidates c ON c.id=u.id;
 
 CREATE UNIQUE INDEX "SupplierListing_one_visible_offer_per_product"

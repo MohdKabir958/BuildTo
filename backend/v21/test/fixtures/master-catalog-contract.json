@@ -35,7 +35,9 @@
     "imageUrl": "/api/v2/catalog/images/33333333-3333-4333-a333-333333333333",
     "myListing": null,
     "name": "Cement 53 Grade 50 kg",
-    "productActive": true
+    "productActive": true,
+    "myListings": [],
+    "readiness": null
   },
   "pickerItemNoPhotoNoBrand": {
     "brand": null,
@@ -52,7 +54,8 @@
     "id": null,
     "myListing": null,
     "on": false,
-    "version": 0
+    "version": 0,
+    "myListings": []
   },
   "toggleOffRequest": {
     "expectedVersion": 3,
