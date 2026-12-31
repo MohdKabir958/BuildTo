@@ -4,17 +4,23 @@ const {publicProducts,publicListings,publicSuppliers}=require('../dist/catalog-r
 const id='00000000-0000-4000-8000-000000000001';
 // Canonical dedupe raw rows carry id/productId/total (extra fields are
 // ignored by the category-tree query sharing this mock).
-function mock(tx){const raw=async()=>[{id,productId:id,total:1}];return {...tx,$queryRaw:raw,$transaction:async work=>work({...tx,$queryRaw:raw})};}
+function mock(tx){const raw=async(sql)=>{const text=(sql.strings||[String(sql)]).join('?');
+ if(text.includes('FROM "Supplier" s'))return Array.from({length:21},(_,i)=>({id:String(i),displayName:'Supplier '+i}));
+ if(text.includes('WITH RECURSIVE visible'))return [{id}];
+ if(text.includes('SELECT p.id FROM "Product" p'))return [{id}];
+ return [{id,productId:id,total:1}];};
+ return {...tx,$queryRaw:raw,$transaction:async work=>work({...tx,$queryRaw:raw})};}
 test('no-address product cards hide price and ADD without internal listing rows',async()=>{
  let query;const listing={id,productId:id,supplierId:id,unitPrice:'390.50',unitCode:'BAG',packSize:'1',minOrderQty:'1',stepQty:'1',maxOrderQty:null,version:1,taxRateBps:1800,taxInclusive:true,balances:[{onHandQty:'5',reservedQty:'0',warehouse:{supplierId:id}}],priceTiers:[]};const db=mock({product:{findMany:async input=>{query=input;return [{id,name:'Cement',gallery:[],images:[],familyId:null,netWeightKg:null,_count:{listings:1},listings:[listing]}];}},supplierListing:{findMany:async()=>[listing]}});
  const data=await publicProducts(db,{supplierId:id});
  assert.equal(data.items[0].fromPrice,null);assert.equal(data.items[0].fromUnit,null);assert.equal(data.items[0].priceStatus,'ADDRESS_REQUIRED');assert.equal(data.items[0].canAdd,false);assert.equal(data.items[0].requiresAddress,true);
- assert.equal(data.items[0].imageUrl,null);assert.deepEqual(data.items[0].images,[]);assert.equal(data.items[0].gallery,undefined);assert.equal(query.select.gallery.where.image.reviewStatus,'APPROVED');assert.equal(query.select.images,undefined,'legacy CATALOG_IMAGE media is not customer photo proof');assert.equal(data.items[0].listings,undefined);assert.equal(query.where.listings.some.supplierId,id);assert.equal(query.select.listings.where.supplierId,id);assert.equal(query.select.listings.where.supplier.approval,'APPROVED');
+ assert.equal(data.items[0].imageUrl,null);assert.deepEqual(data.items[0].images,[]);assert.equal(data.items[0].gallery,undefined);assert.equal(query.select.gallery.where.image.reviewStatus,'APPROVED');assert.deepEqual(query.select.gallery.where.image.decodeVerifiedAt,{not:null});assert.equal(query.select.images,undefined,'legacy CATALOG_IMAGE media is not customer photo proof');assert.equal(data.items[0].listings,undefined);assert.deepEqual(query.where,{id:{in:[id]}});assert.equal(query.select.listings.where.supplierId,id);assert.equal(query.select.listings.where.supplier.approval,'APPROVED');
 });
 test('public storefront directory is bounded and selects no private supplier fields',async()=>{
- let query;const db=mock({supplier:{findMany:async input=>{query=input;return Array.from({length:21},(_,i)=>({id:String(i),displayName:'Supplier '+i}));}}});
+ const db=mock({});
  const data=await publicSuppliers(db);
- assert.equal(data.items.length,20);assert.equal(data.nextCursor,'19');assert.deepEqual(query.select,{id:true,displayName:true});assert.equal(query.where.approval,'APPROVED');assert.equal(query.where.suspendedAt,null);assert.equal(query.where.listings.some.status,'APPROVED');
+ assert.equal(data.items.length,20);assert.equal(data.nextCursor,'19');
+ assert.deepEqual(Object.keys(data.items[0]).sort(),['displayName','id']);
  await assert.rejects(publicSuppliers(db,'invalid'));
 });
 test('supplier offers expose display name and preserve approved-only publication filters',async()=>{

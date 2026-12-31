@@ -418,7 +418,7 @@ test('B6 sourcing origin identity, atomic membership, scoped replay',async()=>{
  assert.equal(submitted.body.data.originType,'SUPPLIER');
  assert.equal(submitted.body.data.originSupplierId,st.supplier.id);
  assert.equal(submitted.body.data.originSupplierName,'N145 Supplier');
- assert.equal(submitted.body.data.brandText,'Any brand, 25 kg');
+ assert.equal(submitted.body.data.brandText,null,'supplier detail is notes, never brandText');
  assert.equal(submitted.body.data.notes,'Customers ask daily');
  const replay=await send('post',url,'seller',
   {materialName:'N145 Missing White Cement',searchContext:'supplier-picker',

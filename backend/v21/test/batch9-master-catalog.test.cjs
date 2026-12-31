@@ -400,9 +400,12 @@ test('missing product: supplier submits name/note, admin sees it',async()=>{
  assert.equal(replay.status,200);assert.equal(replay.body.replayed,true);
  const adminList=await send('get','/api/v2/admin/catalog/sourcing','admin');
  assert.equal(adminList.status,200);
+ // Supplier sheet detail is a note, never brandText (legacy brandText
+ // alias is stored as notes only when no note is sent).
+ assert.equal(submitted.body.data.brandText,null);
  assert(adminList.body.data.items.some(x=>x.id===submitted.body.data.id&&
-  x.notes==='Customers ask daily'&&x.brandText==='Birla A1'),
-  'admin queue carries the note and brand the supplier sent');
+  x.notes==='Customers ask daily'&&x.brandText===null),
+  'admin queue carries the note the supplier sent');
  const outsider=await send('post',url,'customer',
   {materialName:'Nope Material'},key());
  assert.equal(outsider.status,404);

@@ -80,19 +80,24 @@ test('optionCount unfiltered by search-one-sibling and supplier filter',async()=
   listings:[{id,supplierId:id,unitCode:'BAG',packSize:'1',minOrderQty:'1',maxOrderQty:null,
    stepQty:'1',version:1,unitPrice:'100',taxRateBps:0,taxInclusive:true,
    balances:[{onHandQty:'5',reservedQty:'0',warehouse:{supplierId:id}}],priceTiers:[]}]};
- let groupWhere;
- // Canonical dedupe hydration: raw query yields id/productId/total and
- // listing rows load through the supplierListing delegate.
- const tx={product:{findMany:async()=>[row],
-   groupBy:async input=>{groupWhere=input.where;return [{familyId:id2,_count:{_all:2}}];}},
+ let familySql='';
+ // Sellable page ids, canonical dedupe and family option count are raw
+ // SQL now; dispatch by SQL shape. Listing rows load through the
+ // supplierListing delegate.
+ const tx={product:{findMany:async()=>[row]},
   supplierListing:{findMany:async()=>[{...row.listings[0],productId:id}]},
-  $queryRaw:async()=>[{id,productId:id,total:1}]};
+  $queryRaw:async(sql)=>{const text=(sql.strings||[String(sql)]).join('?');
+   if(text.includes('COUNT(DISTINCT p.id)')){familySql=text;return [{familyId:id2,n:2}];}
+   if(text.includes('WITH RECURSIVE visible'))return [{id}];
+   if(text.includes('SELECT p.id FROM "Product" p'))return [{id}];
+   return [{id,productId:id,total:1}];}};
  const db={...tx,$transaction:async work=>work(tx)};
  // Search matches only this sibling; supplier filter names one supplier.
  const data=await publicProducts(db,{search:'Cement 50',supplierId:id,categoryId:id});
  assert.equal(data.items[0].optionCount,2,'search/supplier filter must not collapse options');
- const some=groupWhere.listings.some;
- assert.equal(some.supplierId,undefined,'option count must not be supplier-scoped');
+ assert.match(familySql,/COUNT\(DISTINCT p\.id\)/);
+ assert.ok(!familySql.includes('l."supplierId"='),
+  'option count must not be supplier-scoped');
 });
 
 test('address catalog SQL counts family options unfiltered; tier policy in eligible SQL',()=>{

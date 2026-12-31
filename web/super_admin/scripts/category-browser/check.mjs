@@ -108,11 +108,11 @@ try{
  const headers={Authorization:'Bearer category-fixture-catalog'};
  const catList=await page.request.get('http://127.0.0.1:4174/api/v2/admin/catalog/categories?limit=50',{headers});const cat=(await catList.json()).data.items.find(x=>x.slug==='ci-cement-bags');
  const definition=await page.request.put('http://127.0.0.1:4174/api/v2/admin/catalog/categories/'+cat.id+'/specifications/grade',{headers,data:{label:'Cement grade',valueType:'CHOICE',unitLabel:null,choices:['43','53'],required:true,active:true,displayOrder:0}});assert.equal(definition.status(),200);
- await page.getByRole('tab',{name:'3 · Master product',exact:true}).click();await visible(page.getByRole('button',{name:'New family',exact:true}));
+ await page.getByRole('tab',{name:'3 · Master product',exact:true}).click();await page.getByText('Advanced: product families (optional)',{exact:true}).click();await visible(page.getByRole('button',{name:'New family',exact:true}));
  await action('New family');await page.getByLabel('Family name').fill('CI Cement family');await page.getByLabel('Family code').fill('CI-CEMENT-FAMILY');await page.getByLabel('Family category').selectOption(cat.id);await action('Save family');await notice('Family saved.');
  await action('Activate family');await action('Confirm status');await notice('Master status saved.');
  async function option(kg){
-  await action('New product option');await page.getByLabel('Product name').fill('CI Cement '+kg+' kg');await page.getByLabel('Product code').fill('CI-CEMENT-'+kg);await page.getByLabel('Product family').selectOption({label:'CI Cement family (CI-CEMENT-FAMILY)'});
+  await action('New master product');await page.getByLabel('Product name').fill('CI Cement '+kg+' kg');await page.getByLabel('Product code').fill('CI-CEMENT-'+kg);await page.getByLabel('Product family').selectOption({label:'CI Cement family (CI-CEMENT-FAMILY)'});
   await page.getByLabel('Net weight (kg)').fill(String(kg));await page.getByLabel('Option key').fill(kg+'-kg');await page.getByLabel('Option label').fill(kg+' kg');await page.getByRole('region',{name:'Product setup'}).getByRole('textbox',{name:'Description',exact:true}).fill('Cement usage '+kg);
   if(kg===25){
    const grade=page.getByLabel('Cement grade *',{exact:true});await visible(grade);
@@ -121,29 +121,29 @@ try{
    const invalid=await page.request.post('http://127.0.0.1:4174/api/v2/admin/catalog/products',{headers,data:{name:'Invalid fixture',code:'CI-INVALID-MASTER',categoryId:cat.id,specification:{grade:'99'}}});assert.equal(invalid.status(),422);assert.equal((await invalid.json()).error.code,'INVALID_TYPED_SPECIFICATION');
    await page.screenshot({path:out+'/10-required-product-spec.png',fullPage:true});
   }
-  await page.getByLabel('Cement grade *',{exact:true}).selectOption('53');await action('Save product option');await notice('Product saved.');
+  await page.getByLabel('Cement grade *',{exact:true}).selectOption('53');await action('Save master product');await notice('Product saved.');
   // Publish gate (Batch 9): add the approved gallery photo before publish.
   const productList=await page.request.get('http://127.0.0.1:4174/api/v2/admin/catalog/products?limit=50',{headers});
   const savedProduct=(await productList.json()).data.items.find(x=>x.code==='CI-CEMENT-'+kg);assert(savedProduct,'saved product option must be listed');
   const galleryUpload=await page.request.post('http://127.0.0.1:4174/api/v2/admin/catalog/products/'+savedProduct.id+'/gallery',{headers:{...headers,'Content-Type':'image/png'},data:png});
   assert.equal(galleryUpload.status(),201,await galleryUpload.text());
-  await action('Publish option');await action('Confirm status');await notice('Master status saved.');
+  await action('Publish product');await action('Confirm status');await notice('Master status saved.');
  }
  await option(25);await option(50);
  await page.reload();await page.getByRole('tab',{name:'3 · Master product',exact:true}).click();await visible(page.getByRole('button',{name:/CI Cement 25 kg · CI-CEMENT-25/}));
  await page.getByRole('button',{name:/CI Cement 25 kg · CI-CEMENT-25/}).click();await notice('Product loaded.');assert.equal(await page.getByLabel('Net weight (kg)').inputValue(),'25');assert.equal(await page.getByLabel('Cement grade *',{exact:true}).inputValue(),'53');
- await page.getByRole('region',{name:'Product setup'}).getByRole('textbox',{name:'Description',exact:true}).fill('Updated 25 kg description');await action('Save product option');await notice('Product saved.');
+ await page.getByRole('region',{name:'Product setup'}).getByRole('textbox',{name:'Description',exact:true}).fill('Updated 25 kg description');await action('Save master product');await notice('Product saved.');
  await page.getByRole('button',{name:/CI Cement 50 kg · CI-CEMENT-50/}).click();await notice('Product loaded.');assert.equal(await page.getByLabel('Net weight (kg)').inputValue(),'50');
  await page.screenshot({path:out+'/08-distinct-product-options.png',fullPage:true});
  await page.reload();await page.getByRole('tab',{name:'3 · Master product',exact:true}).click();await page.getByRole('button',{name:/CI Cement 25 kg · CI-CEMENT-25/}).click();await notice('Product loaded.');assert.equal(await page.getByRole('region',{name:'Product setup'}).getByRole('textbox',{name:'Description',exact:true}).inputValue(),'Updated 25 kg description');
- await action('Archive option');await action('Confirm status');await notice('Master status saved.');
+ await action('Unpublish product');await action('Confirm status');await notice('Master status saved.');
  await page.reload();await page.getByRole('tab',{name:'3 · Master product',exact:true}).click();await visible(page.getByRole('button',{name:/CI Cement 25 kg · CI-CEMENT-25 · Inactive/}));await page.screenshot({path:out+'/09-option-archived-reloaded.png',fullPage:true});
  console.log('PASS actual product family and distinct 25/50 kg options, typed choice, description save/reload, archive/reload.');
  await page.getByRole('button',{name:/CI Listed cement 50 kg · CI-LOCKED-50/}).click();await notice('Product loaded.');
  await visible(page.getByText(/Physical identity locked by a supplier listing/));
  assert(await page.getByLabel('Net weight (kg)').isDisabled());assert(await page.getByLabel('Option key').isDisabled());assert(await page.getByLabel('Option label').isDisabled());assert(await page.getByLabel('Listed grade *',{exact:true}).isDisabled());
  assert.equal(await page.getByLabel('Net weight (kg)').inputValue(),'50');
- await page.getByRole('region',{name:'Product setup'}).getByRole('textbox',{name:'Description',exact:true}).fill('Reviewed instructions for listed 50 kg cement');await action('Save product option');await notice('Product saved.');
+ await page.getByRole('region',{name:'Product setup'}).getByRole('textbox',{name:'Description',exact:true}).fill('Reviewed instructions for listed 50 kg cement');await action('Save master product');await notice('Product saved.');
  await page.reload();await page.getByRole('tab',{name:'3 · Master product',exact:true}).click();await page.getByRole('button',{name:/CI Listed cement 50 kg · CI-LOCKED-50/}).click();await notice('Product loaded.');
  assert.equal(await page.getByRole('region',{name:'Product setup'}).getByRole('textbox',{name:'Description',exact:true}).inputValue(),'Reviewed instructions for listed 50 kg cement');assert(await page.getByLabel('Net weight (kg)').isDisabled());
  await page.screenshot({path:out+'/11-listed-option-locked.png',fullPage:true});
@@ -156,7 +156,7 @@ try{
   if(kind==='MISSING'){const missing=page.getByLabel('Legacy strength *',{exact:true});await visible(missing);assert.equal(await missing.inputValue(),'');assert.equal(await missing.evaluate(e=>e.validity.valueMissing),false);}
   const value='Updated legacy '+kind+' description';
   await description().fill(value);
-  const [saved]=await Promise.all([page.waitForResponse(r=>r.request().method()==='PATCH'&&r.url().includes('/admin/catalog/products/')),action('Save product option')]);
+  const [saved]=await Promise.all([page.waitForResponse(r=>r.request().method()==='PATCH'&&r.url().includes('/admin/catalog/products/')),action('Save master product')]);
   assert.equal(saved.status(),200,await saved.text());assert.deepEqual(saved.request().postDataJSON(),{description:value});
   assert.deepEqual((await saved.json()).data.specification,{grade:'53'});await notice('Product saved.');
   await page.reload();await page.getByRole('tab',{name:'3 · Master product',exact:true}).click();await button().click();await notice('Product loaded.');await visible(grade);
