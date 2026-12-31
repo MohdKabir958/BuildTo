@@ -9,6 +9,7 @@ import {asPage,badgeLabel,cappedPage,mergePage} from '../../lib/pagination';
 
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
 const uuid='11111111-1111-4111-a111-111111111111';
+const adminId='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
 describe('admin deepLink parser',()=>{
  it('maps known routes to section + id',()=>{
@@ -108,7 +109,7 @@ function setup(role:'OWNER'|'CATALOG',deepLink:string,writeResult?:unknown){
  const write=vi.fn(async()=>({data:writeResult??{id:notice.id,read:true},requestId:'r'}));
  const onOpen=vi.fn();
  render(<V21ApiProvider client={{get,write} as unknown as V21ApiClient}>
-  <AdminInbox role={role} onOpen={onOpen}/></V21ApiProvider>);
+  <AdminInbox administratorId={adminId} role={role} onOpen={onOpen}/></V21ApiProvider>);
  return{get,write,onOpen,notice};
 }
 
@@ -161,7 +162,7 @@ describe('admin inbox truncation, stale poll and server unread count',()=>{
  function renderInbox(get:ReturnType<typeof vi.fn>,write?:ReturnType<typeof vi.fn>){
   const onOpen=vi.fn();
   render(<V21ApiProvider client={{get,write:write??vi.fn()} as unknown as V21ApiClient}>
-   <AdminInbox role="OWNER" onOpen={onOpen}/></V21ApiProvider>);
+   <AdminInbox administratorId={adminId} role="OWNER" onOpen={onOpen}/></V21ApiProvider>);
   return onOpen;
  }
  it('surfaces truncated/hasMore with a banner when nextCursor is null',async()=>{
@@ -268,7 +269,7 @@ describe('admin inbox generation guard races',()=>{
  function renderInbox(get:ReturnType<typeof vi.fn>,write?:ReturnType<typeof vi.fn>){
   const onOpen=vi.fn();
   render(<V21ApiProvider client={{get,write:write??vi.fn()} as unknown as V21ApiClient}>
-   <AdminInbox role="OWNER" onOpen={onOpen}/></V21ApiProvider>);
+   <AdminInbox administratorId={adminId} role="OWNER" onOpen={onOpen}/></V21ApiProvider>);
   return onOpen;
  }
  function capturePoll(){
@@ -380,7 +381,7 @@ describe('admin inbox generation guard races',()=>{
   const onOpen=vi.fn();
   const tree=(get:ReturnType<typeof vi.fn>)=>(
    <V21ApiProvider client={{get,write:vi.fn()} as unknown as V21ApiClient}>
-    <AdminInbox role="OWNER" onOpen={onOpen}/></V21ApiProvider>);
+    <AdminInbox administratorId={adminId} role="OWNER" onOpen={onOpen}/></V21ApiProvider>);
   const {rerender}=render(tree(oldGet));
   // Switch admin identity while the old poll is still in flight: the new
   // identity must poll immediately (not wait out the old busy flag) and
@@ -429,7 +430,7 @@ describe('admin inbox identity change clears state and guards mark/load',()=>{
  const tree=(get:ReturnType<typeof vi.fn>,write:ReturnType<typeof vi.fn>,
   onOpen:ReturnType<typeof vi.fn>)=>(
   <V21ApiProvider client={{get,write} as unknown as V21ApiClient}>
-   <AdminInbox role="OWNER" onOpen={onOpen}/></V21ApiProvider>);
+   <AdminInbox administratorId={adminId} role="OWNER" onOpen={onOpen}/></V21ApiProvider>);
 
  it('clears badge, drawer, list and cursor before the new poll lands',async()=>{
   const onOpen=vi.fn();
@@ -505,5 +506,60 @@ describe('admin inbox identity change clears state and guards mark/load',()=>{
   fireEvent.click(await screen.findByRole('button',{name:'Notifications: 1'}));
   const row=await screen.findByRole('button',{name:/Refund approval needed/});
   expect(row.textContent).toContain('New');
+ });
+
+ it('swap of administrator id + role on the same Clerk client clears state',async()=>{
+  const onOpen=vi.fn();
+  // One client object for both admins: the Clerk client is memoised
+  // on the token callback and survives an account swap, so identity
+  // must come from the administrator id + role, not the client.
+  let impl:()=>Promise<ReturnType<typeof page>>=
+   async()=>page([notice],3,'c1');
+  const get=vi.fn(()=>impl());
+  const client={get,write:vi.fn()} as unknown as V21ApiClient;
+  const treeFor=(id:string,role:'OWNER'|'CATALOG')=>(
+   <V21ApiProvider client={client}>
+    <AdminInbox administratorId={id} role={role} onOpen={onOpen}/>
+   </V21ApiProvider>);
+  const {rerender}=render(treeFor(adminId,'OWNER'));
+  fireEvent.click(await screen.findByRole('button',{name:'Notifications: 3'}));
+  expect(await screen.findByRole('button',{name:/Refund approval needed/})).toBeTruthy();
+  expect(screen.getByRole('button',{name:'Load earlier notifications'})).toBeTruthy();
+  const slowNew=deferred<ReturnType<typeof page>>();
+  impl=()=>slowNew.promise;
+  rerender(treeFor('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','CATALOG'));
+  // Previous admin's badge, drawer, list and cursor are gone
+  // immediately, before the new admin's first poll lands.
+  expect(screen.getByRole('button',{name:'Notifications'})).toBeTruthy();
+  expect(screen.queryByRole('button',{name:/Refund approval needed/})).toBeNull();
+  expect(screen.queryByRole('button',{name:'Load earlier notifications'})).toBeNull();
+  slowNew.resolve(page([newer],5));
+  expect(await screen.findByRole('button',{name:'Notifications: 5'})).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Notifications: 5'}));
+  expect(await screen.findByRole('button',{name:/Newer notice/})).toBeTruthy();
+  expect(screen.queryByRole('button',{name:/Refund approval needed/})).toBeNull();
+ });
+
+ it('swap of administrator id alone (same role, same client) clears state',async()=>{
+  const onOpen=vi.fn();
+  let impl:()=>Promise<ReturnType<typeof page>>=
+   async()=>page([notice],3,'c1');
+  const get=vi.fn(()=>impl());
+  const client={get,write:vi.fn()} as unknown as V21ApiClient;
+  const treeFor=(id:string)=>(
+   <V21ApiProvider client={client}>
+    <AdminInbox administratorId={id} role="OWNER" onOpen={onOpen}/>
+   </V21ApiProvider>);
+  const {rerender}=render(treeFor(adminId));
+  fireEvent.click(await screen.findByRole('button',{name:'Notifications: 3'}));
+  expect(await screen.findByRole('button',{name:/Refund approval needed/})).toBeTruthy();
+  const slowNew=deferred<ReturnType<typeof page>>();
+  impl=()=>slowNew.promise;
+  rerender(treeFor('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'));
+  expect(screen.getByRole('button',{name:'Notifications'})).toBeTruthy();
+  expect(screen.queryByRole('button',{name:/Refund approval needed/})).toBeNull();
+  expect(screen.queryByRole('button',{name:'Load earlier notifications'})).toBeNull();
+  slowNew.resolve(page([newer],5));
+  expect(await screen.findByRole('button',{name:'Notifications: 5'})).toBeTruthy();
  });
 });

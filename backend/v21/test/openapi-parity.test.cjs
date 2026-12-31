@@ -1055,3 +1055,76 @@ test('negative: gates fail on mutated spec/handler, never fall back',()=>{
   call:"app.post('/x',go(async()=>({}),result.created))"}),
   /non-boolean created/);
 });
+
+// Round 6 (Neo PR144): required/enum/input/media exact, not sampled.
+test('required: every schema optional set is exact pinned',()=>{
+ const OPTIONAL={
+  ExistingProductListingCreate:['categoryId','imageUrl','maxOrderQty','minOrderQty','mrpPaise','packSize','stepQty','taxInclusive','taxRateBps'],
+  NewProductListingProposal:['categoryId','description','imageUrl','maxOrderQty','minOrderQty','mrpPaise','packSize','sku','specification','stepQty','taxInclusive','taxRateBps'],
+  AddressInput:['gpsAccuracyM','gpsCapturedAt','gpsConsent','isDefault','latitude','line2','longitude'],
+  FlatDeliveryRateInput:['freeAbovePaise'],WarehouseCreate:['address'],
+  RfqCreateInput:['notes','projectId','responseDueAt'],
+  SupplierQuoteInput:['deliveryPaise','deliveryTerms','freight','validUntil'],
+  PromotionInput:['amountPaise','capPaise','globalLimit','minCartPaise','perUserLimit','percentageBps'],
+  CheckoutInput:['dailyDealIds','promotionCode','siteId'],
+  FreightRateInput:['perCubicMetreKmPaise','perKmPaise','perTonneKmPaise','volumeCapacityM3','weightCapacityKg'],
+  CheckSupplierDeliveryData:['areaId','freeAbovePaise','message','minimumOrderPaise','reason','standardDeliveryFeePaise'],
+  RequestStockedRevisionData:['id','quoteId','revisionRequested','rfqId','status'],
+  DisposeRejectedShipmentData:['replacementShipmentId'],
+  AddressSnapshot:['siteAccessNotes'],BillingAddress:['line2'],
+  ShipmentReview:['caseId','caseNumber','custody','disposition','nextStep','note','replacement','replacementShipmentId'],
+ };
+ const seen={};
+ for(const [name,sch] of Object.entries(schemas)){
+  const props=Object.keys(sch.properties||{});
+  if(!props.length)continue;
+  const req=sch.required||[];
+  assert.ok(req.every(r=>props.includes(r)),`${name} required not in properties`);
+  const optional=sorted(props.filter(p=>!req.includes(p)));
+  if(optional.length)seen[name]=optional;
+ }
+ assert.deepEqual(seen,Object.fromEntries(Object.entries(OPTIONAL)
+  .map(([k,v])=>[k,sorted(v)])),
+  'optional-field set drifted; derive required from handler, do not sample');
+ assert.ok(DTO_SOURCES.length>=25);
+});
+test('enum: every enum value derives from handler/Prisma source',()=>{
+ const prisma=fs.readFileSync(pathMod.join(__dirname,'..','..','prisma','v21','schema.prisma'),'utf8');
+ const corpus=handlerSources().join('\n')+'\n'+prisma;
+ let fields=0;
+ const walk=node=>{
+  if(!node||typeof node!=='object')return;
+  if(Array.isArray(node))return node.forEach(walk);
+  for(const [field,prop] of Object.entries(node.properties||{}))
+   if(prop&&Array.isArray(prop.enum)){
+    fields++;
+    for(const v of prop.enum)
+     if(typeof v==='string')
+      assert.ok(corpus.includes(`'${v}'`)||corpus.includes(`"${v}"`)||
+       new RegExp(`^\\s*${v}\\s*$`,'m').test(prisma),
+       `${field} enum value ${v} not derived from handler/Prisma`);
+   }
+  Object.values(node).forEach(walk);
+ };
+ walk(spec);
+ assert.ok(fields>300,`expected all enum fields checked, saw ${fields}`);
+});
+test('input exact counts and media route derived, not skipped',()=>{
+ const {checked,exact}=validateInputBodies(spec);
+ assert.equal(checked,96);assert.equal(exact,90);
+ // app.ts POST /media is only auth+body-limit pre-handler; the real
+ // handler in media.ts is derived: record list, purpose enum, 201.
+ const media=fs.readFileSync(pathMod.join(SRC,'media.ts'),'utf8');
+ assert.ok(media.includes("record(input,['purpose','mimeType','base64'])"));
+ assert.ok(media.includes("['EVIDENCE','CATALOG_IMAGE']"));
+ assert.ok(media.includes("app.post('/api/v2/media',auth"));
+ assert.ok(media.includes('res.status(201)'));
+ const op=spec.paths['/api/v2/media'].post;
+ assert.deepEqual(Object.keys(op.responses).filter(c=>c.startsWith('2')),['201']);
+ const body=op.requestBody.content['application/json'].schema;
+ assert.deepEqual(sorted(Object.keys(body.properties)),
+  ['base64','mimeType','purpose']);
+ assert.deepEqual(sorted(body.required),['base64','mimeType','purpose']);
+ assert.deepEqual(sorted(body.properties.purpose.enum),
+  ['CATALOG_IMAGE','EVIDENCE']);
+});

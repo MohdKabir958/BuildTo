@@ -63,22 +63,28 @@ export function parseMarkRead(value:unknown,noticeId:string):number|undefined{
  return value.unreadCount as number|undefined;
 }
 
-// Identity is the API client object: a new client means a new admin
-// session. Keying the inner inbox by client identity (and role)
-// remounts it, so items/cursor/unread/drawer/error/read-overrides/
-// marking state from the previous admin can never be shown to, or
-// paged/marked by, the next one while its first poll is in flight.
-// The previous fix only invalidated the poll generation; the state
-// itself, the load-more cursor and an in-flight mark-read survived.
+// Identity is the verified administrator (internal id + role), not
+// the API client object: the Clerk client is memoised on the token
+// callback and can survive an account swap, so keying by client
+// alone let the previous admin's items/cursor/unread/drawer/error/
+// read-overrides/marking state be shown to, or paged/marked by, the
+// next admin while its first poll was in flight. Keying the inner
+// inbox by administrator id + role (and client identity, so a new
+// client for the same admin also starts clean) remounts it on any
+// identity change. The previous fix only invalidated the poll
+// generation; the state itself, the load-more cursor and an
+// in-flight mark-read survived.
 const identityIds=new WeakMap<object,number>();
 let nextIdentityId=1;
 function identityKey(api:object){let id=identityIds.get(api);
  if(id===undefined){id=nextIdentityId++;identityIds.set(api,id);}
  return id;}
-export function AdminInbox({role,onOpen}:{role:AdminRole;onOpen:(link:AdminDeepLink)=>void}){
+export function AdminInbox({administratorId,role,onOpen}:
+ {administratorId:string;role:AdminRole;onOpen:(link:AdminDeepLink)=>void}){
  const api=useOptionalV21Api();
  if(!api)return null;
- return <AdminInboxInner key={identityKey(api)+':'+role}
+ return <AdminInboxInner
+  key={identityKey(api)+':'+administratorId+':'+role}
   api={api} role={role} onOpen={onOpen}/>;
 }
 
