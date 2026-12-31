@@ -357,9 +357,14 @@ test('R2 migration: invalid visible rows forced off, never resurrect',async()=>{
  cases.push({name:'N145R2 Mig Product',listing:inactiveListing});
  const sql=fs.readFileSync(path.join(__dirname,
   '../../prisma/v21/migrations/20261230_splyzo_batch9_master_catalog_invariants/migration.sql'),'utf8');
- const block=sql.slice(sql.indexOf('-- d. Invalid publish terms'),
+ // Blocks d and c are separate statements; Prisma raw executes one
+ // prepared statement at a time, so run them in file order.
+ const dBlock=sql.slice(sql.indexOf('-- d. Invalid publish terms'),
+  sql.indexOf('-- c. Collapse duplicate'));
+ const cBlock=sql.slice(sql.indexOf('-- c. Collapse duplicate'),
   sql.indexOf('CREATE UNIQUE INDEX "SupplierListing_one_visible_offer_per_product"'));
- await db.$executeRawUnsafe(block);
+ await db.$executeRawUnsafe(dBlock);
+ await db.$executeRawUnsafe(cBlock);
  const reasons={};
  for(const {name,listing} of cases){
   const row=await db.supplierListing.findUniqueOrThrow({where:{id:listing.id}});
@@ -411,9 +416,14 @@ test('R3 migration GST: REGULAR+verified but gstin NULL forced off',async()=>{
  const fs=require('node:fs'),path=require('node:path');
  const sql=fs.readFileSync(path.join(__dirname,
   '../../prisma/v21/migrations/20261230_splyzo_batch9_master_catalog_invariants/migration.sql'),'utf8');
- const block=sql.slice(sql.indexOf('-- d. Invalid publish terms'),
+ // Blocks d and c are separate statements; Prisma raw executes one
+ // prepared statement at a time, so run them in file order.
+ const dBlock=sql.slice(sql.indexOf('-- d. Invalid publish terms'),
+  sql.indexOf('-- c. Collapse duplicate'));
+ const cBlock=sql.slice(sql.indexOf('-- c. Collapse duplicate'),
   sql.indexOf('CREATE UNIQUE INDEX "SupplierListing_one_visible_offer_per_product"'));
- await db.$executeRawUnsafe(block);
+ await db.$executeRawUnsafe(dBlock);
+ await db.$executeRawUnsafe(cBlock);
  const row=await db.supplierListing.findUniqueOrThrow({where:{id:listing.id}});
  assert.equal(row.active,false,'gstin NULL taxable listing forced off');
  assert.equal(row.publishedAt,null);

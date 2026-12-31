@@ -130,9 +130,9 @@ test('area card offers carry priceTiers and truncation flag',async()=>{
 
 test('offers cap boundary: 51 eligible offers -> 50 + cursor + remainder 1',async()=>{
  const uuid=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
- const offerRow=n=>({listingId:uuid(n),supplierName:'S'+n,deliveryFeePaise:'5000',
+ const offerRow=n=>({listingId:uuid(n),supplierId:uuid(n+1000),supplierName:'S'+n,deliveryFeePaise:'5000',
   minimumPaise:'0',freeAbovePaise:null,areaId:id});
- const listingRow=n=>({id:uuid(n),productId:id,supplierId:id,
+ const listingRow=n=>({id:uuid(n),productId:id,supplierId:uuid(n+1000),
   supplier:{displayName:'S'+n},sku:'SKU'+n,unitCode:'BAG',
   packSize:new Prisma.Decimal(1),minOrderQty:new Prisma.Decimal(1),
   stepQty:new Prisma.Decimal(1),maxOrderQty:null,unitPrice:new Prisma.Decimal(100),

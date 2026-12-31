@@ -343,6 +343,9 @@ test('R3 migration: collapse ordering, tiers, full legacy, audit/outbox',async()
   // Collapse block sliced alone also keeps the valid duplicate.
   await db.$executeRawUnsafe(migrationBlock('-- c. Collapse duplicate'));
  }finally{
+  // Collapse any duplicate visible offers left by earlier suites before
+  // recreating the invariant index, or recreation fails on their rows.
+  await db.$executeRawUnsafe(migrationBlock('-- c. Collapse duplicate'));
   await db.$executeRawUnsafe(
    `CREATE UNIQUE INDEX IF NOT EXISTS "SupplierListing_one_visible_offer_per_product"
     ON "SupplierListing"("supplierId","productId")
