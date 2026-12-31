@@ -65,7 +65,7 @@ function migrationBlock(marker){
  const start=sql.indexOf(marker);
  assert.ok(start>=0,'migration block '+marker);
  const rest=sql.slice(start);
- const end=rest.indexOf('\n-- ',10);
+ const endMatch=rest.slice(10).search(/\n-- [a-z]\. /);const end=endMatch<0?-1:endMatch+10;
  const indexAt=rest.indexOf('CREATE UNIQUE INDEX');
  const stop=[end,indexAt].filter(x=>x>0).sort((a,b)=>a-b)[0];
  return rest.slice(0,stop);
