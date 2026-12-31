@@ -50,12 +50,19 @@ if(!optedIn){
  test('bank/category/option lookups find invisible-variant duplicates',
   async()=>{
    const suffix=randomUUID().slice(0,8);
+   // Unique per run: the audit row below is append-only (the
+   // buildto_audit_immutable trigger rejects UPDATE/DELETE), so it
+   // stays in the disposable test DB and must never collide with a
+   // later suite attesting the same reference. Root category names
+   // are a shared namespace too, so suffix those as well.
+   const reference='UTR 1234567890 '+suffix.toUpperCase();
    const audit=await db.auditEvent.create({data:{
     entityType:'Settlement',entityId:randomUUID(),
     action:'SETTLEMENT_RECONCILIATION_ATTESTED',
-    afterState:{bankStatementReference:'UTR\u2061 1234567890 AB'}}});
+    afterState:{bankStatementReference:
+     'UTR\u2061 1234567890 '+suffix.toUpperCase()}}});
    const category=await db.category.create({data:{
-    slug:'neo144-'+suffix,name:'Cement Bags',active:true}});
+    slug:'neo144-'+suffix,name:'Cement Bags '+suffix,active:true}});
    const family=await db.productFamily.create({data:{
     code:'NEO144-'+suffix.toUpperCase(),name:'Neo144 family',
     categoryId:category.id,active:true}});
@@ -64,12 +71,11 @@ if(!optedIn){
     name:'Neo144 product',familyId:family.id,
     optionKey:'50kg-bag',optionLabel:'50 kg Bag'}});
    try{
-    const found=await findBankStatementAttestations(
-     db,'UTR 1234567890 AB');
+    const found=await findBankStatementAttestations(db,reference);
     assert.ok(found.some(r=>r.id===audit.id),
      'U+2061 bank reference must match the normalized lookup');
     await assert.rejects(db.$transaction(tx=>validateCategoryGraph(
-     tx,null,null,'Cement\u00A0Bags\u2061','other-'+suffix,false)),
+     tx,null,null,'Cement\u00A0Bags\u2061 '+suffix,'other-'+suffix,false)),
      e=>e.code==='DUPLICATE_CATEGORY');
     await assert.rejects(db.$transaction(tx=>validateOption(
      tx,family.id,'50kg-box','50\u00A0kg Bag\u2061')),
@@ -78,12 +84,15 @@ if(!optedIn){
     await db.$transaction(tx=>validateOption(
      tx,family.id,'25kg-bag','25 kg Bag'));
     await db.$transaction(tx=>validateCategoryGraph(
-     tx,null,null,'Steel Rods','steel-'+suffix,false));
+     tx,null,null,'Steel Rods '+suffix,'steel-'+suffix,false));
    }finally{
     await db.product.delete({where:{id:product.id}});
     await db.productFamily.delete({where:{id:family.id}});
     await db.category.delete({where:{id:category.id}});
-    await db.auditEvent.delete({where:{id:audit.id}});
+    // No auditEvent delete: AuditEvent is append-only
+    // (buildto_audit_immutable raises 23514 on DELETE — that is what
+    // failed this test in every real-DB CI job). The unique-per-run
+    // reference above makes the leftover row harmless.
    }
   });
 }
