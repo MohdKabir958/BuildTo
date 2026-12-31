@@ -165,8 +165,11 @@ void main() {
         fixture,
         ProductPhoto({
           ...fixture.products.first,
+          // Gallery-only proof: flat imageUrl is honoured only with an
+          // explicit approved-gallery flag and no contradicting list.
+          'hasApprovedPhoto': true,
           'imageUrl': path,
-        }));
+        }..remove('images')));
     final photo = tester.widget<Image>(find.byType(Image));
     expect((photo.image as NetworkImage).url,
         fixture.api.imageUri(path).toString());
