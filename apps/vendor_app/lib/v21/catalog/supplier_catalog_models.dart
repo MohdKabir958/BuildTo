@@ -685,7 +685,24 @@ class MasterProduct {
   final bool myListingsTruncated;
   final bool allowedUnitCodesTruncated;
 
-  bool get on => myListing?.on ?? myListings.any((x) => x.on);
+  /// Any ON row wins: the preferred row may be an OFF sibling while
+  /// another unit row is ON, and that must never read as OFF.
+  bool get on => (myListing?.on ?? false) || myListings.any((x) => x.on);
+
+  /// The customer-facing ON row (preferred when it is ON, else the
+  /// first ON sibling), or null when nothing is ON.
+  MasterListing? get onListing {
+    if (myListing?.on ?? false) return myListing;
+    for (final row in myListings) {
+      if (row.on) return row;
+    }
+    return null;
+  }
+
+  /// Row whose price/terms the card shows: the ON row first, never an
+  /// OFF preferred sibling's price beside an ON state.
+  MasterListing? get displayListing =>
+      onListing ?? myListing ?? (myListings.isEmpty ? null : myListings.first);
 
   /// The row a save in [unitCode] claims/prefills from: the ON row
   /// for that unit first (the customer-visible one), else the first

@@ -150,6 +150,7 @@ class PickerServer {
   String cementStock = 'SUFFICIENT';
   String? cementLock;
   bool cementKgRow = false;
+  bool cementKgOn = false;
   bool childCategory = false;
   // Page-level probe artefacts only: shop itself is ready.
   List<String> readinessBlockers = const ['LISTING_OFF', 'STOCK_UNVERIFIED'];
@@ -313,11 +314,11 @@ class PickerServer {
             visible: readinessVisible &&
                 !readinessBlockers
                     .any((b) => b != 'LISTING_OFF' && b != 'STOCK_UNVERIFIED'),
-            extraListings: cementKgRow
+            extraListings: cementKgRow || cementKgOn
                 ? [
                     {
                       'id': kgListingId,
-                      'on': false,
+                      'on': cementKgOn,
                       'unitCode': 'KG',
                       'packSize': '2',
                       'stepQty': '2',
@@ -325,14 +326,14 @@ class PickerServer {
                       'minOrderQty': '50',
                       'taxRateBps': 1800,
                       'taxInclusive': false,
-                      'stockStatus': 'UNVERIFIED',
+                      'stockStatus': cementKgOn ? 'SUFFICIENT' : 'UNVERIFIED',
                       'gstVerified': gstVerified,
                       'defaultTaxRateBps': 1800,
                       'adminLockStatus': cementLock,
                       'readiness': {
-                        'customerVisibleNow': false,
-                        'blockers': ['LISTING_OFF'],
-                        'stockStatus': 'UNVERIFIED',
+                        'customerVisibleNow': cementKgOn,
+                        'blockers': cementKgOn ? <String>[] : ['LISTING_OFF'],
+                        'stockStatus': cementKgOn ? 'SUFFICIENT' : 'UNVERIFIED',
                         'gstVerified': gstVerified,
                         'defaultTaxRateBps': 1800,
                       },
@@ -350,8 +351,13 @@ class PickerServer {
         final sand = product(sandId, 'River sand', cementCat, 'Cement',
             units: ['TONNE'], gstVerified: gstVerified, legacy: legacy);
         if (q['selectedOnly'] == 'true') {
+          final search = (q['search'] ?? '').toLowerCase();
           return data(page({
-            'items': [if (cementOn) cement, if (steelOn) steel],
+            'items': [if (cementOn || cementKgOn) cement, if (steelOn) steel]
+                .where((x) =>
+                    search.isEmpty ||
+                    (x['name'] as String).toLowerCase().contains(search))
+                .toList(),
             'nextCursor': null,
           }));
         }
@@ -1181,4 +1187,186 @@ void main() {
         cementChildCat);
     expect(find.text('River sand'), findsOneWidget);
   });
+
+  testWidgets('ON sibling wins over OFF preferred row: state and price',
+      (tester) async {
+    final server = PickerServer()
+      ..cementOn = false
+      ..cementKgOn = true
+      ..cementUnits = const ['BAG', 'KG'];
+    await pumpPicker(tester, server);
+    // Preferred BAG row is OFF at 315.25; ON KG row must win.
+    expect(find.text('Selling'), findsOneWidget);
+    expect(find.text('Not selling'), findsNothing);
+    expect(find.textContaining('₹8.50 / KG'), findsOneWidget);
+    expect(find.textContaining('315'), findsNothing);
+    final toggle =
+        tester.widget<Switch>(find.byKey(const Key('picker-switch-$cementId')));
+    expect(toggle.value, isTrue);
+    // Sheet opens on the ON unit with its price, not the OFF sibling.
+    await tester.tapAt(
+        tester.getTopLeft(find.byKey(const Key('picker-product-$cementId'))) +
+            const Offset(30, 30));
+    await tester.pumpAndSettle();
+    final price =
+        tester.widget<TextField>(find.byKey(const Key('picker-price')));
+    expect(price.controller!.text, '8.5000');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('My search miss offers See all with same keyword, and clear',
+      (tester) async {
+    final server = PickerServer();
+    await pumpPicker(tester, server);
+    await tester.enterText(find.byKey(const Key('picker-search')), 'steel');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('picker-empty')), findsOneWidget);
+    expect(find.byKey(const Key('picker-empty-clear-search')), findsOneWidget);
+    await tester.tap(find.text('See all products'));
+    await tester.pumpAndSettle();
+    expect(find.text('Steel rod'), findsOneWidget);
+    final search =
+        tester.widget<TextField>(find.byKey(const Key('picker-search')));
+    expect(search.controller!.text, 'steel');
+    expect(server.masterQueries.last.queryParameters['search'], 'steel');
+    expect(server.masterQueries.last.queryParameters['selectedOnly'],
+        isNot('true'));
+  });
+
+  testWidgets('banner dismiss hides banner only, card retry still saves',
+      (tester) async {
+    final server = PickerServer()..failToggle = true;
+    await pumpPicker(tester, server);
+    await tester.tap(find.byKey(const Key('picker-tab-all')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('picker-category-$steelCat')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('picker-switch-$steelId')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('picker-price')), '60');
+    await tester.tap(find.byKey(const Key('picker-sheet-save')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('picker-failed-banner')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('picker-failed-dismiss')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('picker-failed-banner')), findsNothing);
+    // Retry was not thrown away with the banner.
+    expect(find.byKey(const Key('picker-retry-$steelId')), findsOneWidget);
+    server.failToggle = false;
+    await tester.ensureVisible(find.byKey(const Key('picker-retry-$steelId')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('picker-retry-$steelId')));
+    await tester.pumpAndSettle();
+    expect(find.text('Selling'), findsOneWidget);
+    expect(server.toggles.single['unitPrice'], '60');
+  });
+
+  testWidgets('chosen category chip toggles back to All, All is no reload',
+      (tester) async {
+    final server = PickerServer();
+    await pumpPicker(tester, server);
+    await tester.tap(find.byKey(const Key('picker-tab-all')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('picker-category-$steelCat')));
+    await tester.pumpAndSettle();
+    expect(server.masterQueries.last.queryParameters['categoryId'], steelCat);
+    await tester.tap(find.byKey(const Key('picker-chip-$steelCat')));
+    await tester.pumpAndSettle();
+    expect(server.masterQueries.last.queryParameters.containsKey('categoryId'),
+        isFalse);
+    expect(find.text('Cement 43'), findsOneWidget);
+    final queries = server.masterQueries.length;
+    await tester.tap(find.byKey(const Key('picker-chip-all')));
+    await tester.pumpAndSettle();
+    expect(server.masterQueries.length, queries);
+  });
+
+  testWidgets('sheet draft survives dismiss and Stock/Delivery links',
+      (tester) async {
+    final server = PickerServer();
+    var stock = 0, delivery = 0;
+    await pumpPicker(tester, server,
+        onOpenStock: () => stock++, onOpenDelivery: () => delivery++);
+    Future<void> openSheet() async {
+      await tester.tapAt(
+          tester.getTopLeft(find.byKey(const Key('picker-product-$cementId'))) +
+              const Offset(30, 30));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('picker-price')), findsOneWidget);
+    }
+
+    String priceText() => tester
+        .widget<TextField>(find.byKey(const Key('picker-price')))
+        .controller!
+        .text;
+
+    await openSheet();
+    await tester.enterText(find.byKey(const Key('picker-price')), '999');
+    await tester.ensureVisible(find.byKey(const Key('picker-open-stock')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('picker-open-stock')));
+    await tester.pumpAndSettle();
+    expect(stock, 1);
+    expect(find.byKey(const Key('picker-price')), findsNothing);
+
+    await openSheet();
+    expect(priceText(), '999');
+    // Dismiss by tapping the barrier; draft must still survive.
+    await tester.tapAt(const Offset(200, 30));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('picker-price')), findsNothing);
+
+    await openSheet();
+    expect(priceText(), '999');
+    await tester.ensureVisible(find.byKey(const Key('picker-open-delivery')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('picker-open-delivery')));
+    await tester.pumpAndSettle();
+    expect(delivery, 1);
+
+    await openSheet();
+    expect(priceText(), '999');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('one chrome row: no duplicate title, missing beside search',
+      (tester) async {
+    final server = PickerServer();
+    await pumpPicker(tester, server);
+    expect(find.text('Your products'), findsNothing);
+    final missingDy =
+        tester.getTopLeft(find.byKey(const Key('picker-missing'))).dy;
+    final tabDy = tester.getTopLeft(find.byKey(const Key('picker-tab-my'))).dy;
+    expect(missingDy, lessThan(tabDy));
+    expect(find.byKey(const Key('picker-grid')), findsOneWidget);
+  });
+
+  for (final language in [SplyzoLanguage.hindi, SplyzoLanguage.hinglish]) {
+    for (final scale in [1.3, 2.0]) {
+      testWidgets('320px $language scale $scale failed card no overflow',
+          (tester) async {
+        final server = PickerServer()..failToggle = true;
+        await pumpPicker(tester, server,
+            language: language, size: const Size(320, 800), scale: scale);
+        await tester.tap(find.byKey(const Key('picker-tab-all')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('picker-category-$steelCat')));
+        await tester.pumpAndSettle();
+        await tester
+            .ensureVisible(find.byKey(const Key('picker-switch-$steelId')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('picker-switch-$steelId')));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byKey(const Key('picker-price')), '60');
+        await tester.ensureVisible(find.byKey(const Key('picker-sheet-save')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('picker-sheet-save')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('picker-failed-banner')), findsOneWidget);
+        expect(find.byKey(const Key('picker-retry-$steelId')), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
 }

@@ -227,6 +227,9 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
   @override
   Widget build(BuildContext context) {
     final narrow = MediaQuery.sizeOf(context).width < 350;
+    // Products tab carries its own search/tabs chrome; the shell
+    // header collapses to one row there so the grid gets the screen.
+    final compact = selected == BuildToSupplierTab.catalog;
     final language = SplyzoLanguageScope.maybeOf(context)?.language ??
         _localLanguage ??
         SplyzoLanguage.english;
@@ -239,9 +242,9 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
               Padding(
                 padding: EdgeInsets.fromLTRB(
                   narrow ? 8 : 12,
-                  8,
+                  compact ? 2 : 8,
                   narrow ? 4 : 8,
-                  8,
+                  compact ? 2 : 8,
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -256,7 +259,7 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
                               child: Image.asset(
                                 'assets/images/splyzo_appbar_logo.webp',
                                 key: const Key('splyzo-supplier-appbar-logo'),
-                                height: 42,
+                                height: compact ? 30 : 42,
                                 fit: BoxFit.contain,
                                 alignment: Alignment.centerLeft,
                                 filterQuality: FilterQuality.high,
@@ -340,7 +343,7 @@ class _BuildToSupplierShellState extends State<BuildToSupplierShell> {
                           ),
                       ],
                     ),
-                    if (widget.verifiedSupplier != null) ...[
+                    if (widget.verifiedSupplier != null && !compact) ...[
                       const SizedBox(height: 4),
                       Text(
                         widget.displayName ??

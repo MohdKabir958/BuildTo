@@ -100,6 +100,8 @@ class SupplierCatalogView extends StatefulWidget {
 
 enum _PickerTab { my, all }
 
+typedef _UnitDraft = ({String price, String min, String gst, bool included});
+
 class _SupplierCatalogViewState extends State<SupplierCatalogView> {
   final _search = TextEditingController();
   final _scroll = ScrollController();
@@ -136,6 +138,13 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
   // when the product is filtered/paged out of the current grid (no
   // orphan banner that retries nothing).
   final Map<String, _FailedSave> _failed = {};
+  // Banner dismiss hides the banner only; the failed saves (and their
+  // card Retry buttons) stay until they succeed or are replaced.
+  final Set<String> _dismissedFailedIds = {};
+  // Sheet drafts survive dismiss/swipe per product+unit, so leaving
+  // for Stock/Delivery or closing the sheet never loses typed terms.
+  final Map<String, ({String? unit, Map<String, _UnitDraft> drafts})>
+      _sheetDrafts = {};
   final Set<String> _saving = {};
 
   bool get _hasMore => _cursor != null;
@@ -175,6 +184,8 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
       _loadMoreFailed = false;
       _searchTooLong = false;
       _failed.clear();
+      _dismissedFailedIds.clear();
+      _sheetDrafts.clear();
       _saving.clear();
       _autoAllChecked = false;
       unawaited(_loadCategories());
@@ -515,6 +526,8 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
   }
 
   void _chooseCategory(CatalogCategory? category) {
+    // Re-tapping the already-chosen type (or All) is not a reload.
+    if (!_browsingCategories && _category?.id == category?.id) return;
     _debounce?.cancel();
     setState(() {
       _category = category;
@@ -676,6 +689,10 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
           repository: widget.repository,
           onOpenStock: widget.onOpenStock,
           onOpenDelivery: widget.onOpenDelivery,
+          initialUnit: _sheetDrafts[product.id]?.unit,
+          initialDrafts: _sheetDrafts[product.id]?.drafts ?? const {},
+          onDraftChanged: (unit, drafts) =>
+              _sheetDrafts[product.id] = (unit: unit, drafts: drafts),
         ),
       );
       if (input != null && _sameScope(supplierId, repo)) {
@@ -857,6 +874,8 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
       if (!_sameScope(supplierId, repo)) return;
       setState(() {
         _failed.remove(product.id);
+        _dismissedFailedIds.remove(product.id);
+        _sheetDrafts.remove(product.id);
         if (_tab == _PickerTab.my && !input.on) {
           _items = _items.where((x) => x.id != product.id).toList();
         } else {
@@ -897,6 +916,9 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
       if (!_sameScope(supplierId, repo)) return;
       final failure = _saveFailure(error);
       setState(() {
+        // A fresh failure re-shows the banner even if an older one
+        // for this product was dismissed.
+        _dismissedFailedIds.remove(product.id);
         _failed[product.id] = _FailedSave(
           product: product,
           input: input,
@@ -1021,148 +1043,164 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
   @override
   Widget build(BuildContext context) {
     final strings = context.splyzo;
+    final visibleFailed = [
+      for (final e in _failed.entries)
+        if (!_dismissedFailedIds.contains(e.key)) e
+    ];
     return Column(
       key: const Key('supplier-picker'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
+        // Chrome is capped and scrolls at large text / with the
+        // failed banner, so the grid always keeps most of the screen.
+        ConstrainedBox(
+          constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(context).height * 0.45),
+          child: SingleChildScrollView(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(
-                    child: Text(
-                      strings.yourProducts,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                  ),
-                  IconButton(
-                    key: const Key('picker-refresh'),
-                    tooltip: strings.refresh,
-                    onPressed: _loading && _items.isEmpty
-                        ? null
-                        : () => unawaited(_refresh()),
-                    icon: const Icon(Icons.refresh_rounded),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                key: const Key('picker-search'),
-                controller: _search,
-                textInputAction: TextInputAction.search,
-                decoration: InputDecoration(
-                  prefixIcon: const Icon(Icons.search_rounded),
-                  labelText: strings.pickerSearch,
-                  hintText: strings.eGCementSteelSand,
-                  errorText:
-                      _searchTooLong ? strings.pickerSearchTooLong : null,
-                  suffixIcon: _search.text.isEmpty
-                      ? null
-                      : IconButton(
-                          key: const Key('picker-search-clear'),
-                          tooltip: strings.clearSearch,
-                          icon: const Icon(Icons.close_rounded),
-                          onPressed: () {
-                            _search.clear();
-                            _onSearchChanged('');
-                          },
-                        ),
-                ),
-                onChanged: _onSearchChanged,
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: _TabButton(
-                      buttonKey: const Key('picker-tab-my'),
-                      icon: Icons.check_circle_outline_rounded,
-                      label: strings.pickerMyProducts,
-                      selected: _tab == _PickerTab.my,
-                      onPressed: () => _switchTab(_PickerTab.my),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _TabButton(
-                      buttonKey: const Key('picker-tab-all'),
-                      icon: Icons.grid_view_rounded,
-                      label: strings.pickerAllProducts,
-                      selected: _tab == _PickerTab.all,
-                      onPressed: () => _switchTab(_PickerTab.all),
-                    ),
-                  ),
-                ],
-              ),
-              if (!widget.canWrite) ...[
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    const Icon(Icons.visibility_outlined, size: 18),
-                    const SizedBox(width: 6),
-                    Expanded(child: Text(strings.pickerViewOnly)),
-                  ],
-                ),
-              ],
-              if (_failed.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                BuildToCard(
-                  key: const Key('picker-failed-banner'),
-                  padding: const EdgeInsets.all(12),
-                  child: Row(
+                  // One chrome row only: the Products tab already titles
+                  // this screen, so no duplicate heading and no pinned
+                  // missing-product bar eating grid height.
+                  Row(
                     children: [
-                      const Icon(
-                        Icons.error_outline_rounded,
-                        color: BuildToPalette.danger,
-                      ),
-                      const SizedBox(width: 8),
                       Expanded(
-                        child: Text(
-                          // Cap names so the banner never squeezes the
-                          // Retry button off a small screen.
-                          '${strings.pickerSomeNotSaved}\n'
-                          '${_failed.values.take(2).map((x) => x.product.name).join(', ')}'
-                          '${_failed.length > 2 ? ' +${_failed.length - 2}' : ''}',
+                        child: TextField(
+                          key: const Key('picker-search'),
+                          controller: _search,
+                          textInputAction: TextInputAction.search,
+                          decoration: InputDecoration(
+                            prefixIcon: const Icon(Icons.search_rounded),
+                            labelText: strings.pickerSearch,
+                            hintText: strings.eGCementSteelSand,
+                            errorText: _searchTooLong
+                                ? strings.pickerSearchTooLong
+                                : null,
+                            suffixIcon: _search.text.isEmpty
+                                ? null
+                                : IconButton(
+                                    key: const Key('picker-search-clear'),
+                                    tooltip: strings.clearSearch,
+                                    icon: const Icon(Icons.close_rounded),
+                                    onPressed: () {
+                                      _search.clear();
+                                      _onSearchChanged('');
+                                    },
+                                  ),
+                          ),
+                          onChanged: _onSearchChanged,
                         ),
                       ),
-                      if (_failed.values.any((x) => x.retryable))
-                        TextButton.icon(
-                          key: const Key('picker-retry-all'),
-                          onPressed: _retryingAll
-                              ? null
-                              : () => unawaited(_retryAll()),
-                          icon: const Icon(Icons.replay_rounded),
-                          label: Text(strings.pickerRetryAll),
-                        ),
                       IconButton(
-                        key: const Key('picker-failed-dismiss'),
-                        tooltip: strings.cancel,
-                        icon: const Icon(Icons.close_rounded),
-                        onPressed: () => setState(_failed.clear),
+                        key: const Key('picker-refresh'),
+                        tooltip: strings.refresh,
+                        onPressed: _loading && _items.isEmpty
+                            ? null
+                            : () => unawaited(_refresh()),
+                        icon: const Icon(Icons.refresh_rounded),
+                      ),
+                      IconButton(
+                        key: const Key('picker-missing'),
+                        tooltip: strings.pickerMissingButton,
+                        onPressed: () => unawaited(_missing()),
+                        icon: const Icon(Icons.help_outline_rounded),
                       ),
                     ],
                   ),
-                ),
-              ],
-            ],
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _TabButton(
+                          buttonKey: const Key('picker-tab-my'),
+                          icon: Icons.check_circle_outline_rounded,
+                          label: strings.pickerMyProducts,
+                          selected: _tab == _PickerTab.my,
+                          onPressed: () => _switchTab(_PickerTab.my),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _TabButton(
+                          buttonKey: const Key('picker-tab-all'),
+                          icon: Icons.grid_view_rounded,
+                          label: strings.pickerAllProducts,
+                          selected: _tab == _PickerTab.all,
+                          onPressed: () => _switchTab(_PickerTab.all),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (!widget.canWrite) ...[
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        const Icon(Icons.visibility_outlined, size: 18),
+                        const SizedBox(width: 6),
+                        Expanded(child: Text(strings.pickerViewOnly)),
+                      ],
+                    ),
+                  ],
+                  if (visibleFailed.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    BuildToCard(
+                        key: const Key('picker-failed-banner'),
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(
+                                  Icons.error_outline_rounded,
+                                  color: BuildToPalette.danger,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    // Cap names so the banner never squeezes
+                                    // the Retry button off a small screen.
+                                    '${strings.pickerSomeNotSaved}\n'
+                                    '${visibleFailed.take(2).map((e) => e.value.product.name).join(', ')}'
+                                    '${visibleFailed.length > 2 ? ' +${visibleFailed.length - 2}' : ''}',
+                                  ),
+                                ),
+                                IconButton(
+                                  key: const Key('picker-failed-dismiss'),
+                                  tooltip: strings.cancel,
+                                  icon: const Icon(Icons.close_rounded),
+                                  // Hide the banner only: Retry stays on the
+                                  // card (and a new failure re-shows this).
+                                  onPressed: () => setState(() =>
+                                      _dismissedFailedIds.addAll(_failed.keys)),
+                                ),
+                              ],
+                            ),
+                            if (visibleFailed.any((e) => e.value.retryable))
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: TextButton.icon(
+                                  key: const Key('picker-retry-all'),
+                                  onPressed: _retryingAll
+                                      ? null
+                                      : () => unawaited(_retryAll()),
+                                  icon: const Icon(Icons.replay_rounded),
+                                  label: Text(strings.pickerRetryAll),
+                                ),
+                              ),
+                          ],
+                        )),
+                  ],
+                ],
+              ),
+            ),
           ),
         ),
         const SizedBox(height: 8),
         Expanded(child: _body(context)),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-          child: OutlinedButton.icon(
-            key: const Key('picker-missing'),
-            onPressed: () => unawaited(_missing()),
-            icon: const Icon(Icons.help_outline_rounded),
-            label: Text(strings.pickerMissingButton),
-          ),
-        ),
       ],
     );
   }
@@ -1254,11 +1292,13 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
           key: Key('picker-chip-${category.id}'),
           label: Text(category.name),
           selected: _category?.id == category.id,
-          onSelected: (_) => _chooseCategory(category),
+          // Tapping the chosen chip again clears it back to All.
+          onSelected: (_) =>
+              _chooseCategory(_category?.id == category.id ? null : category),
         ),
     ];
     return SizedBox(
-      height: 48,
+      height: 48 * MediaQuery.textScalerOf(context).scale(1).clamp(1, 1.6),
       child: ListView.separated(
         key: const Key('picker-category-chips'),
         scrollDirection: Axis.horizontal,
@@ -1312,6 +1352,9 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
       );
     } else if (_items.isEmpty) {
       final myEmpty = _tab == _PickerTab.my && _keyword.isEmpty;
+      // My-products search miss: the product may exist in All with
+      // the same keyword, so offer that jump (keyword carried over).
+      final mySearchEmpty = _tab == _PickerTab.my && _keyword.isNotEmpty;
       content = RefreshIndicator(
         onRefresh: _refresh,
         child: ListView(
@@ -1331,17 +1374,27 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
                       ? strings.pickerNoMasterProductsHelp
                       : strings.tryAnotherProductName,
               icon: Icons.inventory_2_outlined,
-              actionLabel: myEmpty
+              actionLabel: myEmpty || mySearchEmpty
                   ? strings.pickerSeeAllProducts
                   : _category != null
                       ? strings.pickerAllProducts
                       : null,
-              onAction: myEmpty
+              onAction: myEmpty || mySearchEmpty
                   ? () => _switchTab(_PickerTab.all)
                   : _category != null
                       ? () => _chooseCategory(null)
                       : null,
             ),
+            if (_keyword.isNotEmpty)
+              TextButton.icon(
+                key: const Key('picker-empty-clear-search'),
+                onPressed: () {
+                  _search.clear();
+                  _onSearchChanged('');
+                },
+                icon: const Icon(Icons.close_rounded),
+                label: Text(strings.clearSearch),
+              ),
           ],
         ),
       );
@@ -1368,7 +1421,10 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
                       crossAxisCount: columns,
                       mainAxisSpacing: 12,
                       crossAxisSpacing: 12,
-                      mainAxisExtent: 284 * scale.clamp(1, 1.35),
+                      mainAxisExtent: 284 * scale.clamp(1, 1.8) +
+                          (_items.any((x) => _failed.containsKey(x.id))
+                              ? 48 * scale.clamp(1, 1.8)
+                              : 0),
                     ),
                     itemCount: _items.length,
                     itemBuilder: (context, index) =>
@@ -1451,7 +1507,7 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
           mainAxisSpacing: 12,
           crossAxisSpacing: 12,
           mainAxisExtent:
-              108 * MediaQuery.textScalerOf(context).scale(1).clamp(1, 1.5),
+              108 * MediaQuery.textScalerOf(context).scale(1).clamp(1, 1.8),
         ),
         itemCount: _rootCategories.length + 1,
         itemBuilder: (context, index) {
@@ -1482,7 +1538,9 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
                     const SizedBox(height: 6),
                     Text(
                       category?.name ?? strings.pickerAllProducts,
-                      maxLines: 2,
+                      maxLines: MediaQuery.textScalerOf(context).scale(1) > 1.3
+                          ? 1
+                          : 2,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
@@ -1498,7 +1556,7 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
 
   Widget _card(BuildContext context, MasterProduct product) {
     final strings = context.splyzo;
-    final listing = product.myListing;
+    final listing = product.displayListing;
     final failed = _failed[product.id];
     final noPhoto = !product.hasApprovedPhoto;
     final saving = _saving.contains(product.id);
@@ -1525,7 +1583,9 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               SizedBox(
-                height: 76,
+                // Photo shrinks at large text so words keep the room.
+                height:
+                    MediaQuery.textScalerOf(context).scale(1) > 1.3 ? 56 : 76,
                 child: product.imageUrl == null
                     ? const Icon(
                         Icons.construction_rounded,
@@ -1559,28 +1619,38 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
               ),
               const SizedBox(height: 4),
               if (failed != null)
-                Row(
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Icon(
-                      Icons.error_outline_rounded,
-                      size: 18,
-                      color: BuildToPalette.danger,
-                    ),
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child: Text(
-                        failed.message,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: BuildToPalette.danger),
-                      ),
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.error_outline_rounded,
+                          size: 18,
+                          color: BuildToPalette.danger,
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            failed.message,
+                            maxLines: 4,
+                            overflow: TextOverflow.ellipsis,
+                            style:
+                                const TextStyle(color: BuildToPalette.danger),
+                          ),
+                        ),
+                      ],
                     ),
                     if (failed.retryable)
-                      TextButton(
-                        key: Key('picker-retry-${product.id}'),
-                        onPressed:
-                            saving ? null : () => unawaited(_retry(product.id)),
-                        child: Text(strings.retry),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          key: Key('picker-retry-${product.id}'),
+                          onPressed: saving
+                              ? null
+                              : () => unawaited(_retry(product.id)),
+                          child: Text(strings.retry),
+                        ),
                       ),
                   ],
                 )
@@ -1795,11 +1865,18 @@ class _ToggleSheet extends StatefulWidget {
     required this.repository,
     this.onOpenStock,
     this.onOpenDelivery,
+    this.initialUnit,
+    this.initialDrafts = const {},
+    this.onDraftChanged,
   });
   final MasterProduct product;
   final SupplierCatalogRepository repository;
   final VoidCallback? onOpenStock;
   final VoidCallback? onOpenDelivery;
+  final String? initialUnit;
+  final Map<String, _UnitDraft> initialDrafts;
+  final void Function(String? unit, Map<String, _UnitDraft> drafts)?
+      onDraftChanged;
 
   @override
   State<_ToggleSheet> createState() => _ToggleSheetState();
@@ -1819,8 +1896,7 @@ class _ToggleSheetState extends State<_ToggleSheet> {
   String? _unit;
   bool _gstIncluded = true;
   String? _error;
-  final _drafts =
-      <String, ({String price, String min, String gst, bool included})>{};
+  late final Map<String, _UnitDraft> _drafts = {...widget.initialDrafts};
 
   MasterListing? get _targetRow => widget.product.listingForUnit(_unit);
 
@@ -1828,7 +1904,14 @@ class _ToggleSheetState extends State<_ToggleSheet> {
   void initState() {
     super.initState();
     final product = widget.product;
-    _unit = product.myListing?.unitCode ??
+    // Reopen where the supplier left off; else the ON row's unit
+    // (never an OFF preferred sibling), else the preferred row.
+    _unit = (widget.initialUnit != null &&
+                product.allowedUnitCodes.contains(widget.initialUnit)
+            ? widget.initialUnit
+            : null) ??
+        product.onListing?.unitCode ??
+        product.myListing?.unitCode ??
         (product.allowedUnitCodes.isEmpty
             ? null
             : product.allowedUnitCodes.first);
@@ -1862,22 +1945,39 @@ class _ToggleSheetState extends State<_ToggleSheet> {
     _gstIncluded = row?.taxInclusive ?? true;
   }
 
-  void _selectUnit(String unit) {
-    if (unit == _unit) return;
-    final current = _unit;
-    if (current != null) {
-      _drafts[current] = (
+  /// Hand the typed terms to the picker on every edit, so dismissing
+  /// the sheet (swipe/back) or leaving for Stock/Delivery keeps them.
+  void _reportDraft() {
+    final unit = _unit;
+    if (unit != null) {
+      _drafts[unit] = (
         price: _price.text,
         min: _min.text,
         gst: _gst.text,
         included: _gstIncluded,
       );
     }
+    widget.onDraftChanged?.call(unit, Map.of(_drafts));
+  }
+
+  void _selectUnit(String unit) {
+    if (unit == _unit) return;
+    _reportDraft();
     setState(() {
       _unit = unit;
       _error = null;
       _prefillFor(unit);
     });
+    // Remember the chosen unit without stashing its prefill as a
+    // typed draft (server terms may still change under it).
+    widget.onDraftChanged?.call(unit, Map.of(_drafts));
+  }
+
+  void _leaveFor(VoidCallback? open) {
+    if (open == null) return;
+    _reportDraft();
+    Navigator.pop(context);
+    open();
   }
 
   bool _lockBlocks(String? unit) {
@@ -1887,12 +1987,10 @@ class _ToggleSheetState extends State<_ToggleSheet> {
     if (lock == 'SUSPENDED' || lock == 'ARCHIVED' || lock == 'PENDING') {
       return true;
     }
-    MasterListing? onRow;
-    for (final row in product.myListings) {
-      if (row.on) onRow = row;
-    }
-    onRow ??= product.myListing?.on == true ? product.myListing : null;
-    return !(onRow != null && onRow.unitCode == unit);
+    final onSameUnit = product.myListings
+            .any((r) => r.on && r.unitCode == unit) ||
+        (product.myListing?.on == true && product.myListing!.unitCode == unit);
+    return !onSameUnit;
   }
 
   @override
@@ -2011,6 +2109,7 @@ class _ToggleSheetState extends State<_ToggleSheet> {
                   TextField(
                     key: const Key('picker-price'),
                     controller: _price,
+                    onChanged: (_) => _reportDraft(),
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
                     decoration: InputDecoration(
@@ -2023,7 +2122,7 @@ class _ToggleSheetState extends State<_ToggleSheet> {
                     children: [
                       const Icon(Icons.straighten_rounded, size: 20),
                       const SizedBox(width: 6),
-                      Text(strings.pickerChooseUnit),
+                      Expanded(child: Text(strings.pickerChooseUnit)),
                     ],
                   ),
                   const SizedBox(height: 6),
@@ -2093,6 +2192,7 @@ class _ToggleSheetState extends State<_ToggleSheet> {
                   TextField(
                     key: const Key('picker-min'),
                     controller: _min,
+                    onChanged: (_) => _reportDraft(),
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
                     decoration: InputDecoration(
@@ -2104,6 +2204,7 @@ class _ToggleSheetState extends State<_ToggleSheet> {
                   TextField(
                     key: const Key('picker-gst'),
                     controller: _gst,
+                    onChanged: (_) => _reportDraft(),
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
                     decoration: InputDecoration(
@@ -2125,22 +2226,46 @@ class _ToggleSheetState extends State<_ToggleSheet> {
                     contentPadding: EdgeInsets.zero,
                     title: Text(strings.gstIncludedPrice),
                     value: _gstIncluded,
-                    onChanged: (value) => setState(() => _gstIncluded = value),
+                    onChanged: (value) {
+                      setState(() => _gstIncluded = value);
+                      _reportDraft();
+                    },
                   ),
-                  // Notes only here: leaving for Stock/Delivery would lose
-                  // the typed price draft. Those tabs stay in bottom nav.
+                  // Real links, not dead notes: the draft is kept by
+                  // the picker, so leaving and coming back is safe.
                   const Divider(),
-                  Row(children: [
-                    const Icon(Icons.warehouse_outlined, size: 20),
-                    const SizedBox(width: 8),
-                    Expanded(child: Text(strings.pickerStockNote)),
-                  ]),
-                  const SizedBox(height: 6),
-                  Row(children: [
-                    const Icon(Icons.local_shipping_outlined, size: 20),
-                    const SizedBox(width: 8),
-                    Expanded(child: Text(strings.pickerDeliveryNote)),
-                  ]),
+                  if (widget.onOpenStock != null)
+                    ListTile(
+                      key: const Key('picker-open-stock'),
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.warehouse_outlined),
+                      title: Text(strings.pickerOpenStock),
+                      subtitle: Text(strings.pickerStockNote),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => _leaveFor(widget.onOpenStock),
+                    )
+                  else
+                    Row(children: [
+                      const Icon(Icons.warehouse_outlined, size: 20),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(strings.pickerStockNote)),
+                    ]),
+                  if (widget.onOpenDelivery != null)
+                    ListTile(
+                      key: const Key('picker-open-delivery'),
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.local_shipping_outlined),
+                      title: Text(strings.deliveryAreas),
+                      subtitle: Text(strings.pickerDeliveryNote),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => _leaveFor(widget.onOpenDelivery),
+                    )
+                  else
+                    Row(children: [
+                      const Icon(Icons.local_shipping_outlined, size: 20),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(strings.pickerDeliveryNote)),
+                    ]),
                   if (_error != null) ...[
                     const SizedBox(height: 10),
                     Text(
