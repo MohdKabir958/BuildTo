@@ -266,9 +266,9 @@ test('R2 sourcing: supplier photo rejected, category + no-photo validated',async
  const badCategory=await send('post',url,'seller',
   {materialName:'N145R2 Missing Bad Category',categoryId:st.inactiveCategory.id},key());
  assert.equal(badCategory.status,422,JSON.stringify(badCategory.body));
- assert.equal(badCategory.body.error.code,'CATEGORY_UNAVAILABLE');
+ assert.equal(badCategory.body.error.code,'MASTER_CATALOG_ONLY');
  const submitted=await send('post',url,'seller',
-  {materialName:'N145R2 Missing Sourced',categoryId:st.categoryId},key());
+  {materialName:'N145R2 Missing Sourced'},key());
  assert.equal(submitted.status,201,JSON.stringify(submitted.body));
  const reviewUrl='/api/v2/admin/catalog/sourcing/'+submitted.body.data.id;
  const underReview=await send('patch',reviewUrl,'admin',

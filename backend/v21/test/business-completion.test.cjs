@@ -56,11 +56,11 @@ test('catalog image publication requires catalog authority and cannot publish pr
  assert.equal(uploaded.status,201,JSON.stringify(uploaded.body));const id=uploaded.body.data.id;
  assert.equal((await api.get('/api/v2/catalog/images/'+id)).status,404);
  assert.equal((await call('put',path+id,'admin',{position:0})).status,200);
- assert.equal((await api.get('/api/v2/catalog/images/'+id)).status,200);
+ assert.equal((await api.get('/api/v2/catalog/images/'+id)).status,404,'legacy media never customer-served, gallery only');
  const products=await api.get('/api/v2/catalog/products?search=Cement');
- // Customer card photo proof is the admin gallery only: the published
- // legacy CATALOG_IMAGE media serves by direct URL (above) but must not
- // be mixed into the card images.
+ // Customer card photo proof is the admin gallery only: legacy
+ // CATALOG_IMAGE media is neither served by direct URL (above) nor
+ // mixed into the card images.
  const card=products.body.data.items.find(p=>p.id===state.product.id);
  assert(card&&card.images.length>0&&!card.images.some(x=>x.id===id));
  await call('delete',path+id,'admin');assert.equal((await api.get('/api/v2/catalog/images/'+id)).status,404);

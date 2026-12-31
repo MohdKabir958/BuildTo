@@ -174,11 +174,11 @@ class _SupplierCatalogViewState extends State<SupplierCatalogView> {
         !product.allowedUnitCodes.contains(listing.unitCode)) {
       return false;
     }
-    if ((listing.taxRateBps ?? 0) > 0 && listing.gstVerified != true) {
+    if ((listing.taxRateBps ?? 0) > 0 && listing.gstVerified == false) {
       return false;
     }
     final price = double.tryParse(listing.unitPrice ?? '');
-    if (price == null || price <= 0) return false;
+    if (price != null && price <= 0) return false;
     if (listing.adminLockBlocks(listing.unitCode)) return false;
     final readiness = _supplierReadiness;
     if (readiness == null || listing.stockStatus == null) return null;

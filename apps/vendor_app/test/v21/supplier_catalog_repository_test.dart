@@ -320,10 +320,10 @@ void main() {
     expect(locked('REJECTED').adminLockBlocks('BAG'), isTrue);
     expect(locked('PENDING').adminLockBlocks('BAG'), isTrue);
     // Repricing the approved ON row in its own unit is allowed;
-    // switching unit under a rejected/pending sibling is not.
+    // switching unit under a rejected sibling is not; PENDING always blocks.
     expect(locked('REJECTED', on: true).adminLockBlocks('BAG'), isFalse);
     expect(locked('REJECTED', on: true).adminLockBlocks('TONNE'), isTrue);
-    expect(locked('PENDING', on: true).adminLockBlocks('BAG'), isFalse);
+    expect(locked('PENDING', on: true).adminLockBlocks('BAG'), isTrue);
     expect(
       () => MasterListing.fromJson(listing(
         on: false,
