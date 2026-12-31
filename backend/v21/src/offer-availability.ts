@@ -4,7 +4,7 @@ import {uuid,quantity} from './catalog-validation';
 import {checkedQuantity} from './checkout-validation';
 import {serializable} from './transaction';
 import {evaluateOperatingHours} from './operating-hours';
-import {activeCategoryIds,visibleProductWhere} from './catalog-visibility';
+import {activeCategoryIds,visibleProductWhere,sellableProductWhere,sellableListingIds,serviceAreaCoherentSql,serviceAreaMatchesAddressSql,flatRateSql} from './catalog-visibility';
 
 type Tx=Prisma.TransactionClient;
 const HORIZON=31*86400000;
@@ -17,14 +17,11 @@ async function coverage(tx:Tx,userId:string,addressId:string,supplierId:string,n
  SELECT sa.id AS "areaId",rate.id AS "rateId",ssa."minimumPaise",
  (rate."baseFeePaise"+rate."handlingFeePaise") AS "deliveryFeePaise",
  rate."freeAbovePaise",
- CASE WHEN sa."geoBoundary" IS NOT NULL THEN
-  CASE WHEN addr."geoPoint" IS NULL THEN NULL ELSE ST_Covers(sa."geoBoundary"::geometry,addr."geoPoint"::geometry) END
- WHEN sa."geoCenter" IS NOT NULL AND sa."radiusKm" IS NOT NULL THEN
-  CASE WHEN addr."geoPoint" IS NULL THEN NULL ELSE ST_DWithin(sa."geoCenter",addr."geoPoint",sa."radiusKm"::double precision*1000) END
- WHEN sa."geoBoundary" IS NULL AND sa."geoCenter" IS NULL AND sa."radiusKm" IS NULL THEN true
- ELSE NULL END AS matches,
- (rate."vehicleClass" IS NULL AND rate."weightCapacityKg" IS NULL AND rate."volumeCapacityM3" IS NULL AND rate."perKmPaise"=0 AND rate."perTonneKmPaise"=0 AND rate."perCubicMetreKmPaise"=0
- AND NOT EXISTS (SELECT 1 FROM "SupplierFreightBracket" b WHERE b."deliveryRateId"=rate.id AND b.active)) AS "flatSupported"
+ CASE WHEN NOT ${serviceAreaCoherentSql('sa')} THEN false
+  WHEN (sa."geoBoundary" IS NOT NULL OR sa."geoCenter" IS NOT NULL)
+   AND addr."geoPoint" IS NULL THEN NULL
+  ELSE ${serviceAreaMatchesAddressSql('sa','addr')} END AS matches,
+ ${flatRateSql('rate','ssa')} AS "flatSupported"
  FROM "Address" addr JOIN "City" city ON city.id=addr."cityId" AND city.active
  JOIN "ServiceArea" sa ON sa."cityId"=city.id AND sa.active
  JOIN "SupplierServiceArea" ssa ON ssa."areaId"=sa.id AND ssa."supplierId"=${supplierId}::uuid AND ssa.active
@@ -57,10 +54,13 @@ export async function evaluateOfferAvailability(tx:Tx,userId:string,listingId:st
  if(!address)throw new ApiError(404,'NOT_FOUND','Delivery address not found.');
  const ids=await activeCategoryIds(tx);
  const listing=await tx.supplierListing.findFirst({where:{id:listingId,status:'APPROVED',active:true,publishedAt:{not:null,lte:now},deletedAt:null,
-  supplier:{approval:'APPROVED',suspendedAt:null},product:visibleProductWhere(ids),unit:{active:true}},
+  supplier:{approval:'APPROVED',suspendedAt:null},product:sellableProductWhere(ids),unit:{active:true}},
   select:{id:true,supplierId:true,productId:true,unitCode:true,packSize:true,minOrderQty:true,maxOrderQty:true,stepQty:true,version:true,
    product:{select:{categoryId:true}},balances:{where:{warehouse:{active:true}},select:{onHandQty:true,reservedQty:true,warehouse:{select:{supplierId:true}}}}}});
- if(!listing)throw new ApiError(404,'NOT_FOUND','Offer not found.');
+ // Full sellable gate (terms/window tiers/allowed unit/GST/photo):
+ // a weak product-only match must never read as an available offer.
+ if(!listing||!(await sellableListingIds(tx,[listingId],ids,now)).has(listingId))
+  throw new ApiError(404,'NOT_FOUND','Offer not found.');
  checkedQuantity(listing,qty);
  const stockRows=listing.balances.filter(b=>b.warehouse.supplierId===listing.supplierId);
  const available=stockRows.reduce((sum,b)=>sum.plus(b.onHandQty.minus(b.reservedQty)),new Prisma.Decimal(0));

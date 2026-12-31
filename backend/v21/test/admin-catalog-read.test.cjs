@@ -7,6 +7,7 @@ const {PrismaClient}=require('../../generated/buildto-v21');
 const {createV21App}=require('../dist/app.js');
 const {InMemoryTestLimiter}=require('../dist/rateLimit.js');
 const {ApiError}=require('../dist/errors.js');
+const {approveProductPhoto}=require('./integration-db.cjs');
 require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();
 test.after(async()=>db.$disconnect());
@@ -120,7 +121,17 @@ test('T04/T05 master families, typed specifications, distinct options, listing l
  assert.equal((await send('post','products',{...base,code:'DUP-'+tag})).body.error.code,'DUPLICATE_OPTION');
  assert.equal((await send('patch','products/'+p25.id,{netWeightKg:'25.5'})).status,200);
  assert.equal((await send('patch','products/'+p25.id,{netWeightKg:'25'})).status,200);
- for(const p of [p25,p50])assert.equal((await send('patch','products/'+p.id,{active:true})).status,200);
+ // Publish gate (Batch 9): no approved gallery photo, no publish.
+ const blocked=await send('patch','products/'+p25.id,{active:true});
+ assert.equal(blocked.status,422,JSON.stringify(blocked.body));
+ assert.equal(blocked.body.error.code,'PRODUCT_PHOTO_REQUIRED');
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=','base64');
+ for(const p of [p25,p50]){
+  const gallery=await api.post(root+'products/'+p.id+'/gallery')
+   .set('Authorization','Bearer catalog').set('Content-Type','image/png').send(png);
+  assert.equal(gallery.status,201,JSON.stringify(gallery.body));
+  assert.equal((await send('patch','products/'+p.id,{active:true})).status,200);
+ }
  assert.equal((await send('patch','families/'+family.id,{active:false})).body.error.code,'FAMILY_IN_USE');
  const supplier=await db.supplier.create({data:{slug:'master-'+tag.toLowerCase(),legalName:'Master supplier',displayName:'Master supplier',approval:'APPROVED'}});
  const unit=await db.unitOfMeasure.create({data:{code:'MS'+tag,name:'Bag',dimension:'COUNT',active:true}});
@@ -211,6 +222,7 @@ test('Admin supplier offer moderation supports status pages and version-checked 
  const product=await db.product.create({data:{code:'OFFERS-'+tag.toUpperCase(),name:'Offer cement',categoryId:category.id,active:true}});
  const supplier=await db.supplier.create({data:{slug:'offer-'+tag,legalName:'Offer supplier',displayName:'Offer supplier',approval:'APPROVED'}});
  const row=await db.supplierListing.create({data:{supplierId:supplier.id,productId:product.id,sku:'MOD-'+tag,unitCode:'BAG',unitPrice:'350.1250',status:'PENDING',active:false}});
+ await approveProductPhoto(db,product.id);
  const root='/api/v2/admin/catalog/listings',review=(decision,expectedVersion,who='catalog')=>api.post(root+'/'+row.id+'/review').set('Authorization','Bearer '+who).send({decision,expectedVersion});
  const list=async status=>{const r=await get(api,root+'?status='+status,'catalog');assert.equal(r.status,200);return r.body.data.items;};
  assert.equal((await get(api,root,'finance')).status,403);assert.equal((await get(api,root+'?status=INVALID','catalog')).status,400);

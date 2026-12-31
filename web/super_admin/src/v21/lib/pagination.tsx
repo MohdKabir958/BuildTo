@@ -43,6 +43,19 @@ export function assertNotRepeatedCursor(nextCursor:string|null,requestedCursor:s
   throw new Error('Repeated pagination cursor');
 }
 
+/** A-B-A guard: a nextCursor seen earlier in this paging sequence (not
+ * just the immediately requested one) is a loop, not progress. Call
+ * before any setState updater, inside the try, with the panel's seen
+ * set (reset when the first page / filter changes). Records the
+ * requested and next cursors so the first hop is covered too. */
+export function assertFreshCursor(nextCursor:string|null,seen:Set<string>,requestedCursor:string|null):void{
+ assertNotRepeatedCursor(nextCursor,requestedCursor);
+ if(nextCursor!==null&&seen.has(nextCursor))
+  throw new Error('Repeated pagination cursor');
+ if(requestedCursor!==null)seen.add(requestedCursor);
+ if(nextCursor!==null)seen.add(nextCursor);
+}
+
 /** Append a page: dedupe by id. A repeated cursor throws (see above);
  * truncated/hasMore with no cursor still reports more rows exist. */
 export function mergePage<T extends {id:string}>(old:T[],rawPage:{items:T[];nextCursor:string|null;truncated?:boolean;hasMore?:boolean},requestedCursor:string|null):Page<T>{

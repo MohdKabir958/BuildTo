@@ -3,6 +3,7 @@ import {Prisma,PrismaClient} from '../../generated/buildto-v21';
 import {ApiError} from './errors';
 import {record,requiredString,uuid,boolean,postalCode,phoneE164,coordinates,optionalNonemptyString} from './delivery-validation';
 import {parsePageQuery,pageResult,type PageQuery} from './pagination';
+import {serviceAreaMatchesAddressSql,flatRateSql} from './catalog-visibility';
 
 type Tx=Prisma.TransactionClient;
 const serial=serializable;
@@ -190,24 +191,8 @@ export async function checkSupplierDelivery(db:PrismaClient,userId:string,suppli
       (rate."effectiveTo" IS NULL OR rate."effectiveTo">NOW())
    WHERE address.id=${addressId}::uuid AND address."userId"=${userId}::uuid
      AND address."deletedAt" IS NULL
-     AND address."postalCode"=ANY(sa."postalCodes")
-     AND (
-       (sa."geoBoundary" IS NOT NULL AND address."geoPoint" IS NOT NULL
-        AND ST_Covers(sa."geoBoundary"::geometry,address."geoPoint"::geometry))
-       OR
-       (sa."geoBoundary" IS NULL AND sa."geoCenter" IS NOT NULL AND sa."radiusKm" IS NOT NULL
-        AND address."geoPoint" IS NOT NULL
-        AND ST_DWithin(sa."geoCenter",address."geoPoint",sa."radiusKm"::double precision*1000))
-       OR
-       (sa."geoBoundary" IS NULL AND sa."geoCenter" IS NULL AND sa."radiusKm" IS NULL)
-     )
-     AND rate."vehicleClass" IS NULL AND rate."weightCapacityKg" IS NULL AND rate."volumeCapacityM3" IS NULL
-    AND rate."perKmPaise"=0 AND rate."perTonneKmPaise"=0
-     AND rate."perCubicMetreKmPaise"=0
-     AND NOT EXISTS (
-       SELECT 1 FROM "SupplierFreightBracket" bracket
-       WHERE bracket."deliveryRateId"=rate.id AND bracket.active=true
-     )
+     AND ${serviceAreaMatchesAddressSql('sa','address')}
+     AND ${flatRateSql('rate','ssa')}
    ORDER BY (rate."baseFeePaise"+rate."handlingFeePaise") ASC,sa.id ASC,rate.id ASC
    LIMIT 1
  `);

@@ -4,7 +4,7 @@ import {computeDiscount} from './promotion-service';
 import {requireCommissionPolicy} from './commission-policy';
 import {requireMarketplaceSettings,MarketplaceSettingsSnapshot} from './marketplace-settings';
 import {splitOrderGst} from './checkout-tax';
-import {activeCategoryIds,visibleProductWhere} from './catalog-visibility';
+import {activeCategoryIds,visibleProductWhere,sellableProductWhere,sellableListingIds,serviceAreaMatchesAddressSql,flatRateSql} from './catalog-visibility';
 import {resolveReturnTerms} from './return-policy';
 import {selectedDeals,validateCheckoutDeal} from './checkout-deals';
 import {evaluateOfferAvailability} from './offer-availability';
@@ -57,22 +57,8 @@ async function eligibleRate(tx:Tx,addressId:string,supplierId:string,now:Date):P
     AND rate."effectiveFrom"<=${now}
     AND (rate."effectiveTo" IS NULL OR rate."effectiveTo">${now})
    WHERE addr.id=${addressId}::uuid AND addr."deletedAt" IS NULL
-    AND addr."postalCode"=ANY(sa."postalCodes")
-    AND (
-      (sa."geoBoundary" IS NOT NULL AND addr."geoPoint" IS NOT NULL
-       AND ST_Covers(sa."geoBoundary"::geometry,addr."geoPoint"::geometry))
-      OR (sa."geoBoundary" IS NULL AND sa."geoCenter" IS NOT NULL
-       AND sa."radiusKm" IS NOT NULL AND addr."geoPoint" IS NOT NULL
-       AND ST_DWithin(sa."geoCenter",addr."geoPoint",sa."radiusKm"::double precision*1000))
-      OR (sa."geoBoundary" IS NULL AND sa."geoCenter" IS NULL AND sa."radiusKm" IS NULL)
-    )
-    AND rate."vehicleClass" IS NULL AND rate."weightCapacityKg" IS NULL AND rate."volumeCapacityM3" IS NULL
-    AND rate."perKmPaise"=0 AND rate."perTonneKmPaise"=0
-    AND rate."perCubicMetreKmPaise"=0
-    AND NOT EXISTS (
-      SELECT 1 FROM "SupplierFreightBracket" bracket
-      WHERE bracket."deliveryRateId"=rate.id AND bracket.active=true
-    )
+    AND ${serviceAreaMatchesAddressSql('sa','addr')}
+    AND ${flatRateSql('rate','ssa')}
    ORDER BY (rate."baseFeePaise"+rate."handlingFeePaise"),sa.id,rate.id
    LIMIT 1
  `);
@@ -127,7 +113,7 @@ export async function priceCheckout(tx:Tx,customerId:string,opts:{
  const listings=await tx.supplierListing.findMany({where:{
   id:{in:listingIds},active:true,status:'APPROVED',publishedAt:{not:null,lte:now},deletedAt:null,
   supplier:{approval:'APPROVED',suspendedAt:null},
-  product:visibleProductWhere(ids),unit:{active:true}
+  product:sellableProductWhere(ids),unit:{active:true}
  },select:{
   id:true,supplierId:true,sku:true,unitCode:true,unitPrice:true,version:true,
   minOrderQty:true,maxOrderQty:true,stepQty:true,packSize:true,taxRateBps:true,taxInclusive:true,
@@ -138,6 +124,11 @@ export async function priceCheckout(tx:Tx,customerId:string,opts:{
   balances:{where:{warehouse:{active:true}},select:{onHandQty:true,reservedQty:true,warehouse:{select:{supplierId:true}}}},
  }});
  if(listings.length!==cart.lines.length)
+  throw new ApiError(409,'LISTING_CHANGED','A product is no longer available. Refresh cart.');
+ // Full sellable gate at pricing time: an invalid-terms/tier/GST/unit
+ // legacy row that reached the cart can never be priced or ordered.
+ const sellable=await sellableListingIds(tx,listingIds,ids,now);
+ if(listingIds.some(id=>!sellable.has(id)))
   throw new ApiError(409,'LISTING_CHANGED','A product is no longer available. Refresh cart.');
  const byId=new Map(listings.map(l=>[l.id,l]));
  const deliveryRates=new Map<string,Rate>();

@@ -16,6 +16,20 @@ test('only safe public foundation routes are exposed',async()=>{
  assert.equal(health.status,200);
  assert.equal(health.body.service,'buildto-v21-api');
  assert.equal(health.body.requestId,health.headers['x-request-id']);
+ const version=await request(app).get('/version');
+ assert.equal(version.status,200);
+ assert.equal(version.body.service,'buildto-v21-api');
+ assert.ok(version.body.commit===null||/^[0-9a-f]{7,64}$/.test(version.body.commit));
+ assert.equal(version.body.commitShort,version.body.commit?version.body.commit.slice(0,12):null);
+ // Render (staging host) injects RENDER_GIT_COMMIT automatically; the
+ // exact-commit delivery smoke gate depends on /version reporting it.
+ const saved={};for(const k of ['BUILDTO_GIT_COMMIT_SHA','RENDER_GIT_COMMIT','RAILWAY_GIT_COMMIT_SHA','GIT_COMMIT_SHA','SOURCE_COMMIT','COMMIT_SHA']){saved[k]=process.env[k];delete process.env[k];}
+ try{
+  process.env.RENDER_GIT_COMMIT='ABCDEF0123456789ABCDEF0123456789ABCDEF01';
+  const rendered=await request(app).get('/version');
+  assert.equal(rendered.body.commit,'abcdef0123456789abcdef0123456789abcdef01');
+  assert.equal(rendered.body.commitShort,'abcdef012345');
+ }finally{for(const [k,v] of Object.entries(saved)){if(v===undefined)delete process.env[k];else process.env[k]=v;}}
  const ready=await request(app).get('/ready');
  assert.equal(ready.status,200);
  assert.equal(ready.body.ready,true);

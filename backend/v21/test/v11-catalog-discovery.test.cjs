@@ -1,6 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),{randomUUID}=require('node:crypto'),request=require('supertest');
 const {PrismaClient}=require('../../generated/buildto-v21'),{createV21App}=require('../dist/app'),{InMemoryTestLimiter}=require('../dist/rateLimit');
+const {approveProductPhoto}=require('./integration-db.cjs');
 require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();test.after(()=>db.$disconnect());const k=()=>randomUUID();
 const api=request(createV21App({db,allowedOrigins:[],proxyHops:0,limiter:new InMemoryTestLimiter(),log:()=>{}}));
@@ -30,16 +31,18 @@ test('catalog fixture has active ancestry, physical options, independent seller 
  f.unit=await db.unitOfMeasure.create({data:{code:'CI'+k().slice(0,8),name:'Piece',dimension:'COUNT',active:true}});
  f.cheap=await listing(f.s1,f.a,f.unit,'10');await stock(f.s1,f.cheap,'0');
  f.good=await listing(f.s2,f.a,f.unit,'50');await stock(f.s2,f.good,'20');
- f.future=await listing(f.s1,f.a,f.unit,'1','1',new Date(Date.now()+86400000));await stock(f.s1,f.future,'20');
+ f.s3=await db.supplier.create({data:{slug:k(),legalName:'Seller C',displayName:'Seller C',approval:'APPROVED'}});
+ f.future=await listing(f.s3,f.a,f.unit,'1','1',new Date(Date.now()+86400000));await stock(f.s3,f.future,'20');
  f.bOffer=await listing(f.s1,f.b,f.unit,'70');await stock(f.s1,f.bOffer,'20');
  f.simOffer=await listing(f.s2,f.similar,f.unit,'20');await stock(f.s2,f.simOffer,'20');
  f.hiddenOffer=await listing(f.s1,f.hidden,f.unit,'5');await stock(f.s1,f.hiddenOffer,'20');
- f.image=await db.catalogImage.create({data:{mimeType:'image/png',bytes:Buffer.from([137,80,78,71]),reviewStatus:'APPROVED'}});
+ f.image=await db.catalogImage.create({data:{mimeType:'image/png',bytes:Buffer.from([137,80,78,71]),reviewStatus:'APPROVED',decodeVerifiedAt:new Date()}});
  await db.category.update({where:{id:f.leaf.id},data:{imageId:f.image.id,popularOrder:1}});
  await db.category.update({where:{id:f.hiddenLeaf.id},data:{imageId:f.image.id}});
  await db.productGalleryImage.create({data:{productId:f.a.id,imageId:f.image.id,position:0}});
- f.privateImage=await db.catalogImage.create({data:{mimeType:'image/png',bytes:Buffer.from([137,80,78,71]),reviewStatus:'APPROVED'}});
+ f.privateImage=await db.catalogImage.create({data:{mimeType:'image/png',bytes:Buffer.from([137,80,78,71]),reviewStatus:'APPROVED',decodeVerifiedAt:new Date()}});
  await db.productGalleryImage.create({data:{productId:f.hidden.id,imageId:f.privateImage.id,position:0}});
+ for(const p of [f.b,f.similar])await approveProductPhoto(db,p.id);
  await db.categoryAttributeDefinition.create({data:{categoryId:f.leaf.id,key:'grade',label:'Grade',valueType:'TEXT',required:true}});
 });
 test('parent includes descendants, approved category image is served and hidden ancestry is excluded',async()=>{
@@ -77,7 +80,8 @@ test('S03 search by physical weight, combined name, visible code and Unicode',as
  assert.deepEqual(response.body.data.items,[]);
 });
 test('incompatible pack bases require explicit offer choice instead of an artificial minimum',async()=>{
- const another=await listing(f.s1,f.a,f.unit,'30','2');await stock(f.s1,another,'20');
+ const s4=await db.supplier.create({data:{slug:k(),legalName:'Seller D',displayName:'Seller D',approval:'APPROVED'}});
+ const another=await listing(s4,f.a,f.unit,'30','2');await stock(s4,another,'20');
  const r=await api.get(path+'/products/'+f.a.id);assert.equal(r.status,200);assert.equal(r.body.data.fromPrice,null);assert.equal(r.body.data.fromListingId,null);assert.equal(r.body.data.priceStatus,'ADDRESS_REQUIRED');assert.equal(r.body.data.canAdd,false);assert.equal(r.body.data.optionCount,2);
  await db.productFamily.update({where:{id:f.family.id},data:{active:false}});
  assert.equal((await api.get(path+'/products/'+f.a.id)).status,404);

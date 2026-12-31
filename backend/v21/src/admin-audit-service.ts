@@ -50,5 +50,6 @@ export async function adminAudit(db:PrismaClient,actorId:string,query:AuditQuery
       actorRole:row.actorRole,actorUserId:row.actorUserId,
     })),
     nextCursor:more?page[page.length-1].id:null,
+    hasMore:more,truncated:more,
   };
 }

@@ -85,7 +85,9 @@ void main() {
     expect(find.text('पता चुनने पर रेट दिखेगा'), findsOneWidget);
     await tester.tap(find.byKey(ValueKey('add-${id(2)}')));
     await tester.pumpAndSettle();
-    expect(find.text('पहले डिलीवरी पता चुनें'), findsWidgets);
+    // Explained sheet first (no silent jump to Addresses), no price leak.
+    expect(find.byKey(const Key('no-nearby-supplier-sheet')), findsOneWidget);
+    expect(find.text('पहले अपना डिलीवरी पता चुनें।'), findsWidgets);
   });
 
   testWidgets('zero fromPrice never shows a bare rupee zero', (tester) async {

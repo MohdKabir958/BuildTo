@@ -1,9 +1,9 @@
-import {useCallback,useEffect,useState} from 'react';
+import {useCallback,useEffect,useState,useRef} from 'react';
 import type {FormEvent} from 'react';
 import {Landmark,RefreshCw,ShieldCheck} from 'lucide-react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
-import {asPage,assertNotRepeatedCursor,cappedPage,mergePage,TruncationBanner} from '../../lib/pagination';
+import {asPage,assertFreshCursor,cappedPage,mergePage,TruncationBanner} from '../../lib/pagination';
 import {humanEnumLabel} from '../../lib/labels';
 
 type Candidate={id:string;supplierId:string;supplierOrderId:string;status:string;createdAt:string;supplierTotalPaise:string;
@@ -34,6 +34,7 @@ const money=(paise:string)=>{
 const cls='v21-input';
 export function RefundPayoutPanel({initialRefundId}:{initialRefundId?:string}={}){
  const api=useV21Api();
+ const seenCursors=useRef<Record<string,Set<string>>>({});const seenFor=(k:string)=>seenCursors.current[k]??=new Set<string>();
  const [tab,setTab]=useState<'refunds'|'payouts'|'beneficiaries'>('refunds');
  const [refunds,setRefunds]=useState<Refund[]>([]);
  const [refundCursor,setRefundCursor]=useState<string|null>(null);
@@ -74,7 +75,7 @@ export function RefundPayoutPanel({initialRefundId}:{initialRefundId?:string}={}
    if(!Array.isArray(reportResponse.data.payouts))
     throw new Error('Invalid financial data');
    if(!signal?.aborted){
-    setRefunds(refundPage.items);setRefundCursor(refundPage.nextCursor);
+    seenCursors.current={};setRefunds(refundPage.items);setRefundCursor(refundPage.nextCursor);
     setCandidates(candidatePage.items);setCandidateCursor(candidatePage.nextCursor);
     setPayouts(payoutPage.items);setPayoutsTruncated(payoutPage);
     setReport(reportResponse.data);setSuppliers(supplierPage.items);setSupplierCursor(supplierPage.nextCursor);
@@ -91,7 +92,7 @@ export function RefundPayoutPanel({initialRefundId}:{initialRefundId?:string}={}
   const requested=refundCursor;
   setBusy(true);setError('');
   try{const r=await api.get<unknown>('/api/v2/admin/finance/refunds?cursor='+encodeURIComponent(requested));
-   const page=asPage<Refund>(r.data);assertNotRepeatedCursor(page.nextCursor,requested);
+   const page=asPage<Refund>(r.data);assertFreshCursor(page.nextCursor,seenFor('refunds'),requested);
    setRefunds(old=>{const merged=mergePage(old,page,requested);setRefundCursor(merged.nextCursor);setCapped(prev=>({...prev,refunds:{truncated:merged.truncated&&!merged.nextCursor,maybe:false}}));return merged.items;});
   }catch(e){setError(errors(e));}finally{setBusy(false);}
  }
@@ -101,14 +102,14 @@ export function RefundPayoutPanel({initialRefundId}:{initialRefundId?:string}={}
   setBusy(true);setError('');
   try{const r=await api.get<{items:Supplier[];nextCursor:string|null}>('/api/v2/admin/finance/suppliers?limit=50&cursor='+encodeURIComponent(requested));
    if(!Array.isArray(r.data.items))throw new Error('Invalid supplier page');
-   assertNotRepeatedCursor(r.data.nextCursor,requested);
+   assertFreshCursor(r.data.nextCursor,seenFor('suppliers'),requested);
    const supplierPage=cappedPage<Supplier>(r.data,50);setSuppliers(old=>{const merged=mergePage(old,supplierPage,requested);setSupplierCursor(merged.nextCursor);setCapped(prev=>({...prev,suppliers:{truncated:merged.truncated&&!merged.nextCursor,maybe:false}}));return merged.items;});
   }catch(e){setError(errors(e));}finally{setBusy(false);}
  }
  async function moreCandidates(){
   if(!candidateCursor||busy||loading)return;
   setBusy(true);setError('');
-  try{const r=await api.get<{items:Candidate[];nextCursor:string|null}>('/api/v2/admin/finance/refund-candidates?limit=25&cursor='+encodeURIComponent(candidateCursor));const candidatePage=cappedPage<Candidate>(r.data,25);if(candidatePage.nextCursor===candidateCursor)throw new Error('Invalid candidate page');setCandidates(old=>{const merged=mergePage(old,candidatePage,candidateCursor);setCandidateCursor(merged.nextCursor);setCapped(prev=>({...prev,candidates:{truncated:merged.truncated&&!merged.nextCursor,maybe:false}}));return merged.items;});}catch(e){setError(errors(e));}finally{setBusy(false);}
+  try{const r=await api.get<{items:Candidate[];nextCursor:string|null}>('/api/v2/admin/finance/refund-candidates?limit=25&cursor='+encodeURIComponent(candidateCursor));const candidatePage=cappedPage<Candidate>(r.data,25);assertFreshCursor(candidatePage.nextCursor,seenFor('candidates'),candidateCursor);setCandidates(old=>{const merged=mergePage(old,candidatePage,candidateCursor);setCandidateCursor(merged.nextCursor);setCapped(prev=>({...prev,candidates:{truncated:merged.truncated&&!merged.nextCursor,maybe:false}}));return merged.items;});}catch(e){setError(errors(e));}finally{setBusy(false);}
  }
  const loadSupplier=useCallback(async(id:string,signal?:AbortSignal)=>{
   if(!id){setBanks([]);setBankCursor(null);setSettlements([]);setFinanceTruncated({orders:false,settlements:false,generic:false});setCapped(old=>({...old,banks:{truncated:false,maybe:false}}));return;}
@@ -119,7 +120,7 @@ export function RefundPayoutPanel({initialRefundId}:{initialRefundId?:string}={}
    ]);
    const bankPage=cappedPage<Beneficiary>(b.data,20);
    if(!Array.isArray(f.data.settlements))throw new Error('Invalid supplier finance response');
-   if(!signal?.aborted){setBanks(bankPage.items);setBankCursor(bankPage.nextCursor);setSettlements(f.data.settlements);
+   if(!signal?.aborted){delete seenCursors.current.banks;setBanks(bankPage.items);setBankCursor(bankPage.nextCursor);setSettlements(f.data.settlements);
     setCapped(old=>({...old,banks:bankPage.nextCursor?{truncated:false,maybe:false}:bankPage}));
     setFinanceTruncated({orders:f.data.ordersTruncated===true,
      settlements:f.data.settlementsTruncated===true,
@@ -132,7 +133,7 @@ export function RefundPayoutPanel({initialRefundId}:{initialRefundId?:string}={}
   if(!supplier||!bankCursor||busy||loading)return;
   const requested=bankCursor;setBusy(true);setError('');
   try{const r=await api.get<unknown>('/api/v2/admin/finance/suppliers/'+encodeURIComponent(supplier)+'/beneficiaries?cursor='+encodeURIComponent(requested));
-   const page=asPage<Beneficiary>(r.data);assertNotRepeatedCursor(page.nextCursor,requested);
+   const page=asPage<Beneficiary>(r.data);assertFreshCursor(page.nextCursor,seenFor('banks'),requested);
    setBanks(old=>{const merged=mergePage(old,page,requested);setBankCursor(merged.nextCursor);setCapped(prev=>({...prev,banks:{truncated:merged.truncated&&!merged.nextCursor,maybe:false}}));return merged.items;});
   }catch(e){setError(errors(e));}finally{setBusy(false);}
  }

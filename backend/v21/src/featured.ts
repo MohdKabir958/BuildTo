@@ -3,10 +3,10 @@ import {ApiError} from './errors';
 import {record,uuid,integer,boolean} from './catalog-validation';
 import {requireAdminPermission} from './permissions';
 import {serializable} from './transaction';
-import {activeCategoryIds,visibleProductWhere} from './catalog-visibility';
+import {activeCategoryIds,visibleProductWhere,fullSellableListingSql,serviceAreaMatchesAddressSql,flatRateSql} from './catalog-visibility';
 import {featuredProductCards,type FeaturedSelection} from './catalog-read';
 import {priceableListingSql} from './home-eligibility';
-import {containsLiteral,cappedResult,parseChoiceCursor,keysetWhere} from './pagination';
+import {containsLiteral,cappedResult,parseChoiceCursor,keysetWhere,escapeLike} from './pagination';
 type Tx=Prisma.TransactionClient;
 const invalid=(message:string)=>new ApiError(400,'INVALID_FEATURED_PLACEMENT',message);
 const conflict=(message:string)=>new ApiError(409,'FEATURED_CONFLICT',message);
@@ -125,10 +125,8 @@ export async function featuredFeed(db:PrismaClient,userId:string,areaInput:unkno
   WITH location AS (
    SELECT sa.id FROM "Address" addr JOIN "City" city ON city.id=addr."cityId" AND city.active
    JOIN "ServiceArea" sa ON sa."cityId"=city.id AND sa.active AND sa.id=${areaId}::uuid
-   WHERE addr.id=${addressId}::uuid AND addr."userId"=${userId}::uuid AND addr."deletedAt" IS NULL AND addr."postalCode"=ANY(sa."postalCodes")
-    AND CASE WHEN sa."geoBoundary" IS NOT NULL THEN ST_Covers(sa."geoBoundary"::geometry,addr."geoPoint"::geometry)
-     WHEN sa."geoCenter" IS NOT NULL AND sa."radiusKm" IS NOT NULL THEN ST_DWithin(sa."geoCenter",addr."geoPoint",sa."radiusKm"::double precision*1000)
-     WHEN sa."geoBoundary" IS NULL AND sa."geoCenter" IS NULL AND sa."radiusKm" IS NULL THEN true ELSE false END
+   WHERE addr.id=${addressId}::uuid AND addr."userId"=${userId}::uuid AND addr."deletedAt" IS NULL
+    AND ${serviceAreaMatchesAddressSql('sa','addr')}
   ), local_clock AS (SELECT ${now}::timestamptz AT TIME ZONE 'Asia/Kolkata' AS t),
   eligible_suppliers AS (
    SELECT DISTINCT ON (s.id) s.id,ssa."minimumPaise",
@@ -139,9 +137,7 @@ export async function featuredFeed(db:PrismaClient,userId:string,areaInput:unkno
     AND rate."effectiveFrom"<=${now} AND (rate."effectiveTo" IS NULL OR rate."effectiveTo">${now})
     -- Only direct-order flat rates qualify for Featured. Quote-only freight
     -- belongs to the separate RFQ flow, not any price, count or feed page.
-    AND rate."vehicleClass" IS NULL AND rate."weightCapacityKg" IS NULL AND rate."volumeCapacityM3" IS NULL AND rate."perKmPaise"=0
-    AND rate."perTonneKmPaise"=0 AND rate."perCubicMetreKmPaise"=0
-    AND NOT EXISTS(SELECT 1 FROM "SupplierFreightBracket" b WHERE b."deliveryRateId"=rate.id AND b.active)
+    AND ${flatRateSql('rate','ssa')}
    JOIN LATERAL (SELECT os."weeklyHours",os.exceptions FROM "SupplierOperatingSchedule" os WHERE os."supplierId"=s.id
      AND os."reviewStatus"='APPROVED' AND os."effectiveFrom"<=${now} ORDER BY os."effectiveFrom" DESC LIMIT 1) hours ON true
    CROSS JOIN local_clock clock
@@ -167,9 +163,7 @@ export async function featuredFeed(db:PrismaClient,userId:string,areaInput:unkno
    JOIN "Supplier" sup ON sup.id=l."supplierId"
    JOIN "UnitOfMeasure" u ON u.code=l."unitCode" AND u.active
    WHERE l.active AND l.status='APPROVED' AND l."publishedAt"<=${now} AND l."deletedAt" IS NULL
-    AND l."minOrderQty">0 AND l."minOrderQty"<'Infinity'::numeric AND l."packSize">0 AND l."packSize"<'Infinity'::numeric
-    AND l."stepQty">0 AND l."stepQty"<'Infinity'::numeric AND (l."maxOrderQty" IS NULL OR l."maxOrderQty">=l."minOrderQty")
-    AND l."unitPrice">0 AND l."unitPrice"<'Infinity'::numeric
+    -- terms/tiers/unit/GST/photo: priceableListingSql (shared sellable predicate)
     ${priceableListingSql(now)}
     AND (SELECT SUM(b."onHandQty"-b."reservedQty") FROM "InventoryBalance" b JOIN "Warehouse" w ON w.id=b."warehouseId" AND w.active AND w."supplierId"=l."supplierId" WHERE b."listingId"=l.id)>=l."minOrderQty"
   ), page AS (
@@ -214,10 +208,28 @@ export async function merchandisingChoices(db:PrismaClient,userId:string,kind:st
    return cappedResult(rows,50,x=>({id:x.id,label:x.city.name+' / '+x.name}));
   }
   if(kind==='listings'){
-   const scope={active:true,status:'APPROVED' as const,deletedAt:null,publishedAt:{not:null,lte:new Date()},supplier:{approval:'APPROVED' as const,suspendedAt:null},unit:{active:true},product:visibleProductWhere(ids),OR:[{sku:contains},{supplier:{displayName:contains}},{product:{name:contains}}]};
-   if(cursor&&!await tx.supplierListing.findFirst({where:{...scope,id:cursor},select:{id:true}}))throw invalid('Choice cursor not found.');
-   const rows=await tx.supplierListing.findMany({where:{...scope,...(cursor?{id:{gt:cursor}}:{})},select:{id:true,sku:true,unitPrice:true,unitCode:true,product:{select:{name:true}},supplier:{select:{displayName:true}}},orderBy:{id:'asc'},take:51});
-   return cappedResult(rows,50,x=>({id:x.id,label:x.product.name+' · '+x.supplier.displayName+' · '+x.sku+' · INR '+x.unitPrice.toString()+'/'+x.unitCode}));
+   // Listing choices are deal/featured candidates: full sellable gate
+   // in SQL before the cap/cursor, never the weak product-only scope.
+   const now=new Date(),literal='%'+escapeLike(search)+'%';
+   const choiceWhere=Prisma.sql`FROM "SupplierListing" l
+    JOIN "Product" p ON p.id=l."productId"
+    JOIN "Supplier" sup ON sup.id=l."supplierId"
+    WHERE ${fullSellableListingSql(ids,now)}
+     AND (l.sku ILIKE ${literal} ESCAPE '\\'
+      OR sup."displayName" ILIKE ${literal} ESCAPE '\\'
+      OR p.name ILIKE ${literal} ESCAPE '\\')`;
+   if(cursor){
+    const anchor=await tx.$queryRaw<{id:string}[]>(
+     Prisma.sql`SELECT l.id ${choiceWhere} AND l.id=${cursor}::uuid`);
+    if(!anchor.length)throw invalid('Choice cursor not found.');
+   }
+   const rows=await tx.$queryRaw<{id:string;sku:string;unitPrice:Prisma.Decimal;
+    unitCode:string;productName:string;supplierName:string}[]>(Prisma.sql`
+    SELECT l.id,l.sku,l."unitPrice",l."unitCode",p.name AS "productName",
+     sup."displayName" AS "supplierName" ${choiceWhere}
+     AND (${cursor??null}::uuid IS NULL OR l.id>${cursor??null}::uuid)
+    ORDER BY l.id LIMIT 51`);
+   return cappedResult(rows,50,x=>({id:x.id,label:x.productName+' · '+x.supplierName+' · '+x.sku+' · INR '+x.unitPrice.toString()+'/'+x.unitCode}));
   }
   throw invalid('Unknown merchandising choice.');
  });

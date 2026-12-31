@@ -4,7 +4,7 @@ import {Headphones,RefreshCw,ShieldAlert} from 'lucide-react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
 import {ContentAdminPanel} from './ContentAdminPanel';
-import {asPage,cappedPage,mergePage,TruncationBanner} from '../../lib/pagination';
+import {asPage,assertFreshCursor,cappedPage,mergePage,TruncationBanner} from '../../lib/pagination';
 import {decimalsEqual} from '../../lib/precision';
 import {humanEnumLabel as human} from '../../lib/labels';
 type Case={id:string;publicNumber:string;orderId:string|null;subject:string;priority:string;status:string;createdAt:string;resolvedAt:string|null};
@@ -36,6 +36,7 @@ export function SupportAdminPanel({initialId}:{initialId?:string}={}){
  const [detailId,setDetailId]=useState(initialId??'');
  const selectedCase=useRef(initialId??'');
  const saveLock=useRef(false);
+ const seenCaseCursors=useRef(new Set<string>());
  function selectCase(id:string){if(saveLock.current)return;selectedCase.current=id;setDetailId(id);setDetail(null);setResponseText('');setInternal(false);setPending(null);setCancellation(null);setError('');}
  const [detail,setDetail]=useState<CaseDetail|null>(null);
  const [loading,setLoading]=useState(true);
@@ -55,7 +56,7 @@ export function SupportAdminPanel({initialId}:{initialId?:string}={}){
  const [truncated,setTruncated]=useState<{cases:Cap;returns:Cap;reviews:Cap}>({cases:{truncated:false,maybe:false},returns:{truncated:false,maybe:false},reviews:{truncated:false,maybe:false}});
  const [paging,setPaging]=useState(false);
  const load=useCallback(async(signal?:AbortSignal)=>{
-  setLoading(true);setError('');setQueueErrors({});setQueueLoading({cases:true,returns:true,reviews:true});
+  setLoading(true);setError('');seenCaseCursors.current.clear();setQueueErrors({});setQueueLoading({cases:true,returns:true,reviews:true});
   const run=async(kind:Tab,work:()=>Promise<void>)=>{
    try{await work();}catch(e){if(!signal?.aborted)setQueueErrors(old=>({...old,[kind]:show(e)}));}
    finally{if(!signal?.aborted)setQueueLoading(old=>({...old,[kind]:false}));}
@@ -89,8 +90,9 @@ export function SupportAdminPanel({initialId}:{initialId?:string}={}){
    const response=await api.get<{items:Case[];nextCursor:string|null;truncated?:boolean;hasMore?:boolean}>('/api/v2/admin/support/cases?page=true&cursor='+encodeURIComponent(caseCursor));
    if(!Array.isArray(response.data.items)||!(typeof response.data.nextCursor==='string'||response.data.nextCursor===null))
     throw new Error('Invalid case page');
-   // Repeated cursor = contract break, not end-of-list (no silent cap).
-   if(response.data.nextCursor===caseCursor)throw new Error('Invalid case page');
+   // Repeated/A-B-A cursor = contract break, pre-asserted outside
+   // the updater (no silent cap, loaded cases retained).
+   assertFreshCursor(response.data.nextCursor,seenCaseCursors.current,caseCursor);
    setCases(old=>{const merged=mergePage(old,asPage(response.data),caseCursor);setCaseCursor(merged.nextCursor);
     setTruncated(prev=>({...prev,cases:{truncated:merged.truncated&&!merged.nextCursor,maybe:false}}));
     return merged.items;});

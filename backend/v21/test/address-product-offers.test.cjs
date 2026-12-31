@@ -10,6 +10,7 @@ const {Prisma,PrismaClient}=require('../../generated/buildto-v21');
 const {ApiError}=require('../dist/errors.js');
 const {createV21App}=require('../dist/app.js');
 const {InMemoryTestLimiter}=require('../dist/rateLimit.js');
+const {approveProductPhoto}=require('./integration-db.cjs');
 require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();
 test.after(async()=>db.$disconnect());
@@ -32,9 +33,15 @@ test('fixture: eligible supplier, tiered listing, addresses',async()=>{
    displayName:'Offers '+role}});
   users[role]=user;tokens[role]=user.clerkUserId;
  }
+ // Taxable (18%) listing: sellable predicate requires a verified
+ // REGULAR GST registration, same as checkout, or the offer is
+ // truthfully not customer-visible.
  st.supplier=await db.supplier.create({data:{slug:'offers-'+id(),
   legalName:'Offers Legal Secret Pvt Ltd',displayName:'Offers Supplier',
-  contactPhone:'+919123456789',approval:'APPROVED',verifiedAt:new Date()}});
+  contactPhone:'+919123456789',approval:'APPROVED',verifiedAt:new Date(),
+  gstRegistration:'REGULAR',
+  gstin:'09ABCDE'+String(Math.floor(1000+Math.random()*9000))+'F1Z'+
+   String(Math.floor(Math.random()*10))}});
  const category=await db.category.create({data:{slug:'offers-'+id(),
   name:'Offers Concrete',active:true}});st.category=category;
  st.product=await db.product.create({data:{
@@ -46,6 +53,7 @@ test('fixture: eligible supplier, tiered listing, addresses',async()=>{
  st.hiddenProduct=await db.product.create({data:{
   code:'OF'+id().replaceAll('-','').slice(0,12).toUpperCase(),
   categoryId:category.id,name:'Offers Hidden',active:false}});
+ await approveProductPhoto(db,st.product.id);
  st.listing=await db.supplierListing.create({data:{
   supplierId:st.supplier.id,productId:st.product.id,
   sku:'OF-'+id().replaceAll('-','').slice(0,14),unitCode:'BAG',
@@ -202,6 +210,7 @@ test('family optionCount counts only address-eligible siblings; wildcard search 
    code:'OF'+id().replaceAll('-','').slice(0,12).toUpperCase(),
    categoryId:st.category.id,familyId:family.id,optionKey:label,
    optionLabel:label,name:'Offers Family Cement '+label,active:true}});
+ await approveProductPhoto(db,product.id);
   const listing=await db.supplierListing.create({data:{
    supplierId:st.supplier.id,productId:product.id,
    sku:'OF-'+id().replaceAll('-','').slice(0,14),unitCode:'BAG',

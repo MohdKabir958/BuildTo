@@ -358,6 +358,8 @@ class RemotePage<T> extends StatefulWidget {
     this.pullToRefresh = true,
     this.retainDuringRefresh = false,
     this.refreshAlongside,
+    this.embedded = false,
+    this.embeddedTitle,
   });
   final VoidCallback? beforeRefresh;
   final bool pullToRefresh;
@@ -366,6 +368,13 @@ class RemotePage<T> extends StatefulWidget {
   final Future<T> Function() load;
   final Widget Function(T, Future<void> Function()) builder;
   final String? title;
+
+  /// Embedded in a larger scroll view as one section: loading and
+  /// error render inline (never a nested scroll view, never blanking
+  /// sibling sections), and [embeddedTitle] names the section in the
+  /// error heading without turning this into a full page.
+  final bool embedded;
+  final String? embeddedTitle;
   @override
   State<RemotePage<T>> createState() => _RemotePageState<T>();
 }
@@ -403,7 +412,12 @@ class _RemotePageState<T> extends State<RemotePage<T>> {
       builder: (c, s) {
         if (s.connectionState != ConnectionState.done &&
             !(widget.retainDuringRefresh && s.hasData)) {
-          return const Center(child: CircularProgressIndicator());
+          return widget.embedded
+              ? const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 28),
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              : const Center(child: CircularProgressIndicator());
         }
         if (s.hasError) {
           final problem =
@@ -413,38 +427,38 @@ class _RemotePageState<T> extends State<RemotePage<T>> {
           final heading = switch (status ?? 0) {
             401 => strings.signInAgain,
             403 => strings.accessUnavailable,
-            404 => widget.title == null
+            404 => (widget.title ?? widget.embeddedTitle) == null
                 ? strings.thisItemIsUnavailable
-                : strings.unavailableLine(widget.title),
+                : strings
+                    .unavailableLine((widget.title ?? widget.embeddedTitle)!),
             429 => strings.tooManyRequests,
             >= 500 => strings.serviceTemporarilyUnavailable,
             _ => SplyzoLanguageScope.of(context).couldLoadLine(
-                widget.title?.toLowerCase() ??
+                (widget.title ?? widget.embeddedTitle)?.toLowerCase() ??
                     SplyzoLanguageScope.of(context).page,
               ),
           };
+          final errorState = EmptyState(
+            heading,
+            status == 404
+                ? strings.requestedInformationIsUnavailableRefreshToCheck
+                : problem?.localizedMessage(strings) ?? strings.pleaseTryAgain,
+            icon: status == 401 || status == 403
+                ? Icons.lock_outline
+                : status == 404
+                    ? Icons.info_outline
+                    : Icons.cloud_off_outlined,
+            action: ActionButton(strings.retry, reload),
+          );
+          if (widget.embedded) return errorState;
           return ListView(
             physics: const AlwaysScrollableScrollPhysics(),
-            children: [
-              EmptyState(
-                heading,
-                status == 404
-                    ? strings.requestedInformationIsUnavailableRefreshToCheck
-                    : problem?.localizedMessage(strings) ??
-                        strings.pleaseTryAgain,
-                icon: status == 401 || status == 403
-                    ? Icons.lock_outline
-                    : status == 404
-                        ? Icons.info_outline
-                        : Icons.cloud_off_outlined,
-                action: ActionButton(strings.retry, reload),
-              ),
-            ],
+            children: [errorState],
           );
         }
         if (!s.hasData) return const Center(child: CircularProgressIndicator());
         final body = widget.builder(s.data as T, reload);
-        if (!widget.pullToRefresh) return body;
+        if (!widget.pullToRefresh || widget.embedded) return body;
         return RefreshIndicator(
           onRefresh: () async {
             widget.beforeRefresh?.call();

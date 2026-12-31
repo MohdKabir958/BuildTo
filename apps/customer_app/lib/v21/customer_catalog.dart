@@ -41,6 +41,7 @@ class CustomerHome extends StatefulWidget {
 class _CustomerHomeState extends State<CustomerHome> {
   String? category;
   String search = '';
+  int _refreshTick = 0;
   final query = TextEditingController();
   @override
   void dispose() {
@@ -149,270 +150,296 @@ class _CustomerHomeState extends State<CustomerHome> {
               ),
             ),
             Expanded(
-              child: RemotePage<Data>(
-                key: ValueKey(
-                  '$category|$search|${widget.categoriesOnly}|${s.addressScope}',
-                ),
-                load: () async {
-                  final results = await Future.wait<dynamic>([
-                    s.api.categories(),
-                    s.api.products(
-                      category: category,
-                      search: search,
-                      addressId: s.address?['id']?.toString(),
-                    ),
-                  ]);
-                  return {'categories': results[0], 'page': results[1]};
+              // Per-section loading: categories and products load (and
+              // fail) independently. One endpoint being down or slow
+              // must never blank the other section or look like an
+              // empty catalog.
+              child: RefreshIndicator(
+                onRefresh: () async {
+                  setState(() => _refreshTick++);
+                  await Future<void>.delayed(
+                    const Duration(milliseconds: 300),
+                  );
                 },
-                builder: (data, reload) {
-                  final categories = rows(data['categories']);
-                  final page = data['page'] as CustomerPage;
-                  return ListView(
-                    padding: const EdgeInsets.fromLTRB(22, 10, 22, 30),
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    children: [
-                      if (!widget.categoriesOnly &&
-                          search.isEmpty &&
-                          category == null) ...[
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(25),
-                          child: Container(
-                            color: ink,
-                            child: Stack(
-                              children: [
-                                Positioned(
-                                  right: 0,
-                                  top: 0,
-                                  bottom: 0,
-                                  width: MediaQuery.sizeOf(context).width < 370
-                                      ? 120
-                                      : 165,
-                                  child: Image.asset(
-                                    'assets/images/construction_hero_banner.jpg',
-                                    fit: BoxFit.cover,
-                                  ),
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(22, 10, 22, 30),
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  children: [
+                    if (!widget.categoriesOnly &&
+                        search.isEmpty &&
+                        category == null) ...[
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(25),
+                        child: Container(
+                          color: ink,
+                          child: Stack(
+                            children: [
+                              Positioned(
+                                right: 0,
+                                top: 0,
+                                bottom: 0,
+                                width: MediaQuery.sizeOf(context).width < 370
+                                    ? 120
+                                    : 165,
+                                child: Image.asset(
+                                  'assets/images/construction_hero_banner.jpg',
+                                  fit: BoxFit.cover,
                                 ),
-                                Positioned.fill(
-                                  child: DecoratedBox(
-                                    decoration: BoxDecoration(
-                                      gradient: LinearGradient(
-                                        colors: [
-                                          ink,
-                                          ink.withValues(alpha: .94),
-                                          ink.withValues(alpha: .08),
-                                        ],
-                                        stops: const [0, .48, 1],
-                                      ),
+                              ),
+                              Positioned.fill(
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      colors: [
+                                        ink,
+                                        ink.withValues(alpha: .94),
+                                        ink.withValues(alpha: .08),
+                                      ],
+                                      stops: const [0, .48, 1],
                                     ),
                                   ),
                                 ),
-                                Padding(
-                                  padding: const EdgeInsets.all(20),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        SplyzoLanguageScope.of(
-                                          context,
-                                        ).heroEyebrow.toUpperCase(),
-                                        style: const TextStyle(
-                                          color: SplyzoColors.accentSoft,
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w800,
-                                          letterSpacing: 1.2,
-                                        ),
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.all(20),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      SplyzoLanguageScope.of(
+                                        context,
+                                      ).heroEyebrow.toUpperCase(),
+                                      style: const TextStyle(
+                                        color: SplyzoColors.accentSoft,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: 1.2,
                                       ),
-                                      const SizedBox(height: 13),
-                                      Text(
-                                        SplyzoLanguageScope.of(
-                                          context,
-                                        ).heroTitle,
-                                        style: const TextStyle(
-                                          fontFamily:
-                                              'packages/kraveo_ui/Bricolage',
-                                          fontSize: 29,
-                                          fontWeight: FontWeight.w700,
-                                          height: 1.12,
-                                          color: Colors.white,
-                                        ),
+                                    ),
+                                    const SizedBox(height: 13),
+                                    Text(
+                                      SplyzoLanguageScope.of(
+                                        context,
+                                      ).heroTitle,
+                                      style: const TextStyle(
+                                        fontFamily:
+                                            'packages/kraveo_ui/Bricolage',
+                                        fontSize: 29,
+                                        fontWeight: FontWeight.w700,
+                                        height: 1.12,
+                                        color: Colors.white,
                                       ),
-                                      const SizedBox(height: 12),
-                                      Text(
-                                        SplyzoLanguageScope.of(
-                                          context,
-                                        ).heroBody,
-                                        style: const TextStyle(
-                                          color: SplyzoColors.accentSoft,
-                                          fontSize: 12,
-                                          height: 1.7,
-                                        ),
+                                    ),
+                                    const SizedBox(height: 12),
+                                    Text(
+                                      SplyzoLanguageScope.of(
+                                        context,
+                                      ).heroBody,
+                                      style: const TextStyle(
+                                        color: SplyzoColors.accentSoft,
+                                        fontSize: 12,
+                                        height: 1.7,
                                       ),
-                                      const SizedBox(height: 17),
-                                      FilledButton(
-                                        style: FilledButton.styleFrom(
-                                          backgroundColor: accent,
-                                          foregroundColor: ink,
-                                          minimumSize: const Size(0, 42),
-                                        ),
-                                        onPressed: () =>
-                                            push(context, const RfqsPage()),
-                                        child: Text(
-                                          '${SplyzoLanguageScope.of(context).bulkQuote}  ↗',
-                                        ),
+                                    ),
+                                    const SizedBox(height: 17),
+                                    FilledButton(
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor: accent,
+                                        foregroundColor: ink,
+                                        minimumSize: const Size(0, 42),
                                       ),
-                                    ],
+                                      onPressed: () =>
+                                          push(context, const RfqsPage()),
+                                      child: Text(
+                                        '${SplyzoLanguageScope.of(context).bulkQuote}  ↗',
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Wrap(
+                        spacing: 7,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          const Icon(
+                            Icons.fact_check_outlined,
+                            color: green,
+                            size: 17,
+                          ),
+                          Text(
+                            SplyzoLanguageScope.of(context).heroTrust,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                    Section(
+                      widget.categoriesOnly
+                          ? SplyzoLanguageScope.of(context).categories
+                          : SplyzoLanguageScope.of(context).shopByCategory,
+                      action: widget.categoriesOnly
+                          ? null
+                          : SplyzoLanguageScope.of(context).seeAll,
+                      onTap: () => push(
+                        context,
+                        Scaffold(
+                          appBar: AppBar(
+                            title: Text(
+                              SplyzoLanguageScope.of(context).categories2,
+                            ),
+                          ),
+                          body: const SafeArea(
+                            child: CustomerHome(categoriesOnly: true),
+                          ),
+                        ),
+                      ),
+                    ),
+                    RemotePage<List<Data>>(
+                      key: ValueKey('home-categories-$_refreshTick'),
+                      embedded: true,
+                      embeddedTitle: SplyzoLanguageScope.of(context).categories,
+                      load: s.api.categories,
+                      builder: (categories, reload) => Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (categories.isEmpty)
+                            Text(
+                              SplyzoLanguageScope.of(context)
+                                  .categoriesAppearCatalogPublished,
+                              style: const TextStyle(color: muted),
+                            ),
+                          CategoryGrid(
+                            categories: categories,
+                            selected: category,
+                            horizontal: true,
+                            onChanged: (value) =>
+                                setState(() => category = value),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Section(
+                      search.isNotEmpty
+                          ? SplyzoLanguageScope.of(
+                              context,
+                            ).resultsLine(search)
+                          : SplyzoLanguageScope.of(context).exploreMaterials,
+                      action: category != null
+                          ? SplyzoLanguageScope.of(context).clearFilter
+                          : null,
+                      onTap: () => setState(() => category = null),
+                    ),
+                    RemotePage<CustomerPage>(
+                      key: ValueKey(
+                        'home-products-$_refreshTick|$category|$search|${s.addressScope}',
+                      ),
+                      embedded: true,
+                      embeddedTitle:
+                          SplyzoLanguageScope.of(context).exploreMaterials,
+                      load: () => s.api.products(
+                        category: category,
+                        search: search,
+                        addressId: s.address?['id']?.toString(),
+                      ),
+                      builder: (page, reload) => Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          ProductGrid(
+                            products: page.items,
+                            // Honest empty state: unfiltered empty means
+                            // nothing is published/available yet, not
+                            // that the customer's search was wrong.
+                            empty: page.capped
+                                ? SplyzoLanguageScope.of(context)
+                                    .moreMaterialsExistBeyondList
+                                : (search.isNotEmpty || category != null)
+                                    ? SplyzoLanguageScope.of(context)
+                                        .noMaterialsFoundTryAnotherCategory
+                                    : '${SplyzoLanguageScope.of(context).noMaterialsAvailableRightNow} ${SplyzoLanguageScope.of(context).checkAgainLater}',
+                          ),
+                          MoreItemsDisclosure(show: page.capped),
+                          if (page.nextCursor != null)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 16),
+                              child: OutlinedButton(
+                                onPressed: () => push(
+                                  context,
+                                  CatalogPage(
+                                      category: category, search: search),
+                                ),
+                                child: Text(
+                                  SplyzoLanguageScope.of(context)
+                                      .viewMoreMaterials,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    if (!widget.categoriesOnly &&
+                        search.isEmpty &&
+                        category == null) ...[
+                      Section(
+                        SplyzoLanguageScope.of(context).materialPartners,
+                      ),
+                      const SupplierStrip(),
+                    ],
+                    const SizedBox(height: 24),
+                    Panel(
+                      color: SplyzoColors.mintSoft,
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.support_agent_rounded,
+                            size: 30,
+                            color: ink,
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  SplyzoLanguageScope.of(
+                                    context,
+                                  ).littleHelpBigBuild,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(height: 5),
+                                Text(
+                                  SplyzoLanguageScope.of(
+                                    context,
+                                  ).questionsAboutOrderMaterial,
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    color: muted,
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                        ),
-                        const SizedBox(height: 16),
-                        Wrap(
-                          spacing: 7,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            const Icon(
-                              Icons.fact_check_outlined,
-                              color: green,
-                              size: 17,
-                            ),
-                            Text(
-                              SplyzoLanguageScope.of(context).heroTrust,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: muted,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                      Section(
-                        widget.categoriesOnly
-                            ? SplyzoLanguageScope.of(context).categories
-                            : SplyzoLanguageScope.of(context).shopByCategory,
-                        action: widget.categoriesOnly
-                            ? null
-                            : SplyzoLanguageScope.of(context).seeAll,
-                        onTap: () => push(
-                          context,
-                          Scaffold(
-                            appBar: AppBar(
-                              title: Text(
-                                SplyzoLanguageScope.of(context).categories2,
-                              ),
-                            ),
-                            body: const SafeArea(
-                              child: CustomerHome(categoriesOnly: true),
-                            ),
-                          ),
-                        ),
-                      ),
-                      if (categories.isEmpty)
-                        Text(
-                          SplyzoLanguageScope.of(
-                            context,
-                          ).categoriesAppearCatalogPublished,
-                          style: const TextStyle(color: muted),
-                        ),
-                      CategoryGrid(
-                        categories: categories,
-                        selected: category,
-                        horizontal: !widget.categoriesOnly,
-                        onChanged: (value) => setState(() => category = value),
-                      ),
-                      Section(
-                        search.isNotEmpty
-                            ? SplyzoLanguageScope.of(
-                                context,
-                              ).resultsLine(search)
-                            : SplyzoLanguageScope.of(context).exploreMaterials,
-                        action: category != null
-                            ? SplyzoLanguageScope.of(context).clearFilter
-                            : null,
-                        onTap: () => setState(() => category = null),
-                      ),
-                      ProductGrid(
-                        products: page.items,
-                        empty: page.capped
-                            ? SplyzoLanguageScope.of(context)
-                                .moreMaterialsExistBeyondList
-                            : SplyzoLanguageScope.of(context)
-                                .noMaterialsFoundTryAnotherCategory,
-                      ),
-                      MoreItemsDisclosure(show: page.capped),
-                      if (!widget.categoriesOnly &&
-                          search.isEmpty &&
-                          category == null) ...[
-                        Section(
-                          SplyzoLanguageScope.of(context).materialPartners,
-                        ),
-                        const SupplierStrip(),
-                      ],
-                      if (page.nextCursor != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 16),
-                          child: OutlinedButton(
-                            onPressed: () => push(
+                          IconButton(
+                            tooltip: SplyzoLanguageScope.of(
                               context,
-                              CatalogPage(category: category, search: search),
-                            ),
-                            child: Text(
-                              SplyzoLanguageScope.of(context).viewMoreMaterials,
-                            ),
+                            ).getSupport,
+                            onPressed: () => push(context, const SupportPage()),
+                            icon: const Icon(Icons.arrow_forward_rounded),
                           ),
-                        ),
-                      const SizedBox(height: 24),
-                      Panel(
-                        color: SplyzoColors.mintSoft,
-                        child: Row(
-                          children: [
-                            const Icon(
-                              Icons.support_agent_rounded,
-                              size: 30,
-                              color: ink,
-                            ),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    SplyzoLanguageScope.of(
-                                      context,
-                                    ).littleHelpBigBuild,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 5),
-                                  Text(
-                                    SplyzoLanguageScope.of(
-                                      context,
-                                    ).questionsAboutOrderMaterial,
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      color: muted,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            IconButton(
-                              tooltip: SplyzoLanguageScope.of(
-                                context,
-                              ).getSupport,
-                              onPressed: () =>
-                                  push(context, const SupportPage()),
-                              icon: const Icon(Icons.arrow_forward_rounded),
-                            ),
-                          ],
-                        ),
+                        ],
                       ),
-                    ],
-                  );
-                },
+                    ),
+                  ],
+                ),
               ),
             ),
           ],
@@ -650,11 +677,9 @@ class _SupplierMaterialThumbnailState extends State<SupplierMaterialThumbnail> {
         category: widget.category,
       );
       for (final product in page.items) {
-        final images = rows(product['images']);
-        final path = product['imageUrl']?.toString() ??
-            (images.isNotEmpty
-                ? '/api/v2/catalog/images/${images.first['id']}'
-                : null);
+        // Gallery only: a legacy imageUrl with no gallery images is
+        // not photo proof and must not become the supplier preview.
+        final path = galleryCoverPath(product);
         if (api.imageUri(path) != null) {
           return {...product, 'imageUrl': path};
         }
@@ -1783,6 +1808,124 @@ class ProductGrid extends StatelessWidget {
   }
 }
 
+/// Batch 9 customer truth (B5): a master product is sellable only with an
+/// approved gallery photo. Legacy approved listings on a no-photo product,
+/// deactivated/archived offers and duplicate supplier listings must never
+/// read as buyable, even if a stale/legacy payload still carries them.
+/// Explicit backend flags win; absence of a flag is not invented either way
+/// except for the photo, which the card/detail payload itself proves.
+bool productHasApprovedPhoto(Data product) {
+  if (product['hasApprovedPhoto'] == true) return true;
+  if (product['hasApprovedPhoto'] == false) return false;
+  // Gallery only: any-image is not proof. A legacy imageUrl (legacy
+  // CATALOG_IMAGE media / old product.imageUrl) with an empty or
+  // missing gallery must never make a product sellable.
+  return rows(product['images']).any((image) => field(image, 'id').isNotEmpty);
+}
+
+/// Cover path from the approved gallery only. The flat imageUrl is
+/// honoured only when the payload explicitly proves an approved
+/// gallery photo (hasApprovedPhoto) and carries no gallery list to
+/// contradict it; an empty images list always wins over imageUrl.
+String? galleryCoverPath(Data product) {
+  final images = rows(product['images'])
+      .where((image) => field(image, 'id').isNotEmpty)
+      .toList();
+  if (images.isNotEmpty) {
+    return '/api/v2/catalog/images/${images.first['id']}';
+  }
+  if (product.containsKey('images')) return null;
+  if (product['hasApprovedPhoto'] != true) return null;
+  final url = product['imageUrl']?.toString();
+  return (url != null && url.startsWith('/api/v2/catalog/images/'))
+      ? url
+      : null;
+}
+
+bool productIsSellable(Data product) =>
+    product['active'] != false &&
+    product['archivedAt'] == null &&
+    productHasApprovedPhoto(product);
+
+bool offerIsSellable(Data offer, {Data? product}) {
+  final status = field(offer, 'listingStatus', field(offer, 'status'));
+  if (status.isNotEmpty && status != 'APPROVED') return false;
+  if (offer['active'] == false ||
+      offer['available'] == false ||
+      offer['archivedAt'] != null ||
+      offer['deletedAt'] != null ||
+      offer['productActive'] == false ||
+      offer['hasApprovedPhoto'] == false ||
+      offer['supplierSuspended'] == true) {
+    return false;
+  }
+  final approval = field(offer, 'supplierApproval');
+  if (approval.isNotEmpty && approval != 'APPROVED') return false;
+  // An explicitly out-of-stock offer must never read as ADD-able in the
+  // sheet/detail; a missing stock field is not invented either way.
+  if (field(offer, 'stockStatus').trim().toUpperCase() == 'OUT_OF_STOCK') {
+    return false;
+  }
+  if (product != null && !productIsSellable(product)) return false;
+  return true;
+}
+
+String _offerDuplicateKey(Data offer) {
+  final supplierId = field(offer, 'supplierId');
+  // Only a real supplier id identifies a supplier. Falling back to the
+  // display name collapsed two different suppliers who share a name
+  // (and every nameless offer) into one; without an id the offer's
+  // own id is the key, so nothing is deduped on a guess.
+  // Internal dedupe key only (never shown): a supplier id keys by
+  // supplier, a missing id keys by the offer's own id with a '#'
+  // marker no UUID can start with.
+  final supplierKey = supplierId.isNotEmpty
+      ? supplierId
+      : '#${field(offer, 'id', field(offer, 'listingId'))}';
+  return [field(offer, 'productId'), supplierKey].join('|');
+}
+
+/// Is the card price a starting ("from") price? True when the backend
+/// counts more than one option/offer, or when the eligible offers on
+/// the card still dedupe to more than one supplier offer. The deduped
+/// count can only raise the claim, never lower it: eligibleOffers may
+/// be a truncated subset, so one shown offer does not prove the
+/// backend offerCount wrong.
+bool priceIsFrom(Data product) {
+  bool many(Object? value) => value is int && value > 1;
+  if (many(product['optionCount']) || many(product['offerCount'])) {
+    return true;
+  }
+  final eligible =
+      rows(product['eligibleOffers']).where((o) => offerIsSellable(o)).toList();
+  return dedupeOffers(eligible).length > 1;
+}
+
+/// One visible offer per supplier+product across ALL units (Batch 9):
+/// collapse legacy duplicate unit rows from the same supplier to the
+/// first (backend-canonical) one. Prices across units are not
+/// comparable, so never keep the numerically cheapest unit row.
+List<Data> dedupeOffers(List<Data> offers) {
+  final seen = <String>{};
+  return [
+    for (final offer in offers)
+      if (seen.add(_offerDuplicateKey(offer))) offer,
+  ];
+}
+
+List<Data> sellableOffers(List<Data> offers, {Data? product}) => dedupeOffers(
+      offers.where((o) => offerIsSellable(o, product: product)).toList(),
+    );
+
+/// True only when the payload itself proves there is no nearby offer for
+/// the chosen address: an explicit eligibleOffers list that filters to
+/// nothing (and is not truncated). A missing list proves nothing.
+bool productKnownNoNearby(Data product, {required bool hasAddress}) =>
+    hasAddress &&
+    product.containsKey('eligibleOffers') &&
+    product['offersTruncated'] != true &&
+    sellableOffers(rows(product['eligibleOffers']), product: product).isEmpty;
+
 class ProductPhoto extends StatelessWidget {
   const ProductPhoto(this.product, {super.key, this.height = 120});
   final Data product;
@@ -1790,13 +1933,7 @@ class ProductPhoto extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final api = CustomerScope.of(context).api;
-    final images = rows(product['images']);
-    final uri = api.imageUri(
-      product['imageUrl']?.toString() ??
-          (images.isNotEmpty
-              ? '/api/v2/catalog/images/${images.first['id']}'
-              : null),
-    );
+    final uri = api.imageUri(galleryCoverPath(product));
     final fallback = Center(
       child: Icon(
         materialIcon(field(product, 'name')),
@@ -1830,83 +1967,103 @@ class ProductCard extends StatelessWidget {
   final Data product;
   final bool compact;
   @override
-  Widget build(BuildContext context) => Material(
-        color: Colors.white,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: const BorderSide(color: line),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () => push(context, ProductPage(product)),
-          child: Padding(
-            padding: EdgeInsets.all(compact ? 7 : 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                AspectRatio(
-                  aspectRatio: compact ? 1 : 1.28,
-                  child: ProductPhoto(product),
+  Widget build(BuildContext context) {
+    final sellable = productIsSellable(product);
+    return Material(
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: const BorderSide(color: line),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => push(context, ProductPage(product)),
+        child: Padding(
+          padding: EdgeInsets.all(compact ? 7 : 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              AspectRatio(
+                aspectRatio: 1.28,
+                child: ProductPhoto(product),
+              ),
+              SizedBox(height: compact ? 7 : 12),
+              Text(
+                field(
+                  object(product['category']),
+                  'name',
+                  SplyzoLanguageScope.of(context).buildingMATERIAL,
                 ),
-                SizedBox(height: compact ? 7 : 12),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: muted,
+                  fontSize: 9,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: .4,
+                ),
+              ),
+              const SizedBox(height: 5),
+              Text(
+                field(product, 'name'),
+                maxLines: compact ? 3 : 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: compact ? 12 : 13,
+                  height: 1.35,
+                ),
+              ),
+              const Spacer(),
+              const SizedBox(height: 10),
+              if (!sellable)
                 Text(
-                  field(
-                    object(product['category']),
-                    'name',
-                    SplyzoLanguageScope.of(context).buildingMATERIAL,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  productHasApprovedPhoto(product)
+                      ? SplyzoLanguageScope.of(context).currentlyUnavailable
+                      : SplyzoLanguageScope.of(context).photoPending,
                   style: const TextStyle(
-                    color: muted,
-                    fontSize: 9,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: .4,
-                  ),
-                ),
-                const SizedBox(height: 5),
+                      color: muted, fontSize: 11, fontWeight: FontWeight.w700),
+                )
+              else if (productKnownNoNearby(
+                product,
+                hasAddress: CustomerScope.of(context).address != null,
+              ))
                 Text(
-                  field(product, 'name'),
-                  maxLines: compact ? 3 : 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: compact ? 12 : 13,
-                    height: 1.35,
-                  ),
-                ),
-                const Spacer(),
-                const SizedBox(height: 10),
-                if (hasUsablePrice(product['fromPrice']))
-                  Text.rich(
-                    TextSpan(
-                      // A fromPrice spanning several sizes or supplier
-                      // offers is a starting price, never the exact price.
-                      text:
-                          '${(product['optionCount'] is int && (product['optionCount'] as int) > 1) || (product['offerCount'] is int && (product['offerCount'] as int) > 1) ? SplyzoLanguageScope.of(context).from : ''}${price(product['fromPrice'], SplyzoLanguageScope.of(context))}',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 16,
-                      ),
-                      children: [
-                        TextSpan(
-                          text:
-                              ' / ${field(product, 'fromUnit').toLowerCase()}',
-                          style: const TextStyle(
-                            color: muted,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
+                  SplyzoLanguageScope.of(context).noNearbySupplier,
+                  style: const TextStyle(
+                      color: muted, fontSize: 11, fontWeight: FontWeight.w700),
+                )
+              else if (hasUsablePrice(product['fromPrice']))
+                Text.rich(
+                  TextSpan(
+                    // A fromPrice spanning several sizes or supplier
+                    // offers is a starting price, never the exact price.
+                    text:
+                        '${priceIsFrom(product) ? SplyzoLanguageScope.of(context).from : ''}${price(product['fromPrice'], SplyzoLanguageScope.of(context))}',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 16,
                     ),
-                  )
-                else
-                  Text(
-                    SplyzoLanguageScope.of(context).priceAfterAddress,
-                    style: const TextStyle(color: muted, fontSize: 11),
+                    children: [
+                      TextSpan(
+                        text: ' / ${field(product, 'fromUnit').toLowerCase()}',
+                        style: const TextStyle(
+                          color: muted,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
                   ),
-                const SizedBox(height: 8),
+                )
+              else
+                Text(
+                  SplyzoLanguageScope.of(context).priceAfterAddress,
+                  style: const TextStyle(color: muted, fontSize: 11),
+                ),
+              const SizedBox(height: 8),
+              // Unavailable is said once above; no second grey ADD row.
+              if (sellable)
                 Semantics(
                   button: true,
                   label:
@@ -1914,36 +2071,77 @@ class ProductCard extends StatelessWidget {
                   child: InkWell(
                     key: ValueKey('add-${product['id']}'),
                     borderRadius: BorderRadius.circular(12),
-                    onTap: () => showAddSupplierSheet(context, product),
+                    onTap: sellable
+                        ? () => showAddSupplierSheet(context, product)
+                        : null,
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(minHeight: 48),
                       child: Row(
                         children: [
                           Expanded(
                             child: Text(
-                              SplyzoLanguageScope.of(context).add,
-                              style: const TextStyle(
+                              sellable
+                                  ? SplyzoLanguageScope.of(context).add
+                                  : SplyzoLanguageScope.of(context)
+                                      .currentlyUnavailable,
+                              style: TextStyle(
                                 fontSize: 13,
-                                color: green,
+                                color: sellable ? green : muted,
                                 fontWeight: FontWeight.w800,
                               ),
                             ),
                           ),
-                          const Icon(
-                            Icons.add_circle_rounded,
+                          Icon(
+                            sellable
+                                ? Icons.add_circle_rounded
+                                : Icons.block_rounded,
                             size: 22,
-                            color: green,
+                            color: sellable ? green : muted,
                           ),
                         ],
                       ),
                     ),
                   ),
                 ),
-              ],
-            ),
+            ],
           ),
         ),
-      );
+      ),
+    );
+  }
+}
+
+/// Truthful supplier terms for one backend offer: price, pack, delivery
+/// charge, minimum order amount/quantity and stock — each line only when
+/// the backend sent that field, so nothing is invented or leaked from
+/// another supplier or area.
+String offerTermsText(BuildContext context, Data offer) {
+  final strings = SplyzoLanguageScope.of(context);
+  final pack = field(offer, 'packSize', '1');
+  final minimumPaise = offer['minimumPaise']?.toString();
+  final stock = field(offer, 'stockStatus');
+  return [
+    if (hasUsablePrice(offer['unitPrice']))
+      pack == '1' || pack == '1.000'
+          ? '${price(offer['unitPrice'], strings)} / ${field(offer, 'unitCode').toLowerCase()}'
+          : strings.packLine(price(offer['unitPrice'], strings),
+              field(offer, 'unitCode'), pack),
+    if (offer['deliveryFeePaise'] != null)
+      '${strings.deliveryFee}: ${money(offer['deliveryFeePaise'])}',
+    if (minimumPaise != null && minimumPaise != '0')
+      '${strings.minimumOrder}: ${money(offer['minimumPaise'])}',
+    if (field(offer, 'minOrderQty').isNotEmpty &&
+        field(offer, 'minOrderQty') != '0')
+      field(offer, 'stepQty').isNotEmpty && field(offer, 'stepQty') != '0'
+          ? strings.minimumIncrementsLine(field(offer, 'minOrderQty'),
+              field(offer, 'unitCode'), field(offer, 'stepQty'))
+          : '${strings.minimumQuantity}: ${field(offer, 'minOrderQty')} ${field(offer, 'unitCode')}',
+    if (offer['taxInclusive'] is bool)
+      offer['taxInclusive'] == true
+          ? strings.taxIncluded
+          : strings.taxCalculatedCheckout,
+    if (stock.isNotEmpty) strings.supplierStockStatusLabel(stock),
+  ].join('\n');
 }
 
 /// ADD = choose a nearby eligible supplier (Kabir decision). Only offers the
@@ -1953,17 +2151,63 @@ class ProductCard extends StatelessWidget {
 Future<void> showAddSupplierSheet(BuildContext context, Data product) async {
   final scope = CustomerScope.of(context);
   final strings = SplyzoLanguageScope.of(context);
-  final offers = rows(
-    product['eligibleOffers'],
-  ).where((o) => field(o, 'listingId').isNotEmpty).toList();
+  final offers = sellableOffers(
+    rows(product['eligibleOffers'])
+        .where((o) => field(o, 'listingId').isNotEmpty)
+        .toList(),
+    product: product,
+  );
   if (offers.isEmpty) {
-    if (scope.address == null) {
-      notice(context, strings.chooseAddressFirst);
-      push(context, const AddressesPage());
-    } else {
-      notice(context, strings.noNearbySupplier);
-      push(context, ProductPage(product));
-    }
+    final noAddress = scope.address == null;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheet) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(
+            key: const Key('no-nearby-supplier-sheet'),
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                  !productHasApprovedPhoto(product)
+                      ? strings.photoPending
+                      : noAddress
+                          ? strings.chooseDeliveryAddressFirst
+                          : strings.noNearbySupplier,
+                  style: Theme.of(sheet).textTheme.titleLarge),
+              if (!productHasApprovedPhoto(product)) ...[
+                const SizedBox(height: 4),
+                Text(strings.currentlyUnavailable,
+                    style: const TextStyle(color: muted)),
+              ],
+              const SizedBox(height: 4),
+              Text(field(product, 'name'),
+                  style: const TextStyle(color: muted)),
+              const SizedBox(height: 16),
+              ActionButton(
+                  noAddress ? strings.chooseAddress : strings.changeAddress,
+                  () async {
+                Navigator.pop(sheet);
+                push(context, const AddressesPage());
+              }),
+              const SizedBox(height: 8),
+              ActionButton(
+                strings.suggestProduct,
+                () async {
+                  Navigator.pop(sheet);
+                  push(context,
+                      SuggestProductPage(search: field(product, 'name')));
+                },
+                tonal: true,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
     return;
   }
   final epoch = scope.epoch;
@@ -1991,33 +2235,62 @@ Future<void> showAddSupplierSheet(BuildContext context, Data product) async {
             const SizedBox(height: 12),
             for (final offer in offers)
               Card(
-                child: ListTile(
-                  key: ValueKey('add-offer-${offer['listingId']}'),
-                  minTileHeight: 56,
-                  leading: const Icon(Icons.storefront_rounded, color: green),
-                  title: Text(
-                    field(offer, 'supplierName', strings.chooseSupplier),
-                    style: const TextStyle(fontWeight: FontWeight.w800),
-                  ),
-                  subtitle: Text(
-                    [
-                      '${price(offer['unitPrice'], SplyzoLanguageScope.of(context))} / ${field(offer, 'unitCode').toLowerCase()}',
-                      if (offer['deliveryFeePaise'] != null)
-                        '${strings.deliveryFee}: ${money(offer['deliveryFeePaise'])}',
-                      if (offer['minimumPaise'] != null &&
-                          offer['minimumPaise'].toString() != '0')
-                        '${strings.minimumOrder}: ${money(offer['minimumPaise'])}',
-                    ].join('\n'),
-                  ),
-                  trailing: Text(
-                    strings.add,
-                    style: const TextStyle(
-                      color: green,
-                      fontWeight: FontWeight.w800,
+                child: Builder(builder: (context) {
+                  final terms = offerTermsText(context, offer);
+                  final lines = terms.split('\n');
+                  final hasPrice = hasUsablePrice(offer['unitPrice']);
+                  final minimum = field(offer, 'minOrderQty', '1');
+                  final minimumValue = double.tryParse(minimum) ?? 1;
+                  return ListTile(
+                    key: ValueKey('add-offer-${offer['listingId']}'),
+                    minTileHeight: 56,
+                    leading: const Icon(Icons.storefront_rounded, color: green),
+                    title: Text(
+                      field(offer, 'supplierName', strings.chooseSupplier),
+                      style: const TextStyle(fontWeight: FontWeight.w800),
                     ),
-                  ),
-                  onTap: () => Navigator.pop(sheet, offer),
-                ),
+                    subtitle: Text.rich(
+                      TextSpan(children: [
+                        // Price first and bold; delivery/minimum/stock
+                        // stay as plain supporting lines below it. With
+                        // no usable price nothing is dressed up as one.
+                        TextSpan(
+                          text: lines.first,
+                          style: hasPrice
+                              ? const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  color: green,
+                                )
+                              : null,
+                        ),
+                        if (lines.length > 1)
+                          TextSpan(text: '\n${lines.skip(1).join('\n')}'),
+                      ]),
+                    ),
+                    trailing: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: green,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      // Tapping adds the supplier minimum, so the button
+                      // says that quantity up front: no min-qty surprise.
+                      child: Text(
+                        minimumValue > 1
+                            ? '${strings.add} $minimum ${field(offer, 'unitCode')}'
+                            : strings.add,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    onTap: () => Navigator.pop(sheet, offer),
+                  );
+                }),
               ),
             if (product['offersTruncated'] == true)
               TextButton(
@@ -2429,6 +2702,8 @@ class _ProductGalleryState extends State<ProductGallery> {
     final images = rows(
       widget.product['images'],
     ).where((image) => field(image, 'id').isNotEmpty).toList();
+    // Backend cap disclosed, never presented as the whole gallery.
+    final imagesTruncated = widget.product['imagesTruncated'] == true;
     final height = (MediaQuery.sizeOf(context).width * .74).clamp(220.0, 320.0);
     if (images.isEmpty) return ProductPhoto(widget.product, height: height);
     return Column(
@@ -2449,6 +2724,16 @@ class _ProductGalleryState extends State<ProductGallery> {
             ),
           ),
         ),
+        if (imagesTruncated)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              SplyzoLanguageScope.of(context).productPhotosTruncated,
+              key: const Key('product-photos-truncated'),
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: muted, fontSize: 12),
+            ),
+          ),
         if (images.length > 1)
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -2653,9 +2938,12 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
     // so it also keeps the previous card/legacy path.
     final addressScoped = addressId.isNotEmpty && !widget.legacy;
     if (!addressScoped) {
-      final eligible = rows(
-        widget.product['eligibleOffers'],
-      ).where((o) => field(o, 'listingId').isNotEmpty).toList();
+      final eligible = sellableOffers(
+        rows(widget.product['eligibleOffers'])
+            .where((o) => field(o, 'listingId').isNotEmpty)
+            .toList(),
+        product: widget.product,
+      );
       if (eligible.isNotEmpty && offers.isEmpty) {
         setState(() {
           for (final offer in eligible) {
@@ -2669,9 +2957,7 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
           // Auto-select only a provably complete single offer.
           if (selectedOffer == null &&
               offers.length == 1 &&
-              !offersIncomplete &&
-              (widget.initialOfferId == null ||
-                  widget.initialOfferId == field(offers.single, 'id'))) {
+              !offersIncomplete) {
             selectedOffer = field(offers.single, 'id');
           }
         });
@@ -2753,11 +3039,51 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
       }
       if (!stillCurrent()) return;
       setState(() {
+        final before = [...offers];
         for (final offer in items) {
           if (offer['productId'] == widget.product['id'] &&
+              offerIsSellable(offer, product: widget.product) &&
               !offers.any((o) => o['id'] == offer['id'])) {
             offers.add(offer);
           }
+        }
+        // Legacy duplicates collapse to the first same-supplier
+        // listing; a selection pointing at a collapsed duplicate moves
+        // to the kept sibling instead of vanishing or double-showing.
+        final collapsed = dedupeOffers(offers);
+        if (collapsed.length != offers.length) {
+          final keptIds = collapsed.map((o) => o['id']).toSet();
+          Data? remap(String? id) {
+            if (id == null || keptIds.contains(id)) return null;
+            Data? gone;
+            for (final o in before.followedBy(items)) {
+              if (o['id'] == id) {
+                gone = o;
+                break;
+              }
+            }
+            if (gone == null) return null;
+            for (final o in collapsed) {
+              if (_offerDuplicateKey(o) == _offerDuplicateKey(gone)) return o;
+            }
+            return null;
+          }
+
+          final selectedSibling = remap(selectedOffer);
+          if (selectedSibling != null) {
+            selectedOffer = field(selectedSibling, 'id');
+          }
+          // A deep-linked offer that was a collapsed duplicate selects
+          // the kept same-supplier sibling from the same supplier.
+          if (selectedOffer == null) {
+            final wantedSibling = remap(wanted);
+            if (wantedSibling != null) {
+              selectedOffer = field(wantedSibling, 'id');
+            }
+          }
+          offers
+            ..clear()
+            ..addAll(collapsed);
         }
         offerCursor = next;
         offersIncomplete = incomplete;
@@ -2847,7 +3173,13 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
                     color: ink,
                   ),
                 )
-              else if (hasUsablePrice(product['fromPrice']) && !offersLoading)
+              else if (productIsSellable(product) &&
+                  hasUsablePrice(product['fromPrice']) &&
+                  !offersLoading &&
+                  !(started &&
+                      offers.isEmpty &&
+                      !offersIncomplete &&
+                      !offersFailed))
                 Text(
                   SplyzoLanguageScope.of(context).fromLine2(
                     price(
@@ -2905,6 +3237,132 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
                     tonal: true,
                   ),
                 MoreItemsDisclosure(show: optionsIncomplete),
+              ],
+              Section(SplyzoLanguageScope.of(context).chooseSupplierOffer),
+              if (offersLoading) const LinearProgressIndicator(),
+              if (offersFailed)
+                ActionButton(
+                  SplyzoLanguageScope.of(context).couldLoadOffersTryAgain,
+                  moreOffers,
+                  tonal: true,
+                ),
+              Text(
+                SplyzoLanguageScope.of(context).supplierOwnPricePackSizeOrder,
+                style: const TextStyle(color: muted, fontSize: 12),
+              ),
+              const SizedBox(height: 12),
+              if (offersIncomplete && !offersLoading)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Text(
+                    SplyzoLanguageScope.of(
+                      context,
+                    ).moreSupplierOffersExistButCould,
+                    key: const Key('offers-incomplete'),
+                    style: const TextStyle(color: muted, fontSize: 12),
+                  ),
+                ),
+              if (widget.initialOfferId != null &&
+                  !offersIncomplete &&
+                  !offersFailed &&
+                  !offersLoading &&
+                  started &&
+                  selectedOffer != widget.initialOfferId &&
+                  !offers.any((o) => o['id'] == widget.initialOfferId) &&
+                  !(selectedOffer != null &&
+                      offers.any((o) => o['id'] == selectedOffer)))
+                Text(
+                  SplyzoLanguageScope.of(
+                    context,
+                  ).savedSupplierOfferUnavailableChooseAnother,
+                ),
+              if (offers.isEmpty &&
+                  !offersIncomplete &&
+                  !offersFailed &&
+                  !offersLoading &&
+                  started)
+                EmptyState(
+                  !productHasApprovedPhoto(product)
+                      ? SplyzoLanguageScope.of(context).photoPending
+                      : CustomerScope.of(context).address == null
+                          ? SplyzoLanguageScope.of(context)
+                              .chooseDeliveryAddressFirst
+                          : SplyzoLanguageScope.of(context).noNearbySupplier,
+                  !productHasApprovedPhoto(product)
+                      ? SplyzoLanguageScope.of(context).currentlyUnavailable
+                      : SplyzoLanguageScope.of(context)
+                          .tryAnotherSizeRequestBulkQuotation,
+                  key: const Key('no-nearby-offers'),
+                  action: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ActionButton(
+                        CustomerScope.of(context).address == null
+                            ? SplyzoLanguageScope.of(context).chooseAddress
+                            : SplyzoLanguageScope.of(context).changeAddress,
+                        () async => push(context, const AddressesPage()),
+                      ),
+                      const SizedBox(height: 8),
+                      ActionButton(
+                        SplyzoLanguageScope.of(context).suggestProduct,
+                        () async => push(
+                          context,
+                          SuggestProductPage(search: field(product, 'name')),
+                        ),
+                        tonal: true,
+                      ),
+                    ],
+                  ),
+                ),
+              if (offers.length > 1 ||
+                  offerCursor != null ||
+                  selectedOffer == null)
+                for (final offer in offers)
+                  Card(
+                    child: ListTile(
+                      key: ValueKey('select-offer-${offer['id']}'),
+                      selected: offer['id'] == selectedOffer,
+                      leading: Icon(
+                        offer['id'] == selectedOffer
+                            ? Icons.radio_button_checked
+                            : Icons.radio_button_off,
+                        color: accent,
+                      ),
+                      title: Text(
+                        field(
+                          offer,
+                          'supplierName',
+                          SplyzoLanguageScope.of(context).supplierLabel,
+                        ),
+                      ),
+                      subtitle: Text(offerTermsText(context, offer)),
+                      onTap: () => setState(() {
+                        selectedOffer = field(offer, 'id');
+                        _cartError = null;
+                      }),
+                    ),
+                  ),
+              if (offerCursor != null)
+                ActionButton(
+                  SplyzoLanguageScope.of(context).moreSuppliers,
+                  moreOffers,
+                  tonal: true,
+                ),
+              if (chosen.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                OfferCard(
+                  chosen.single,
+                  key: ValueKey(selectedOffer),
+                  product: product,
+                  initialQuantity: quantity,
+                  hideAddButton: true,
+                  restoredQuantity: selectedOffer == widget.initialOfferId &&
+                      widget.initialQuantity != null,
+                  onQuantityChanged: (value) => setState(() {
+                    _quantities[offerId] = value;
+                    _cartError = null;
+                  }),
+                ),
               ],
               const SizedBox(height: 16),
               DefaultTabController(
@@ -3043,110 +3501,6 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
                         ),
                 ),
               ],
-              Section(SplyzoLanguageScope.of(context).chooseSupplierOffer),
-              if (offersLoading) const LinearProgressIndicator(),
-              if (offersFailed)
-                ActionButton(
-                  SplyzoLanguageScope.of(context).couldLoadOffersTryAgain,
-                  moreOffers,
-                  tonal: true,
-                ),
-              Text(
-                SplyzoLanguageScope.of(context).supplierOwnPricePackSizeOrder,
-                style: const TextStyle(color: muted, fontSize: 12),
-              ),
-              const SizedBox(height: 12),
-              if (offersIncomplete && !offersLoading)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Text(
-                    SplyzoLanguageScope.of(
-                      context,
-                    ).moreSupplierOffersExistButCould,
-                    key: const Key('offers-incomplete'),
-                    style: const TextStyle(color: muted, fontSize: 12),
-                  ),
-                ),
-              if (widget.initialOfferId != null &&
-                  !offersIncomplete &&
-                  !offersFailed &&
-                  !offersLoading &&
-                  started &&
-                  !offers.any((o) => o['id'] == widget.initialOfferId))
-                Text(
-                  SplyzoLanguageScope.of(
-                    context,
-                  ).savedSupplierOfferUnavailableChooseAnother,
-                ),
-              if (offers.isEmpty &&
-                  !offersIncomplete &&
-                  !offersFailed &&
-                  !offersLoading &&
-                  started)
-                EmptyState(
-                  SplyzoLanguageScope.of(context).noOffersAvailable,
-                  SplyzoLanguageScope.of(context)
-                      .tryAnotherSizeRequestBulkQuotation,
-                ),
-              if (offers.length > 1 ||
-                  offerCursor != null ||
-                  selectedOffer == null)
-                for (final offer in offers)
-                  Card(
-                    child: ListTile(
-                      key: ValueKey('select-offer-${offer['id']}'),
-                      selected: offer['id'] == selectedOffer,
-                      leading: Icon(
-                        offer['id'] == selectedOffer
-                            ? Icons.radio_button_checked
-                            : Icons.radio_button_off,
-                        color: accent,
-                      ),
-                      title: Text(
-                        field(
-                          offer,
-                          'supplierName',
-                          SplyzoLanguageScope.of(context).supplierLabel,
-                        ),
-                      ),
-                      subtitle: Text(
-                        SplyzoLanguageScope.of(context).packLine(
-                          price(
-                            offer['unitPrice'],
-                            SplyzoLanguageScope.of(context),
-                          ),
-                          field(offer, 'unitCode'),
-                          field(offer, 'packSize', '1'),
-                        ),
-                      ),
-                      onTap: () => setState(() {
-                        selectedOffer = field(offer, 'id');
-                        _cartError = null;
-                      }),
-                    ),
-                  ),
-              if (offerCursor != null)
-                ActionButton(
-                  SplyzoLanguageScope.of(context).moreSuppliers,
-                  moreOffers,
-                  tonal: true,
-                ),
-              if (chosen.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                OfferCard(
-                  chosen.single,
-                  key: ValueKey(selectedOffer),
-                  product: product,
-                  initialQuantity: quantity,
-                  hideAddButton: true,
-                  restoredQuantity: selectedOffer == widget.initialOfferId &&
-                      widget.initialQuantity != null,
-                  onQuantityChanged: (value) => setState(() {
-                    _quantities[offerId] = value;
-                    _cartError = null;
-                  }),
-                ),
-              ],
               if (widget.legacy)
                 Padding(
                   padding: const EdgeInsets.only(top: 12),
@@ -3180,6 +3534,13 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
             minimum: const EdgeInsets.fromLTRB(16, 10, 16, 10),
             child: LayoutBuilder(
               builder: (context, constraints) {
+                final strings = SplyzoLanguageScope.of(context);
+                final noAddress = CustomerScope.of(context).address == null;
+                final knownNoOffers = started &&
+                    !offersLoading &&
+                    !offersFailed &&
+                    !offersIncomplete &&
+                    offers.isEmpty;
                 final summary = Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
@@ -3196,17 +3557,19 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
                     const SizedBox(height: 4),
                     Text(
                       offer == null
-                          ? (!hasUsablePrice(product['fromPrice'])
-                              ? SplyzoLanguageScope.of(
-                                  context,
-                                ).priceUnavailable
-                              : SplyzoLanguageScope.of(context).fromLine3(
-                                  price(
-                                    product['fromPrice'],
-                                    SplyzoLanguageScope.of(context),
-                                  ),
-                                ))
-                          : '${price(offer['unitPrice'], SplyzoLanguageScope.of(context))} / ${field(offer, 'unitCode').toLowerCase()}',
+                          ? (knownNoOffers
+                              ? (!productHasApprovedPhoto(product)
+                                  ? strings.photoPending
+                                  : noAddress
+                                      ? strings.chooseDeliveryAddressFirst
+                                      : strings.noNearbySupplier)
+                              : (!productIsSellable(product) ||
+                                      !hasUsablePrice(product['fromPrice'])
+                                  ? strings.priceUnavailable
+                                  : strings.fromLine3(
+                                      price(product['fromPrice'], strings),
+                                    )))
+                          : '${price(offer['unitPrice'], strings)} / ${field(offer, 'unitCode').toLowerCase()}',
                       style: const TextStyle(
                         fontWeight: FontWeight.w800,
                         fontSize: 16,
@@ -3219,95 +3582,17 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
                       ),
                   ],
                 );
-                final action = offer == null
-                    ? OutlinedButton(
-                        onPressed: offersLoading || offers.isEmpty
-                            ? null
-                            : () async {
-                                final id = await showModalBottomSheet<String>(
-                                  context: context,
-                                  showDragHandle: true,
-                                  isScrollControlled: true,
-                                  builder: (sheet) => SafeArea(
-                                    child: ConstrainedBox(
-                                      constraints: BoxConstraints(
-                                        maxHeight:
-                                            MediaQuery.sizeOf(sheet).height *
-                                                .7,
-                                      ),
-                                      child: ListView(
-                                        shrinkWrap: true,
-                                        padding: const EdgeInsets.fromLTRB(
-                                          16,
-                                          0,
-                                          16,
-                                          16,
-                                        ),
-                                        children: [
-                                          Text(
-                                            SplyzoLanguageScope.of(
-                                              sheet,
-                                            ).chooseSupplierShort,
-                                            style: Theme.of(
-                                              sheet,
-                                            ).textTheme.titleLarge,
-                                          ),
-                                          const SizedBox(height: 12),
-                                          for (final item in offers)
-                                            ListTile(
-                                              title: Text(
-                                                field(
-                                                  item,
-                                                  'supplierName',
-                                                  SplyzoLanguageScope.of(
-                                                    context,
-                                                  ).supplierLabel,
-                                                ),
-                                              ),
-                                              subtitle: Text(
-                                                '${price(item['unitPrice'], SplyzoLanguageScope.of(context))} / ${field(item, 'unitCode')}',
-                                              ),
-                                              trailing: const Icon(
-                                                Icons.chevron_right,
-                                              ),
-                                              onTap: () => Navigator.pop(
-                                                sheet,
-                                                field(item, 'id'),
-                                              ),
-                                            ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                );
-                                if (mounted &&
-                                    id != null &&
-                                    offers.any((o) => o['id'] == id)) {
-                                  setState(() {
-                                    selectedOffer = id;
-                                    _cartError = null;
-                                  });
-                                }
-                              },
-                        child: Text(
-                          offersLoading
-                              ? SplyzoLanguageScope.of(context).loadingOffers
-                              : SplyzoLanguageScope.of(
-                                  context,
-                                ).chooseSupplierShort,
-                        ),
-                      )
-                    : ActionButton(
-                        SplyzoLanguageScope.of(context).addToCart,
+                // Never a dead disabled button once loading is done:
+                // failed -> retry, empty -> address/suggest next step,
+                // offers present -> choose supplier, chosen -> add.
+                final action = offer != null
+                    ? ActionButton(
+                        strings.addToCart,
                         () async {
                           setState(() => _cartError = null);
                           try {
                             await _addOfferToCart(
-                              context,
-                              offer,
-                              product,
-                              quantity,
-                            );
+                                context, offer, product, quantity);
                           } catch (error) {
                             if (mounted) {
                               setState(
@@ -3321,7 +3606,111 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
                         },
                         key: ValueKey('sticky-cart-$offerId'),
                         icon: Icons.shopping_bag_outlined,
-                      );
+                      )
+                    : offersLoading
+                        ? OutlinedButton(
+                            onPressed: null,
+                            child: Text(strings.loadingOffers),
+                          )
+                        : offersFailed
+                            ? OutlinedButton(
+                                key: const Key('sticky-retry-offers'),
+                                onPressed: moreOffers,
+                                child: Text(strings.tryAgain),
+                              )
+                            : offers.isEmpty
+                                ? OutlinedButton(
+                                    key: const Key('sticky-empty-action'),
+                                    onPressed: () => push(
+                                      context,
+                                      !productHasApprovedPhoto(product)
+                                          ? SuggestProductPage(
+                                              search: field(product, 'name'))
+                                          : const AddressesPage(),
+                                    ),
+                                    child: Text(
+                                      !productHasApprovedPhoto(product)
+                                          ? strings.suggestProduct
+                                          : noAddress
+                                              ? strings.chooseAddress
+                                              : strings.changeAddress,
+                                    ),
+                                  )
+                                : OutlinedButton(
+                                    onPressed: () async {
+                                      final id =
+                                          await showModalBottomSheet<String>(
+                                        context: context,
+                                        showDragHandle: true,
+                                        isScrollControlled: true,
+                                        builder: (sheet) => SafeArea(
+                                          child: ConstrainedBox(
+                                            constraints: BoxConstraints(
+                                              maxHeight:
+                                                  MediaQuery.sizeOf(sheet)
+                                                          .height *
+                                                      .7,
+                                            ),
+                                            child: ListView(
+                                              shrinkWrap: true,
+                                              padding:
+                                                  const EdgeInsets.fromLTRB(
+                                                16,
+                                                0,
+                                                16,
+                                                16,
+                                              ),
+                                              children: [
+                                                Text(
+                                                  SplyzoLanguageScope.of(
+                                                    sheet,
+                                                  ).chooseSupplierShort,
+                                                  style: Theme.of(
+                                                    sheet,
+                                                  ).textTheme.titleLarge,
+                                                ),
+                                                const SizedBox(height: 12),
+                                                for (final item in offers)
+                                                  ListTile(
+                                                    key: ValueKey(
+                                                        'sticky-offer-${item['id']}'),
+                                                    title: Text(
+                                                      field(
+                                                        item,
+                                                        'supplierName',
+                                                        SplyzoLanguageScope.of(
+                                                          context,
+                                                        ).supplierLabel,
+                                                      ),
+                                                    ),
+                                                    subtitle: Text(
+                                                      offerTermsText(
+                                                          context, item),
+                                                    ),
+                                                    trailing: const Icon(
+                                                      Icons.chevron_right,
+                                                    ),
+                                                    onTap: () => Navigator.pop(
+                                                      sheet,
+                                                      field(item, 'id'),
+                                                    ),
+                                                  ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      );
+                                      if (mounted &&
+                                          id != null &&
+                                          offers.any((o) => o['id'] == id)) {
+                                        setState(() {
+                                          selectedOffer = id;
+                                          _cartError = null;
+                                        });
+                                      }
+                                    },
+                                    child: Text(strings.chooseSupplierShort),
+                                  );
                 final stacked = constraints.maxWidth < 310 ||
                     MediaQuery.textScalerOf(context).scale(14) > 20;
                 final actions = stacked
@@ -3585,6 +3974,16 @@ class _OfferCardState extends State<OfferCard> {
             ),
             style: const TextStyle(fontSize: 11, color: muted),
           ),
+          if (o['deliveryFeePaise'] != null)
+            Text(
+              '${SplyzoLanguageScope.of(context).deliveryFee}: ${money(o['deliveryFeePaise'])}',
+              style: const TextStyle(fontSize: 11, color: muted),
+            ),
+          if (o['minimumPaise'] != null && o['minimumPaise'].toString() != '0')
+            Text(
+              '${SplyzoLanguageScope.of(context).minimumOrder}: ${money(o['minimumPaise'])}',
+              style: const TextStyle(fontSize: 11, color: muted),
+            ),
           if (o['taxInclusive'] is bool)
             Text(
               o['taxInclusive'] == true
@@ -3833,7 +4232,7 @@ class _SupplierStripState extends State<SupplierStrip> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               SizedBox(
-                height: 148 + MediaQuery.textScalerOf(c).scale(36),
+                height: 112 + MediaQuery.textScalerOf(c).scale(72),
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
                   itemCount: list.length,
@@ -3841,7 +4240,10 @@ class _SupplierStripState extends State<SupplierStrip> {
                   itemBuilder: (c, i) {
                     final p = list[i];
                     return SizedBox(
-                      width: 170,
+                      width: 140 +
+                          30 *
+                              (MediaQuery.textScalerOf(c).scale(12) / 12)
+                                  .clamp(1.0, 2.0),
                       child: Material(
                         color: Colors.white,
                         shape: RoundedRectangleBorder(
@@ -3982,18 +4384,28 @@ class _SimilarMaterialsState extends State<SimilarMaterials> {
                 ).pricesDeliveryCheckedAddressChooseOffer,
               ),
               if (products.isNotEmpty)
-                SizedBox(
-                  height: 165 + MediaQuery.textScalerOf(context).scale(130),
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: products.length,
-                    separatorBuilder: (_, __) => const SizedBox(width: 10),
-                    itemBuilder: (_, index) => SizedBox(
-                      width: 144,
-                      child: ProductCard(products[index], compact: true),
+                Builder(builder: (context) {
+                  final scale =
+                      (MediaQuery.textScalerOf(context).scale(12) / 12)
+                          .clamp(1.0, 2.5);
+                  final width = 132 + 24 * scale;
+                  return SizedBox(
+                    // Photo (width/1.28) plus scaled category/name/
+                    // price text and the 48px ADD row, so large text
+                    // and Hindi labels do not clip the ADD row.
+                    height: (width - 14) / 1.28 + 135 * scale + 60,
+                    child: ListView.separated(
+                      key: const Key('similar-materials-rail'),
+                      scrollDirection: Axis.horizontal,
+                      itemCount: products.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 10),
+                      itemBuilder: (_, index) => SizedBox(
+                        width: width,
+                        child: ProductCard(products[index], compact: true),
+                      ),
                     ),
-                  ),
-                )
+                  );
+                })
               else if (!capped)
                 Text(SplyzoLanguageScope.of(context).moreSimilarMaterials),
               if (previous.isNotEmpty)

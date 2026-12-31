@@ -210,6 +210,7 @@ class SupplierCareRepository {
         (raw) => SupplierReturn.parse(raw, id),
         (SupplierReturn item) => item.id,
       ),
+      idOf: (SupplierReturn item) => item.id,
     );
   }
 

@@ -147,6 +147,8 @@ const DTO_SOURCES=[
   {spreadSelect:'categorySetupSelect'}],
  ['CreateProductData','product-setup.ts','productSetupDTO',
   {spreadSelect:'productSetupSelect'}],
+ ['MasterListingState','catalog-listings.ts','masterListingState'],
+ ['MasterReadiness','catalog-listings.ts','listingReadiness'],
 ];
 
 test('every operation has a unique operationId',()=>{
@@ -292,7 +294,7 @@ function isGenericData(d){
 }
 test('ratchet: no generic data responses, typed count only improves',()=>{
  const GENERIC_CEILING=0; // was 221/332 before round-2 typing
- const TYPED_FLOOR=288;
+ const TYPED_FLOOR=285; // 286 minus 1: legacy catalog-media PUT is now 410-only (no success response to type)
  let generic=0,typed=0;
  for(const {method,path,op} of ops)
   for(const code of Object.keys(op.responses||{})){
@@ -571,11 +573,13 @@ function resolveCallee(idx,file,name){
  return null;
 }
 // Duplicate registrations are classified, never skipped (Neo: media
-// skip). Exactly two exist: POST /media has an auth+body-limit
-// pre-handler in app.ts ahead of the terminal handler in media.ts,
-// and GET catalog/images is registered by media.ts first with the
-// catalog-routes.ts handler as next() fallback. Any other duplicate
-// method+path fails here instead of being silently deduplicated.
+// skip). Exactly one exists: POST /media has an auth+body-limit
+// pre-handler in app.ts ahead of the terminal handler in media.ts.
+// GET catalog/images/{imageId} is a single catalog-routes.ts handler
+// (gallery-only; the old media.ts next() fallback was removed with
+// the supplier product-photo routes), normalised to the spec's
+// {mediaId} name below. Any other duplicate method+path fails here
+// instead of being silently deduplicated.
 function terminalRoutes(routes){
  const norm=p=>p==='/api/v2/catalog/images/{imageId}'
   ?'/api/v2/catalog/images/{mediaId}':p;
@@ -599,31 +603,24 @@ function terminalRoutes(routes){
    assert.ok(!/res\.(status|json|send)\(/.test(pre[0].call),
     'media pre-handler must not send a terminal response');
    terminal.push(term[0]);
-  }else if(key==='get /api/v2/catalog/images/{mediaId}'){
-   const primary=group.filter(r=>r.file==='media.ts');
-   const fallback=group.filter(r=>r.file==='catalog-routes.ts');
-   assert.equal(primary.length,1,'images primary must be media.ts');
-   assert.equal(fallback.length,1,'images fallback must be catalog-routes.ts');
-   assert.equal(fallback[0].rawPath,'/api/v2/catalog/images/{imageId}');
-   assert.ok(primary[0].call.includes('next();return'),
-    'images primary must fall through to the fallback on a miss');
-   terminal.push(primary[0]);
   }else assert.fail(`unclassified duplicate route ${key}: `+
    group.map(r=>r.file).join(', '));
  }
- assert.deepEqual(duplicates.sort(),
-  ['get /api/v2/catalog/images/{mediaId}','post /api/v2/media'],
+ assert.deepEqual(duplicates.sort(),['post /api/v2/media'],
   'duplicate route set drifted; classify the new registration');
+ // The single catalog-images handler is the gallery read in
+ // catalog-routes.ts; a second registration would have failed above.
+ const images=terminal.filter(r=>
+  r.method==='get'&&r.path==='/api/v2/catalog/images/{mediaId}');
+ assert.equal(images.length,1,'catalog images must have one handler');
+ assert.equal(images[0].file,'catalog-routes.ts');
+ assert.equal(images[0].rawPath,'/api/v2/catalog/images/{imageId}');
  // Registration order is part of the contract: the media pre-handler
- // runs before the global 64kb parser, and registerPublicImages runs
- // before registerPublicCatalog so the fallback order above is real.
+ // runs before the global 64kb parser.
  const app=fs.readFileSync(pathMod.join(SRC,'app.ts'),'utf8');
  assert.ok(app.indexOf("app.post('/api/v2/media'")<
   app.indexOf("app.use(express.json({limit:'64kb'"),
   'media pre-handler must precede the global body parser');
- assert.ok(app.indexOf('registerPublicImages(app')<
-  app.indexOf('registerPublicCatalog(app'),
-  'registerPublicImages must precede registerPublicCatalog');
  return terminal;
 }
 const PERM_RE=/require(?:Admin|Supplier)Permission\([^)]*?'([A-Z_]+)'/g;
@@ -663,6 +660,16 @@ const PERM_OVERRIDE={
  'get /api/v2/admin/availability/{kind}':['SERVICE_AREA_MANAGE'],
  'patch /api/v2/admin/availability/{kind}/{id}':['SERVICE_AREA_MANAGE'],
  'post /api/v2/admin/catalog/photos/{imageId}/review':['CATALOG_APPROVE'],
+ // reviewListing() is admin CATALOG_APPROVE only; derivation also
+ // reaches supplier CATALOG_WRITE through shared catalog helpers.
+ 'post /api/v2/admin/catalog/listings/{listingId}/review':['CATALOG_APPROVE'],
+ // Master picker/toggle: memberAccess(action) variable permission.
+ 'get /api/v2/suppliers/{supplierId}/master-products':['SUPPLIER_READ'],
+ 'put /api/v2/suppliers/{supplierId}/master-products/{productId}/toggle':['CATALOG_WRITE'],
+ // Shared submitSourcing: customer route needs no supplier permission,
+ // supplier route needs CATALOG_WRITE (originSupplierId branch).
+ 'post /api/v2/me/product-suggestions':[],
+ 'post /api/v2/suppliers/{supplierId}/sourcing':['CATALOG_WRITE'],
  'get /api/v2/suppliers/{supplierId}/orders/{supplierOrderId}/cod':['FINANCE_READ'],
  'get /api/v2/suppliers/{supplierId}/orders':['SUPPLIER_READ'],
  'post /api/v2/suppliers/{supplierId}/orders/{supplierOrderId}/reject':['ORDERS_FULFILL'],
@@ -1097,43 +1104,63 @@ function fieldListsIn(idx,file,text){
    new RegExp('\\b'+m[1]+'\\.([A-Za-z_$][\\w$]*)','g'))].map(x=>x[1]))];
   if(fields.length)lists.push(fields);
  }
- // Partial-update subset: a full list minus the identity fields the
- // handler explicitly rejects as immutable in the same function
- // (listingFields partial mode). Both halves come from the source.
- const rejected=new Set();
+ // Fields a reachable handler explicitly throws on are not part of
+ // the documented body, even when the shared record() list names
+ // them so they can be refused with a precise error: master-only
+ // fields (MASTER_ONLY_FIELDS.some(...) throw 422 in listingFields,
+ // PHOTO_FIELDS in sourcing parse), immutable identity in partial
+ // mode (productId, sku/unitCode), and expectedVersion on create.
+ // Each group below is one throw statement in the source; a
+ // conditional refusal (decision==='DISPUTE' && reason!==undefined)
+ // does not match, because its condition is not solely the field
+ // presence chain. Combinations are generated in
+ // reachableFieldLists because create and partial branches reject
+ // different subsets of the same shared list.
+ const rejectedGroups=[];
  for(const m of text.matchAll(
-  /\b[A-Za-z_$][\w$]*\.([A-Za-z_$][\w$]*)!==undefined(?:\s*\|\|\s*[A-Za-z_$][\w$]*\.[A-Za-z_$][\w$]*!==undefined)+/g))
-  for(const f of m[0].matchAll(/\.([A-Za-z_$][\w$]*)!==undefined/g))
-   rejected.add(f[1]);
- if(rejected.size)
-  for(const list of [...lists])
-   if([...rejected].every(f=>list.includes(f)))
-    lists.push(list.filter(f=>!rejected.has(f)));
- return {lists,unparsed};
+  /([A-Za-z_$][\w$]*)\.some\(\s*([A-Za-z_$][\w$]*)=>[\s\S]{0,80}?\[\2\]!==undefined\)\)\s*throw\b/g)){
+  const fields=resolveConstArray(idx,file,m[1]);
+  if(fields)rejectedGroups.push(fields);
+  else unparsed.push(`rejected ${m[1]}`);
+ }
+ for(const m of text.matchAll(
+  /(?:else\s+)?if\(\s*((?:[A-Za-z_$][\w$]*\.[A-Za-z_$][\w$]*!==undefined)(?:\s*\|\|\s*[A-Za-z_$][\w$]*\.[A-Za-z_$][\w$]*!==undefined)*)\s*\)\s*throw\b/g))
+  rejectedGroups.push(
+   [...m[1].matchAll(/\.([A-Za-z_$][\w$]*)!==undefined/g)].map(x=>x[1]));
+ return {lists,unparsed,rejectedGroups};
 }
 function reachableFieldLists(idx,r){
- const lists=[],unparsed=[];
+ const lists=[],unparsed=[],groups=[];
+ const seenGroups=new Set();
  for(const body of routeGraph(idx,r)){
   const found=fieldListsIn(idx,body.file,body.text);
   lists.push(...found.lists);unparsed.push(...found.unparsed);
+  for(const group of found.rejectedGroups||[]){
+   const key=sorted(group).join('|');
+   if(!seenGroups.has(key)){seenGroups.add(key);groups.push(group);}
+  }
  }
- return {lists,unparsed};
+ // Documented body = a reachable record() list minus any
+ // combination of explicitly-rejected groups fully inside it.
+ const out=[...lists];
+ for(const list of lists){
+  const inside=groups.filter(g=>g.length&&
+   g.every(f=>list.includes(f)));
+  for(let mask=1;mask<(1<<inside.length);mask++){
+   const drop=new Set(inside.filter((_,i)=>mask&(1<<i)).flat());
+   out.push(list.filter(f=>!drop.has(f)));
+  }
+ }
+ return {lists:out,unparsed};
 }
 // OneOf input variants whose shape is a branch exclusion, not a
-// validator list: listingFields() accepts one 17-field list, then
-// rejects productName/description/specification on the existing-
-// product branch and productId on the new-product branch, and
-// expectedVersion is patch-only. The variant sets are pinned
-// exactly here and must still be subsets of the reachable list, so
-// an invented or renamed variant field fails either way.
+// validator list, are pinned exactly here and must still be subsets
+// of the reachable list. The master-catalog lock removed the only
+// such variants (listing create is the flat ListingCreate schema;
+// supplier product creation no longer exists), so the pin is exact
+// empty: a future oneOf variant is derived against its route's
+// field lists like every other body, never skipped.
 const INPUT_VARIANT_PIN={
- 'post /api/v2/suppliers/{supplierId}/listings body<ListingCreate>.oneOf[0]<ExistingProductListingCreate>':
-  ['categoryId','imageUrl','maxOrderQty','minOrderQty','mrpPaise','packSize',
-   'productId','sku','stepQty','taxInclusive','taxRateBps','unitCode','unitPrice'],
- 'post /api/v2/suppliers/{supplierId}/listings body<ListingCreate>.oneOf[1]<NewProductListingProposal>':
-  ['categoryId','description','imageUrl','maxOrderQty','minOrderQty','mrpPaise',
-   'packSize','productName','sku','specification','stepQty','taxInclusive',
-   'taxRateBps','unitCode','unitPrice'],
 };
 // Routes whose registration passes the whole request to a handler
 // that reads r.body itself (projects.ts editProject/editSite), so
@@ -1252,7 +1279,7 @@ function validateInputBodies(specDoc){
   }
  assert.deepEqual(failures,[],
   'input bodies drifted from their own route handlers');
- assert.ok(checked>=120,`input derivation shrank: ${checked} bodies`);
+ assert.ok(checked>=122,`input derivation shrank: ${checked} bodies`);
  return {checked,objects,nested,empty,binary,variants};
 }
 test('every input body property set derives from handler field lists',()=>{
@@ -1334,6 +1361,10 @@ function derivedCodes(r){
  if(codes.size)return [...codes].sort();
  if(/res\.json\(|res\.send\(|res\.type\([^)]*\)\.send\(/.test(r.call))
   return ['200'];
+ // Throw-only gone routes (legacy catalog-media PUT): no success
+ // branch exists, so the truthful derived 2xx set is empty. The spec
+ // must document the 410 instead of inventing a 200.
+ if(/throw new ApiError\(410,/.test(r.call))return [];
  assert.fail(`cannot derive status codes for ${r.method} ${r.path} (${r.file})`);
 }
 test('derived status codes: spec 2xx set equals handler branches, all routes',()=>{
@@ -1420,7 +1451,7 @@ test('negative: gates fail on mutated spec/handler, never fall back',()=>{
 // schemas, so inline required sets could drift freely). Response
 // top-level required is derived from handler objects above; every
 // remaining object (inputs, nested DTOs) is pinned EXACTLY here —
-// all 75 optional sets, named, inline and nested. This is a pin,
+// all 76 optional sets, named, inline and nested. This is a pin,
 // not a derivation claim: handler validation styles vary too much
 // to derive input requiredness reliably, so any flip must be a
 // deliberate edit to this table in the same commit.
@@ -1452,7 +1483,7 @@ const OPTIONAL_EXACT={
   "/api/v2/admin/support/cases/{caseId}/patch body":["note"],
   "/api/v2/checkouts/{quoteId}/place/post body":["deliveryConfirmationIds"],
   "/api/v2/me/addresses/{addressId}/patch body":["cityId", "gpsAccuracyM", "gpsCapturedAt", "gpsConsent", "isDefault", "label", "latitude", "line1", "line2", "locality", "longitude", "phoneE164", "postalCode", "recipientName"],
-  "/api/v2/me/product-suggestions/post body":["brandText", "categoryId", "notes", "quantityText", "searchContext", "sizeText"],
+  "/api/v2/me/product-suggestions/post body":["brandText", "categoryId", "note", "notes", "quantityText", "searchContext", "sizeText"],
   "/api/v2/me/projects/post body":["reference"],
   "/api/v2/me/projects/{projectId}/patch body":["name", "reference", "status"],
   "/api/v2/me/sites/post body":["accessNotes", "active", "contactName", "contactPhone", "projectId"],
@@ -1466,7 +1497,7 @@ const OPTIONAL_EXACT={
   "/api/v2/suppliers/{supplierId}/delivery/areas/{areaId}/put body":["minimumPaise"],
   "/api/v2/suppliers/{supplierId}/availability/{kind}/post body/oneOf[0]":["exceptions"],
   "/api/v2/suppliers/{supplierId}/inventory/warehouses/{warehouseId}/patch body":["active", "address", "name"],
-  "/api/v2/suppliers/{supplierId}/listings/{listingId}/patch body":["imageUrl", "maxOrderQty", "minOrderQty", "mrpPaise", "packSize", "stepQty", "taxInclusive", "taxRateBps", "unitPrice"],
+  "/api/v2/suppliers/{supplierId}/listings/{listingId}/patch body":["maxOrderQty", "minOrderQty", "mrpPaise", "packSize", "stepQty", "taxInclusive", "taxRateBps", "unitPrice"],
   "/api/v2/suppliers/{supplierId}/orders/{supplierOrderId}/cod/post body":["note"],
   "/api/v2/suppliers/{supplierId}/orders/{supplierOrderId}/shipments/post body":["carrierName", "carrierPhoneE164", "scheduledFrom", "scheduledTo", "trackingReference", "vehicleLabel"],
   "/api/v2/suppliers/{supplierId}/shipments/{shipmentId}/handover/post body":["lines", "mediaId", "otp", "receivedBy"],
@@ -1480,7 +1511,8 @@ const OPTIONAL_EXACT={
   "CheckSupplierDeliveryData":["areaId", "freeAbovePaise", "message", "minimumOrderPaise", "reason", "standardDeliveryFeePaise"],
   "CheckoutInput":["dailyDealIds", "promotionCode", "siteId"],
   "DisposeRejectedShipmentData":["replacementShipmentId"],
-  "ExistingProductListingCreate":["categoryId", "imageUrl", "maxOrderQty", "minOrderQty", "mrpPaise", "packSize", "stepQty", "taxInclusive", "taxRateBps"],
+  "ListingCreate":["maxOrderQty", "minOrderQty", "mrpPaise", "packSize", "sku", "stepQty", "taxInclusive", "taxRateBps"],
+  "MasterToggleInput":["expectedListingId", "expectedVersion", "maxOrderQty", "minOrderQty", "mrpPaise", "packSize", "stepQty", "taxInclusive", "taxRateBps", "unitCode", "unitPrice"],
   "FlatDeliveryRateInput":["freeAbovePaise"],
   "FreightRateInput":["perCubicMetreKmPaise", "perKmPaise", "perTonneKmPaise", "volumeCapacityM3", "weightCapacityKg"],
   "FulfillmentShipment/properties/events/items/properties/rejectedLines/items":["orderItemId", "reason", "rejectedQty"],
@@ -1489,7 +1521,6 @@ const OPTIONAL_EXACT={
   "HandoverReplayData/properties/failureReview":["replacementShipmentId"],
   "HandoverResultData":["failureReview"],
   "HandoverResultData/properties/failureReview":["replacementShipmentId"],
-  "NewProductListingProposal":["categoryId", "description", "imageUrl", "maxOrderQty", "minOrderQty", "mrpPaise", "packSize", "sku", "specification", "stepQty", "taxInclusive", "taxRateBps"],
   "PromotionInput":["amountPaise", "capPaise", "globalLimit", "minCartPaise", "perUserLimit", "percentageBps"],
   "RequestStockedRevisionData":["id", "quoteId", "revisionRequested", "rfqId", "status"],
   "RfqCreateInput":["notes", "projectId", "responseDueAt"],
@@ -1497,6 +1528,7 @@ const OPTIONAL_EXACT={
   "RfqCreateInput/properties/siteSnapshot":["siteNotes"],
   "ShipmentReview":["caseId", "caseNumber", "custody", "disposition", "nextStep", "note", "replacement", "replacementShipmentId"],
   "ShipmentReview/properties/replacement/properties/items/items":["segregatedQty", "sellableQty"],
+  "SupplierMissingProductInput":["brandText", "categoryId", "note", "notes", "quantityText", "searchContext", "sizeText"],
   "SupplierQuoteInput":["deliveryPaise", "deliveryTerms", "freight", "validUntil"],
   "SupplierQuoteInput/properties/lines/items":["listingId"],
   "WarehouseCreate":["address"],
@@ -1527,7 +1559,7 @@ function validateRequiredExact(specDoc){
 }
 test('required: every object optional set is exact pinned',()=>{
  const {pinned}=validateRequiredExact(spec);
- assert.equal(pinned,75);
+ assert.equal(pinned,76);
  assert.ok(DTO_SOURCES.length>=25);
 });
 // Enum exactness (Neo: presence checking let a missing/extra value
@@ -1610,7 +1642,14 @@ function derivedEnumSets(){
     const expr=captureExpr(body,m.index+m[0].length);
     note(localFields,m[1],literalsOf(expr));
     for(const ident of expr.matchAll(/\b([A-Za-z_$][\w$]*)\b/g))
-     if(local[ident[1]]){
+     // Only a standalone value occurrence merges the variable's
+     // literals (cond?'A':stock). A receiver/call occurrence
+     // (rows.some(...)?'UNVERIFIED':'NOT_SERVICEABLE', where rows
+     // is the SQL result whose text mentions 'sa'/'addr' helper
+     // arguments) is not a value the field can take.
+     if(local[ident[1]]&&
+      !/^\s*[.(]/.test(expr.slice(ident.index+ident[1].length))&&
+      !/\.\s*$/.test(expr.slice(0,ident.index))){
       // stock==='SUFFICIENT'?'CHOOSE_OFFER':stock — the compared
       // value is mapped away, not a possible field value.
       const mapped=new Set([...expr.matchAll(new RegExp(
@@ -1655,6 +1694,16 @@ function derivedEnumSets(){
  }
  for(const m of corpus.matchAll(/\b([A-Za-z_$][\w$]*)\s*:\s*(true|false|\d+)\b/g))
   add([m[2]]);
+ // Push-built arrays: every literal pushed to the same variable is
+ // a value the returned array can carry. Master readiness blockers
+ // compose listingTermsBlockers + catalogBlockers +
+ // listingReadiness by spread/extraBlockers, so the union of
+ // blockers.push('...') literals is the exact derived set; the
+ // only other push-built enum in the corpus is reasons.
+ const pushed=Object.create(null);
+ for(const m of corpus.matchAll(/\b([A-Za-z_$][\w$]*)\.push\('([^']*)'\)/g))
+  note(pushed,m[1],[m[2]]);
+ for(const values of Object.values(pushed))add([...values]);
  _enumSets=sets;return sets;
 }
 // Input enums whose handler validates by a shape this gate cannot
@@ -1826,12 +1875,13 @@ test('enum: every enum equals a derived set, inputs per route',()=>{
  validateEnums(spec);
 });
 test('input exact counts and media route derived, not skipped',()=>{
- // Every documented JSON body (121) is derived recursively from its
- // own route: 118 objects (18 nested, 2 branch-pinned variants),
- // 28 empty/map objects and 3 raw-photo binary bodies, no skips.
+ // Every documented JSON body (122) is derived recursively from its
+ // own route: 118 objects (16 nested, no oneOf variants left after
+ // the master-catalog lock), 27 empty/map objects and 2 raw-photo
+ // binary bodies, no skips.
  const input=validateInputBodies(spec);
- assert.deepEqual(input,{checked:121,objects:118,nested:18,
-  empty:28,binary:3,variants:2});
+ assert.deepEqual(input,{checked:122,objects:118,nested:16,
+  empty:27,binary:2,variants:0});
  // POST /media: the app.ts registration is a classified pre-handler
  // (terminalRoutes), and the terminal media.ts handler goes through
  // the same route/status/input derivation as every other route.
@@ -1962,13 +2012,16 @@ function objectSetsIn(idx,file,text,depth=0){
     if('([{'.includes(ch)){d++;continue;}
     if(')]}'.includes(ch)){d--;continue;}
     if(d===1&&inner.startsWith('...',j)){
-     const m=inner.slice(j+3).match(/^(?:await\s*)?([A-Za-z_$][\w$]*)\s*\(/);
-     if(m)callSpreads.push(m[1]);
+     const m=inner.slice(j+3).match(
+      /^(?:await\s*)?([A-Za-z_$][\w$]*)\s*\(([^()]*)\)/);
+     if(m)callSpreads.push({name:m[1],
+      args:m[2].split(',').map(a=>a.trim())});
     }
    }
   }
   for(let i=unresolved.length-1;i>=0;i--)
-   if(callSpreads.includes(unresolved[i]))unresolved.splice(i,1);
+   if(callSpreads.some(c=>c.name===unresolved[i]))
+    unresolved.splice(i,1);
   sets.push({keys:[...keys,...unresolved.map(n=>'...'+n)],required,kind});
   if(!unresolved.length&&!callSpreads.length)return;
   // Variants: spread of a call (...dto(row), ...await customerDTO())
@@ -1982,13 +2035,49 @@ function objectSetsIn(idx,file,text,depth=0){
      required:[...variant.required,...sub.required]});
    return out;
   };
-  for(const name of callSpreads){
+  for(const call of callSpreads){
    if(depth>=2)continue;
-   const resolved=resolveCallee(idx,file,name);
+   const resolved=resolveCallee(idx,file,call.name);
    if(!resolved)continue;
-   variants=variants.flatMap(v=>expand(v,
-    objectSetsIn(idx,resolved[0],idx.funcs[resolved[0]][resolved[1]],
-     depth+1)));
+   const calleeText=idx.funcs[resolved[0]][resolved[1]];
+   let subSets=objectSetsIn(idx,resolved[0],calleeText,depth+1);
+   // Parameter substitution: ...categorySetupDTO(c) spreads the
+   // callee's {...c,createdAt} where c is the caller's rest object;
+   // ...adminDTO(row) spreads {...safe,originType,...} where safe
+   // is row minus the destructured originSupplier. Substituting
+   // the caller's known argument keys for the parameter (or its
+   // destructuring rest) is what makes those DTOs derivable at
+   // all; without it they stay '...c'/'...safe' and only a stale
+   // select shape could coincidentally match the spec.
+   const params=(calleeText.match(/\(\s*([^()]*)\)\s*(?::[^{]+)?\{/)?.[1]||'')
+    .split(',').map(s=>s.trim().split(':')[0].trim())
+    .filter(s=>/^[A-Za-z_$][\w$]*$/.test(s));
+   const substitutions=new Map();
+   params.forEach((param,i)=>{
+    const arg=call.args[i];
+    if(!arg||!/^[A-Za-z_$][\w$]*$/.test(arg)||!varKeys[arg])return;
+    substitutions.set('...'+param,varKeys[arg]);
+    for(const dm of calleeText.matchAll(
+     /const\s*\{([^}]*)\}\s*=\s*([A-Za-z_$][\w$]*)/g)){
+     if(dm[2]!==param)continue;
+     const rest=dm[1].match(/\.\.\.([A-Za-z_$][\w$]*)/);
+     if(!rest)continue;
+     const dropped=dm[1].split(',').map(x=>x.trim().split(':')[0])
+      .filter(x=>x&&!x.startsWith('...'));
+     substitutions.set('...'+rest[1],
+      varKeys[arg].filter(k=>!dropped.includes(k)));
+    }
+   });
+   if(substitutions.size){
+    const subst=list=>list.flatMap(k=>
+     substitutions.has(k)?substitutions.get(k):[k]);
+    // An unconditional parameter/rest spread is always present,
+    // so substituted keys join required as well as keys.
+    subSets=subSets.map(s=>({kind:s.kind,keys:subst(s.keys),
+     required:[...subst(s.required||s.keys),
+      ...s.keys.flatMap(k=>substitutions.get(k)||[])]}));
+   }
+   variants=variants.flatMap(v=>expand(v,subSets));
   }
   for(const name of unresolved){
    // const name=await fn(...) / const name=fn(...)
@@ -2159,9 +2248,8 @@ function validateResponseDtos(specDoc){
   }
  assert.deepEqual(binary.sort(),[
   'get /api/v2/admin/catalog/photos/{imageId} 200',
-  'get /api/v2/catalog/images/{mediaId} 200',
-  'get /api/v2/suppliers/{supplierId}/product-photos/{imageId} 200'],
-  'only the three image routes may answer non-JSON');
+  'get /api/v2/catalog/images/{mediaId} 200'],
+  'only the two image routes may answer non-JSON');
  assert.deepEqual(failures,[],
   'response DTOs drifted from their own route handlers');
  assert.ok(checked>=270,`response derivation shrank: ${checked}`);
@@ -2344,7 +2432,10 @@ const ENUM_EXACT={
  "AdminOrdersPage.items[].status":["CANCELLED", "CLOSED", "CONFIRMED", "FULFILLED", "PARTIALLY_CANCELLED", "PARTIALLY_FULFILLED", "PLACED"],
  "AdminOrdersPage.items[].supplierOrders[].status":["CANCELLED", "CONFIRMED", "DELIVERED", "DISPATCHED", "PACKING", "PARTIALLY_DELIVERED", "PENDING_ACCEPTANCE", "READY", "REJECTED"],
  "AdminPhotosPage.items[].reviewStatus":["APPROVED", "DRAFT", "REJECTED"],
+ "AdminPhotosPage.items[].source":["LEGACY_ADMIN", "LEGACY_SUPPLIER", "LEGACY_UNKNOWN"],
  "AdminProductGalleryData.items[].image.reviewStatus":["APPROVED", "DRAFT", "REJECTED"],
+ "AdminProductGalleryData.items[].source":["ADMIN", "LEGACY_SUPPLIER", "UNKNOWN"],
+ "AdminSuggestionsPage.items[].originType":["CUSTOMER", "SUPPLIER", "UNKNOWN"],
  "AdminSuggestionsPage.items[].status":["DECLINED", "DUPLICATE", "NEW", "SOURCED", "UNDER_REVIEW"],
  "AdminSupplierDetailData.approval":["APPROVED", "CHANGES_REQUESTED", "DRAFT", "PENDING", "REJECTED", "SUSPENDED", "UNDER_REVIEW"],
  "AdminSupplierDetailData.documents[].documentType":["BUSINESS_REGISTRATION", "GST_CERTIFICATE"],
@@ -2396,7 +2487,9 @@ const ENUM_EXACT={
  "CustomerReturnsPage.items[].status":["APPROVED", "CANCELLED", "IN_TRANSIT", "RECEIVED", "REJECTED", "REQUESTED", "RESOLVED", "UNDER_REVIEW"],
  "CustomerRfqData.status":["AWARDED", "CANCELLED", "CLOSED", "DRAFT", "EXPIRED", "OPEN"],
  "CustomerSuggestion.history[].status":["DECLINED", "DUPLICATE", "NEW", "SOURCED", "UNDER_REVIEW"],
+ "CustomerSuggestion.originType":["CUSTOMER", "SUPPLIER", "UNKNOWN"],
  "CustomerSuggestion.status":["DECLINED", "DUPLICATE", "NEW", "SOURCED", "UNDER_REVIEW"],
+ "CustomerSuggestionListItem.originType":["CUSTOMER", "SUPPLIER", "UNKNOWN"],
  "CustomerSuggestionListItem.status":["DECLINED", "DUPLICATE", "NEW", "SOURCED", "UNDER_REVIEW"],
  "CustomerWishlistPage.items[].priceStatus":["ADDRESS_REQUIRED"],
  "DailyDealAdmin.reviewStatus":["APPROVED", "DRAFT", "REJECTED", "REVOKED"],
@@ -2434,6 +2527,7 @@ const ENUM_EXACT={
  "FullReturnCreditNote.kind":["CREDIT_NOTE"],
  "FullReturnCreditNote.status":["ISSUED"],
  "GetAdminSuggestionData.history[].status":["DECLINED", "DUPLICATE", "NEW", "SOURCED", "UNDER_REVIEW"],
+ "GetAdminSuggestionData.originType":["CUSTOMER", "SUPPLIER", "UNKNOWN"],
  "GetAdminSuggestionData.status":["DECLINED", "DUPLICATE", "NEW", "SOURCED", "UNDER_REVIEW"],
  "GetCheckoutQuoteData.settingsSnapshotState":["ABSENT", "INVALID", "VALID"],
  "GetCheckoutQuoteData.status":["CONSUMED", "EXPIRED", "INVALIDATED", "OPEN"],
@@ -2458,6 +2552,13 @@ const ENUM_EXACT={
  "ListMovementsPage.items[].kind":["ADJUSTMENT", "DAMAGE", "RECEIPT", "RESERVATION_RELEASE", "RETURN", "SALE", "TRANSFER_IN", "TRANSFER_OUT"],
  "ListOwnMembershipsData.adminRole":["AUDITOR", "CATALOG", "FINANCE", "OPERATIONS", "OWNER", "SUPPORT", "null"],
  "ListPromotionsPage.items[].type":["FIXED_PAISE", "FREE_DELIVERY", "PERCENTAGE"],
+ "MasterListingState.adminLockStatus":["ARCHIVED", "PENDING", "REJECTED", "SUSPENDED", "null"],
+ "MasterListingState.status":["APPROVED", "ARCHIVED", "DRAFT", "PENDING", "REJECTED", "SUSPENDED"],
+ "MasterListingState.stockStatus":["OUT_OF_STOCK", "SUFFICIENT", "UNVERIFIED"],
+ "MasterReadiness.blockers[]":["ADMIN_LOCKED", "CATEGORY_INACTIVE", "COD_DISABLED", "FAMILY_INACTIVE", "GST_UNVERIFIED", "HOURS_UNVERIFIED", "INVALID_PACK_SIZE", "INVALID_PRICE", "INVALID_PRICE_TIERS", "INVALID_QUANTITY_RANGE", "INVALID_STEP_QTY", "INVALID_TAX_RATE", "LISTING_NOT_APPROVED", "LISTING_NOT_YET_PUBLISHED", "LISTING_OFF", "LISTING_PENDING_REVIEW", "LISTING_REJECTED_LOCKED", "MRP_BELOW_PRICE", "NO_APPROVED_PHOTO", "NO_DELIVERY_RATE", "NO_SERVICE_AREA", "OUT_OF_STOCK", "POLICY_UNVERIFIED", "PRODUCT_INACTIVE", "STOCK_UNVERIFIED", "STORE_CLOSED", "SUPPLIER_NOT_APPROVED", "UNIT_INACTIVE", "UNIT_NOT_ALLOWED"],
+ "MasterReadiness.stockStatus":["OUT_OF_STOCK", "SUFFICIENT", "UNVERIFIED"],
+ "MasterReadiness.storeStatus":["CLOSED", "OPEN", "UNVERIFIED"],
+ "MasterToggleData.status":["APPROVED", "ARCHIVED", "DRAFT", "PENDING", "REJECTED", "SUSPENDED", "null"],
  "Membership.role":["CATALOG", "FINANCE", "FULFILLMENT", "INVENTORY", "MANAGER", "OWNER", "VIEWER"],
  "ModeratedReview.status":["HIDDEN", "PENDING", "PUBLISHED", "REJECTED"],
  "NotificationItem.kind":["INVENTORY", "ORDER", "PAYMENT", "PROMOTION", "SHIPMENT", "SUPPORT", "SYSTEM"],
@@ -2523,6 +2624,7 @@ const ENUM_EXACT={
  "ReviewCatalogPhotoData.reviewStatus":["APPROVED", "DRAFT", "REJECTED"],
  "ReviewListingData.status":["APPROVED", "ARCHIVED", "DRAFT", "PENDING", "REJECTED", "SUSPENDED"],
  "ReviewSuggestionData.history[].status":["DECLINED", "DUPLICATE", "NEW", "SOURCED", "UNDER_REVIEW"],
+ "ReviewSuggestionData.originType":["CUSTOMER", "SUPPLIER", "UNKNOWN"],
  "ReviewSuggestionData.status":["DECLINED", "DUPLICATE", "NEW", "SOURCED", "UNDER_REVIEW"],
  "ReviewSupplierDocumentData.status":["EXPIRED", "PENDING", "REJECTED", "REVIEWED", "UPLOADED", "VERIFIED"],
  "ShipmentReview.disposition":["LEAVE_UNDELIVERED", "PENDING", "REPLACE"],
@@ -2534,14 +2636,11 @@ const ENUM_EXACT={
  "StockAdjustment.kind":["ADJUSTMENT", "DAMAGE", "RECEIPT"],
  "SubmitSupplierApplicationData.approval":["APPROVED", "CHANGES_REQUESTED", "DRAFT", "PENDING", "REJECTED", "SUSPENDED", "UNDER_REVIEW"],
  "SubmitSupplierApplicationData.gstRegistration":["COMPOSITION", "EXEMPT", "REGULAR", "UNREGISTERED", "UNVERIFIED"],
- "SubmitSupplierGalleryPhotoData.reviewStatus":["APPROVED", "DRAFT", "REJECTED"],
  "SubmitSupplierQuoteData.status":["ACCEPTED", "DRAFT", "EXPIRED", "REJECTED", "REVISED", "SUBMITTED", "WITHDRAWN"],
  "SupplierAccessData.role":["CATALOG", "FINANCE", "FULFILLMENT", "INVENTORY", "MANAGER", "OWNER", "VIEWER"],
  "SupplierOrderSummary.codStatus":["DUE", "NOT_COD", "RECORDED_UNVERIFIED", "VERIFIED", "VOID"],
  "SupplierOrderSummary.settingsSnapshotState":["ABSENT", "INVALID", "VALID"],
  "SupplierOrderSummary.status":["CANCELLED", "CONFIRMED", "DELIVERED", "DISPATCHED", "PACKING", "PARTIALLY_DELIVERED", "PENDING_ACCEPTANCE", "READY", "REJECTED"],
- "SupplierPhotoPageData.items[].reviewStatus":["APPROVED", "DRAFT", "REJECTED"],
- "SupplierPhotosPage.items[].reviewStatus":["APPROVED", "DRAFT", "REJECTED"],
  "SupplierQuote.status":["ACCEPTED", "DRAFT", "EXPIRED", "REJECTED", "REVISED", "SUBMITTED", "WITHDRAWN"],
  "SupplierSuggestionsPage.items[].status":["DECLINED", "DUPLICATE", "NEW", "SOURCED", "UNDER_REVIEW"],
  "SupportCaseDetail.priority":["HIGH", "LOW", "NORMAL", "URGENT"],
@@ -2605,6 +2704,7 @@ const ENUM_EXACT={
  "get /api/v2/me/catalog/suppliers 200.data.items[].storeStatus":["CLOSED", "OPEN", "UNVERIFIED"],
  "get /api/v2/me/product-suggestions ?status":["DECLINED", "DUPLICATE", "NEW", "SOURCED", "UNDER_REVIEW"],
  "get /api/v2/me/product-suggestions/{id} 200.data.history[].status":["DECLINED", "DUPLICATE", "NEW", "SOURCED", "UNDER_REVIEW"],
+ "get /api/v2/me/product-suggestions/{id} 200.data.originType":["CUSTOMER", "SUPPLIER", "UNKNOWN"],
  "get /api/v2/me/product-suggestions/{id} 200.data.status":["DECLINED", "DUPLICATE", "NEW", "SOURCED", "UNDER_REVIEW"],
  "get /api/v2/media/{mediaId} 200.data.mimeType":["application/pdf", "image/jpeg", "image/png"],
  "get /api/v2/media/{mediaId} ?format":["base64"],
@@ -2612,6 +2712,7 @@ const ENUM_EXACT={
  "get /api/v2/orders/{orderId}/refunds ?page":["true"],
  "get /api/v2/suppliers/{supplierId}/availability/{kind} ?page":["true"],
  "get /api/v2/suppliers/{supplierId}/availability/{kind} path:kind":["schedules", "slas"],
+ "get /api/v2/suppliers/{supplierId}/master-products ?selectedOnly":["false", "true"],
  "get /api/v2/suppliers/{supplierId}/orders ?page":["true"],
  "get /api/v2/support/cases ?page":["true"],
  "param:PageFlag":["true"],
@@ -2656,7 +2757,6 @@ const ENUM_EXACT={
  "post /api/v2/suppliers/{supplierId}/orders/{supplierOrderId}/reject 200.data.codStatus":["NOT_COD", "VOID"],
  "post /api/v2/suppliers/{supplierId}/orders/{supplierOrderId}/reject 200.data.parentStatus":["CANCELLED", "CLOSED", "CONFIRMED", "FULFILLED", "PARTIALLY_CANCELLED", "PARTIALLY_FULFILLED", "PLACED"],
  "post /api/v2/suppliers/{supplierId}/orders/{supplierOrderId}/reject 200.data.status":["REJECTED"],
- "post /api/v2/suppliers/{supplierId}/product-photos 201.data.reviewStatus":["APPROVED", "DRAFT", "REJECTED"],
  "post /api/v2/suppliers/{supplierId}/returns/{returnId}/receive 200.data.financialStatus":["NOT_REFUNDED"],
  "post /api/v2/suppliers/{supplierId}/returns/{returnId}/receive 200.data.status":["APPROVED", "CANCELLED", "IN_TRANSIT", "RECEIVED", "REJECTED", "REQUESTED", "RESOLVED", "UNDER_REVIEW"],
  "post /api/v2/suppliers/{supplierId}/shipments/{shipmentId}/dispatch 200.data.status":["CANCELLED", "DELIVERED", "DISPATCHED", "FAILED", "OUT_FOR_DELIVERY", "PACKED", "PARTIALLY_DELIVERED", "PLANNED", "RETURNED"],
@@ -2665,6 +2765,9 @@ const ENUM_EXACT={
  "post /api/v2/suppliers/{supplierId}/shipments/{shipmentId}/out-for-delivery 200.data.status":["CANCELLED", "DELIVERED", "DISPATCHED", "FAILED", "OUT_FOR_DELIVERY", "PACKED", "PARTIALLY_DELIVERED", "PLANNED", "RETURNED"],
  "post /api/v2/suppliers/{supplierId}/shipments/{shipmentId}/pack 200.data.status":["CANCELLED", "DELIVERED", "DISPATCHED", "FAILED", "OUT_FOR_DELIVERY", "PACKED", "PARTIALLY_DELIVERED", "PLANNED", "RETURNED"],
  "put /api/v2/admin/catalog/categories/{categoryId}/specifications/{key} body.valueType":["BOOLEAN", "CHOICE", "DECIMAL", "INTEGER", "TEXT"],
+ "Version.environment":["local", "null", "staging"],
+ "Version.service":["buildto-v21-api"],
+ "Version.status":["ok"],
 };
 const NULLABLE_EXACT={
  "AddMyAddressData":["gpsAccuracyM", "gpsCapturedAt", "latitude", "longitude"],
@@ -2689,12 +2792,12 @@ const NULLABLE_EXACT={
  "AdminOrdersPage":["nextCursor"],
  "AdminOverviewData":["financeEvidence"],
  "AdminPhotosPage":["nextCursor"],
- "AdminPhotosPage.items[]":["proposedProduct", "proposedProductId", "uploadedBySupplier", "uploadedBySupplierId"],
- "AdminProductGalleryData.items[].image":["uploadedBySupplierId"],
+ "AdminPhotosPage.items[]":["proposedProduct", "proposedProductId", "uploadedBySupplier", "uploadedBySupplierId", "uploadedByUserId"],
+ "AdminProductGalleryData.items[].image":["uploadedBySupplier", "uploadedBySupplierId", "uploadedByUserId"],
  "AdminProductsPage":["nextCursor"],
  "AdminProductsPage.items[]":["brandId", "brandName", "hsnCode"],
  "AdminSuggestionsPage":["nextCursor"],
- "AdminSuggestionsPage.items[]":["assignedAdminId", "assignedSupplierId", "brandText", "categoryId", "duplicateOfId", "notes", "quantityText", "resolutionNote", "searchContext", "sizeText", "sourcedProductId"],
+ "AdminSuggestionsPage.items[]":["assignedAdminId", "assignedSupplierId", "brandText", "categoryId", "customerName", "duplicateOfId", "notes", "originName", "originSupplierId", "originSupplierName", "quantityText", "resolutionNote", "searchContext", "sizeText", "sourcedProductId"],
  "AdminSupplierDetailData":["applicantCorrectionNote", "billingAddress", "contactEmail", "gstin"],
  "AdminSupplierDetailData.documents[]":["reviewNote"],
  "AdminSupplierFinanceData":["ordersNextCursor", "settlementsNextCursor"],
@@ -2742,8 +2845,8 @@ const NULLABLE_EXACT={
  "CustomerReturnsPage.items[]":["resolutionNote"],
  "CustomerReturnsPage.items[].items[]":["receiptCondition", "receivedQuantity"],
  "CustomerRfqData":["notes", "projectId", "responseDueAt"],
- "CustomerSuggestion":["brandText", "categoryId", "notes", "quantityText", "searchContext", "sizeText", "sourcedProductId"],
- "CustomerSuggestionListItem":["brandText", "categoryId", "notes", "quantityText", "searchContext", "sizeText", "sourcedProductId"],
+ "CustomerSuggestion":["brandText", "categoryId", "customerName", "historyNextCursor", "notes", "originName", "originSupplierId", "originSupplierName", "quantityText", "searchContext", "sizeText", "sourcedProductId"],
+ "CustomerSuggestionListItem":["brandText", "categoryId", "customerName", "notes", "originName", "originSupplierId", "originSupplierName", "quantityText", "searchContext", "sizeText", "sourcedProductId"],
  "CustomerSuggestionsData":["nextCursor"],
  "CustomerWishlistPage":["nextCursor"],
  "CustomerWishlistPage.items[]":["unitPrice"],
@@ -2754,7 +2857,6 @@ const NULLABLE_EXACT={
  "DevicePage":["nextCursor"],
  "DisposeRejectedShipmentData":["replacementShipmentId"],
  "EditSiteData":["accessNotes"],
- "ExistingProductListingCreate":["categoryId", "maxOrderQty", "mrpPaise"],
  "FamiliesPage":["nextCursor"],
  "FamiliesPage.items[]":["brandId"],
  "FeaturedItem":["brand", "description", "eta", "familyId", "fromListingId", "fromMinimumQuantity", "fromPackSize", "fromPrice", "fromPriceTaxInclusive", "fromPriceTaxRateBps", "fromUnit", "hsnCode", "imageUrl", "netWeightKg", "optionKey", "optionLabel", "supplierCount"],
@@ -2769,7 +2871,7 @@ const NULLABLE_EXACT={
  "FulfillmentShipment.events[]":["fromStatus"],
  "FulfillmentShipment.failureReview":["replacementShipmentId"],
  "FullReturnCreditNote":["returnRequestId", "sourceInvoiceId"],
- "GetAdminSuggestionData":["assignedAdminId", "assignedSupplierId", "brandText", "categoryId", "duplicateOfId", "notes", "quantityText", "resolutionNote", "searchContext", "sizeText", "sourcedProductId"],
+ "GetAdminSuggestionData":["assignedAdminId", "assignedSupplierId", "brandText", "categoryId", "customerName", "duplicateOfId", "historyNextCursor", "notes", "originName", "originSupplierId", "originSupplierName", "quantityText", "resolutionNote", "searchContext", "sizeText", "sourcedProductId"],
  "GetAdminSuggestionData.history[]":["assignedAdminId", "assignedSupplierId", "duplicateOfId", "sourcedProductId"],
  "GetCheckoutQuoteData":["marketplaceSettings", "placedOrderId"],
  "GetCustomerOrderData":["marketplaceSettings"],
@@ -2800,10 +2902,16 @@ const NULLABLE_EXACT={
  "ListStockPage":["nextCursor"],
  "ListWarehousesPage":["nextCursor"],
  "ListWarehousesPage.items[]":["address"],
+ "ListingCreate":["maxOrderQty", "mrpPaise"],
  "MarketplaceSettings":["acceptDeadlineMinutes", "codEnabled", "codLimitPaise", "supportPhone", "supportWhatsapp"],
  "MarketplaceSettingsSnapshot":["codLimitPaise", "supportPhone", "supportWhatsapp"],
+ "MasterListingState":["adminLockStatus", "availableQty", "maxOrderQty", "mrpPaise", "readiness"],
+ "MasterProductItem":["brand", "brandId", "brandName", "brandSlug", "coverImageId", "coverImageUrl", "description", "familyId", "imageUrl", "myListing", "readiness"],
+ "MasterProductsPage":["nextCursor"],
+ "MasterReadiness":["availableQty", "nextOpening"],
+ "MasterToggleData":["id", "imageUrl", "maxOrderQty", "minOrderQty", "mrpPaise", "myListing", "packSize", "productName", "publishedAt", "sku", "status", "stepQty", "supplierName", "taxInclusive", "taxRateBps", "unitCode", "unitPrice"],
+ "MasterToggleInput":["expectedListingId", "expectedVersion", "maxOrderQty", "mrpPaise", "unitCode"],
  "ModeratedReview":["comment"],
- "NewProductListingProposal":["maxOrderQty", "mrpPaise"],
  "NotificationItem":["deepLink", "payload", "readAt"],
  "OfferAvailabilityData":["areaId", "deliveryFeePaise", "eta", "etaReason", "freeAbovePaise", "minimumPaise", "nextOpening", "rateId"],
  "OfferMeta":["deliveryFeePaise", "freeAbovePaise", "minimumPaise", "supplierName"],
@@ -2846,7 +2954,7 @@ const NULLABLE_EXACT={
  "ReturnPolicyVersionData":["categoryId", "effectiveFrom", "listingId", "platformVersionId", "reviewedAt", "reviewedByUserId", "revokedAt", "revokedByUserId", "windowDays"],
  "ReturnTerms":["policy"],
  "ReviewListingData":["imageUrl", "maxOrderQty", "mrpPaise", "productName", "publishedAt", "supplierName"],
- "ReviewSuggestionData":["assignedAdminId", "assignedSupplierId", "brandText", "categoryId", "duplicateOfId", "notes", "quantityText", "resolutionNote", "searchContext", "sizeText", "sourcedProductId"],
+ "ReviewSuggestionData":["assignedAdminId", "assignedSupplierId", "brandText", "categoryId", "customerName", "duplicateOfId", "historyNextCursor", "notes", "originName", "originSupplierId", "originSupplierName", "quantityText", "resolutionNote", "searchContext", "sizeText", "sourcedProductId"],
  "ReviewSuggestionData.history[]":["assignedAdminId", "assignedSupplierId", "duplicateOfId", "sourcedProductId"],
  "ReviewSupplierDocumentData":["reviewNote"],
  "RfqCreateInput":["projectId"],
@@ -2857,13 +2965,10 @@ const NULLABLE_EXACT={
  "SubmitSupplierApplicationData":["gstin"],
  "SubmitSupplierQuoteData":["acceptedAt", "deliveryTerms", "freightSnapshot", "validUntil"],
  "SupplierCoverageRate":["freeAbovePaise", "vehicleClass", "volumeCapacityM3", "weightCapacityKg"],
+ "SupplierMissingProductInput":["brandText", "categoryId", "note", "notes", "quantityText", "searchContext", "sizeText"],
  "SupplierOrderSummary":["acceptBy", "acceptanceBlockReason", "customerContact", "deliveryWindow", "siteAccessNotes"],
  "SupplierOrderSummary.customerContact":["city", "instructions", "line1", "line2", "locality", "name", "phone", "postalCode"],
  "SupplierOrderSummary.items[]":["dailyDealId", "returnPolicySnapshot", "returnPolicyVersionId"],
- "SupplierPhotoPageData":["nextCursor"],
- "SupplierPhotoPageData.items[]":["proposedProductId", "uploadedBySupplierId"],
- "SupplierPhotosPage":["nextCursor"],
- "SupplierPhotosPage.items[]":["proposedProductId", "uploadedBySupplierId"],
  "SupplierQuote":["acceptedAt", "deliveryTerms", "freightSnapshot", "validUntil"],
  "SupplierQuoteInput.lines[]":["listingId"],
  "SupplierStatementData":["codCommissionReceivablesNextCursor", "settlementsNextCursor"],
@@ -2874,6 +2979,7 @@ const NULLABLE_EXACT={
  "SupportCaseSummary":["orderId", "resolvedAt"],
  "TransferStockData":["reason"],
  "UploadMediaData":["sha256"],
+ "Version":["commit", "commitShort", "environment"],
  "VerifiedRefundRequest":["approvalAt", "providerCompletedAt", "providerRefundId", "returnRequestId", "supplierOrderId"],
  "WarehouseCreate":["address"],
  "get /api/v2/admin/availability-review/{kind} 200.data":["nextCursor"],
@@ -2905,7 +3011,7 @@ const NULLABLE_EXACT={
  "get /api/v2/me/home/deals 200.data":["areaId", "nextCursor"],
  "get /api/v2/me/home/featured 200.data":["nextCursor"],
  "get /api/v2/me/notifications 200.data":["nextCursor"],
- "get /api/v2/me/product-suggestions/{id} 200.data":["brandText", "categoryId", "notes", "quantityText", "searchContext", "sizeText", "sourcedProductId"],
+ "get /api/v2/me/product-suggestions/{id} 200.data":["brandText", "categoryId", "customerName", "historyNextCursor", "notes", "originName", "originSupplierId", "originSupplierName", "quantityText", "searchContext", "sizeText", "sourcedProductId"],
  "get /api/v2/me/sites 200.data":["nextCursor"],
  "get /api/v2/me/sites 200.data.items[]":["accessNotes", "addressId", "contactName", "contactPhone"],
  "get /api/v2/orders 200.data":["nextCursor"],
@@ -2936,7 +3042,7 @@ const NULLABLE_EXACT={
  "post /api/v2/admin/home/deals body":["areaId", "globalQtyLimit", "perCustomerQtyLimit"],
  "post /api/v2/admin/home/featured body":["areaId", "endsAt", "startsAt"],
  "post /api/v2/admin/return-policies body":["windowDays"],
- "post /api/v2/me/product-suggestions body":["brandText", "categoryId", "notes", "quantityText", "searchContext", "sizeText"],
+ "post /api/v2/me/product-suggestions body":["brandText", "categoryId", "note", "notes", "quantityText", "searchContext", "sizeText"],
  "post /api/v2/me/projects body":["reference"],
  "post /api/v2/me/sites body":["accessNotes", "contactName", "contactPhone", "projectId"],
  "post /api/v2/me/supplier-applications/{supplierId} body":["gstin"],
@@ -2974,8 +3080,8 @@ function validateEnumNullableExact(specDoc){
 }
 test('enum/nullable: exact set pinned at every location',()=>{
  const counts=validateEnumNullableExact(spec);
- assert.deepEqual(counts,{enums:346,nullableObjects:277,
-  nullableNodes:761});
+ assert.deepEqual(counts,{enums:361,nullableObjects:280,
+  nullableNodes:835});
 });
 
 // Query/header parameter parity: documented params must be read by
@@ -3016,6 +3122,7 @@ const REQUIRED_PARAMS=[
  "post /api/v2/suppliers/{supplierId}/orders/{supplierOrderId}/cod header:Idempotency-Key",
  "post /api/v2/suppliers/{supplierId}/orders/{supplierOrderId}/shipments header:Idempotency-Key",
  "post /api/v2/suppliers/{supplierId}/rfqs/{rfqId}/quotes header:Idempotency-Key",
+ "post /api/v2/suppliers/{supplierId}/sourcing header:Idempotency-Key",
  "post /api/v2/support/cases header:Idempotency-Key",
  "post /api/v2/webhooks/razorpay header:x-razorpay-event-id",
  "post /api/v2/webhooks/razorpay header:x-razorpay-signature",
@@ -3138,7 +3245,11 @@ test('parameters: query/header parity with handler source',()=>{
 // silently, and renaming a pinned field fails against the pin.
 const NESTED_RESPONSE_PIN={
  "AddressSnapshot":["city", "cityId", "instructions", "latitude", "line1", "line2", "locality", "longitude", "phoneE164", "postalCode", "recipientName", "siteAccessNotes", "stateCode"],
- "AdminProductGalleryData.items[].image":["reviewStatus", "uploadedBySupplierId"],
+ "AdminPhotosPage.items[]":["attached", "canApprove", "canReject", "categoryCovers", "categoryCoversTruncated", "createdAt", "decodable", "galleryEntries", "galleryEntriesTruncated", "id", "proposedProduct", "proposedProductId", "reviewStatus", "source", "uploadedBySupplier", "uploadedBySupplierId", "uploadedByUserId"],
+ "AdminProductGalleryData.items[]":["createdAt", "decodable", "image", "imageId", "legacySupplierPhoto", "position", "source"],
+ "AdminProductGalleryData.items[].image":["reviewStatus", "uploadedBySupplier", "uploadedBySupplierId", "uploadedByUserId"],
+ "AdminProductGalleryData.items[].image.uploadedBySupplier":["displayName"],
+ "AdminSuggestionsPage.items[]":["assignedAdminId", "assignedSupplierId", "brandText", "categoryId", "createdAt", "customerId", "customerName", "duplicateOfId", "id", "lastActorId", "materialName", "notes", "originName", "originSupplierId", "originSupplierName", "originType", "publicNumber", "quantityText", "resolutionNote", "searchContext", "sizeText", "sourcedProductId", "status", "updatedAt", "version"],
  "AttributeDefinitionAdmin":["active", "categoryId", "choices", "displayOrder", "key", "label", "required", "unitLabel", "valueType"],
  "AttributeDefinitionPublic":["choices", "key", "label", "required", "unitLabel", "valueType"],
  "BestSellingItem":["availabilityScope", "brand", "canAdd", "category", "code", "deliveredOrderCount", "description", "eligibleOffers", "eta", "familyId", "fromListingId", "fromMinimumQuantity", "fromPackSize", "fromPrice", "fromPriceTaxInclusive", "fromPriceTaxRateBps", "fromUnit", "hsnCode", "id", "imageUrl", "images", "imagesTruncated", "latestDeliveryAt", "name", "netWeightKg", "offerCount", "offersTruncated", "optionCount", "optionKey", "optionLabel", "priceStatus", "requiresAddress", "requiresDeliveryConfirmation", "requiresOfferSelection", "serviceability", "specification", "stockStatus", "storeStatus", "supplierCount"],
@@ -3150,6 +3261,9 @@ const NESTED_RESPONSE_PIN={
  "CheckoutBreakdown.suppliers[]":["areaId", "deliveryPaise", "discountPaise", "freeAbovePaise", "minimumPaise", "rateId", "subtotalPaise", "supplierId", "taxPaise", "totalPaise"],
  "CustomerReturnsPage.items[]":["claimKind", "createdAt", "customerId", "evidenceMediaIds", "financialStatus", "id", "items", "reason", "resolutionNote", "status", "supplierOrderId", "updatedAt"],
  "CustomerReturnsPage.items[].items[]":["orderItemId", "quantity", "receiptCondition", "receivedQuantity"],
+ "CustomerSuggestion.history[]":["createdAt", "status"],
+ "get /api/v2/me/product-suggestions/{id} 200.data.history[]":["createdAt", "status"],
+ "CustomerSuggestionListItem":["brandText", "categoryId", "createdAt", "customerName", "id", "materialName", "notes", "originName", "originSupplierId", "originSupplierName", "originType", "publicNumber", "quantityText", "searchContext", "sizeText", "sourcedProductId", "status", "updatedAt"],
  "DeliveryConfirmationSnapshot":["confirmedAt", "deliveryFrom", "deliveryUntil", "id"],
  "FeaturedItem":["availabilityScope", "brand", "canAdd", "category", "code", "description", "displayOrder", "eligibleOffers", "eta", "familyId", "fromListingId", "fromMinimumQuantity", "fromPackSize", "fromPrice", "fromPriceTaxInclusive", "fromPriceTaxRateBps", "fromUnit", "hsnCode", "id", "imageUrl", "images", "imagesTruncated", "name", "netWeightKg", "offerCount", "offersTruncated", "optionCount", "optionKey", "optionLabel", "placementId", "priceStatus", "requiresAddress", "requiresDeliveryConfirmation", "requiresOfferSelection", "serviceability", "specification", "stockStatus", "storeStatus", "supplierCount"],
  "FreightSnapshot":["amountPaise", "baseFeePaise", "bracketIds", "distanceEvidence", "distanceSource", "handlingFeePaise", "perCubicMetreKmPaise", "perKmPaise", "perTonneKmPaise", "rateId", "roadDistanceKm", "trips", "vehicleClass", "version", "volumeCapacityM3", "volumeM3", "weightCapacityKg", "weightKg"],
@@ -3158,11 +3272,12 @@ const NESTED_RESPONSE_PIN={
  "ListCustomerRfqsPage.items[].items[]":["description", "id", "productId", "quantity", "specification", "unitCode"],
  "ListMyAddressesPage.items[]":["cityId", "cityName", "createdAt", "gpsAccuracyM", "gpsCapturedAt", "gpsConsent", "id", "isDefault", "label", "latitude", "line1", "line2", "locality", "longitude", "phoneE164", "postalCode", "recipientName", "stateCode"],
  "ListStockPage.items[]":["availableQty", "id", "listingId", "onHandQty", "reservedQty", "updatedAt", "version", "warehouseId"],
+ "MasterProductItem":["active", "allowedUnitCodes", "allowedUnitCodesTruncated", "brand", "brandId", "brandName", "brandSlug", "category", "categoryId", "categoryName", "categorySlug", "code", "coverImageId", "coverImageUrl", "defaultTaxRateBps", "description", "familyId", "gstVerified", "hasApprovedPhoto", "hasPhoto", "id", "imageUrl", "myListing", "myListings", "myListingsTruncated", "name", "productActive", "readiness"],
  "PayoutBeneficiary":["accountHolder", "active", "bankValidationApproved", "externalPayoutExecutionOnly", "id", "ifsc", "maskedBankAccount", "providerFundAccountId", "supplierId", "validationId", "verifiedAt"],
  "PayoutTransferStatus":["amountPaise", "bankEvidenceType", "completedAt", "createdAt", "currency", "externalReferenceId", "id", "maskedBankAccount", "payoutExecutionByBuildtoApi", "payoutStatusMeaning", "providerPayoutId", "settlementId", "settlementStatus", "status", "supplierId"],
  "PendingListingsPage.items[]":["active", "id", "imageUrl", "maxOrderQty", "minOrderQty", "mrpPaise", "packSize", "priceTiers", "priceTiersTruncated", "productId", "productName", "publishedAt", "sku", "status", "stepQty", "supplierId", "supplierName", "taxInclusive", "taxRateBps", "unitCode", "unitPrice", "version"],
  "PriceTier":["effectiveFrom", "effectiveUntil", "minQty", "pricePerUnit"],
- "PublicCategoriesPage.items[]":["allowedUnitCodes", "attributeDefinitions", "displayOrder", "id", "imageUrl", "name", "parentId", "popularOrder", "slug"],
+ "PublicCategoriesPage.items[]":["allowedUnitCodes", "allowedUnitCodesTruncated", "attributeDefinitions", "attributeDefinitionsTruncated", "displayOrder", "id", "imageUrl", "name", "parentId", "popularOrder", "slug"],
  "PublicSupplierReview":["comment", "createdAt", "id", "rating", "status", "supplierId"],
  "RequestStockedRevisionData":["id", "quoteId", "revisionRequested", "rfqId", "status"],
  "ReturnPolicyListItem":["canReview", "category", "categoryId", "conditions", "createdAt", "effectiveFrom", "exchangeAllowed", "exclusions", "id", "listing", "listingId", "platformVersion", "platformVersionId", "returnsAllowed", "reviewBlockReason", "reviewStatus", "reviewedAt", "reviewedByUserId", "revokedAt", "revokedByUserId", "scope", "scopeKey", "supportInstructions", "title", "updatedAt", "version", "windowDays"],
@@ -3170,8 +3285,6 @@ const NESTED_RESPONSE_PIN={
  "ReturnTerms":["policy", "status"],
  "ShipmentReview":["caseId", "caseNumber", "custody", "disposition", "items", "nextStep", "note", "replacement", "replacementShipmentId", "shipmentId", "warehouseId"],
  "SupplierOrderSummary":["acceptBy", "acceptanceBlockReason", "canAccept", "canReject", "canRejectUnpaid", "codRecordedPaise", "codStatus", "codVerifiedPaise", "createdAt", "customerContact", "deliveryWindow", "id", "items", "placedAt", "purchaseOrderId", "settingsSnapshotState", "siteAccessNotes", "snapshotInvalid", "status", "totalPaise"],
- "SupplierPhotoPageData.items[]":["createdAt", "id", "previewUrl", "proposedProductId", "reviewStatus", "uploadedBySupplierId"],
- "SupplierPhotosPage.items[]":["createdAt", "id", "previewUrl", "proposedProductId", "reviewStatus", "uploadedBySupplierId"],
  "TaxInvoice":["buyer", "cessPaise", "cgstPaise", "currency", "financialYear", "id", "igstPaise", "invoiceNumber", "issuedAt", "kind", "lines", "seller", "sgstPaise", "status", "supplierId", "supplierOrderId", "taxPaise", "taxablePaise", "totalPaise", "utgstPaise"],
  "TaxInvoice.buyer":["buyerTaxIdentity", "city", "gstin", "line1", "locality", "phoneE164", "postalCode", "purchaseOrderNumber", "recipientName", "stateCode"],
  "TaxInvoice.lines":["delivery", "items", "policy"],
@@ -3306,8 +3419,8 @@ function validateResponseNested(specDoc){
 }
 test('nested response objects derive or match exact pin',()=>{
  const counts=validateResponseNested(spec);
- assert.deepEqual(counts,{total:682,
-  derived:585,pinned:97});
+ assert.deepEqual(counts,{total:698,
+  derived:592,pinned:106});
 });
 
 test('negative round 8: swaps, nested and nullable flips fail',()=>{
@@ -3366,9 +3479,10 @@ test('negative round 8: swaps, nested and nullable flips fail',()=>{
   .map(r=>r==='description'?'descriptionX':r);
  assert.throws(()=>validateInputBodies(mutated),
   /input bodies drifted/);
- // OneOf variant field renamed.
+ // Listing-create field renamed (flat master-catalog schema; the
+ // oneOf variants it replaced no longer exist).
  mutated=clone();
- const variant=mutated.components.schemas.ExistingProductListingCreate;
+ const variant=mutated.components.schemas.ListingCreate;
  variant.properties.skuX=variant.properties.sku;
  delete variant.properties.sku;
  variant.required=variant.required.map(r=>r==='sku'?'skuX':r);

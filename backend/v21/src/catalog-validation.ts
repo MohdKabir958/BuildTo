@@ -75,38 +75,30 @@ export function specification(x:unknown):Prisma.InputJsonObject {
 export function requireNonemptyPatch(o:PlainRecord){
   if(Object.keys(o).length===0)throw new ApiError(400,'EMPTY_PATCH','Nothing to update.');
 }
-const catalogImagePathPattern=/^\/api\/v2\/catalog\/images\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-export function catalogImagePath(x:unknown):string {
-  if(typeof x!=='string'||!catalogImagePathPattern.test(x))
-    throw new ApiError(400,'INVALID_IMAGE','Choose the photo again.');
-  return x;
-}
+// Batch 9 master catalog lock (Kabir): admins create products, photos and
+// categories. A supplier listing may only reference an existing master
+// product; any attempt to name a product, choose a category, attach a photo
+// or set master description/specification is rejected 422 server-side,
+// whatever the client UI shows.
+export const MASTER_ONLY_FIELDS=['productName','categoryId','imageUrl','description','specification'] as const;
+export const LISTING_CREATE_FIELDS=['sku','productId','unitCode','packSize','minOrderQty','stepQty','maxOrderQty','unitPrice','mrpPaise','taxRateBps','taxInclusive'];
 export function listingFields(x:unknown,partial=false) {
-  const o=record(x,['sku','productId','productName','categoryId','unitCode','packSize','minOrderQty','stepQty','maxOrderQty','unitPrice','mrpPaise','taxRateBps','taxInclusive','expectedVersion','imageUrl','description','specification']);
+  const o=record(x,[...LISTING_CREATE_FIELDS,'expectedVersion',...MASTER_ONLY_FIELDS]);
+  if(MASTER_ONLY_FIELDS.some(k=>o[k]!==undefined))
+    throw new ApiError(422,'MASTER_CATALOG_ONLY','Products, categories and photos are managed by catalog admins. Choose an existing master product.');
   if(partial)requireNonemptyPatch(o);
   const out:Record<string,unknown>={};
   if(!partial){
     out.unitCode=code(o.unitCode,'unitCode',20);
-    if(o.productId!==undefined && o.productName!==undefined)
-      throw new ApiError(400,'UNKNOWN_FIELD','Send either an existing product or a new product name.');
-    if(o.productId!==undefined){
-      if(o.description!==undefined||o.specification!==undefined)throw new ApiError(400,'IMMUTABLE_PRODUCT_DETAILS','Existing master product details are managed by catalog admins.');
-      out.productId=uuid(o.productId,'productId');
-      out.sku=code(o.sku,'sku');
-    } else if(o.productName!==undefined){
-      out.productName=requiredString(o.productName,'productName',240);
-      if(o.description!==undefined)out.description=requiredString(o.description,'description',3000);
-      if(o.specification!==undefined)out.specification=specification(o.specification);
-      if(o.categoryId!==undefined)out.categoryId=uuid(o.categoryId,'categoryId');
-      if(o.sku!==undefined)out.sku=code(o.sku,'sku');
-    }     else throw new ApiError(400,'PRODUCT_NAME_REQUIRED','Enter the product name.');
-    if(o.imageUrl!==undefined)out.imageUrl=catalogImagePath(o.imageUrl);
+    if(o.productId===undefined)
+      throw new ApiError(422,'PRODUCT_ID_REQUIRED','Choose an existing master product.');
+    out.productId=uuid(o.productId,'productId');
+    if(o.sku!==undefined)out.sku=code(o.sku,'sku'); // optional: server generates
   }
-  else {
-    if(o.productId!==undefined||o.sku!==undefined||o.unitCode!==undefined||o.productName!==undefined||o.categoryId!==undefined||o.description!==undefined||o.specification!==undefined)
-      throw new ApiError(400,'IMMUTABLE_LISTING_IDENTITY','Product, unit and SKU cannot be edited in-place.');
-    if(o.imageUrl!==undefined)out.imageUrl=catalogImagePath(o.imageUrl);
-  }
+  else if(o.productId!==undefined)
+    throw new ApiError(422,'MASTER_CATALOG_ONLY','A listing cannot move to another product. Toggle the master product instead.');
+  else if(o.sku!==undefined||o.unitCode!==undefined)
+    throw new ApiError(400,'IMMUTABLE_LISTING_IDENTITY','Unit and SKU cannot be edited in-place.');
   for(const k of ['packSize','minOrderQty','stepQty'] as const) {
     if(o[k]!==undefined)out[k]=quantity(o[k],k);
     else if(!partial)out[k]=new Prisma.Decimal(1);

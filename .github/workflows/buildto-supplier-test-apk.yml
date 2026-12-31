@@ -2,13 +2,15 @@ name: Splyzo Supplier Staging Android APK
 on:
   pull_request:
     types: [opened, synchronize, reopened]
-    branches: [main]
+    branches: [main, feat/splyzo-batch8-pr143-reconciled]
     paths:
       - '.github/workflows/buildto-supplier-test-apk.yml'
       - 'scripts/qa/verify_apk_signer.sh'
       - 'scripts/qa/verify_apk_signer_test.sh'
       - 'scripts/qa/prepare_staging_signing.sh'
       - 'scripts/qa/prepare_staging_signing_test.sh'
+      - 'backend/v21/scripts/staging-smoke.cjs'
+      - 'backend/v21/openapi.json'
       - 'apps/vendor_app/**'
       - 'packages/**'
       - 'branding/**'
@@ -43,8 +45,41 @@ jobs:
       GRADLE_OPTS: '-Dorg.gradle.project.disableFirebase=true'
       # Publishable key is public by design. Override in repo Variables for future rebuilds.
       STAGING_CLERK_PUBLISHABLE_KEY: ${{ vars.SPLYZO_SUPPLIER_CLERK_PUBLISHABLE_KEY || vars.BUILDTO_SUPPLIER_CLERK_PUBLISHABLE_KEY || 'pk_test_aW5mb3JtZWQtZ3JpZmZvbi03Njc1LmNsZXJrLmFjY291bnRzLmRldiQ=' }}
+      # Single staging API origin: the smoke gate checks this exact
+      # origin and the APK is built against it (no drift between
+      # the gated backend and the shipped backend).
+      STAGING_API_URL: ${{ vars.SPLYZO_STAGING_API_URL || 'https://buildto-v21-staging.onrender.com' }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # Permanent live staging smoke gate (backend/v21/scripts/staging-smoke.cjs).
+      # PR runs: route-registration mode -- PR code cannot be live on
+      # staging yet, so this proves every smoke GET route is registered
+      # in this commit; it does NOT prove the live deploy.
+      # Delivery runs (workflow_dispatch): live mode with
+      # EXPECTED_COMMIT=<exact github.sha> -- staging must already run
+      # this exact commit, seeded, or no APK is built or uploaded.
+      # Optional authenticated checks run only when the SPLYZO_SMOKE_*
+      # secrets/vars are set; tokens are never logged by the script.
+      - name: Live staging smoke gate (pre-build)
+        env:
+          EXPECTED_COMMIT: ${{ github.event_name == 'pull_request' && '' || github.sha }}
+          SMOKE_CUSTOMER_TOKEN: ${{ github.event_name != 'pull_request' && secrets.SPLYZO_SMOKE_CUSTOMER_TOKEN || '' }}
+          SMOKE_ADMIN_TOKEN: ${{ github.event_name != 'pull_request' && secrets.SPLYZO_SMOKE_ADMIN_TOKEN || '' }}
+          SMOKE_SUPPLIER_TOKEN: ${{ github.event_name != 'pull_request' && secrets.SPLYZO_SMOKE_SUPPLIER_TOKEN || '' }}
+          SMOKE_SUPPLIER_ID: ${{ vars.SPLYZO_SMOKE_SUPPLIER_ID }}
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            echo "PR route-registration mode: proving smoke routes are registered in this commit; live deploy NOT proven."
+            node backend/v21/scripts/staging-smoke.cjs --route-registration
+          else
+            echo "Delivery mode: live staging $STAGING_API_URL must already run exact commit $EXPECTED_COMMIT (seeded); refusing to build an APK against a stale/empty backend."
+            test -n "$EXPECTED_COMMIT"
+            node backend/v21/scripts/staging-smoke.cjs
+          fi
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -105,11 +140,11 @@ jobs:
           mkdir -p ../../build/splyzo-supplier-test
           echo 'REAL_STAGING_CLERK_TEST_KEY_CONFIGURED=yes' > ../../build/splyzo-supplier-test/STAGING-CONFIG.txt
           echo 'Splyzo Clerk native test key supplied. Android sign-in requires this Clerk instance to be active.' >> ../../build/splyzo-supplier-test/STAGING-CONFIG.txt
-          echo 'Staging API: https://buildto-v21-staging.onrender.com (reachability not guaranteed by compile).' >> ../../build/splyzo-supplier-test/STAGING-CONFIG.txt
+          echo "Staging API: $STAGING_API_URL (smoke gate passed pre-build, re-checked pre-upload; PR run = route-registration only, live deploy not proven; delivery dispatch = live exact commit)." >> ../../build/splyzo-supplier-test/STAGING-CONFIG.txt
           flutter build apk --profile --tree-shake-icons --obfuscate --split-debug-info=build/symbols --no-pub --split-per-abi --target-platform android-arm64 \
             --dart-define=BUILDTO_SUPPLIER_V21=true \
             --dart-define=AUTH_MODE=clerk-test \
-            --dart-define=BUILDTO_V21_API_BASE_URL=https://buildto-v21-staging.onrender.com
+            --dart-define=BUILDTO_V21_API_BASE_URL=$STAGING_API_URL
           cp build/app/outputs/flutter-apk/app-arm64-v8a-profile.apk \
             ../../build/splyzo-supplier-test/Splyzo-Supplier-Staging-ARM64.apk
           mkdir -p ../../build/splyzo-supplier-test/symbols-${GITHUB_SHA}
@@ -199,6 +234,32 @@ jobs:
           This APK does not require Google Play registration. Do not share
           staging account secrets, OTPs, supplier banking or private data.
           EOF
+      # Permanent live staging smoke gate (backend/v21/scripts/staging-smoke.cjs).
+      # PR runs: route-registration mode -- PR code cannot be live on
+      # staging yet, so this proves every smoke GET route is registered
+      # in this commit; it does NOT prove the live deploy.
+      # Delivery runs (workflow_dispatch): live mode with
+      # EXPECTED_COMMIT=<exact github.sha> -- staging must already run
+      # this exact commit, seeded, or no APK is built or uploaded.
+      # Optional authenticated checks run only when the SPLYZO_SMOKE_*
+      # secrets/vars are set; tokens are never logged by the script.
+      - name: Live staging smoke gate (pre-upload)
+        env:
+          EXPECTED_COMMIT: ${{ github.event_name == 'pull_request' && '' || github.sha }}
+          SMOKE_CUSTOMER_TOKEN: ${{ github.event_name != 'pull_request' && secrets.SPLYZO_SMOKE_CUSTOMER_TOKEN || '' }}
+          SMOKE_ADMIN_TOKEN: ${{ github.event_name != 'pull_request' && secrets.SPLYZO_SMOKE_ADMIN_TOKEN || '' }}
+          SMOKE_SUPPLIER_TOKEN: ${{ github.event_name != 'pull_request' && secrets.SPLYZO_SMOKE_SUPPLIER_TOKEN || '' }}
+          SMOKE_SUPPLIER_ID: ${{ vars.SPLYZO_SMOKE_SUPPLIER_ID }}
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            echo "PR route-registration mode: proving smoke routes are registered in this commit; live deploy NOT proven."
+            node backend/v21/scripts/staging-smoke.cjs --route-registration
+          else
+            echo "Delivery mode: live staging $STAGING_API_URL must already run exact commit $EXPECTED_COMMIT (seeded); refusing to upload an APK against a stale/empty backend."
+            test -n "$EXPECTED_COMMIT"
+            node backend/v21/scripts/staging-smoke.cjs
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: Splyzo-Supplier-Clerk-Staging-ARM64-${{ steps.signer.outputs.signer_status }}

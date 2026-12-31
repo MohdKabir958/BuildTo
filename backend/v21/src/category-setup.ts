@@ -5,6 +5,7 @@ import {requireAdminPermission} from './permissions';
 import {serializable} from './transaction';
 import {normalizeIdentityText,sqlNormalizedIdentity} from './whitespace';
 import {sanitizeCatalogPhoto} from './catalog-photos';
+import {forceOffListings} from './catalog-forced-off';
 type Tx=Prisma.TransactionClient;
 export const categorySetupSelect={id:true,parentId:true,slug:true,name:true,displayOrder:true,popularOrder:true,imageId:true,active:true,createdAt:true} as const;
 export function categorySetupDTO(c:Prisma.CategoryGetPayload<{select:typeof categorySetupSelect}>){return {...c,createdAt:c.createdAt.toISOString()};}
@@ -31,10 +32,14 @@ async function audit(tx:Tx,userId:string,id:string,action:string,before:Prisma.I
  await tx.auditEvent.create({data:{actorUserId:userId,actorRole:'ADMIN_'+role,entityType:'Category',entityId:id,action,beforeState:before,afterState:after}});
 }
 async function detail(tx:Tx,id:string){
- const row=await tx.category.findUnique({where:{id},select:{...categorySetupSelect,allowedUnits:{orderBy:{unitCode:'asc'},select:{unitCode:true,active:true,unit:{select:{name:true,active:true}}}},attributeDefinitions:{orderBy:[{displayOrder:'asc'},{key:'asc'}]}}});
+ const row=await tx.category.findUnique({where:{id},select:{...categorySetupSelect,allowedUnits:{orderBy:{unitCode:'asc'},select:{unitCode:true,active:true,unit:{select:{name:true,active:true}}},take:101},attributeDefinitions:{orderBy:[{displayOrder:'asc'},{key:'asc'}],take:101}}});
  if(!row)throw missing();
  const {allowedUnits,attributeDefinitions,...c}=row;
- return {...categorySetupDTO(c),allowedUnits,attributeDefinitions};
+ return {...categorySetupDTO(c),
+  allowedUnits:allowedUnits.slice(0,100),
+  allowedUnitsTruncated:allowedUnits.length>100,
+  attributeDefinitions:attributeDefinitions.slice(0,100),
+  attributeDefinitionsTruncated:attributeDefinitions.length>100};
 }
 export async function categoryDetail(db:PrismaClient,userId:string,id:string){
  uuid(id,'categoryId');return serializable(db,async tx=>{await manager(tx,userId);return detail(tx,id);});
@@ -46,10 +51,16 @@ export async function saveCategoryUnits(db:PrismaClient,userId:string,id:string,
   const access=await manager(tx,userId);await lockCategory(tx,id);
   const valid=await tx.unitOfMeasure.count({where:{code:{in:codes},active:true}});
   if(valid!==codes.length)throw new ApiError(422,'UNIT_UNAVAILABLE','Choose active units from the unit master.');
-  const before=await tx.categoryAllowedUnit.findMany({where:{categoryId:id},orderBy:{unitCode:'asc'}});
+  const before=await tx.categoryAllowedUnit.findMany({where:{categoryId:id},orderBy:{unitCode:'asc'},take:101});
   await tx.categoryAllowedUnit.updateMany({where:{categoryId:id,unitCode:{notIn:codes}},data:{active:false}});
   for(const unitCode of codes)await tx.categoryAllowedUnit.upsert({where:{categoryId_unitCode:{categoryId:id,unitCode}},create:{categoryId:id,unitCode,active:true},update:{active:true}});
-  const after=await tx.categoryAllowedUnit.findMany({where:{categoryId:id},orderBy:{unitCode:'asc'}});
+  if(codes.length)
+   // Removing a selling unit forces off offers using it in this category;
+   // re-adding the unit later must not resurrect them.
+   await forceOffListings(tx,{actorId:userId,actorRole:'ADMIN_'+access.role,
+    reason:'CATEGORY_UNIT_REMOVED',
+    where:{unitCode:{notIn:codes},product:{categoryId:id}}});
+  const after=await tx.categoryAllowedUnit.findMany({where:{categoryId:id},orderBy:{unitCode:'asc'},take:101});
   await audit(tx,userId,id,'CATEGORY_UNITS_UPDATED',before,after,access.role);return detail(tx,id);
  });
 }
@@ -86,7 +97,7 @@ export async function uploadCategoryImage(db:PrismaClient,userId:string,id:strin
  const {mimeType,bytes:safeBytes}=await sanitizeCatalogPhoto(body,declared);
  return serializable(db,async tx=>{
   const access=await manager(tx,userId);const old=await lockCategory(tx,id);
-  const image=await tx.catalogImage.create({data:{mimeType,bytes:safeBytes,uploadedByUserId:userId,reviewStatus:'APPROVED'},select:{id:true}});
+  const image=await tx.catalogImage.create({data:{mimeType,bytes:safeBytes,uploadedByUserId:userId,reviewStatus:'APPROVED',decodeVerifiedAt:new Date()},select:{id:true}});
   await tx.category.update({where:{id},data:{imageId:image.id}});
   await audit(tx,userId,id,'CATEGORY_IMAGE_REPLACED',{imageId:old.imageId},{imageId:image.id},access.role);return detail(tx,id);
  });

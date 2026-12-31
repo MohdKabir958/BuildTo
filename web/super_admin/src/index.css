@@ -117,3 +117,7 @@
 .v21-admin .v21-input { border-color: #8496ad; min-width: 0; box-sizing: border-box; }
 .v21-admin :where(input,select,textarea) { max-width: 100%; box-sizing: border-box; }
 .v21-admin :where(.v21-surface, form) { min-width: 0; max-width: 100%; }
+
+/* "?" help tips stay small inline icons, exempt from the 44px control
+   rule; the tap target is padded by the surrounding label row. */
+.v21-admin .v21-help-tip { min-height: 20px; height: 20px; width: 20px; padding: 0; }

@@ -4,6 +4,33 @@ import 'customer_api.dart';
 import 'customer_design.dart';
 import 'customer_catalog.dart';
 
+/// Exact backend DTO validation for a customer suggestion (customerDTO
+/// in backend sourcing-service): origin is CUSTOMER, or UNKNOWN for a
+/// legacy row predating origin tracking (never SUPPLIER in the customer
+/// list), no supplier origin, status is known, and history truncation
+/// is a boolean when present. The DTO carries no customerId. Anything
+/// else is a contract break, never rendered as the customer's request.
+Data validateCustomerSuggestion(Data data) {
+  bool text(Object? v) => v is String && v.isNotEmpty;
+  bool nullableText(Object? v) => v == null || text(v);
+  if (!text(data['id']) ||
+      !text(data['publicNumber']) ||
+      !text(data['materialName']) ||
+      !const {'CUSTOMER', 'UNKNOWN'}.contains(data['originType']) ||
+      !nullableText(data['customerName']) ||
+      data['originSupplierId'] != null ||
+      !const {'NEW', 'UNDER_REVIEW', 'SOURCED', 'DECLINED', 'DUPLICATE'}
+          .contains(data['status']) ||
+      (data.containsKey('history') && data['history'] is! List) ||
+      (data.containsKey('historyTruncated') &&
+          data['historyTruncated'] is! bool)) {
+    throw const CustomerProblem.of(
+      CustomerProblemKind.unexpectedServiceResponsePleaseRetry,
+    );
+  }
+  return data;
+}
+
 class SuggestProductPage extends StatefulWidget {
   const SuggestProductPage({super.key, this.search = '', this.categoryId});
   final String search;
@@ -156,8 +183,10 @@ class _SuggestProductPageState extends State<SuggestProductPage> {
                     rethrow;
                   }
                   if (!context.mounted || submitEpoch != session.epoch) return;
-                  final id = field(result, 'id');
-                  if (id.isEmpty) {
+                  final String id;
+                  try {
+                    id = field(validateCustomerSuggestion(result), 'id');
+                  } on CustomerProblem {
                     throw const CustomerProblem.of(
                       CustomerProblemKind
                           .couldNotVerifySuggestionRetrySameRequest,
@@ -203,12 +232,16 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
             } else {
               _seenCursors.add(requested);
             }
-            return page(
+            final result = page(
               await s.api.call(
                 '/api/v2/me/product-suggestions',
                 query: {if (requested != null) 'cursor': requested},
               ),
             );
+            for (final item in result.items) {
+              validateCustomerSuggestion(item);
+            }
+            return result;
           },
           builder: (data, reload) => ListView(
             padding: const EdgeInsets.all(20),
@@ -251,9 +284,8 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
                       ),
                       title: Text(field(item, 'materialName')),
                       subtitle: Text(
-                        SplyzoLanguageScope.of(
-                          context,
-                        ).suggestionStatusLabel('${item['status']}'),
+                        '${SplyzoLanguageScope.of(context).suggestionStatusLabel('${item['status']}')} · '
+                        '${SplyzoLanguageScope.of(context).suggestionOriginCustomer(item['customerName'] as String?)}',
                       ),
                       trailing: const Icon(Icons.chevron_right),
                       onTap: () async {
@@ -314,8 +346,8 @@ class SuggestionDetailPage extends StatelessWidget {
       body: SignedIn(
         child: RemotePage<Data>(
           key: ValueKey('${s.epoch}|$id'),
-          load: () async =>
-              object(await s.api.call('/api/v2/me/product-suggestions/$id')),
+          load: () async => validateCustomerSuggestion(
+              object(await s.api.call('/api/v2/me/product-suggestions/$id'))),
           builder: (data, reload) => ListView(
             padding: const EdgeInsets.all(20),
             children: [
@@ -327,6 +359,10 @@ class SuggestionDetailPage extends StatelessWidget {
                 SplyzoLanguageScope.of(
                   context,
                 ).suggestionStatusLabel('${data['status']}'),
+              ),
+              Text(
+                SplyzoLanguageScope.of(context)
+                    .suggestionOriginCustomer(data['customerName'] as String?),
               ),
               const SizedBox(height: 12),
               for (final entry in [
@@ -352,6 +388,13 @@ class SuggestionDetailPage extends StatelessWidget {
                   },
                 ),
               Section(SplyzoLanguageScope.of(context).updates),
+              if (data['historyTruncated'] == true)
+                ListTile(
+                  leading: const Icon(Icons.info_outline),
+                  title: Text(
+                    SplyzoLanguageScope.of(context).suggestionHistoryTruncated,
+                  ),
+                ),
               for (final event in rows(data['history']))
                 ListTile(
                   leading: const Icon(Icons.check_circle_outline),

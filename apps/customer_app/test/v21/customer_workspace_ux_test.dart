@@ -299,8 +299,12 @@ void main() {
     f.suggestions = [
       {
         'id': id(98),
+        'publicNumber': 'SRC-TEST',
         'materialName': 'Waterproof board',
-        'status': 'UNDER_REVIEW'
+        'status': 'UNDER_REVIEW',
+        'originType': 'CUSTOMER',
+        'originSupplierId': null,
+        'customerName': 'Asha'
       }
     ];
     final refresh =
@@ -308,7 +312,7 @@ void main() {
     refresh.show();
     await t.pumpAndSettle();
     expect(find.text('Waterproof board'), findsOneWidget);
-    expect(find.text('Under review'), findsOneWidget);
+    expect(find.textContaining('Under review'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 }

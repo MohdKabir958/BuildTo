@@ -3,25 +3,39 @@ import {ApiError} from './errors';
 import {serializable} from './transaction';
 import {uuid,cartChange,cartVersion,checkedQuantity} from './checkout-validation';
 import {evaluateOfferAvailability} from './offer-availability';
+import {activeCategoryIds,sellableProductWhere,sellableListingIds,approvedPhotoImageWhere} from './catalog-visibility';
 
 type Tx=Prisma.TransactionClient;
 const itemsSelect={id:true,version:true,updatedAt:true,lines:{
  select:{listingId:true,quantity:true,listing:{
- select:{sku:true,unitCode:true,unitPrice:true,minOrderQty:true,stepQty:true,maxOrderQty:true,active:true,status:true,deletedAt:true,
+ select:{sku:true,unitCode:true,unitPrice:true,minOrderQty:true,stepQty:true,maxOrderQty:true,active:true,status:true,deletedAt:true,publishedAt:true,
+  unit:{select:{active:true}},
   supplier:{select:{id:true,displayName:true,approval:true,suspendedAt:true}},
-  product:{select:{name:true,imageUrl:true,active:true,category:{select:{active:true}}}},
+  product:{select:{name:true,active:true,categoryId:true,familyId:true,
+   category:{select:{active:true}},family:{select:{active:true}},
+   gallery:{where:{image:approvedPhotoImageWhere},select:{imageId:true,position:true},orderBy:{position:'asc' as const},take:1}}},
  }}},orderBy:{listingId:'asc' as const}
 }} as const;
-function dto(cart:any){
+function dto(cart:any,activeIds?:string[],sellable?:Set<string>){
  return {version:cart?.version??0,updatedAt:cart?.updatedAt?.toISOString()??null,
   items:(cart?.lines??[]).map((x:any)=>({
    listingId:x.listingId,quantity:x.quantity.toString(),sku:x.listing.sku,
    unitCode:x.listing.unitCode,displayName:x.listing.product.name,
    supplierId:x.listing.supplier.id,supplierName:x.listing.supplier.displayName,
-   unitPrice:x.listing.unitPrice.toString(),imageUrl:x.listing.product.imageUrl,
+   unitPrice:x.listing.unitPrice.toString(),
+   hasApprovedPhoto:x.listing.product.gallery.length>0,
+   imageUrl:x.listing.product.gallery.length
+    ?'/api/v2/catalog/images/'+x.listing.product.gallery[0].imageId:null,
    minOrderQty:x.listing.minOrderQty.toString(),stepQty:x.listing.stepQty.toString(),maxOrderQty:x.listing.maxOrderQty?.toString()??null,
-   available:x.listing.active&&x.listing.status==='APPROVED'&&!x.listing.deletedAt&&
+   // Full sellable gate decides availability; the field checks below
+   // are only the DTO's own explanation fields, never the gate.
+   available:(sellable?sellable.has(x.listingId):false)&&
+    x.listing.active&&x.listing.status==='APPROVED'&&!x.listing.deletedAt&&
+    x.listing.publishedAt!==null&&x.listing.publishedAt<=new Date()&&
+    x.listing.unit.active&&x.listing.product.gallery.length>0&&
     x.listing.product.active&&x.listing.product.category.active&&
+    (!activeIds||activeIds.includes(x.listing.product.categoryId))&&
+    (!x.listing.product.familyId||x.listing.product.family?.active===true)&&
     x.listing.supplier.approval==='APPROVED'&&!x.listing.supplier.suspendedAt
   }))}
 }
@@ -31,9 +45,15 @@ async function ownedCart(tx:Tx,userId:string) {
  await tx.$queryRaw(Prisma.sql`SELECT id FROM "Cart" WHERE id=${cart.id}::uuid FOR UPDATE`);
  return tx.cart.findUniqueOrThrow({where:{id:cart.id},select:itemsSelect});
 }
+async function dtoGated(tx:Tx|PrismaClient,cart:any){
+ const ids=await activeCategoryIds(tx as Tx);
+ const sellable=await sellableListingIds(tx as Tx,
+  (cart?.lines??[]).map((x:any)=>x.listingId),ids);
+ return dto(cart,ids,sellable);
+}
 export async function readCart(db:PrismaClient,userId:string) {
  const cart=await db.cart.findUnique({where:{customerId:userId},select:itemsSelect});
- return dto(cart);
+ return dtoGated(db,cart);
 }
 export async function putCartLine(db:PrismaClient,userId:string,listingId:string,input:unknown) {
  uuid(listingId,'listingId');
@@ -42,12 +62,15 @@ export async function putCartLine(db:PrismaClient,userId:string,listingId:string
   const cart=await ownedCart(tx,userId);
   if(cart.version!==command.expectedVersion)
    throw new ApiError(409,'CART_VERSION_CONFLICT','Refresh cart before editing.');
+  const ids=await activeCategoryIds(tx);
   const listing=await tx.supplierListing.findFirst({where:{
    id:listingId,status:'APPROVED',active:true,deletedAt:null,
+   publishedAt:{not:null,lte:new Date()},unit:{active:true},
    supplier:{approval:'APPROVED',suspendedAt:null},
-   product:{active:true,category:{active:true}}
+   product:sellableProductWhere(ids)
   },select:{id:true,minOrderQty:true,maxOrderQty:true,stepQty:true}});
-  if(!listing)throw new ApiError(422,'LISTING_UNAVAILABLE','Product is not currently available.');
+  if(!listing||!(await sellableListingIds(tx,[listingId],ids)).has(listingId))
+   throw new ApiError(422,'LISTING_UNAVAILABLE','Product is not currently available.');
   checkedQuantity(listing,command.quantity);
   const availability=await evaluateOfferAvailability(tx,userId,listingId,command.addressId,command.quantity,new Date());
   if(!availability.canAdd)throw new ApiError(422,'LISTING_UNAVAILABLE','Supplier cannot deliver this to your address now.');
@@ -59,7 +82,7 @@ export async function putCartLine(db:PrismaClient,userId:string,listingId:string
   });
   const updated=await tx.cart.update({where:{id:cart.id},
    data:{version:{increment:1}},select:itemsSelect});
-  return dto(updated);
+  return dtoGated(tx,updated);
  });
 }
 export async function removeCartLine(db:PrismaClient,userId:string,listingId:string,input:unknown){
@@ -71,7 +94,7 @@ export async function removeCartLine(db:PrismaClient,userId:string,listingId:str
   if(!deleted.count)throw new ApiError(404,'NOT_FOUND','Cart line not found.');
   const row=await tx.cart.update({where:{id:cart.id},
    data:{version:{increment:1}},select:itemsSelect});
-  return dto(row);
+  return dtoGated(tx,row);
  });
 }
 export async function clearCart(db:PrismaClient,userId:string,input:unknown){
@@ -81,7 +104,7 @@ export async function clearCart(db:PrismaClient,userId:string,input:unknown){
   if(cart.version!==expected)throw new ApiError(409,'CART_VERSION_CONFLICT','Refresh cart before editing.');
   await tx.cartLine.deleteMany({where:{cartId:cart.id}});
   const row=await tx.cart.update({where:{id:cart.id},data:{version:{increment:1}},select:itemsSelect});
-  return dto(row);
+  return dtoGated(tx,row);
  });
 }
 
@@ -119,13 +142,16 @@ export async function reorderFromOrder(db:PrismaClient,userId:string,
   if(!wanted.size||wanted.size>30)
    throw new ApiError(422,'REORDER_UNAVAILABLE','This order cannot be reordered. Cart unchanged.');
   const now=new Date();
+  const ids=await activeCategoryIds(tx);
+  const sellable=await sellableListingIds(tx,[...wanted.keys()],ids,now);
   for(const [listingId,quantity] of [...wanted].sort((a,b)=>a[0].localeCompare(b[0]))){
    const listing=await tx.supplierListing.findFirst({where:{
     id:listingId,status:'APPROVED',active:true,deletedAt:null,
+    publishedAt:{not:null,lte:new Date()},unit:{active:true},
     supplier:{approval:'APPROVED',suspendedAt:null},
-    product:{active:true,category:{active:true}}},
+    product:sellableProductWhere(ids)},
     select:{id:true,minOrderQty:true,maxOrderQty:true,stepQty:true}});
-   if(!listing)throw new ApiError(422,'REORDER_UNAVAILABLE',
+   if(!listing||!sellable.has(listingId))throw new ApiError(422,'REORDER_UNAVAILABLE',
     'A product from this order is no longer available. Cart unchanged.');
    checkedQuantity(listing,quantity);
    const availability=await evaluateOfferAvailability(
@@ -138,6 +164,6 @@ export async function reorderFromOrder(db:PrismaClient,userId:string,
    cartId:cart.id,listingId,quantity}))});
   const updated=await tx.cart.update({where:{id:cart.id},
    data:{version:{increment:1}},select:itemsSelect});
-  return dto(updated);
+  return dtoGated(tx,updated);
  });
 }

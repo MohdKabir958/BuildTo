@@ -8,6 +8,7 @@ const {createV21App}=require('../dist/app.js');
 const {InMemoryTestLimiter}=require('../dist/rateLimit.js');
 const {ApiError}=require('../dist/errors.js');
 const {recoverExpiredOrders}=require('../dist/order-service.js');
+const {approveProductPhoto}=require('./integration-db.cjs');
 require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();
 test.after(async()=>db.$disconnect());
@@ -101,6 +102,7 @@ test('fixture: two suppliers, delivery zones, customer address, priced listings 
  const productB=await db.product.create({data:{
   code:'CB'+id().slice(0,14).toUpperCase(),categoryId:category.id,name:'Coarse Sand Bag',active:true,hsnCode:'2505'
  }});
+ await approveProductPhoto(db,productA.id);await approveProductPhoto(db,productB.id);
  state.listingA=await db.supplierListing.create({data:{
   supplierId:supplierA.id,productId:productA.id,
   sku:'CA'+id().slice(0,14).toUpperCase(),unitCode:'BAG',

@@ -3,7 +3,6 @@ import 'customer_api.dart';
 import 'customer_catalog.dart';
 import 'customer_design.dart';
 import 'customer_deals.dart';
-import 'customer_workspace.dart';
 import 'package:splyzo_ui/splyzo_ui.dart';
 
 class HomeFeedSection extends StatelessWidget {
@@ -15,14 +14,9 @@ class HomeFeedSection extends StatelessWidget {
     final session = CustomerScope.of(context);
     final address = session.address?['id']?.toString();
     if (!session.signedIn || address == null) {
-      return _FeedNotice(
-        title: title,
-        message: SplyzoLanguageScope.of(
-          context,
-        ).chooseDeliveryLocationSeeAvailableMaterials,
-        actionLabel: SplyzoLanguageScope.of(context).chooseLocation,
-        action: () => push(context, const AddressesPage()),
-      );
+      // The nearby-suppliers section above already explains choosing
+      // an address once. Three rails repeating it bury the products.
+      return const SizedBox.shrink();
     }
     return _HomeFeed(
       key: ValueKey('${session.addressScope}|$kind|${session.homeAreaId}'),
@@ -224,10 +218,11 @@ class _HomeFeedState extends State<_HomeFeed> {
                       ).seeLine(widget.title.toLowerCase()),
                     ),
                   ),
-                TextButton(
-                  onPressed: reload,
-                  child: Text(SplyzoLanguageScope.of(context).refresh),
-                ),
+                if (products.isEmpty)
+                  TextButton(
+                    onPressed: reload,
+                    child: Text(SplyzoLanguageScope.of(context).refresh),
+                  ),
               ],
             ],
           ],

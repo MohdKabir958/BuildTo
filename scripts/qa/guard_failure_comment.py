@@ -36,6 +36,7 @@ import urllib.request
 from pathlib import Path
 
 MAX_LOG_CHARS = 5000
+MAX_FAILURE_CHARS = 9000
 MAX_BODY_CHARS = 60000
 # Pagination bounds: a busy PR is searched page by page, but never
 # forever and never silently truncated. Hitting the cap raises, so the
@@ -45,6 +46,39 @@ MAX_COMMENT_PAGES = 100  # 100 pages x 100 comments = 10,000 comments
 API_TIMEOUT_SECONDS = 30
 
 
+def failure_blocks(text):
+    """TAP/flutter failure details, not just names.
+
+    Node TAP puts the assertion/error/stack in the indented YAML block
+    after each ``not ok`` line, ending at a ``  ...`` line. A names-only
+    list plus log tail hides the actual error when failures are early.
+    """
+    lines = text.splitlines()
+    blocks = []
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        if line.startswith("not ok ") or "[E]" in line:
+            block = [line]
+            i += 1
+            # Capture the following detail block (bounded per failure).
+            while i < len(lines) and len(block) < 28:
+                nxt = lines[i]
+                if nxt.startswith("not ok ") or nxt.startswith("ok ") or nxt.startswith("# Subtest:"):
+                    break
+                block.append(nxt)
+                i += 1
+                if nxt.strip() == "...":
+                    break
+            blocks.append("\n".join(block))
+        else:
+            i += 1
+    joined = "\n".join(blocks[:26])
+    if len(joined) > MAX_FAILURE_CHARS:
+        joined = joined[:MAX_FAILURE_CHARS] + "\n...(failure details truncated)..."
+    return joined
+
+
 def log_tail(path):
     try:
         text = Path(path).read_text(errors="ignore")
@@ -52,10 +86,9 @@ def log_tail(path):
         return "(log file not found)"
     text = text.replace("```", "` ` `")  # keep the code fence intact
     if len(text) > MAX_LOG_CHARS:
-        # Failure lines first: a plain tail hides which test failed when the
-        # failing subtest is early in a long log.
-        failures = [ln for ln in text.splitlines() if "not ok" in ln or "[E]" in ln or "Some tests failed" in ln]
-        head = "\n".join(failures[:40])
+        # Failure details first: a plain tail hides which test failed and
+        # why when the failing subtest is early in a long log.
+        head = failure_blocks(text)
         text = (head + "\n...(truncated)...\n" + text[-MAX_LOG_CHARS:]) if head else "...(truncated)...\n" + text[-MAX_LOG_CHARS:]
     return text.strip() or "(log was empty)"
 

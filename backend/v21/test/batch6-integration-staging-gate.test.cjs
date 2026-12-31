@@ -238,6 +238,17 @@ test('admin catalog product, supplier listing approved, warehouse stock',async()
   specification:{grade:'53'}});
  assert.equal(product.status,201,JSON.stringify(product.body));
  st.productId=product.body.data.id;
+ // Publish gate (Batch 9): admin product needs an approved gallery photo.
+ const blocked=await send('patch',
+  '/api/v2/admin/catalog/products/'+st.productId,'catalogAdmin',{active:true});
+ assert.equal(blocked.status,422,JSON.stringify(blocked.body));
+ assert.equal(blocked.body.error.code,'PRODUCT_PHOTO_REQUIRED');
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=','base64');
+ const gallery=await api.post(
+  '/api/v2/admin/catalog/products/'+st.productId+'/gallery')
+  .set('Authorization','Bearer catalogAdmin')
+  .set('Content-Type','image/png').send(png);
+ assert.equal(gallery.status,201,JSON.stringify(gallery.body));
  const published=await send('patch',
   '/api/v2/admin/catalog/products/'+st.productId,'catalogAdmin',{active:true});
  assert.equal(published.status,200,JSON.stringify(published.body));

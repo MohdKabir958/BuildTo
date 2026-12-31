@@ -2,6 +2,7 @@
 const test=require('node:test');const assert=require('node:assert/strict');const {randomUUID}=require('node:crypto');
 const {PrismaClient}=require('../../generated/buildto-v21');const request=require('supertest');
 const {createV21App}=require('../dist/app');const {InMemoryTestLimiter}=require('../dist/rateLimit');const {ApiError}=require('../dist/errors');
+const {approveProductPhoto}=require('./integration-db.cjs');
 require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();test.after(()=>db.$disconnect());
 const k=()=>randomUUID(),tokens={},f={};
@@ -17,6 +18,7 @@ test('availability management fixtures',async()=>{
  const c=await db.category.create({data:{slug:k(),name:'Test',active:true}}),p=await db.product.create({data:{code:k(),name:'Test',categoryId:c.id,active:true}});
  const unit=await db.unitOfMeasure.create({data:{code:'CI'+k().slice(0,8),name:'Bag',dimension:'COUNT',active:true}});
  f.listing=await db.supplierListing.create({data:{supplierId:f.s.id,productId:p.id,sku:k(),unitCode:unit.code,unitPrice:'100',packSize:'2',status:'APPROVED',active:true,publishedAt:new Date(Date.now()-1000)}});
+ await approveProductPhoto(db,p.id);
  const city=await db.city.create({data:{code:'CI'+k().slice(0,8),name:'City',stateCode:'TG',countryCode:'IN',active:true}});
  const area=await db.serviceArea.create({data:{cityId:city.id,name:'Area',postalCodes:['500001'],active:true}});
  await db.supplierServiceArea.create({data:{supplierId:f.s.id,areaId:area.id,active:true}});

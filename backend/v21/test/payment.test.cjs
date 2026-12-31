@@ -9,6 +9,7 @@ const {InMemoryTestLimiter}=require('../dist/rateLimit.js');
 const {ApiError}=require('../dist/errors.js');
 const {verifyRazorpayWebhook,recoverExpiredPaymentSessions}=require('../dist/payment-service.js');
 
+const {approveProductPhoto}=require('./integration-db.cjs');
 require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();
 test.after(async()=>db.$disconnect());
@@ -61,6 +62,7 @@ test('fixtures: supplier listing, order, guarded stock hold and customer',async(
  const product=await db.product.create({data:{
   code:'PAY-'+uuid().slice(0,16).toUpperCase(),categoryId:category.id,name:'Cement',active:true
  }});
+ await approveProductPhoto(db,product.id);
  const listing=await db.supplierListing.create({data:{
   supplierId:supplier.id,productId:product.id,sku:'PAY-'+uuid().slice(0,16),
   unitCode:'BAG',unitPrice:new Prisma.Decimal('75.0000'),

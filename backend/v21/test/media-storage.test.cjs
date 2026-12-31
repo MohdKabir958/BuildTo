@@ -5,7 +5,7 @@ const express=require('express');
 const request=require('supertest');
 const {randomUUID}=require('node:crypto');
 const {PrivateS3MediaStore,privateS3MediaStore}=require('../dist/media-s3');
-const {registerPublicImages}=require('../dist/media');
+const {registerMedia}=require('../dist/media');
 
 test('private S3 adapter uses immutable keys and returns bytes without public ACLs',async()=>{
  const calls=[];
@@ -24,11 +24,24 @@ test('S3 configuration rejects partial credentials and insecure endpoints',()=>{
  const env={BUILDTO_V21_MEDIA_S3_ENDPOINT:'http://storage.example',BUILDTO_V21_MEDIA_S3_REGION:'us-east-2',BUILDTO_V21_MEDIA_S3_BUCKET:'private',BUILDTO_V21_MEDIA_S3_ACCESS_KEY_ID:'test',BUILDTO_V21_MEDIA_S3_SECRET_ACCESS_KEY:'test'};
  assert.throws(()=>privateS3MediaStore(env),/ENDPOINT_INVALID/);
 });
-test('media route falls through to supplier product photos without exposing private evidence',async()=>{
- const app=express();let query;
- registerPublicImages(app,{$transaction:async work=>work({$queryRaw:async()=>[],mediaAsset:{findFirst:async input=>{query=input;return null;}}})});
- app.get('/api/v2/catalog/images/:imageId',(_req,res)=>res.type('png').send('supplier-photo'));
- const res=await request(app).get('/api/v2/catalog/images/'+randomUUID());
- assert.equal(res.status,200);assert.equal(res.body.toString(),'supplier-photo');
- assert.equal(query.where.purpose,'CATALOG_IMAGE');assert.equal(query.where.catalogReviewStatus,'APPROVED');assert.equal(query.where.product.active,true);
+test('legacy catalog media: real registerMedia has no public route and PUT is 410, no APPROVED claim',async()=>{
+ // Real handler, not a self-registered stub: registerMedia must not
+ // serve /api/v2/catalog/images/* (gallery readProductPhoto does),
+ // and the legacy admin link must fail 410 without mutating media.
+ let mutations=0;
+ const db={adminMembership:{findUnique:async()=>({role:'OWNER',active:true,revokedAt:null})},
+  mediaAsset:{update:async()=>{mutations++;},updateMany:async()=>{mutations++;return {count:1};}}};
+ const app=express();app.use(express.json());
+ const auth=(req,res,next)=>{res.locals.principal={id:randomUUID()};res.locals.requestId='test';next();};
+ registerMedia(app,db,auth,{put:async()=>{},get:async()=>Buffer.from('x'),remove:async()=>{}});
+ app.use((err,_req,res,_next)=>res.status(err.status||500).json({error:{code:err.code}}));
+ const productId=randomUUID(),mediaId=randomUUID();
+ const direct=await request(app).get('/api/v2/catalog/images/'+mediaId);
+ assert.equal(direct.status,404,'registerMedia serves no catalog image route');
+ const put=await request(app)
+  .put('/api/v2/admin/catalog/products/'+productId+'/images/'+mediaId)
+  .send({position:0});
+ assert.equal(put.status,410,JSON.stringify(put.body));
+ assert.equal(put.body.error.code,'LEGACY_CATALOG_MEDIA_GONE');
+ assert.equal(mutations,0,'legacy link must not mark media APPROVED');
 });

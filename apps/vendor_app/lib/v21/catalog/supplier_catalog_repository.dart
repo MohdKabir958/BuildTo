@@ -1,60 +1,35 @@
-import 'dart:typed_data';
-import 'dart:convert';
 import '../api/supplier_v21_api.dart';
 import 'supplier_catalog_models.dart';
-import 'supplier_photo_type.dart';
 
-class CatalogMasters {
-  const CatalogMasters(this.categories, this.units);
-  final List<CatalogCategory> categories;
-  final List<CatalogUnit> units;
-}
-
-/// Form DTO; creates a new supplier-owned draft or edits mutable fields only.
-class CatalogListingInput {
-  const CatalogListingInput({
-    required this.productId,
-    required this.sku,
-    this.productName,
-    this.description,
-    this.specification,
-    this.categoryId,
-    this.imageUrl,
+/// One ON/OFF change for a master product. The supplier sets only selling
+/// terms (price, unit, minimum, GST); the product itself, its photo and
+/// its category are fixed by the master list and never sent from here.
+class MasterToggleInput {
+  const MasterToggleInput({
+    required this.on,
     required this.unitCode,
     required this.packSize,
     required this.minOrderQty,
     required this.stepQty,
-    required this.maxOrderQty,
     required this.unitPrice,
-    required this.mrpPaise,
     required this.taxRateBps,
     required this.taxInclusive,
+    required this.expectedVersion,
+    this.expectedListingId,
   });
-  final String productId, sku, unitCode;
-  final String? productName, categoryId, imageUrl, description;
-  final Map<String, Object?>? specification;
-  final String packSize, minOrderQty, stepQty, unitPrice;
-  final String? maxOrderQty, mrpPaise;
+  final bool on;
+  final String unitCode, packSize, minOrderQty, stepQty, unitPrice;
   final int taxRateBps;
   final bool taxInclusive;
+  final int? expectedVersion;
 
-  bool get namesOwnProduct => (productName ?? '').trim().isNotEmpty;
-
-  String? get normalizedDescription =>
-      description?.trim().replaceAll(RegExp(r'[ \t]*[\r\n]+[ \t]*'), ' ');
+  /// Exact listing row [expectedVersion] belongs to. Version alone is
+  /// ambiguous across unit rows (BAG v3 and KG v3 are different rows),
+  /// so an existing-row save always claims id+version together;
+  /// first ON (no row yet) claims neither.
+  final String? expectedListingId;
 
   void validate() {
-    if (namesOwnProduct) {
-      final ownName = productName!.trim();
-      if (ownName.length > 240) {
-        throw const FormatException('Enter a shorter product name.');
-      }
-      if (categoryId != null && categoryId!.isNotEmpty) catalogId(categoryId!);
-      if (description != null) catalogString(normalizedDescription, max: 3000);
-    } else {
-      catalogId(productId);
-      catalogSku(sku);
-    }
     if (unitCode.length > 20 ||
         !RegExp(r'^[A-Z0-9][A-Z0-9._-]*$').hasMatch(unitCode)) {
       throw const FormatException('Select a valid product unit');
@@ -62,91 +37,290 @@ class CatalogListingInput {
     catalogQty(packSize);
     catalogQty(minOrderQty);
     catalogQty(stepQty);
-    if (maxOrderQty != null) {
-      catalogQty(maxOrderQty);
-      if (catalogScaled(maxOrderQty!, whole: 15, scale: 3) <
-          catalogScaled(minOrderQty, whole: 15, scale: 3)) {
-        throw const FormatException(
-          'Maximum order must be at least the minimum',
-        );
-      }
-    }
     catalogPrice(unitPrice);
     if (taxRateBps < 0 || taxRateBps > 10000) {
-      throw const FormatException('GST tax rate outside 0–10000 bps');
+      throw const FormatException('GST tax rate outside 0-10000 bps');
     }
-    if (mrpPaise != null &&
-        (!RegExp(r'^(?:0|[1-9][0-9]{0,18})$').hasMatch(mrpPaise!) ||
-            BigInt.parse(mrpPaise!) > BigInt.parse('9223372036854775807'))) {
+    if (expectedVersion != null && expectedVersion! < 0) {
+      throw const FormatException('Invalid listing version');
+    }
+    if ((expectedListingId == null) != (expectedVersion == null)) {
       throw const FormatException(
-        'MRP must be exact nonnegative integer paise',
-      );
+          'Listing id and version must be claimed together');
     }
+    if (expectedListingId != null) catalogId(expectedListingId);
   }
 
-  Map<String, Object?> toJson({int? expectedVersion}) {
+  /// Same selling terms with a fresher CAS claim (retry after a
+  /// refresh must never resend a stale id+version).
+  MasterToggleInput withCas(String? listingId, int? version) =>
+      MasterToggleInput(
+        on: on,
+        unitCode: unitCode,
+        packSize: packSize,
+        minOrderQty: minOrderQty,
+        stepQty: stepQty,
+        unitPrice: unitPrice,
+        taxRateBps: taxRateBps,
+        taxInclusive: taxInclusive,
+        expectedVersion: version,
+        expectedListingId: listingId,
+      );
+
+  MasterToggleInput withExpectedVersion(int? version) =>
+      withCas(version == null ? null : expectedListingId, version);
+
+  Map<String, Object?> toJson() {
     validate();
     return {
-      if (expectedVersion == null) ...{
-        if (namesOwnProduct) ...{
-          'productName': productName!.trim(),
-          if (description != null) 'description': normalizedDescription,
-          if (specification != null) 'specification': specification,
-          if (categoryId != null && categoryId!.isNotEmpty)
-            'categoryId': categoryId,
-        } else ...{
-          'productId': productId,
-          'sku': catalogSku(sku),
-        },
-        'unitCode': unitCode,
-      } else
-        'expectedVersion': expectedVersion,
+      'on': on,
+      'unitCode': unitCode,
       'packSize': packSize,
       'minOrderQty': minOrderQty,
       'stepQty': stepQty,
-      'maxOrderQty': maxOrderQty,
       'unitPrice': unitPrice,
-      'mrpPaise': mrpPaise,
       'taxRateBps': taxRateBps,
       'taxInclusive': taxInclusive,
-      if (imageUrl != null) 'imageUrl': imageUrl,
+      // First ON has no listing version yet: omit the field. Sending
+      // null is rejected by the backend integer validator.
+      if (expectedVersion != null) 'expectedVersion': expectedVersion,
+      if (expectedListingId != null) 'expectedListingId': expectedListingId,
     };
-  }
-}
-
-class SupplierPhotoSubmission {
-  const SupplierPhotoSubmission(this.id, this.status, this.productId);
-  final String id, status;
-  final String? productId;
-  factory SupplierPhotoSubmission.parse(Object? value, String supplierId) {
-    final row = catalogObject(value);
-    if (catalogId(row['uploadedBySupplierId']) != supplierId) {
-      throw const FormatException('Foreign photo');
-    }
-    final status = catalogString(row['reviewStatus']);
-    if (!['DRAFT', 'APPROVED', 'REJECTED'].contains(status)) {
-      throw const FormatException('Unknown photo status');
-    }
-    return SupplierPhotoSubmission(
-      catalogId(row['id']),
-      status,
-      row['proposedProductId'] == null
-          ? null
-          : catalogId(row['proposedProductId']),
-    );
   }
 }
 
 class SupplierCatalogRepository {
   const SupplierCatalogRepository(this.client);
   final SupplierV21Api client;
-  String _scope(String supplierId) =>
+
+  String _listings(String supplierId) =>
       '/api/v2/suppliers/${catalogId(supplierId)}/listings';
+  String _master(String supplierId) =>
+      '/api/v2/suppliers/${catalogId(supplierId)}/master-products';
+
+  /// Ready master products for the picker, cursor-paged. [selectedOnly]
+  /// is the supplier's own ON products ("My products").
+  Future<MasterProductPage> masterProducts(
+    String supplierId, {
+    String search = '',
+    String? categoryId,
+    String? cursor,
+    int limit = 24,
+    bool selectedOnly = false,
+  }) async {
+    final query = <String, String>{'limit': '$limit'};
+    final keyword = search.trim();
+    if (keyword.isNotEmpty) {
+      if (keyword.length > 80 || RegExp(r'[\x00-\x1f\x7f]').hasMatch(keyword)) {
+        throw const FormatException('Enter a search of up to 80 characters.');
+      }
+      query['search'] = keyword;
+    }
+    if (categoryId != null) query['categoryId'] = catalogId(categoryId);
+    if (cursor != null) query['cursor'] = catalogId(cursor);
+    if (selectedOnly) query['selectedOnly'] = 'true';
+    final response = await client.get(_master(supplierId), query: query);
+    return MasterProductPage.fromJson(response.data);
+  }
+
+  /// Turn one master product ON/OFF (or change its selling terms).
+  /// Returns the server listing, or null only for OFF when no listing
+  /// ever existed (backend replies `id: null, on: false`). Any other
+  /// shapeless reply is a contract break, never a fake local save.
+  Future<MasterListing?> toggleMasterProduct({
+    required String supplierId,
+    required String productId,
+    required MasterToggleInput input,
+  }) async =>
+      (await toggleMasterProductResult(
+              supplierId: supplierId, productId: productId, input: input))
+          .listing;
+
+  /// Toggle plus the fresh per-unit rows (`myListings`) from the
+  /// reply, so the picker never keeps stale sibling rows after a save.
+  Future<
+      ({
+        MasterListing? listing,
+        List<MasterListing> listings,
+        bool listingsTruncated,
+        int priceTiersRetired,
+      })> toggleMasterProductResult({
+    required String supplierId,
+    required String productId,
+    required MasterToggleInput input,
+  }) async {
+    final result = await client.request(
+      'PUT',
+      '${_master(supplierId)}/${catalogId(productId)}/toggle',
+      body: input.toJson(),
+    );
+    final data = result.data;
+    if (data is! Map<String, dynamic>) {
+      throw const FormatException('Invalid toggle response');
+    }
+    // A reply about another product/supplier is never trusted.
+    if (data['productId'] != null &&
+        catalogId(data['productId']) != productId) {
+      throw const FormatException('Toggle response for another product');
+    }
+    if (data['supplierId'] != null &&
+        catalogId(data['supplierId']) != supplierId) {
+      throw const FormatException('Toggle response for another supplier');
+    }
+    final listingsTruncated = data['myListingsTruncated'];
+    if (listingsTruncated != null && listingsTruncated is! bool) {
+      throw const FormatException('Invalid toggle truncation state');
+    }
+    final tiersRetired = data['priceTiersRetired'];
+    if (tiersRetired != null && (tiersRetired is! int || tiersRetired < 0)) {
+      throw const FormatException('Invalid toggle tier state');
+    }
+    // Fresh per-unit rows; garbled/duplicated rows are a contract
+    // break, never silently dropped back to stale siblings.
+    List<MasterListing> perUnit() {
+      final raw = data['myListings'];
+      if (raw == null) return const [];
+      if (raw is! List<dynamic> || raw.length > 500) {
+        throw const FormatException('Invalid per-unit listing list');
+      }
+      final rows = [for (final row in raw) MasterListing.fromJson(row)];
+      if (rows.map((x) => x.id).toSet().length != rows.length) {
+        throw const FormatException('Duplicate per-unit listing identity');
+      }
+      return List.unmodifiable(rows);
+    }
+
+    if (data.containsKey('myListing')) {
+      final listing = data['myListing'];
+      if (listing == null) {
+        if (!input.on) {
+          return (
+            listing: null,
+            listings: perUnit(),
+            listingsTruncated: listingsTruncated == true,
+            priceTiersRetired: (tiersRetired as int?) ?? 0
+          );
+        }
+        throw const FormatException('Toggle ON returned no listing');
+      }
+      var parsed = MasterListing.fromJson(listing);
+      if (parsed.on != input.on) {
+        throw const FormatException('Toggle response state mismatch');
+      }
+      // Readiness rides beside myListing in the toggle reply; keep it
+      // so "saved" never claims customers can see a blocked offer.
+      final readiness = MasterReadiness.fromJson(data['readiness']);
+      if (readiness != null &&
+          parsed.readiness == null &&
+          (readiness.listingId == null || readiness.listingId == parsed.id)) {
+        parsed = parsed.copyWith(readiness: readiness);
+      }
+      final rows = perUnit();
+      return (
+        listing: parsed,
+        listings: rows.isEmpty ? [parsed] : rows,
+        listingsTruncated: listingsTruncated == true,
+        priceTiersRetired: (tiersRetired as int?) ?? 0,
+      );
+    }
+    if (data['on'] is bool && data.containsKey('version')) {
+      if (data['id'] == null) {
+        // OFF with nothing to hide: idempotent success, no listing.
+        if (data['on'] == false && !input.on) {
+          return (
+            listing: null,
+            listings: perUnit(),
+            listingsTruncated: listingsTruncated == true,
+            priceTiersRetired: (tiersRetired as int?) ?? 0
+          );
+        }
+        throw const FormatException('Toggle response has no listing id');
+      }
+      final listing = MasterListing.fromJson(data);
+      if (listing.on != input.on) {
+        throw const FormatException('Toggle response state mismatch');
+      }
+      final rows = perUnit();
+      return (
+        listing: listing,
+        listings: rows.isEmpty ? [listing] : rows,
+        listingsTruncated: listingsTruncated == true,
+        priceTiersRetired: (tiersRetired as int?) ?? 0,
+      );
+    }
+    throw const FormatException('Invalid toggle response');
+  }
+
+  /// Category tiles for category-first browsing. Browsing only: the
+  /// supplier never chooses a category for a product.
+  Future<List<CatalogCategory>> categories() => supplierAllPages(
+        (cursor) async => (await client.get(
+          '/api/v2/catalog/categories',
+          query: cursor == null ? null : {'cursor': cursor},
+        ))
+            .data,
+        (data) => catalogPageList(
+          data,
+          CatalogCategory.fromJson,
+          (CatalogCategory category) => category.id,
+        ),
+        maxItems: 1000,
+        idOf: (CatalogCategory category) => category.id,
+      );
+
+  /// Missing product: reuse the existing sourcing suggestion flow. The
+  /// supplier only names what is missing; the team decides and adds it.
+  /// No category is sent (supplier does not choose one).
+  Future<void> requestMissingProduct({
+    required String supplierId,
+    required String name,
+    String? note,
+    required String idempotencyKey,
+  }) async {
+    final material = name.trim();
+    if (material.length < 2 || material.length > 240) {
+      throw const FormatException('Enter a material name.');
+    }
+    final detail = note?.trim();
+    if (detail != null && detail.length > 2000) {
+      throw const FormatException('Note is too long.');
+    }
+    final result = await client.request(
+      'POST',
+      '/api/v2/suppliers/${catalogId(supplierId)}/sourcing',
+      body: {
+        'materialName': material,
+        'searchContext': 'supplier-picker',
+        // The picker's free-text note is notes, never brandText:
+        // sending it as a brand invents a brand the supplier
+        // never named.
+        if (detail != null && detail.isNotEmpty) 'notes': detail,
+      },
+      idempotencyKey: idempotencyKey,
+    );
+    // Exact DTO: this supplier's own request, in a known status.
+    // Anything else is a contract break, not a saved request.
+    final data = result.data;
+    if (data is! Map<String, dynamic> ||
+        data['originType'] != 'SUPPLIER' ||
+        catalogId(data['originSupplierId']) != supplierId ||
+        data['customerId'] != null ||
+        !const {'NEW', 'UNDER_REVIEW', 'SOURCED', 'DECLINED', 'DUPLICATE'}
+            .contains(data['status']) ||
+        data['materialName'] != material) {
+      throw const FormatException('Invalid sourcing response');
+    }
+    catalogId(data['id']);
+  }
 
   Future<SupplierListPage<CatalogListing>> listingsPage(
-    String supplierId,
-  ) async {
-    final result = await client.get(_scope(supplierId));
+    String supplierId, {
+    String? cursor,
+  }) async {
+    final result = await client.get(
+      _listings(supplierId),
+      query: cursor == null ? null : {'cursor': catalogId(cursor)},
+    );
     return catalogPageList(
       result.data,
       (value) => CatalogListing.fromJson(value, supplierId),
@@ -154,17 +328,36 @@ class SupplierCatalogRepository {
     );
   }
 
-  Future<List<CatalogListing>> listings(String supplierId) async =>
-      (await listingsPage(supplierId)).items;
+  /// Every listing, following nextCursor to the end. Inventory
+  /// labels stock rows from this list, so a silently truncated
+  /// first page would mislabel rows; a capped/repeated/duplicate
+  /// page fails loudly instead (supplierAllPages).
+  Future<List<CatalogListing>> listings(String supplierId) => supplierAllPages(
+        (cursor) async => (await client.get(
+          _listings(supplierId),
+          query: cursor == null ? null : {'cursor': catalogId(cursor)},
+        ))
+            .data,
+        (data) => catalogPageList(
+          data,
+          (value) => CatalogListing.fromJson(value, supplierId),
+          (CatalogListing listing) => listing.id,
+        ),
+        maxItems: 2000,
+        idOf: (CatalogListing listing) => listing.id,
+      );
 
+  /// Approved own offers for stock / availability / RFQ screens, which
+  /// keep working on listings exactly as before.
   Future<List<CatalogListing>> approvedListings(String supplierId) async {
     final items = <CatalogListing>[];
     final seen = <String>{};
+    final seenIds = <String>{};
     String? cursor;
     try {
       for (var pageNo = 0; pageNo < 20; pageNo++) {
         final response = await client.get(
-          '${_scope(supplierId)}/approved',
+          '${_listings(supplierId)}/approved',
           query: {if (cursor != null) 'cursor': cursor},
         );
         final page = catalogPageList(
@@ -173,6 +366,11 @@ class SupplierCatalogRepository {
           (CatalogListing listing) => listing.id,
           max: 50,
         );
+        for (final item in page.items) {
+          if (!seenIds.add(item.id)) {
+            throw const FormatException('Duplicate offer identity');
+          }
+        }
         items.addAll(
           page.items.where(
             (x) => x.active && x.status == CatalogListingStatus.approved,
@@ -193,7 +391,9 @@ class SupplierCatalogRepository {
         'Update the server to load all approved offers.',
       );
     } on SupplierV21Exception catch (e) {
-      if (e.problem != SupplierV21Problem.notFound || items.isNotEmpty) rethrow;
+      if (e.problem != SupplierV21Problem.notFound || items.isNotEmpty) {
+        rethrow;
+      }
       final legacy = await listings(supplierId);
       if (legacy.length >= 100) {
         throw const FormatException(
@@ -204,271 +404,5 @@ class SupplierCatalogRepository {
           .where((x) => x.active && x.status == CatalogListingStatus.approved)
           .toList();
     }
-  }
-
-  Future<CatalogMasters> masters() async {
-    // Picker masters must be complete: follow cursors instead of
-    // silently showing only the first Batch 8 page.
-    final results = await Future.wait<Object>([
-      supplierAllPages(
-        (cursor) async => (await client.get(
-          '/api/v2/catalog/categories',
-          query: cursor == null ? null : {'cursor': cursor},
-        ))
-            .data,
-        (data) => catalogPageList(
-          data,
-          CatalogCategory.fromJson,
-          (CatalogCategory category) => category.id,
-        ),
-        maxItems: 1000,
-      ),
-      supplierAllPages(
-        (cursor) async => (await client.get(
-          '/api/v2/catalog/units',
-          query: cursor == null ? null : {'cursor': cursor},
-        ))
-            .data,
-        (data) => catalogPageList(
-          data,
-          CatalogUnit.fromJson,
-          (CatalogUnit unit) => unit.code,
-        ),
-        maxItems: 1000,
-      ),
-    ]);
-    return CatalogMasters(
-      results[0] as List<CatalogCategory>,
-      results[1] as List<CatalogUnit>,
-    );
-  }
-
-  Future<CatalogProductPage> products({
-    String search = '',
-    String? categoryId,
-    String? cursor,
-  }) async {
-    final query = <String, String>{};
-    final keyword = search.trim();
-    if (keyword.isNotEmpty) {
-      if (keyword.length > 80 || RegExp(r'[\x00-\x1f\x7f]').hasMatch(keyword)) {
-        throw const FormatException('Enter a search of up to 80 characters.');
-      }
-      query['search'] = keyword;
-    }
-    if (categoryId != null) query['categoryId'] = catalogId(categoryId);
-    if (cursor != null) query['cursor'] = catalogId(cursor);
-    final response = await client.get(
-      '/api/v2/catalog/products',
-      query: query.isEmpty ? null : query,
-    );
-    return CatalogProductPage.fromJson(response.data);
-  }
-
-  Future<String> uploadProductPhoto({
-    required String supplierId,
-    required Uint8List bytes,
-    required String contentType,
-  }) async {
-    // Allowlist + byte check before anything leaves the phone: a declared
-    // type outside the list, or bytes that are not that type, never upload.
-    if (!supplierPhotoTypeMatches(bytes, contentType)) {
-      throw const FormatException(supplierPhotoTypeHint);
-    }
-    final response = await client.sendBytes(
-      '/api/v2/suppliers/${catalogId(supplierId)}/product-photos',
-      bytes,
-      contentType,
-    );
-    final url = response.requireObject()['imageUrl'];
-    if (url is! String || !url.startsWith('/api/v2/catalog/images/')) {
-      throw const FormatException('Photo was not stored.');
-    }
-    return url;
-  }
-
-  String _photos(String supplierId) =>
-      '/api/v2/suppliers/${catalogId(supplierId)}/product-photos';
-  Future<bool> supportsPhotoReview() async {
-    final data = (await client.get('/api/v2/system')).requireObject();
-    final capabilities = data['capabilities'];
-    return data['apiVersion'] == 'v2' &&
-        capabilities is List &&
-        capabilities.contains('catalog.supplier-photo-review');
-  }
-
-  Future<
-      ({
-        List<SupplierPhotoSubmission> items,
-        String? nextCursor,
-        bool truncated,
-        int? remainingSlots,
-      })> photoPage(CatalogListing listing, {String? cursor}) async {
-    final result = await client.get(
-      '${_photos(listing.supplierId)}/page',
-      query: {
-        'listingId': catalogId(listing.id),
-        if (cursor != null) 'cursor': catalogId(cursor),
-      },
-    );
-    final data = result.requireObject();
-    final page = catalogPageList(
-      result.data,
-      (x) => SupplierPhotoSubmission.parse(x, listing.supplierId),
-      (SupplierPhotoSubmission x) => x.id,
-      max: 50,
-    );
-    final items = page.items;
-    if (items.any(
-      (x) =>
-          x.productId != listing.productId &&
-          (x.productId != null || x.status != 'DRAFT'),
-    )) {
-      throw const FormatException('Unexpected photo scope');
-    }
-    final next = page.nextCursor;
-    if (next != null && next == cursor) {
-      throw const FormatException('Repeated photo cursor');
-    }
-    return (
-      items: items,
-      nextCursor: next == null ? null : catalogId(next),
-      truncated: page.truncated,
-      remainingSlots: _remainingSlots(data),
-    );
-  }
-
-  int? _remainingSlots(Map<String, dynamic> data) {
-    final value = data['remainingSlots'];
-    if (value == null) return null;
-    if (value is! int || value < 0 || value > 12) {
-      throw const FormatException('Invalid gallery capacity');
-    }
-    return value;
-  }
-
-  Future<int?> photoCapacity(String supplierId, String productId) async {
-    if (!await supportsPhotoReview()) return null;
-    final response = await client.get(
-      '${_photos(supplierId)}/page',
-      query: {'productId': catalogId(productId)},
-    );
-    return _remainingSlots(response.requireObject());
-  }
-
-  Future<Uint8List> photoPreview(String supplierId, String imageId) async {
-    final row = (await client.get(
-      '${_photos(supplierId)}/${catalogId(imageId)}/preview',
-    ))
-        .requireObject();
-    final url = row['dataUrl'];
-    if (url is! String ||
-        !RegExp(
-          r'^data:image/(jpeg|png|webp|gif|bmp|heic|heif|avif);base64,',
-        ).hasMatch(url) ||
-        url.length > 11200000) {
-      throw const FormatException('Invalid preview');
-    }
-    final bytes = base64Decode(url.substring(url.indexOf(',') + 1));
-    if (bytes.isEmpty || bytes.length > 8 * 1024 * 1024) {
-      throw const FormatException('Invalid preview size');
-    }
-    return bytes;
-  }
-
-  Future<void> submitPhoto(CatalogListing listing, String id) async {
-    final row = (await client.request(
-      'POST',
-      '${_photos(listing.supplierId)}/${catalogId(id)}/submit',
-      body: {'listingId': listing.id},
-    ))
-        .requireObject();
-    if (row['id'] != id ||
-        row['proposedProductId'] != listing.productId ||
-        row['reviewStatus'] != 'DRAFT') {
-      throw const FormatException('Photo submission not confirmed');
-    }
-  }
-
-  Future<void> withdrawPhoto(String supplierId, String id) async {
-    final row = (await client.request(
-      'DELETE',
-      '${_photos(supplierId)}/${catalogId(id)}',
-    ))
-        .requireObject();
-    if (row['id'] != id || row['reviewStatus'] != 'REJECTED') {
-      throw const FormatException('Withdrawal not confirmed');
-    }
-  }
-
-  Future<CatalogListing> create({
-    required String supplierId,
-    required CatalogListingInput input,
-    required String idempotencyKey,
-  }) async {
-    final result = await client.request(
-      'POST',
-      _scope(supplierId),
-      body: input.toJson(),
-      idempotencyKey: idempotencyKey,
-    );
-    return CatalogListing.fromJson(result.data, supplierId);
-  }
-
-  Future<CatalogListing> update({
-    required String supplierId,
-    required CatalogListing original,
-    required CatalogListingInput input,
-  }) async {
-    if (original.supplierId != supplierId || !original.status.canEdit) {
-      throw StateError('Listing cannot be edited in this supplier state');
-    }
-    final result = await client.request(
-      'PATCH',
-      '${_scope(supplierId)}/${catalogId(original.id)}',
-      body: input.toJson(expectedVersion: original.version),
-    );
-    return CatalogListing.fromJson(result.data, supplierId);
-  }
-
-  Future<CatalogListing> submit({
-    required String supplierId,
-    required CatalogListing listing,
-  }) async {
-    if (listing.supplierId != supplierId || !listing.status.canSubmit) {
-      throw StateError(
-        'Only own drafts and rejected listings can be submitted',
-      );
-    }
-    final result = await client.request(
-      'POST',
-      '${_scope(supplierId)}/${catalogId(listing.id)}/submit',
-      body: {'expectedVersion': listing.version},
-    );
-    return CatalogListing.fromJson(result.data, supplierId);
-  }
-
-  Future<CatalogListing> replaceTiers({
-    required String supplierId,
-    required CatalogListing listing,
-    required List<CatalogTier> tiers,
-  }) async {
-    if (listing.supplierId != supplierId || !listing.status.canPrice) {
-      throw StateError('Listing pricing is locked');
-    }
-    validateCatalogTiers(
-      tiers,
-      minOrderQty: listing.minOrderQty,
-      unitPrice: listing.unitPrice,
-    );
-    final result = await client.request(
-      'PUT',
-      '${_scope(supplierId)}/${catalogId(listing.id)}/price-tiers',
-      body: {
-        'expectedVersion': listing.version,
-        'tiers': tiers.map((tier) => tier.toJson()).toList(growable: false),
-      },
-    );
-    return CatalogListing.fromJson(result.data, supplierId);
   }
 }

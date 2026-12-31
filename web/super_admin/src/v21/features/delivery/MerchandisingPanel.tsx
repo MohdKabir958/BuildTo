@@ -3,7 +3,7 @@ import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
 import {humanEnumLabel} from '../../lib/labels';
 import {SourcingChoice} from '../catalog/SourcingPanel';
-import {cappedPage,mergePage,TruncationBanner} from '../../lib/pagination';
+import {assertFreshCursor,cappedPage,mergePage,TruncationBanner} from '../../lib/pagination';
 type Featured={id:string;productId:string;areaId:string|null;productLabel:string;areaLabel:string|null;displayOrder:number;active:boolean;startsAt:string|null;endsAt:string|null;updatedAt:string};
 type Deal={id:string;listingId:string;listingLabel:string;areaId:string|null;areaLabel:string|null;referencePrice:string;dealPrice:string;saleUnitCode:string;packSize:string;maxOrderQty:string;globalQtyLimit:string|null;perCustomerQtyLimit:string|null;startsAt:string;endsAt:string;reviewStatus:string;updatedAt:string};
 type Row=Featured|Deal;
@@ -13,15 +13,15 @@ const msg=(e:unknown)=>e instanceof V21ApiError?e.message:e instanceof Error?e.m
 const local=(v:string|null)=>v?new Date(new Date(v).getTime()+330*60000).toISOString().slice(0,16):'';
 const iso=(v:string)=>{if(!v)return null;const d=new Date(v+':00+05:30');if(!Number.isFinite(d.valueOf()))throw Error('Invalid IST date and time.');return d.toISOString();};
 export function MerchandisingPanel(){
- const api=useV21Api(),lock=useRef(false);
+ const api=useV21Api(),lock=useRef(false),seenCursors=useRef(new Set<string>());
  const [kind,setKind]=useState<'featured'|'deals'>('featured'),[rows,setRows]=useState<Row[]>([]),[cursor,setCursor]=useState<string|null>(null),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[revision,setRevision]=useState(0),[capped,setCapped]=useState<{truncated:boolean;maybe:boolean}>({truncated:false,maybe:false});
  const [editing,setEditing]=useState<Featured|null>(null),[product,setProduct]=useState(''),[listing,setListing]=useState(''),[area,setArea]=useState(''),[order,setOrder]=useState('0'),[start,setStart]=useState(''),[end,setEnd]=useState(''),[price,setPrice]=useState(''),[maximum,setMaximum]=useState(''),[globalLimit,setGlobalLimit]=useState(''),[customerLimit,setCustomerLimit]=useState('');
  const [confirm,setConfirm]=useState<{row:Row;body:Record<string,unknown>;message:string}|null>(null);
  const path=base+kind;
- useEffect(()=>{const c=new AbortController();setLoading(true);setRows([]);setCursor(null);setCapped({truncated:false,maybe:false});api.get<unknown>(path,c.signal).then(r=>{if(!c.signal.aborted){const page=cappedPage<Row>(r.data,50);setRows(page.items);setCursor(page.nextCursor);setCapped(page.nextCursor?{truncated:false,maybe:false}:page);}}).catch(e=>{if(!c.signal.aborted)setError(msg(e));}).finally(()=>{if(!c.signal.aborted)setLoading(false);});return()=>c.abort();},[api,path,revision]);
+ useEffect(()=>{const c=new AbortController();setLoading(true);setRows([]);setCursor(null);seenCursors.current.clear();setCapped({truncated:false,maybe:false});api.get<unknown>(path,c.signal).then(r=>{if(!c.signal.aborted){const page=cappedPage<Row>(r.data,50);setRows(page.items);setCursor(page.nextCursor);setCapped(page.nextCursor?{truncated:false,maybe:false}:page);}}).catch(e=>{if(!c.signal.aborted)setError(msg(e));}).finally(()=>{if(!c.signal.aborted)setLoading(false);});return()=>c.abort();},[api,path,revision]);
  function reset(){setEditing(null);setProduct('');setListing('');setArea('');setOrder('0');setStart('');setEnd('');setPrice('');setMaximum('');setGlobalLimit('');setCustomerLimit('');}
  async function run(fn:()=>Promise<void>,message:string){if(lock.current)return;lock.current=true;setBusy(true);setError('');setNotice('');try{await fn();setNotice(message);setRevision(x=>x+1);}catch(e){setError(msg(e));}finally{lock.current=false;setBusy(false);}}
- async function more(){if(!cursor||lock.current)return;const requested=cursor;lock.current=true;setBusy(true);try{const r=await api.get<unknown>(path+'?cursor='+encodeURIComponent(requested));const page=cappedPage<Row>(r.data,50);setRows(old=>{const merged=mergePage(old,page,requested);setCursor(merged.nextCursor);setCapped({truncated:merged.truncated&&!merged.nextCursor,maybe:false});return merged.items;});}catch(e){setError(msg(e));}finally{lock.current=false;setBusy(false);}}
+ async function more(){if(!cursor||lock.current)return;const requested=cursor;lock.current=true;setBusy(true);try{const r=await api.get<unknown>(path+'?cursor='+encodeURIComponent(requested));const page=cappedPage<Row>(r.data,50);assertFreshCursor(page.nextCursor,seenCursors.current,requested);setRows(old=>{const merged=mergePage(old,page,requested);setCursor(merged.nextCursor);setCapped({truncated:merged.truncated&&!merged.nextCursor,maybe:false});return merged.items;});}catch(e){setError(msg(e));}finally{lock.current=false;setBusy(false);}}
  function edit(r:Featured){setEditing(r);setProduct(r.productId);setArea(r.areaId??'');setOrder(String(r.displayOrder));setStart(local(r.startsAt));setEnd(local(r.endsAt));}
  function save(){void run(async()=>{const dates={startsAt:editing&&start===local(editing.startsAt)?editing.startsAt:iso(start),endsAt:editing&&end===local(editing.endsAt)?editing.endsAt:iso(end)};if(dates.startsAt&&dates.endsAt&&dates.endsAt<=dates.startsAt)throw Error('End must follow start.');
  if(kind==='featured'){const body={productId:product,areaId:area||null,displayOrder:Number(order),...dates};if(editing){

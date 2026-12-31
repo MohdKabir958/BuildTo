@@ -1,5 +1,5 @@
 import {registerPublicContent,registerContentDevices} from './content-devices';
-import {registerMedia,registerPublicImages,MediaStore} from './media';
+import {registerMedia,MediaStore} from './media';
 import {registerProjects} from './projects';
 import express, {NextFunction,Request,Response} from 'express';
 import {randomUUID} from 'node:crypto';
@@ -129,13 +129,31 @@ export function createV21App(deps:AppDependencies) {
   app.use(express.json({limit:'64kb',strict:true}));
   app.use((req,res,next)=>{
     if(['POST','PUT','PATCH'].includes(req.method) && req.path.startsWith('/api/v2/') &&
-       !req.path.endsWith('/product-photos') &&
        !(req.method==='POST'&&/^\/api\/v2\/admin\/catalog\/products\/[0-9a-f-]+\/gallery$/i.test(req.path)) &&
        !(req.method==='POST'&&/^\/api\/v2\/admin\/catalog\/categories\/[0-9a-f-]+\/image$/i.test(req.path)) &&
+       // Batch 9 removed supplier product-photo routes: they must answer
+       // 404 for every method/content type, not 415 from this JSON gate.
+       !/^\/api\/v2\/suppliers\/[0-9a-f-]+\/product-photos(\/.*)?$/i.test(req.path) &&
        !req.is('application/json'))return next(new ApiError(415,'JSON_REQUIRED','Content-Type must be application/json.'));
     next();
   });
   app.get('/health',(_req,res)=>res.status(200).json({status:'ok',service:'buildto-v21-api',requestId:res.locals.requestId}));
+  // Deployed-commit proof for staging smoke checks: the commit is read
+  // from the deploy environment (never from the request), validated as
+  // a hex SHA, and reported as null when the platform did not provide
+  // one -- an old/stale deploy can never masquerade as the new commit.
+  app.get('/version',(_req,res)=>{
+    // RENDER_GIT_COMMIT is set automatically by Render (the staging
+    // host); without it an exact-commit smoke gate could never pass
+    // there. BUILDTO_GIT_COMMIT_SHA stays first as an explicit override.
+    const raw=[process.env.BUILDTO_GIT_COMMIT_SHA,process.env.RENDER_GIT_COMMIT,
+      process.env.RAILWAY_GIT_COMMIT_SHA,
+      process.env.GIT_COMMIT_SHA,process.env.SOURCE_COMMIT,process.env.COMMIT_SHA]
+      .find(v=>typeof v==='string'&&/^[0-9a-f]{7,64}$/i.test(v.trim()))?.trim().toLowerCase()??null;
+    res.status(200).json({status:'ok',service:'buildto-v21-api',commit:raw,
+      commitShort:raw?raw.slice(0,12):null,
+      environment:process.env.BUILDTO_V21_ENV??null,requestId:res.locals.requestId});
+  });
   app.get('/ready',async(_req,res)=>{
     try {
       await deps.db.$queryRaw`SELECT 1`;
@@ -158,14 +176,13 @@ export function createV21App(deps:AppDependencies) {
         automaticPayoutExecution:false,
         bankStatementAPIReconciled:false,
         partialGstCreditSupported:false,
-        capabilities:['projects.customer','sites.customer','content.published','delivery.rfq-freight','devices.metadata',...(deps.mediaStore?['media.private','catalog.images']:[]),...(deps.deviceEncryptionKey?['devices.registration']:[]),'catalog.discovery','catalog.exact-product-detail','catalog.supplier','catalog.review','delivery.areas','delivery.flat-fees','inventory.warehouses','inventory.adjustments','inventory.transfers','rfq.requests','rfq.quotes','promotions.admin','cart.customer','checkout.pricing','orders.customer','wishlist.customer','notifications.inbox','notifications.supplier',...(deps.identityVerifier?['sourcing.requests','catalog.nearby-suppliers','catalog.offer-availability','delivery.address-areas','home.featured','home.daily-deals','home.best-selling','catalog.category-setup','catalog.product-setup','catalog.gallery-admin','catalog.supplier-photo-review','catalog.offer-moderation','availability.admin-review','availability.supplier-idempotency','catalog.sourcing-admin','home.merchandising-admin','home.best-selling-admin','returns.policy-admin']:[]),'cod.customer','cod.supplier','cod.finance-review','invoices.supplier','fulfillment.supplier','shipments.tracking','returns.customer','support.cases','support.contact','reviews.moderated','finance.reconciliation','finance.commission-policy','finance.settlement-proposals','finance.cod-commissions','returns.credit-notes','finance.refund-requests','finance.refund-evidence','finance.payout-beneficiaries','finance.payout-reconciliation',
+        capabilities:['projects.customer','sites.customer','content.published','delivery.rfq-freight','devices.metadata',...(deps.mediaStore?['media.private','catalog.images']:[]),...(deps.deviceEncryptionKey?['devices.registration']:[]),'catalog.discovery','catalog.exact-product-detail','catalog.supplier','catalog.review','delivery.areas','delivery.flat-fees','inventory.warehouses','inventory.adjustments','inventory.transfers','rfq.requests','rfq.quotes','promotions.admin','cart.customer','checkout.pricing','orders.customer','wishlist.customer','notifications.inbox','notifications.supplier',...(deps.identityVerifier?['sourcing.requests','catalog.nearby-suppliers','catalog.offer-availability','delivery.address-areas','home.featured','home.daily-deals','home.best-selling','catalog.category-setup','catalog.product-setup','catalog.gallery-admin','catalog.master-catalog-toggle','catalog.offer-moderation','availability.admin-review','availability.supplier-idempotency','catalog.sourcing-admin','home.merchandising-admin','home.best-selling-admin','returns.policy-admin']:[]),'cod.customer','cod.supplier','cod.finance-review','invoices.supplier','fulfillment.supplier','shipments.tracking','returns.customer','support.cases','support.contact','reviews.moderated','finance.reconciliation','finance.commission-policy','finance.settlement-proposals','finance.cod-commissions','returns.credit-notes','finance.refund-requests','finance.refund-evidence','finance.payout-beneficiaries','finance.payout-reconciliation',
           ...(deps.deliveryOtpSecret?['shipments.otp']:[]),...(deps.paymentGateway && deps.razorpayWebhookSecret?['payments.razorpay']:[])] as string[],
       },
       requestId:res.locals.requestId,
     });
   });
   registerPublicContent(app,deps.db);
-  registerPublicImages(app,deps.db,deps.mediaStore);
   registerPublicCatalog(app,deps.db);
   registerPublicReturnPolicy(app,deps.db);
   registerPublicDelivery(app,deps.db);

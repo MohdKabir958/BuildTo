@@ -10,6 +10,7 @@ import {fetchPublicRelease,validateApiOrigin} from './publicRelease';
 import type {PublicRelease} from './publicRelease';
 import {canViewSection} from './auth/roles';
 import {roleLabel} from './lib/labels';
+import {HelpTip} from './lib/listTemplate';
 import {TeamPanel} from './features/team/TeamPanel';
 import {SupplierPanel} from './features/suppliers/SupplierPanel';
 import {CatalogAdminPanel} from './features/catalog/CatalogAdminPanel';
@@ -150,13 +151,14 @@ export function AdminShell({apiBaseUrl,administrator,onSignOut}:Props) {
             <button type="button" className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 lg:hidden" aria-label="Open navigation" onClick={()=>setMobileOpen(true)}><Menu size={21}/></button>
             <div>
               <p className="text-xs font-extrabold uppercase tracking-[0.18em] text-[#36577d]">Splyzo / Administration</p>
-              <h1 className="mt-1 text-2xl font-extrabold tracking-[-0.035em] text-[#152f50] sm:text-[27px]">{current.label}</h1>
+              <span className="mt-1 flex items-center gap-2"><h1 className="text-2xl font-extrabold tracking-[-0.035em] text-[#152f50] sm:text-[27px]">{current.label}</h1>
+                <HelpTip label={current.label} text={current.help}/></span>
             </div>
           </div>
           <div className="flex items-center gap-2">
             <button type="button" aria-label="Find workspace module" onClick={()=>{setMobileOpen(false);setQuery('');setQuickOpen(true);}} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 px-3 text-xs font-semibold"><Command size={16}/><span className="hidden sm:inline">Find module</span></button>
             {administrator&&<AdminInbox administratorId={administrator.id} role={administrator.role} onOpen={openDeepLink}/>}
-            {administrator&&<span className="hidden rounded-full border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 sm:inline-flex">{roleLabel(administrator.role)}</span>}
+            
             <span className="flex items-center gap-2 rounded-full border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800" title="Production is disabled"><span className="h-2 w-2 rounded-full bg-amber-500" aria-hidden="true"/>Staging</span>
             {administrator&&onSignOut&&<button type="button" onClick={onSignOut} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"><LogOut size={15}/>Sign out</button>}
           </div>

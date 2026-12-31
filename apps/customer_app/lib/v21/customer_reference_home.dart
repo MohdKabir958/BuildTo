@@ -294,9 +294,18 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
       }
     }
 
-    final categories = await safeCategories();
-    final products = await safeProducts();
-    final suppliers = await safeSuppliers();
+    // Parallel per-section fetch: each safe* call already converts
+    // failure to null for its own section, and running them together
+    // means one slow/hanging endpoint cannot delay products behind
+    // categories and suppliers (the manual-test "not loading" feel).
+    final results = await Future.wait<dynamic>([
+      safeCategories(),
+      safeProducts(),
+      safeSuppliers(),
+    ]);
+    final categories = results[0] as List<Data>?;
+    final products = results[1] as CustomerPage?;
+    final suppliers = results[2] as CustomerPage?;
     return _HomeContent(
       categories,
       products?.items,
@@ -660,17 +669,27 @@ class _SplyzoReferenceHomeState extends State<SplyzoReferenceHome> {
                         else if (data.products!.isEmpty)
                           const MoreItemsDisclosure()
                         else ...[
-                          SizedBox(
-                            height: 138,
-                            child: ListView.separated(
-                              scrollDirection: Axis.horizontal,
-                              itemCount: math.min(8, data.products!.length),
-                              separatorBuilder: (_, __) =>
-                                  const SizedBox(width: 8),
-                              itemBuilder: (context, index) =>
-                                  _MaterialCard(data.products![index]),
-                            ),
-                          ),
+                          Builder(builder: (context) {
+                            final scale =
+                                (MediaQuery.textScalerOf(context).scale(12) /
+                                        12)
+                                    .clamp(1.0, 2.5);
+                            return SizedBox(
+                              // Photo + 2-line name + price + 48px ADD,
+                              // with the text part scaled: fixed height
+                              // clipped large text / Hindi labels.
+                              height: 108 + 62 * scale + 48,
+                              child: ListView.separated(
+                                key: const Key('explore-materials-rail'),
+                                scrollDirection: Axis.horizontal,
+                                itemCount: math.min(8, data.products!.length),
+                                separatorBuilder: (_, __) =>
+                                    const SizedBox(width: 8),
+                                itemBuilder: (context, index) =>
+                                    _MaterialCard(data.products![index]),
+                              ),
+                            );
+                          }),
                           MoreItemsDisclosure(show: data.productsCapped),
                         ],
                       ],
@@ -868,11 +887,16 @@ class _Categories extends StatelessWidget {
         child: Center(child: CircularProgressIndicator()),
       );
     }
-    final parents =
-        categories.map((c) => c['parentId']).whereType<String>().toSet();
+    // Roots are parentId null/empty/unknown. Keeping categories that
+    // are nobody's parent would show leaves and hide the top level.
+    final ids = categories
+        .map((c) => field(c, 'id'))
+        .where((id) => id.isNotEmpty)
+        .toSet();
     final roots = categories
         .where(
-          (c) => field(c, 'id').isNotEmpty && !parents.contains(c['id']),
+          (c) =>
+              field(c, 'id').isNotEmpty && !ids.contains(field(c, 'parentId')),
         )
         .toList()
       ..sort((a, b) {
@@ -948,18 +972,27 @@ class _Categories extends StatelessWidget {
   }
 }
 
+/// Explore rail card: same sellable gate and ADD = choose nearby
+/// supplier sheet as ProductCard, not a VIEW-only dead end. A product
+/// that is not sellable, or is known to have no nearby supplier for the
+/// chosen address, says so instead of showing a stale price.
 class _MaterialCard extends StatelessWidget {
   const _MaterialCard(this.product);
   final Data product;
   @override
   Widget build(BuildContext context) {
-    final name = field(
-      product,
-      'name',
-      SplyzoLanguageScope.of(context).material,
-    );
+    final strings = SplyzoLanguageScope.of(context);
+    final name = field(product, 'name', strings.material);
+    final sellable = productIsSellable(product);
+    final noNearby = sellable &&
+        productKnownNoNearby(
+          product,
+          hasAddress: CustomerScope.of(context).address != null,
+        );
+    final scale =
+        (MediaQuery.textScalerOf(context).scale(12) / 12).clamp(1.0, 2.5);
     return SizedBox(
-      width: 120,
+      width: 116 + 24 * scale,
       child: Material(
         color: Colors.white,
         clipBehavior: Clip.antiAlias,
@@ -985,54 +1018,74 @@ class _MaterialCard extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(6, 2, 6, 0),
                 child: Text(
                   name,
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    fontSize: 10,
+                    fontSize: 11,
                     color: SplyzoReferenceColors.navy,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(6, 3, 6, 6),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        !hasUsablePrice(product['fromPrice'])
-                            ? SplyzoLanguageScope.of(context).viewPrice
-                            : '${(product['optionCount'] is int && (product['optionCount'] as int) > 1) || (product['offerCount'] is int && (product['offerCount'] as int) > 1) ? SplyzoLanguageScope.of(context).from : ''}${price(product['fromPrice'], SplyzoLanguageScope.of(context))}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: SplyzoReferenceColors.navy,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                    Container(
-                      decoration: BoxDecoration(
-                        color: SplyzoReferenceColors.orange,
-                        borderRadius: BorderRadius.circular(9),
-                      ),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 5,
-                      ),
-                      child: Text(
-                        SplyzoLanguageScope.of(context).view,
-                        style: const TextStyle(
-                          fontSize: 9,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                  ],
+                padding: const EdgeInsets.fromLTRB(6, 3, 6, 0),
+                child: Text(
+                  !sellable
+                      ? (productHasApprovedPhoto(product)
+                          ? strings.currentlyUnavailable
+                          : strings.photoPending)
+                      : noNearby
+                          ? strings.noNearbySupplier
+                          : !hasUsablePrice(product['fromPrice'])
+                              ? strings.priceAfterAddress
+                              : '${priceIsFrom(product) ? strings.from : ''}${price(product['fromPrice'], strings)}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: sellable && !noNearby
+                        ? SplyzoReferenceColors.navy
+                        : SplyzoReferenceColors.secondary,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
+              if (sellable)
+                Semantics(
+                  button: true,
+                  label: '${strings.add} $name',
+                  child: InkWell(
+                    key: ValueKey('explore-add-${product['id']}'),
+                    onTap: () => showAddSupplierSheet(context, product),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 48),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                strings.add,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  color: SplyzoReferenceColors.orange,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                            const Icon(
+                              Icons.add_circle_rounded,
+                              size: 22,
+                              color: SplyzoReferenceColors.orange,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                )
+              else
+                const SizedBox(height: 48),
             ],
           ),
         ),

@@ -6,7 +6,6 @@ import type {Express,RequestHandler} from 'express';
 import type {PrismaClient} from '../../generated/buildto-v21';
 import {ApiError} from './errors';
 import {record,uuid,integer} from './catalog-validation';
-import {activeCategoryIds,visibleProductWhere} from './catalog-visibility';
 import {requireAdminPermission} from './permissions';
 import {serializable} from './transaction';
 
@@ -23,7 +22,11 @@ const MAX=10*1024*1024;
 export async function uploadMedia(db:PrismaClient,store:MediaStore,actor:string,input:unknown){
  const o=record(input,['purpose','mimeType','base64']);
  if(!['EVIDENCE','CATALOG_IMAGE'].includes(String(o.purpose)))throw new ApiError(400,'INVALID_MEDIA_PURPOSE','Choose document or catalog image.');
- if(o.purpose==='CATALOG_IMAGE')await requireAdminPermission(db,actor,'CATALOG_APPROVE');
+ if(o.purpose==='CATALOG_IMAGE'){await requireAdminPermission(db,actor,'CATALOG_APPROVE');
+  // Gallery-only master catalog: legacy CATALOG_IMAGE media can never
+  // become a customer photo, so do not create an APPROVED-looking asset
+  // whose catalog URL would 404. Admins upload via the product gallery.
+  throw new ApiError(410,'LEGACY_CATALOG_MEDIA_GONE','Catalog photos are gallery-only. Upload this photo in the product gallery.');}
  if(typeof o.base64!=='string'||o.base64.length>Math.ceil(MAX/3)*4||!o.base64.length||/[^A-Za-z0-9+/=]/.test(o.base64))throw new ApiError(400,'INVALID_MEDIA','Upload a file up to 10 MiB.');
  let bytes=Buffer.from(o.base64,'base64'),mime=String(o.mimeType);
  if(bytes.toString('base64')!==o.base64)throw new ApiError(400,'INVALID_MEDIA','Invalid file encoding.');
@@ -71,16 +74,14 @@ export function registerMedia(app:Express,db:PrismaClient,auth:RequestHandler,st
   res.setHeader('Content-Type',asset.mimeType);res.setHeader('Content-Disposition','attachment; filename="document'+(asset.mimeType==='application/pdf'?'.pdf':'.png')+'"');res.send(bytes);
  }catch(e){next(e);}});
  app.put('/api/v2/admin/catalog/products/:productId/images/:mediaId',auth,async(req,res,next)=>{try{
-  const productId=uuid(req.params.productId,'productId'),id=uuid(req.params.mediaId,'mediaId'),actor=res.locals.principal.id;
-  const o=record(req.body,['position']),position=integer(o.position,'position',0,11);
-  const data=await serializable(db,async tx=>{
-   const access=await requireAdminPermission(tx,actor,'CATALOG_APPROVE');
-   const asset=await tx.mediaAsset.findFirst({where:{id,ownerUserId:actor,purpose:'CATALOG_IMAGE',mimeType:'image/png',catalogReviewStatus:{not:'REJECTED'},OR:[{productId:null},{productId}]}});
-   if(!asset||!await tx.product.findUnique({where:{id:productId}}))throw new ApiError(404,'NOT_FOUND','Image or product unavailable.');
-   await tx.mediaAsset.update({where:{id},data:{productId,position,catalogReviewStatus:'APPROVED'}});
-   await tx.auditEvent.create({data:{actorUserId:actor,actorRole:'ADMIN_'+access.role,action:'PRODUCT_IMAGE_LINKED',entityType:'Product',entityId:productId,afterState:{mediaId:id,position}}});
-   return {id,position,url:'/api/v2/catalog/images/'+id};
-  });res.json({data,requestId:res.locals.requestId});
+  uuid(req.params.productId,'productId');uuid(req.params.mediaId,'mediaId');
+  const o=record(req.body,['position']);integer(o.position,'position',0,11);
+  await requireAdminPermission(db,res.locals.principal.id,'CATALOG_APPROVE');
+  // Removed legacy link: it used to mark MediaAsset APPROVED and return
+  // a catalog URL that gallery-only customer reads always 404. Fail
+  // truthfully with no mutation; DELETE below remains as cleanup for
+  // historical rows, and the product gallery is the only publish path.
+  throw new ApiError(410,'LEGACY_CATALOG_MEDIA_GONE','Catalog photos are gallery-only. Upload this photo in the product gallery.');
  }catch(e){next(e);}});
  app.delete('/api/v2/admin/catalog/products/:productId/images/:mediaId',auth,async(req,res,next)=>{try{
   const productId=uuid(req.params.productId,'productId'),id=uuid(req.params.mediaId,'mediaId');
@@ -90,17 +91,6 @@ export function registerMedia(app:Express,db:PrismaClient,auth:RequestHandler,st
   res.json({data:{removed:true},requestId:res.locals.requestId});
  }catch(e){next(e);}});
 }
-export function registerPublicImages(app:Express,db:PrismaClient,store?:MediaStore){
- app.get('/api/v2/catalog/images/:mediaId',async(req,res,next)=>{try{
-  const id=uuid(req.params.mediaId,'mediaId');
-  const asset=await serializable(db,async tx=>{
-   const ids=await activeCategoryIds(tx);
-   return tx.mediaAsset.findFirst({where:{id,purpose:'CATALOG_IMAGE',catalogReviewStatus:'APPROVED',product:visibleProductWhere(ids)}});
-  });
-  if(!asset){next();return;}
-  if(!store)throw new ApiError(404,'NOT_FOUND','Image unavailable.');
-  const bytes=await store.get(asset.objectKey);
-  if(createHash('sha256').update(bytes).digest('hex')!==asset.sha256)throw new ApiError(503,'MEDIA_INTEGRITY_FAILED','Image unavailable.');
-  res.setHeader('Cache-Control','private, no-store');res.setHeader('X-Content-Type-Options','nosniff');res.type('png').send(bytes);
- }catch(e){next(e);}});
-}
+// No legacy public-image route: customer photos are gallery-only and
+// served by catalog readProductPhoto; legacy media ids 404 there, and
+// the legacy admin link above is 410 instead of claiming APPROVED.

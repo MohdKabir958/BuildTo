@@ -7,6 +7,7 @@ const {PrismaClient}=require('../../generated/buildto-v21');
 const {createV21App}=require('../dist/app');
 const {InMemoryTestLimiter}=require('../dist/rateLimit');
 const {ApiError}=require('../dist/errors');
+const {approveProductPhoto}=require('./integration-db.cjs');
 require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();test.after(()=>db.$disconnect());
 const k=()=>randomUUID(),tokens={},state={};
@@ -34,6 +35,7 @@ test('sourcing API fixtures: isolated customers, catalog reviewers and independe
  state.category=await db.category.create({data:{slug:k(),name:'Sourcing category',active:true}});
  state.family=await db.productFamily.create({data:{code:k(),name:'AAC',categoryId:state.category.id,active:true}});
  state.product=await db.product.create({data:{code:k(),name:'Approved AAC block',categoryId:state.category.id,familyId:state.family.id,optionKey:'six',optionLabel:'6 inch',active:true}});
+ await approveProductPhoto(db,state.product.id); // SOURCED requires approved gallery photo
  state.payload={categoryId:state.category.id,searchContext:'AAC search',materialName:'AAC block',brandText:'Example',sizeText:'6 inch',quantityText:'100 pieces',notes:'PRIVATE CUSTOMER NOTE'};
 });
 test('authenticated submission preserves context and retry is idempotent, including after key expiry',async()=>{

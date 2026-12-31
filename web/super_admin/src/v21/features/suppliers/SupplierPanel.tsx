@@ -1,9 +1,9 @@
-import {useCallback,useEffect,useState} from 'react';
+import {useCallback,useEffect,useState,useRef} from 'react';
 import type {FormEvent} from 'react';
 import {AlertCircle,ArrowRight,Building2,CheckCircle2,ClipboardCheck,FileCheck2,FileWarning,RefreshCw,Search,ShieldAlert,ShieldCheck,XCircle} from 'lucide-react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
-import {assertNotRepeatedCursor,cappedPage,mergePage,TruncationBanner} from '../../lib/pagination';
+import {assertFreshCursor,cappedPage,mergePage,TruncationBanner} from '../../lib/pagination';
 import {humanEnumLabel as statusLabel} from '../../lib/labels';
 
 type Approval='DRAFT'|'PENDING'|'UNDER_REVIEW'|'CHANGES_REQUESTED'|'APPROVED'|'REJECTED'|'SUSPENDED';
@@ -80,6 +80,7 @@ export function SupplierPanel({currentAdminId,initialId}:{currentAdminId:string;
  const [search,setSearch]=useState('');
  const [items,setItems]=useState<Supplier[]>([]);
  const [cursor,setCursor]=useState<string|null>(null);
+ const seenCursors=useRef(new Set<string>());
  const [capped,setCapped]=useState<{truncated:boolean;maybe:boolean}>({truncated:false,maybe:false});
  const [selectedId,setSelectedId]=useState(initialId??'');
  const [detail,setDetail]=useState<Detail|null>(null);
@@ -118,9 +119,9 @@ export function SupplierPanel({currentAdminId,initialId}:{currentAdminId:string;
    const response=await api.get<unknown>('/api/v2/admin/suppliers?'+query,signal);
    const page=cappedPage<Supplier>(response.data,25);
    if(!signal?.aborted){
-    if(reset){setItems(page.items);setCursor(page.nextCursor);
+    if(reset){seenCursors.current.clear();setItems(page.items);setCursor(page.nextCursor);
      setCapped(page.nextCursor?{truncated:false,maybe:false}:page);}
-    else{assertNotRepeatedCursor(page.nextCursor,next??null);setItems(old=>{const merged=mergePage(old,page,next??null);setCursor(merged.nextCursor);setCapped({truncated:merged.truncated&&!merged.nextCursor,maybe:false});return merged.items;});}
+    else{assertFreshCursor(page.nextCursor,seenCursors.current,next??null);setItems(old=>{const merged=mergePage(old,page,next??null);setCursor(merged.nextCursor);setCapped({truncated:merged.truncated&&!merged.nextCursor,maybe:false});return merged.items;});}
    }
   }catch(e){if(!signal?.aborted)setError(message(e));}
   finally{if(!signal?.aborted)setLoading(false);}

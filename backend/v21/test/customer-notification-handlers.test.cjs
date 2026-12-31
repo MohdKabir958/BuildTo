@@ -16,7 +16,9 @@ test('outbox creates precisely one owned customer notice on replay',async()=>{
  await db.outboxEvent.create({data:{eventKey:key,eventType:'ORDER_AWAITING_PAYMENT',
  aggregateId:order.id,aggregateType:'PurchaseOrder',payload:{orderId:order.id}}});
  const handlers=customerNotificationHandlers(db);
- await processOutboxBatch(db,handlers,20);
+ // Scope to this order: an unscoped batch claims the oldest 20 pending
+ // events globally, so earlier fixtures' backlog can starve this event.
+ await processOutboxBatch(db,handlers,20,[order.id]);
  const notices=await db.notification.findMany({where:{userId:customer.id,deepLink:'/orders/'+order.id}});
  assert.equal(notices.length,1);
  assert.equal(notices[0].kind,'ORDER');
@@ -27,10 +29,10 @@ test('outbox creates precisely one owned customer notice on replay',async()=>{
  assert.equal(await db.notification.count({where:{userId:customer.id,deepLink:'/orders/'+order.id}}),1);
 });
 test('unknown events stay pending rather than being falsely delivered',async()=>{
- const key='unknown:'+randomUUID();
+ const key='unknown:'+randomUUID(),aggregateId=randomUUID();
  await db.outboxEvent.create({data:{eventKey:key,eventType:'UNHANDLED_FUTURE_EVENT',
- aggregateId:randomUUID(),aggregateType:'Future',payload:{}}});
- await processOutboxBatch(db,customerNotificationHandlers(db),20);
+ aggregateId,aggregateType:'Future',payload:{}}});
+ await processOutboxBatch(db,customerNotificationHandlers(db),20,[aggregateId]);
  const e=await db.outboxEvent.findUniqueOrThrow({where:{eventKey:key}});
  assert.equal(e.status,'PENDING');
 });

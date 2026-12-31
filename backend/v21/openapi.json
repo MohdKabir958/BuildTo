@@ -27,6 +27,27 @@
         "parameters": []
       }
     },
+    "/version": {
+      "get": {
+        "operationId": "getV21Version",
+        "summary": "Deployed commit proof (null when platform provides none)",
+        "responses": {
+          "200": {
+            "description": "Deployed commit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Version"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "x-required-permissions": [],
+        "parameters": []
+      }
+    },
     "/ready": {
       "get": {
         "operationId": "getV21Readiness",
@@ -2278,7 +2299,7 @@
       },
       "post": {
         "operationId": "createSupplierListing",
-        "summary": "Create pending private listing for an existing product or new master proposal (requires Idempotency-Key)",
+        "summary": "Create pending listing for an existing master product only (requires Idempotency-Key)",
         "security": [
           {
             "clerkBearer": []
@@ -2507,16 +2528,13 @@
                   },
                   "taxInclusive": {
                     "type": "boolean"
-                  },
-                  "imageUrl": {
-                    "type": "string"
                   }
                 },
                 "required": [
                   "expectedVersion"
                 ],
                 "additionalProperties": false,
-                "minProperties": 2
+                "description": "Commercial fields only. imageUrl/productId/productName/categoryId/description/specification are rejected 422 MASTER_CATALOG_ONLY."
               }
             }
           }
@@ -16439,7 +16457,7 @@
     "/api/v2/media": {
       "post": {
         "operationId": "postV21Media",
-        "summary": "Upload private evidence or an administrator catalog image; validated/reencoded JPEG/PNG or attachment-only PDF up to 10 MiB",
+        "summary": "Upload private evidence; legacy CATALOG_IMAGE purpose is 410 (gallery-only catalog photos)",
         "security": [
           {
             "clerkBearer": []
@@ -16487,6 +16505,9 @@
           },
           "503": {
             "description": "Dependency unavailable"
+          },
+          "410": {
+            "description": "Legacy catalog media gone; use the product gallery"
           }
         },
         "requestBody": {
@@ -16683,44 +16704,20 @@
             "description": "Catalog image media id."
           }
         ],
-        "description": "Returns the approved catalog image bytes (PNG from the media store, or the stored product-photo mime type). Public; no authentication.",
+        "description": "Returns approved gallery photo bytes, or an admin-created category cover. Legacy MediaAsset ids and legacy supplier category covers 404. Public; no authentication.",
         "x-required-permissions": []
       }
     },
     "/api/v2/admin/catalog/products/{productId}/images/{mediaId}": {
       "put": {
         "operationId": "putV21AdminCatalogProductsProductIdImagesMediaId",
-        "summary": "Link an administrator-owned catalog image to a product",
+        "summary": "Legacy catalog-media link removed (gallery-only); always 410",
         "security": [
           {
             "clerkBearer": []
           }
         ],
         "responses": {
-          "200": {
-            "description": "Link an administrator-owned catalog image to a product (payload in data envelope)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data",
-                    "requestId"
-                  ],
-                  "description": "Standard success envelope: handler payload in data, correlation id in requestId; replayed is present only on idempotent-replay responses that return it at top level.",
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/ProductImageLinkData"
-                    },
-                    "requestId": {
-                      "type": "string"
-                    }
-                  },
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
           "400": {
             "description": "Invalid input"
           },
@@ -16730,11 +16727,8 @@
           "403": {
             "description": "Permission denied"
           },
-          "404": {
-            "description": "Unavailable or not owned"
-          },
-          "409": {
-            "description": "State or version conflict"
+          "410": {
+            "description": "Legacy catalog media gone; use the product gallery"
           },
           "503": {
             "description": "Dependency unavailable"
@@ -16783,7 +16777,8 @@
         },
         "x-required-permissions": [
           "CATALOG_APPROVE"
-        ]
+        ],
+        "description": "Historical MediaAsset catalog images are never customer-served. Upload the photo through the admin product gallery instead. DELETE on this path remains only as cleanup for historical rows."
       },
       "delete": {
         "operationId": "deleteV21AdminCatalogProductsProductIdImagesMediaId",
@@ -19539,6 +19534,9 @@
                               "priceTiersTruncated": {
                                 "type": "boolean"
                               },
+                              "hasApprovedPhoto": {
+                                "type": "boolean"
+                              },
                               "productCode": {
                                 "type": "string"
                               },
@@ -19597,6 +19595,7 @@
                               "publishedAt",
                               "priceTiers",
                               "priceTiersTruncated",
+                              "hasApprovedPhoto",
                               "productCode",
                               "productActive",
                               "supplierApproval",
@@ -19941,6 +19940,15 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "historyCursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]+$"
             }
           }
         ],
@@ -22478,6 +22486,11 @@
                     "type": "string",
                     "maxLength": 2000,
                     "nullable": true
+                  },
+                  "note": {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "nullable": true
                   }
                 },
                 "required": [
@@ -22500,6 +22513,15 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "historyCursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]+$"
             }
           }
         ],
@@ -22606,6 +22628,35 @@
                         },
                         "historyTruncated": {
                           "type": "boolean"
+                        },
+                        "originSupplierId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "nullable": true
+                        },
+                        "originType": {
+                          "type": "string",
+                          "enum": [
+                            "CUSTOMER",
+                            "SUPPLIER",
+                            "UNKNOWN"
+                          ]
+                        },
+                        "originSupplierName": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "customerName": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "originName": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "historyNextCursor": {
+                          "type": "string",
+                          "nullable": true
                         }
                       },
                       "required": [
@@ -22623,7 +22674,13 @@
                         "updatedAt",
                         "sourcedProductId",
                         "history",
-                        "historyTruncated"
+                        "historyTruncated",
+                        "originSupplierId",
+                        "originType",
+                        "originSupplierName",
+                        "customerName",
+                        "originName",
+                        "historyNextCursor"
                       ],
                       "additionalProperties": false
                     },
@@ -24398,565 +24455,6 @@
         "x-required-permissions": []
       }
     },
-    "/api/v2/suppliers/{supplierId}/product-photos": {
-      "get": {
-        "operationId": "listSupplierProductPhotos",
-        "summary": "Supplier product photos",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/Cursor"
-          },
-          {
-            "$ref": "#/components/parameters/Limit"
-          },
-          {
-            "$ref": "#/components/parameters/PageFlag"
-          },
-          {
-            "name": "supplierId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Supplier product photos cursor page",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data",
-                    "requestId"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/SupplierPhotosPage"
-                    },
-                    "requestId": {
-                      "type": "string"
-                    }
-                  },
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid request"
-          },
-          "401": {
-            "description": "Not authenticated"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        },
-        "security": [
-          {
-            "clerkBearer": []
-          }
-        ],
-        "x-required-permissions": [
-          "CATALOG_WRITE"
-        ]
-      },
-      "post": {
-        "operationId": "uploadSupplierProductPhoto",
-        "summary": "Upload supplier product photo",
-        "parameters": [
-          {
-            "name": "supplierId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "400": {
-            "description": "Invalid request"
-          },
-          "401": {
-            "description": "Not authenticated"
-          },
-          "404": {
-            "description": "Not found"
-          },
-          "201": {
-            "description": "Uploaded product photo draft",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data",
-                    "requestId"
-                  ],
-                  "properties": {
-                    "data": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "required": [
-                        "id",
-                        "reviewStatus",
-                        "imageUrl",
-                        "previewUrl"
-                      ],
-                      "properties": {
-                        "id": {
-                          "type": "string",
-                          "format": "uuid"
-                        },
-                        "reviewStatus": {
-                          "type": "string",
-                          "enum": [
-                            "DRAFT",
-                            "APPROVED",
-                            "REJECTED"
-                          ]
-                        },
-                        "imageUrl": {
-                          "type": "string"
-                        },
-                        "previewUrl": {
-                          "type": "string"
-                        }
-                      }
-                    },
-                    "requestId": {
-                      "type": "string"
-                    }
-                  },
-                  "additionalProperties": false
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "clerkBearer": []
-          }
-        ],
-        "x-required-permissions": [
-          "CATALOG_WRITE"
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "image/jpeg": {
-              "schema": {
-                "type": "string",
-                "format": "binary"
-              }
-            },
-            "image/png": {
-              "schema": {
-                "type": "string",
-                "format": "binary"
-              }
-            },
-            "image/webp": {
-              "schema": {
-                "type": "string",
-                "format": "binary"
-              }
-            },
-            "image/gif": {
-              "schema": {
-                "type": "string",
-                "format": "binary"
-              }
-            },
-            "image/bmp": {
-              "schema": {
-                "type": "string",
-                "format": "binary"
-              }
-            },
-            "image/heic": {
-              "schema": {
-                "type": "string",
-                "format": "binary"
-              }
-            },
-            "image/heif": {
-              "schema": {
-                "type": "string",
-                "format": "binary"
-              }
-            },
-            "image/avif": {
-              "schema": {
-                "type": "string",
-                "format": "binary"
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v2/suppliers/{supplierId}/product-photos/page": {
-      "get": {
-        "operationId": "pageSupplierProductPhotos",
-        "summary": "Supplier product photos page",
-        "parameters": [
-          {
-            "name": "cursor",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "listingId",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "productId",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "supplierId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Supplier product photos page (payload in data envelope)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data",
-                    "requestId"
-                  ],
-                  "description": "Standard success envelope: handler payload in data, correlation id in requestId; replayed is present only on idempotent-replay responses that return it at top level.",
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/SupplierPhotoPageData"
-                    },
-                    "requestId": {
-                      "type": "string"
-                    }
-                  },
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid request"
-          },
-          "401": {
-            "description": "Not authenticated"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        },
-        "security": [
-          {
-            "clerkBearer": []
-          }
-        ],
-        "x-required-permissions": [
-          "CATALOG_WRITE"
-        ]
-      }
-    },
-    "/api/v2/suppliers/{supplierId}/product-photos/{imageId}/preview": {
-      "get": {
-        "operationId": "previewSupplierProductPhoto",
-        "summary": "Supplier photo preview",
-        "parameters": [
-          {
-            "name": "supplierId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "imageId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Supplier photo preview (payload in data envelope)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data",
-                    "requestId"
-                  ],
-                  "description": "Standard success envelope: handler payload in data, correlation id in requestId; replayed is present only on idempotent-replay responses that return it at top level.",
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/AdminPhotoPreviewData"
-                    },
-                    "requestId": {
-                      "type": "string"
-                    }
-                  },
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid request"
-          },
-          "401": {
-            "description": "Not authenticated"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        },
-        "security": [
-          {
-            "clerkBearer": []
-          }
-        ],
-        "x-required-permissions": [
-          "CATALOG_WRITE"
-        ]
-      }
-    },
-    "/api/v2/suppliers/{supplierId}/product-photos/{imageId}/submit": {
-      "post": {
-        "operationId": "submitSupplierProductPhoto",
-        "summary": "Submit supplier photo for gallery review",
-        "parameters": [
-          {
-            "name": "supplierId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "imageId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Submit supplier photo for gallery review (payload in data envelope)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data",
-                    "requestId"
-                  ],
-                  "description": "Standard success envelope: handler payload in data, correlation id in requestId; replayed is present only on idempotent-replay responses that return it at top level.",
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/SubmitSupplierGalleryPhotoData"
-                    },
-                    "requestId": {
-                      "type": "string"
-                    }
-                  },
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid request"
-          },
-          "401": {
-            "description": "Not authenticated"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        },
-        "security": [
-          {
-            "clerkBearer": []
-          }
-        ],
-        "x-required-permissions": [
-          "CATALOG_WRITE"
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "properties": {
-                  "listingId": {
-                    "type": "string",
-                    "format": "uuid"
-                  }
-                },
-                "required": [
-                  "listingId"
-                ]
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v2/suppliers/{supplierId}/product-photos/{imageId}": {
-      "get": {
-        "operationId": "getSupplierProductPhoto",
-        "summary": "Supplier photo",
-        "parameters": [
-          {
-            "name": "supplierId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "imageId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Image bytes with the stored image Content-Type",
-            "content": {
-              "image/*": {
-                "schema": {
-                  "type": "string",
-                  "format": "binary"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid request"
-          },
-          "401": {
-            "description": "Not authenticated"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        },
-        "security": [
-          {
-            "clerkBearer": []
-          }
-        ],
-        "x-required-permissions": [
-          "CATALOG_WRITE"
-        ]
-      },
-      "delete": {
-        "operationId": "withdrawSupplierProductPhoto",
-        "summary": "Withdraw supplier photo",
-        "parameters": [
-          {
-            "name": "supplierId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "imageId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Withdraw supplier photo (payload in data envelope)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data",
-                    "requestId"
-                  ],
-                  "description": "Standard success envelope: handler payload in data, correlation id in requestId; replayed is present only on idempotent-replay responses that return it at top level.",
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/ReviewCatalogPhotoData"
-                    },
-                    "requestId": {
-                      "type": "string"
-                    }
-                  },
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid request"
-          },
-          "401": {
-            "description": "Not authenticated"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        },
-        "security": [
-          {
-            "clerkBearer": []
-          }
-        ],
-        "x-required-permissions": [
-          "CATALOG_WRITE"
-        ]
-      }
-    },
     "/api/v2/admin/catalog/photos/{imageId}": {
       "get": {
         "operationId": "getAdminCatalogPhoto",
@@ -25733,6 +25231,174 @@
         "x-required-permissions": [
           "CATALOG_WRITE"
         ]
+      },
+      "post": {
+        "operationId": "submitSupplierMissingProduct",
+        "summary": "Request a missing master product (name/note; admin sourcing queue, requires Idempotency-Key)",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "supplierId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 180
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupplierMissingProductInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Replayed suggestion",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "replayed",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CustomerSuggestion"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "replayed": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created suggestion",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "replayed",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CustomerSuggestion"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "replayed": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authorization denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Idempotency key reused with different input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Category unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "Idempotency-Key required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "x-required-permissions": [
+          "CATALOG_WRITE"
+        ]
       }
     },
     "/api/v2/suppliers/{supplierId}/sourcing/{id}": {
@@ -25793,6 +25459,274 @@
           "CATALOG_WRITE"
         ]
       }
+    },
+    "/api/v2/suppliers/{supplierId}/master-products": {
+      "get": {
+        "operationId": "getSupplierMasterProducts",
+        "summary": "List admin master products with my toggle state (selectedOnly = My Products)",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "supplierId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Literal name/code/brand search, max 80 chars"
+          },
+          {
+            "name": "categoryId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Active category subtree filter"
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Last item id from previous page"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            },
+            "description": "1-100, default 50"
+          },
+          {
+            "name": "selectedOnly",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            },
+            "description": "true returns only products toggled on by this supplier"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Master products page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/MasterProductsPage"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authorization denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Cursor not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "x-required-permissions": [
+          "SUPPLIER_READ"
+        ]
+      }
+    },
+    "/api/v2/suppliers/{supplierId}/master-products/{productId}/toggle": {
+      "put": {
+        "operationId": "toggleSupplierMasterProduct",
+        "summary": "Toggle a master product on (publish/update offer) or off (hide)",
+        "security": [
+          {
+            "clerkBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "supplierId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MasterToggleInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Listing DTO plus on",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "requestId"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/MasterToggleData"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authorization denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version conflict, suspended listing or unapproved supplier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Inactive master/category/unit, missing approved photo, or invalid price/range",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "x-required-permissions": [
+          "CATALOG_WRITE"
+        ]
+      }
     }
   },
   "components": {
@@ -25815,6 +25749,54 @@
             "type": "string",
             "enum": [
               "buildto-v21-api"
+            ]
+          },
+          "requestId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Version": {
+        "type": "object",
+        "required": [
+          "status",
+          "service",
+          "commit",
+          "commitShort",
+          "environment",
+          "requestId"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok"
+            ]
+          },
+          "service": {
+            "type": "string",
+            "enum": [
+              "buildto-v21-api"
+            ]
+          },
+          "commit": {
+            "type": "string",
+            "nullable": true,
+            "pattern": "^[0-9a-f]{7,64}$"
+          },
+          "commitShort": {
+            "type": "string",
+            "nullable": true,
+            "pattern": "^[0-9a-f]{7,12}$"
+          },
+          "environment": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "local",
+              "staging",
+              null
             ]
           },
           "requestId": {
@@ -25982,21 +25964,9 @@
         "additionalProperties": false
       },
       "ListingCreate": {
-        "description": "Exactly one identity path. Existing master description/specification cannot be edited here. Server checks active catalog/category/unit, typed category definitions, photo ownership and quantity range.",
-        "oneOf": [
-          {
-            "$ref": "#/components/schemas/ExistingProductListingCreate"
-          },
-          {
-            "$ref": "#/components/schemas/NewProductListingProposal"
-          }
-        ]
-      },
-      "ExistingProductListingCreate": {
         "type": "object",
         "required": [
           "productId",
-          "sku",
           "unitCode",
           "unitPrice"
         ],
@@ -26012,12 +25982,6 @@
             "pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f])\\s*[A-Z0-9][A-Z0-9._-]{0,99}\\s*$",
             "description": "Trimmed uppercase code, maximum 100 characters."
           },
-          "categoryId": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Accepted for legacy compatibility but ignored; the existing master determines the category.",
-            "nullable": true
-          },
           "unitCode": {
             "type": "string",
             "pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f])\\s*[A-Z0-9][A-Z0-9._-]{0,19}\\s*$",
@@ -26064,101 +26028,9 @@
           "taxInclusive": {
             "type": "boolean",
             "default": true
-          },
-          "imageUrl": {
-            "type": "string",
-            "pattern": "^/[aA][pP][iI]/[vV]2/[cC][aA][tT][aA][lL][oO][gG]/[iI][mM][aA][gG][eE][sS]/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
-            "description": "Owned supplier DRAFT catalog image returned by upload; same product or unassigned, subject to 12 gallery slots. No external URL, direct gallery mutation or automatic approval."
           }
-        }
-      },
-      "NewProductListingProposal": {
-        "type": "object",
-        "required": [
-          "productName",
-          "unitCode",
-          "unitPrice"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "productName": {
-            "type": "string",
-            "pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f])\\s*\\S(?:[^\\x00-\\x1f\\x7f]{0,238}\\S)?\\s*$",
-            "description": "Nonblank after trimming; maximum 240 UTF-16 code units after trimming."
-          },
-          "categoryId": {
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
-            "description": "Active category; omitted uses General."
-          },
-          "sku": {
-            "type": "string",
-            "pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f])\\s*[A-Z0-9][A-Z0-9._-]{0,99}\\s*$",
-            "description": "Optional trimmed uppercase code; generated when omitted."
-          },
-          "description": {
-            "type": "string",
-            "pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f])\\s*\\S(?:[^\\x00-\\x1f\\x7f]{0,2998}\\S)?\\s*$",
-            "description": "Nonblank after trimming; maximum 3000 UTF-16 code units after trimming."
-          },
-          "specification": {
-            "$ref": "#/components/schemas/Specification",
-            "description": "Flat scalar values; keys match ^[a-z][A-Za-z0-9_]{0,39}$. Category definitions enforce active keys, required fields, nonblank TEXT, BOOLEAN, safe INTEGER, DECIMAL within \u00b11e12 and exact CHOICE membership. Categories without definitions accept legacy finite scalar values. OAS 3.0.3 cannot express dynamic keys or category-dependent constraints; server validates them."
-          },
-          "unitCode": {
-            "type": "string",
-            "pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f])\\s*[A-Z0-9][A-Z0-9._-]{0,19}\\s*$",
-            "description": "Trimmed uppercase code, maximum 20 characters."
-          },
-          "unitPrice": {
-            "type": "string",
-            "pattern": "^(?:[1-9][0-9]{0,13}(?:\\.[0-9]{1,4})?|0\\.(?=[0-9]{0,3}[1-9])[0-9]{1,4})$",
-            "description": "Positive exact rupee decimal string, up to 14 integer and 4 fractional digits."
-          },
-          "mrpPaise": {
-            "type": "string",
-            "nullable": true,
-            "pattern": "^(?:0|[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6]|9223372036854775807)$",
-            "description": "Nonnegative integer-string paise, at most signed 64-bit maximum; null allowed."
-          },
-          "packSize": {
-            "type": "string",
-            "pattern": "^(?:[1-9][0-9]{0,14}(?:\\.[0-9]{1,3})?|0\\.(?=[0-9]{0,2}[1-9])[0-9]{1,3})$",
-            "default": "1"
-          },
-          "minOrderQty": {
-            "type": "string",
-            "pattern": "^(?:[1-9][0-9]{0,14}(?:\\.[0-9]{1,3})?|0\\.(?=[0-9]{0,2}[1-9])[0-9]{1,3})$",
-            "default": "1"
-          },
-          "stepQty": {
-            "type": "string",
-            "pattern": "^(?:[1-9][0-9]{0,14}(?:\\.[0-9]{1,3})?|0\\.(?=[0-9]{0,2}[1-9])[0-9]{1,3})$",
-            "default": "1"
-          },
-          "maxOrderQty": {
-            "type": "string",
-            "pattern": "^(?:[1-9][0-9]{0,14}(?:\\.[0-9]{1,3})?|0\\.(?=[0-9]{0,2}[1-9])[0-9]{1,3})$",
-            "nullable": true,
-            "description": "Null or positive quantity; must be at least minOrderQty (default 1)."
-          },
-          "taxRateBps": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 10000,
-            "default": 0
-          },
-          "taxInclusive": {
-            "type": "boolean",
-            "default": true
-          },
-          "imageUrl": {
-            "type": "string",
-            "pattern": "^/[aA][pP][iI]/[vV]2/[cC][aA][tT][aA][lL][oO][gG]/[iI][mM][aA][gG][eE][sS]/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
-            "description": "Owned supplier DRAFT catalog image returned by upload; same product or unassigned, subject to 12 gallery slots. No external URL, direct gallery mutation or automatic approval."
-          }
-        }
+        },
+        "description": "Batch 9 master catalog lock: productId must reference an active admin master product. productName, categoryId, imageUrl, description and specification are rejected 422 MASTER_CATALOG_ONLY; sku is optional and generated when omitted."
       },
       "AddressInput": {
         "type": "object",
@@ -29967,6 +29839,12 @@
                 "imageUrl": {
                   "type": "string",
                   "nullable": true
+                },
+                "attributeDefinitionsTruncated": {
+                  "type": "boolean"
+                },
+                "allowedUnitCodesTruncated": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -29978,7 +29856,9 @@
                 "popularOrder",
                 "attributeDefinitions",
                 "allowedUnitCodes",
-                "imageUrl"
+                "imageUrl",
+                "attributeDefinitionsTruncated",
+                "allowedUnitCodesTruncated"
               ],
               "additionalProperties": false
             }
@@ -30481,6 +30361,12 @@
             "items": {
               "$ref": "#/components/schemas/AttributeDefinitionAdmin"
             }
+          },
+          "allowedUnitsTruncated": {
+            "type": "boolean"
+          },
+          "attributeDefinitionsTruncated": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -30494,7 +30380,9 @@
           "active",
           "createdAt",
           "allowedUnits",
-          "attributeDefinitions"
+          "attributeDefinitions",
+          "allowedUnitsTruncated",
+          "attributeDefinitionsTruncated"
         ],
         "additionalProperties": false
       },
@@ -35887,11 +35775,19 @@
           "nextCursor": {
             "type": "string",
             "nullable": true
+          },
+          "hasMore": {
+            "type": "boolean"
+          },
+          "truncated": {
+            "type": "boolean"
           }
         },
         "required": [
           "items",
-          "nextCursor"
+          "nextCursor",
+          "hasMore",
+          "truncated"
         ],
         "additionalProperties": false
       },
@@ -36272,27 +36168,90 @@
                         "APPROVED",
                         "REJECTED"
                       ]
+                    },
+                    "uploadedByUserId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "uploadedBySupplier": {
+                      "type": "object",
+                      "properties": {
+                        "displayName": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "displayName"
+                      ],
+                      "additionalProperties": false,
+                      "nullable": true
                     }
                   },
                   "required": [
                     "uploadedBySupplierId",
-                    "reviewStatus"
+                    "reviewStatus",
+                    "uploadedByUserId",
+                    "uploadedBySupplier"
                   ],
                   "additionalProperties": false
+                },
+                "source": {
+                  "type": "string",
+                  "enum": [
+                    "LEGACY_SUPPLIER",
+                    "ADMIN",
+                    "UNKNOWN"
+                  ]
+                },
+                "legacySupplierPhoto": {
+                  "type": "boolean"
+                },
+                "decodable": {
+                  "type": "boolean"
                 }
               },
               "required": [
                 "imageId",
                 "position",
                 "createdAt",
-                "image"
+                "image",
+                "source",
+                "legacySupplierPhoto",
+                "decodable"
               ],
               "additionalProperties": false
             }
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "totalCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "imageIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 10000
+          },
+          "idsTruncated": {
+            "type": "boolean"
+          },
+          "hasApprovedPhoto": {
+            "type": "boolean"
           }
         },
         "required": [
-          "items"
+          "items",
+          "truncated",
+          "totalCount",
+          "imageIds",
+          "idsTruncated",
+          "hasApprovedPhoto"
         ],
         "additionalProperties": false
       },
@@ -36384,14 +36343,69 @@
                           "code"
                         ],
                         "additionalProperties": false
+                      },
+                      "position": {
+                        "type": "integer"
                       }
                     },
                     "required": [
                       "productId",
-                      "product"
+                      "product",
+                      "position"
                     ],
                     "additionalProperties": false
                   }
+                },
+                "uploadedByUserId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "nullable": true
+                },
+                "source": {
+                  "type": "string",
+                  "enum": [
+                    "LEGACY_SUPPLIER",
+                    "LEGACY_ADMIN",
+                    "LEGACY_UNKNOWN"
+                  ]
+                },
+                "attached": {
+                  "type": "boolean"
+                },
+                "canApprove": {
+                  "type": "boolean"
+                },
+                "canReject": {
+                  "type": "boolean"
+                },
+                "galleryEntriesTruncated": {
+                  "type": "boolean"
+                },
+                "categoryCovers": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "categoryCoversTruncated": {
+                  "type": "boolean"
+                },
+                "decodable": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -36402,7 +36416,16 @@
                 "createdAt",
                 "proposedProduct",
                 "uploadedBySupplier",
-                "galleryEntries"
+                "galleryEntries",
+                "uploadedByUserId",
+                "source",
+                "attached",
+                "canApprove",
+                "canReject",
+                "galleryEntriesTruncated",
+                "categoryCovers",
+                "categoryCoversTruncated",
+                "decodable"
               ],
               "additionalProperties": false
             }
@@ -36424,7 +36447,8 @@
           "hasMore",
           "truncated"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "description": "Legacy DRAFT photo queue: supplier upload is removed, so every DRAFT is legacy. Admin adopts (approve, independent reviewer for supplier uploads) or rejects (detaches gallery slots); nothing is auto-deleted."
       },
       "AdminPhotoPreviewData": {
         "type": "object",
@@ -36555,6 +36579,31 @@
                 "lastActorId": {
                   "type": "string",
                   "format": "uuid"
+                },
+                "originSupplierId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "nullable": true
+                },
+                "originType": {
+                  "type": "string",
+                  "enum": [
+                    "CUSTOMER",
+                    "SUPPLIER",
+                    "UNKNOWN"
+                  ]
+                },
+                "originSupplierName": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "customerName": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "originName": {
+                  "type": "string",
+                  "nullable": true
                 }
               },
               "required": [
@@ -36577,7 +36626,12 @@
                 "duplicateOfId",
                 "resolutionNote",
                 "version",
-                "lastActorId"
+                "lastActorId",
+                "originSupplierId",
+                "originType",
+                "originSupplierName",
+                "customerName",
+                "originName"
               ],
               "additionalProperties": false
             }
@@ -36754,6 +36808,35 @@
           },
           "historyTruncated": {
             "type": "boolean"
+          },
+          "originSupplierId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "originType": {
+            "type": "string",
+            "enum": [
+              "CUSTOMER",
+              "SUPPLIER",
+              "UNKNOWN"
+            ]
+          },
+          "originSupplierName": {
+            "type": "string",
+            "nullable": true
+          },
+          "customerName": {
+            "type": "string",
+            "nullable": true
+          },
+          "originName": {
+            "type": "string",
+            "nullable": true
+          },
+          "historyNextCursor": {
+            "type": "string",
+            "nullable": true
           }
         },
         "required": [
@@ -36778,7 +36861,13 @@
           "version",
           "lastActorId",
           "history",
-          "historyTruncated"
+          "historyTruncated",
+          "originSupplierId",
+          "originType",
+          "originSupplierName",
+          "customerName",
+          "originName",
+          "historyNextCursor"
         ],
         "additionalProperties": false
       },
@@ -36935,6 +37024,35 @@
           },
           "historyTruncated": {
             "type": "boolean"
+          },
+          "originSupplierId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "originType": {
+            "type": "string",
+            "enum": [
+              "CUSTOMER",
+              "SUPPLIER",
+              "UNKNOWN"
+            ]
+          },
+          "originSupplierName": {
+            "type": "string",
+            "nullable": true
+          },
+          "customerName": {
+            "type": "string",
+            "nullable": true
+          },
+          "originName": {
+            "type": "string",
+            "nullable": true
+          },
+          "historyNextCursor": {
+            "type": "string",
+            "nullable": true
           }
         },
         "required": [
@@ -36959,7 +37077,13 @@
           "version",
           "lastActorId",
           "history",
-          "historyTruncated"
+          "historyTruncated",
+          "originSupplierId",
+          "originType",
+          "originSupplierName",
+          "customerName",
+          "originName",
+          "historyNextCursor"
         ],
         "additionalProperties": false
       },
@@ -37483,177 +37607,6 @@
           "deliveryFrom",
           "deliveryUntil",
           "revokedAt"
-        ],
-        "additionalProperties": false
-      },
-      "SupplierPhotosPage": {
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                "reviewStatus": {
-                  "type": "string",
-                  "enum": [
-                    "DRAFT",
-                    "APPROVED",
-                    "REJECTED"
-                  ]
-                },
-                "proposedProductId": {
-                  "type": "string",
-                  "format": "uuid",
-                  "nullable": true
-                },
-                "uploadedBySupplierId": {
-                  "type": "string",
-                  "format": "uuid",
-                  "nullable": true
-                },
-                "createdAt": {
-                  "type": "string",
-                  "format": "date-time"
-                },
-                "previewUrl": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "id",
-                "reviewStatus",
-                "proposedProductId",
-                "uploadedBySupplierId",
-                "createdAt",
-                "previewUrl"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "nextCursor": {
-            "type": "string",
-            "nullable": true
-          },
-          "hasMore": {
-            "type": "boolean"
-          },
-          "truncated": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "items",
-          "nextCursor",
-          "hasMore",
-          "truncated"
-        ],
-        "additionalProperties": false
-      },
-      "SupplierPhotoPageData": {
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                "reviewStatus": {
-                  "type": "string",
-                  "enum": [
-                    "DRAFT",
-                    "APPROVED",
-                    "REJECTED"
-                  ]
-                },
-                "proposedProductId": {
-                  "type": "string",
-                  "format": "uuid",
-                  "nullable": true
-                },
-                "uploadedBySupplierId": {
-                  "type": "string",
-                  "format": "uuid",
-                  "nullable": true
-                },
-                "createdAt": {
-                  "type": "string",
-                  "format": "date-time"
-                },
-                "previewUrl": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "id",
-                "reviewStatus",
-                "proposedProductId",
-                "uploadedBySupplierId",
-                "createdAt",
-                "previewUrl"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "nextCursor": {
-            "type": "string",
-            "nullable": true
-          },
-          "hasMore": {
-            "type": "boolean"
-          },
-          "truncated": {
-            "type": "boolean"
-          },
-          "remainingSlots": {
-            "type": "integer"
-          },
-          "maxSlots": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "items",
-          "nextCursor",
-          "hasMore",
-          "truncated",
-          "remainingSlots",
-          "maxSlots"
-        ],
-        "additionalProperties": false
-      },
-      "SubmitSupplierGalleryPhotoData": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "reviewStatus": {
-            "type": "string",
-            "enum": [
-              "DRAFT",
-              "APPROVED",
-              "REJECTED"
-            ]
-          },
-          "proposedProductId": {
-            "type": "string",
-            "format": "uuid"
-          }
-        },
-        "required": [
-          "id",
-          "reviewStatus",
-          "proposedProductId"
         ],
         "additionalProperties": false
       },
@@ -38572,6 +38525,23 @@
             "format": "uuid",
             "nullable": true
           },
+          "originSupplierId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "originType": {
+            "type": "string",
+            "enum": [
+              "CUSTOMER",
+              "SUPPLIER",
+              "UNKNOWN"
+            ]
+          },
+          "originSupplierName": {
+            "type": "string",
+            "nullable": true
+          },
           "history": {
             "type": "array",
             "items": {
@@ -38601,6 +38571,18 @@
           },
           "historyTruncated": {
             "type": "boolean"
+          },
+          "customerName": {
+            "type": "string",
+            "nullable": true
+          },
+          "originName": {
+            "type": "string",
+            "nullable": true
+          },
+          "historyNextCursor": {
+            "type": "string",
+            "nullable": true
           }
         },
         "required": [
@@ -38618,9 +38600,688 @@
           "updatedAt",
           "sourcedProductId",
           "history",
-          "historyTruncated"
+          "historyTruncated",
+          "originSupplierId",
+          "originType",
+          "originSupplierName",
+          "customerName",
+          "originName",
+          "historyNextCursor"
         ],
         "additionalProperties": false
+      },
+      "MasterProductItem": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Admin master product as seen by one supplier, with that supplier's toggle state. Flat vendor fields (categoryId/categoryName/brandId/brandName/imageUrl/hasPhoto) are the picker contract; nested category/brand and cover* mirror them. brandId/brandName are null when the master has no brand.",
+        "required": [
+          "id",
+          "code",
+          "name",
+          "description",
+          "brand",
+          "category",
+          "coverImageId",
+          "coverImageUrl",
+          "hasApprovedPhoto",
+          "allowedUnitCodes",
+          "myListing",
+          "active",
+          "familyId",
+          "categoryId",
+          "categoryName",
+          "categorySlug",
+          "brandId",
+          "brandName",
+          "brandSlug",
+          "imageUrl",
+          "hasPhoto",
+          "productActive",
+          "defaultTaxRateBps",
+          "gstVerified",
+          "myListings",
+          "readiness",
+          "myListingsTruncated",
+          "allowedUnitCodesTruncated"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "brand": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "name",
+              "slug"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "name": {
+                "type": "string"
+              },
+              "slug": {
+                "type": "string"
+              }
+            }
+          },
+          "category": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "name",
+              "slug"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "name": {
+                "type": "string"
+              },
+              "slug": {
+                "type": "string"
+              }
+            }
+          },
+          "coverImageId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "coverImageUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "hasApprovedPhoto": {
+            "type": "boolean"
+          },
+          "allowedUnitCodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "myListing": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MasterListingState"
+              }
+            ],
+            "nullable": true
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "familyId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "categoryId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "categoryName": {
+            "type": "string"
+          },
+          "categorySlug": {
+            "type": "string"
+          },
+          "brandId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "brandName": {
+            "type": "string",
+            "nullable": true
+          },
+          "brandSlug": {
+            "type": "string",
+            "nullable": true
+          },
+          "imageUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "hasPhoto": {
+            "type": "boolean"
+          },
+          "productActive": {
+            "type": "boolean"
+          },
+          "defaultTaxRateBps": {
+            "type": "integer"
+          },
+          "gstVerified": {
+            "type": "boolean"
+          },
+          "myListings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MasterListingState"
+            },
+            "description": "Per-unit listing state, bounded to 50 rows (ON first, then most recently touched): claim the exact target id+version from here on a unit switch."
+          },
+          "readiness": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MasterReadiness"
+              }
+            ],
+            "nullable": true,
+            "description": "Readiness of myListing; null when never listed."
+          },
+          "myListingsTruncated": {
+            "type": "boolean",
+            "description": "True when legacy rows for this product exceed the 50-row myListings cap."
+          },
+          "allowedUnitCodesTruncated": {
+            "type": "boolean"
+          }
+        }
+      },
+      "MasterListingState": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "on",
+          "unitCode",
+          "packSize",
+          "minOrderQty",
+          "stepQty",
+          "maxOrderQty",
+          "unitPrice",
+          "mrpPaise",
+          "taxRateBps",
+          "taxInclusive",
+          "status",
+          "active",
+          "version",
+          "availableQty",
+          "stockStatus",
+          "gstVerified",
+          "defaultTaxRateBps",
+          "adminLockStatus",
+          "readiness"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "on": {
+            "type": "boolean"
+          },
+          "unitCode": {
+            "type": "string"
+          },
+          "packSize": {
+            "type": "string"
+          },
+          "minOrderQty": {
+            "type": "string"
+          },
+          "stepQty": {
+            "type": "string"
+          },
+          "maxOrderQty": {
+            "type": "string",
+            "nullable": true
+          },
+          "unitPrice": {
+            "type": "string"
+          },
+          "mrpPaise": {
+            "type": "string",
+            "nullable": true
+          },
+          "taxRateBps": {
+            "type": "integer"
+          },
+          "taxInclusive": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "PENDING",
+              "APPROVED",
+              "REJECTED",
+              "SUSPENDED",
+              "ARCHIVED"
+            ]
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "availableQty": {
+            "type": "string",
+            "nullable": true
+          },
+          "stockStatus": {
+            "type": "string",
+            "enum": [
+              "UNVERIFIED",
+              "SUFFICIENT",
+              "OUT_OF_STOCK"
+            ]
+          },
+          "gstVerified": {
+            "type": "boolean"
+          },
+          "defaultTaxRateBps": {
+            "type": "integer"
+          },
+          "adminLockStatus": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "REJECTED",
+              "SUSPENDED",
+              "ARCHIVED",
+              "PENDING",
+              null
+            ]
+          },
+          "readiness": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MasterReadiness"
+              }
+            ],
+            "nullable": true,
+            "description": "Per-listing server-truth readiness; null only on legacy rows."
+          }
+        }
+      },
+      "MasterProductsPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "nextCursor",
+          "hasMore",
+          "truncated",
+          "supplierReadiness"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MasterProductItem"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          },
+          "hasMore": {
+            "type": "boolean"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "supplierReadiness": {
+            "$ref": "#/components/schemas/MasterReadiness"
+          }
+        }
+      },
+      "MasterToggleInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "unitCode and unitPrice are required when toggling on a product with no existing listing for that unit; omitted commercial fields keep existing values, except stale carried maxOrderQty/mrpPaise that a rise overtakes are cleared instead of trapping the supplier.",
+        "required": [
+          "on"
+        ],
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "description": "true publishes/updates the offer; false hides it (idempotent)."
+          },
+          "unitCode": {
+            "type": "string",
+            "pattern": "^(?![\\s\\S]*[\\x00-\\x1f\\x7f])\\s*[A-Z0-9][A-Z0-9._-]{0,19}\\s*$",
+            "description": "Required when toggling on; null/omitted allowed when toggling off (all units go off).",
+            "nullable": true
+          },
+          "packSize": {
+            "type": "string",
+            "pattern": "^(?:[1-9][0-9]{0,14}(?:\\.[0-9]{1,3})?|0\\.(?=[0-9]{0,2}[1-9])[0-9]{1,3})$",
+            "default": "1"
+          },
+          "minOrderQty": {
+            "type": "string",
+            "pattern": "^(?:[1-9][0-9]{0,14}(?:\\.[0-9]{1,3})?|0\\.(?=[0-9]{0,2}[1-9])[0-9]{1,3})$",
+            "default": "1"
+          },
+          "stepQty": {
+            "type": "string",
+            "pattern": "^(?:[1-9][0-9]{0,14}(?:\\.[0-9]{1,3})?|0\\.(?=[0-9]{0,2}[1-9])[0-9]{1,3})$",
+            "default": "1"
+          },
+          "maxOrderQty": {
+            "type": "string",
+            "pattern": "^(?:[1-9][0-9]{0,14}(?:\\.[0-9]{1,3})?|0\\.(?=[0-9]{0,2}[1-9])[0-9]{1,3})$",
+            "nullable": true,
+            "description": "Null or positive quantity; must be at least minOrderQty (default 1)."
+          },
+          "unitPrice": {
+            "type": "string",
+            "pattern": "^(?:[1-9][0-9]{0,13}(?:\\.[0-9]{1,4})?|0\\.(?=[0-9]{0,3}[1-9])[0-9]{1,4})$",
+            "description": "Positive exact rupee decimal string, up to 14 integer and 4 fractional digits."
+          },
+          "mrpPaise": {
+            "type": "string",
+            "nullable": true,
+            "pattern": "^(?:0|[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6]|9223372036854775807)$",
+            "description": "Nonnegative integer-string paise; must be at least the selling price (zero/below-price is 422). Null clears MRP."
+          },
+          "taxRateBps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000,
+            "description": "Omitted on a new toggle defaults to 1800 (18%) only for a verified regular GST supplier, otherwise 0; explicit taxable rate without verification is 422."
+          },
+          "taxInclusive": {
+            "type": "boolean",
+            "default": true
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 0,
+            "nullable": true,
+            "description": "Null/omitted only for first ON when no listing row exists; with any existing row it is a 409. Otherwise claim the target unit row version (myListings) or the source myListing version, together with expectedListingId for the exact row; mismatch is a 409. A bare version matching both source and target distinct rows is a 409 collision."
+          },
+          "expectedListingId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Exact listing row expectedVersion belongs to (target unit row from myListings, or source myListing row on a unit switch); required together with expectedVersion for current clients, mismatch is a 409. A bare version matching both source and target rows is a 409 collision; claim id+version from myListing/myListings."
+          }
+        }
+      },
+      "MasterToggleData": {
+        "description": "Listing DTO plus on, myListing (null when never listed; id is null only in that case) and readiness. Toggling off hides every unit/duplicate and always works for a member, even when suspended or the master deactivated.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "supplierId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "supplierName": {
+            "type": "string",
+            "nullable": true
+          },
+          "sku": {
+            "type": "string",
+            "nullable": true
+          },
+          "unitCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "packSize": {
+            "type": "string",
+            "nullable": true
+          },
+          "minOrderQty": {
+            "type": "string",
+            "nullable": true
+          },
+          "stepQty": {
+            "type": "string",
+            "nullable": true
+          },
+          "maxOrderQty": {
+            "type": "string",
+            "nullable": true
+          },
+          "unitPrice": {
+            "type": "string",
+            "nullable": true
+          },
+          "mrpPaise": {
+            "type": "string",
+            "nullable": true
+          },
+          "taxRateBps": {
+            "type": "integer",
+            "nullable": true
+          },
+          "taxInclusive": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "DRAFT",
+              "PENDING",
+              "APPROVED",
+              "REJECTED",
+              "SUSPENDED",
+              "ARCHIVED",
+              null
+            ]
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "productName": {
+            "type": "string",
+            "nullable": true
+          },
+          "imageUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "publishedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "priceTiers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PriceTier"
+            }
+          },
+          "priceTiersTruncated": {
+            "type": "boolean"
+          },
+          "on": {
+            "type": "boolean"
+          },
+          "myListing": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MasterListingState"
+              }
+            ],
+            "nullable": true
+          },
+          "readiness": {
+            "$ref": "#/components/schemas/MasterReadiness"
+          },
+          "myListings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MasterListingState"
+            }
+          },
+          "myListingsTruncated": {
+            "type": "boolean"
+          },
+          "priceTiersRetired": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "id",
+          "productId",
+          "supplierId",
+          "supplierName",
+          "sku",
+          "unitCode",
+          "packSize",
+          "minOrderQty",
+          "stepQty",
+          "maxOrderQty",
+          "unitPrice",
+          "mrpPaise",
+          "taxRateBps",
+          "taxInclusive",
+          "status",
+          "active",
+          "version",
+          "productName",
+          "imageUrl",
+          "publishedAt",
+          "priceTiers",
+          "priceTiersTruncated",
+          "on",
+          "myListing",
+          "readiness",
+          "myListings",
+          "myListingsTruncated",
+          "priceTiersRetired"
+        ],
+        "additionalProperties": false
+      },
+      "MasterReadiness": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Server-truth sellability: ON is not selling without stock, service area (valid PIN + coherent geo tier), flat delivery rate, open hours, approved photo, active product/category/family, allowed active unit, valid price/MRP/tiers, no admin lock and verified GST for taxable offers.",
+        "required": [
+          "customerVisibleNow",
+          "blockers",
+          "stockStatus",
+          "availableQty",
+          "serviceAreaCount",
+          "deliveryRateCount",
+          "storeStatus",
+          "nextOpening",
+          "gstVerified",
+          "defaultTaxRateBps"
+        ],
+        "properties": {
+          "customerVisibleNow": {
+            "type": "boolean"
+          },
+          "blockers": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "LISTING_OFF",
+                "SUPPLIER_NOT_APPROVED",
+                "STOCK_UNVERIFIED",
+                "OUT_OF_STOCK",
+                "NO_SERVICE_AREA",
+                "NO_DELIVERY_RATE",
+                "STORE_CLOSED",
+                "HOURS_UNVERIFIED",
+                "PRODUCT_INACTIVE",
+                "NO_APPROVED_PHOTO",
+                "POLICY_UNVERIFIED",
+                "COD_DISABLED",
+                "GST_UNVERIFIED",
+                "CATEGORY_INACTIVE",
+                "FAMILY_INACTIVE",
+                "UNIT_INACTIVE",
+                "UNIT_NOT_ALLOWED",
+                "INVALID_PRICE",
+                "MRP_BELOW_PRICE",
+                "INVALID_PRICE_TIERS",
+                "ADMIN_LOCKED",
+                "LISTING_PENDING_REVIEW",
+                "LISTING_REJECTED_LOCKED",
+                "LISTING_NOT_APPROVED",
+                "LISTING_NOT_YET_PUBLISHED",
+                "INVALID_PACK_SIZE",
+                "INVALID_STEP_QTY",
+                "INVALID_QUANTITY_RANGE",
+                "INVALID_TAX_RATE"
+              ]
+            }
+          },
+          "stockStatus": {
+            "type": "string",
+            "enum": [
+              "SUFFICIENT",
+              "OUT_OF_STOCK",
+              "UNVERIFIED"
+            ]
+          },
+          "availableQty": {
+            "type": "string",
+            "nullable": true
+          },
+          "serviceAreaCount": {
+            "type": "integer"
+          },
+          "deliveryRateCount": {
+            "type": "integer"
+          },
+          "storeStatus": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "CLOSED",
+              "UNVERIFIED"
+            ]
+          },
+          "nextOpening": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "gstVerified": {
+            "type": "boolean"
+          },
+          "defaultTaxRateBps": {
+            "type": "integer"
+          }
+        }
       },
       "JsonValue": {
         "description": "Any JSON value (free-form stored payload).",
@@ -40189,27 +40850,6 @@
         ],
         "additionalProperties": false
       },
-      "ProductImageLinkData": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "position": {
-            "type": "integer"
-          },
-          "url": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "position",
-          "url"
-        ],
-        "additionalProperties": false
-      },
       "RemovedData": {
         "type": "object",
         "properties": {
@@ -40361,6 +41001,12 @@
                 "imageUrl": {
                   "type": "string",
                   "nullable": true
+                },
+                "attributeDefinitionsTruncated": {
+                  "type": "boolean"
+                },
+                "allowedUnitCodesTruncated": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -40372,7 +41018,9 @@
                 "popularOrder",
                 "attributeDefinitions",
                 "allowedUnitCodes",
-                "imageUrl"
+                "imageUrl",
+                "attributeDefinitionsTruncated",
+                "allowedUnitCodesTruncated"
               ],
               "additionalProperties": false
             }
@@ -40677,6 +41325,9 @@
           "imageUrl": {
             "type": "string"
           },
+          "hasApprovedPhoto": {
+            "type": "boolean"
+          },
           "minOrderQty": {
             "type": "string"
           },
@@ -40701,6 +41352,7 @@
           "supplierName",
           "unitPrice",
           "imageUrl",
+          "hasApprovedPhoto",
           "minOrderQty",
           "stepQty",
           "maxOrderQty",
@@ -40855,6 +41507,31 @@
             "type": "string",
             "format": "uuid",
             "nullable": true
+          },
+          "originSupplierId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "originType": {
+            "type": "string",
+            "enum": [
+              "CUSTOMER",
+              "SUPPLIER",
+              "UNKNOWN"
+            ]
+          },
+          "originSupplierName": {
+            "type": "string",
+            "nullable": true
+          },
+          "customerName": {
+            "type": "string",
+            "nullable": true
+          },
+          "originName": {
+            "type": "string",
+            "nullable": true
           }
         },
         "required": [
@@ -40870,7 +41547,12 @@
           "status",
           "createdAt",
           "updatedAt",
-          "sourcedProductId"
+          "sourcedProductId",
+          "originSupplierId",
+          "originType",
+          "originSupplierName",
+          "customerName",
+          "originName"
         ],
         "additionalProperties": false
       },
@@ -42039,6 +42721,55 @@
           "requestId"
         ],
         "additionalProperties": false
+      },
+      "SupplierMissingProductInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Missing master product request: name plus optional brandText (vendor sheet detail) and notes/note; admins review in the sourcing queue with the origin supplier identity recorded server-side.",
+        "required": [
+          "materialName"
+        ],
+        "properties": {
+          "materialName": {
+            "type": "string",
+            "maxLength": 240
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 2000,
+            "nullable": true
+          },
+          "categoryId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "searchContext": {
+            "type": "string",
+            "maxLength": 240,
+            "nullable": true
+          },
+          "brandText": {
+            "type": "string",
+            "maxLength": 160,
+            "nullable": true
+          },
+          "sizeText": {
+            "type": "string",
+            "maxLength": 160,
+            "nullable": true
+          },
+          "quantityText": {
+            "type": "string",
+            "maxLength": 100,
+            "nullable": true
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 2000,
+            "nullable": true
+          }
+        }
       },
       "HandoverReplayData": {
         "type": "object",

@@ -2,7 +2,7 @@ import {Prisma,PrismaClient} from '../../generated/buildto-v21';
 import {ApiError} from './errors';
 import {uuid,requiredString,record,integer} from './catalog-validation';
 import {serializable} from './transaction';
-import {activeCategoryIds} from './catalog-visibility';
+import {activeCategoryIds,serviceAreaMatchesAddressSql} from './catalog-visibility';
 import {supplierOperatingHours} from './offer-availability';
 import {orderableAddressCtes,priceableListingSql} from './home-eligibility';
 
@@ -16,10 +16,7 @@ function locations(userId:string,addressId:string){
  JOIN "City" city ON city.id=addr."cityId" AND city.active
  JOIN "ServiceArea" sa ON sa."cityId"=city.id AND sa.active
  WHERE addr.id=${addressId}::uuid AND addr."userId"=${userId}::uuid AND addr."deletedAt" IS NULL
- AND addr."postalCode"=ANY(sa."postalCodes")
- AND CASE WHEN sa."geoBoundary" IS NOT NULL THEN ST_Covers(sa."geoBoundary"::geometry,addr."geoPoint"::geometry)
- WHEN sa."geoCenter" IS NOT NULL AND sa."radiusKm" IS NOT NULL THEN ST_DWithin(sa."geoCenter",addr."geoPoint",sa."radiusKm"::double precision*1000)
- WHEN sa."geoBoundary" IS NULL AND sa."geoCenter" IS NULL AND sa."radiusKm" IS NULL THEN true ELSE false END`;
+ AND ${serviceAreaMatchesAddressSql('sa','addr')}`;
 }
 export async function addressAreas(db:PrismaClient,userId:string,addressInput:unknown){
  const addressId=uuid(addressInput,'addressId').toLowerCase();
@@ -76,11 +73,7 @@ export async function nearbySuppliers(db:PrismaClient,userId:string,addressInput
      AND l.active AND l.status='APPROVED' AND l."publishedAt"<=${now} AND l."deletedAt" IS NULL
      AND p."categoryId" IN (${Prisma.join(ids.map(id=>Prisma.sql`${id}::uuid`))})
      AND (p."familyId" IS NULL OR family.active)
-     AND l."minOrderQty">0 AND l."minOrderQty"<'Infinity'::numeric
-     AND l."packSize">0 AND l."packSize"<'Infinity'::numeric
-     AND l."stepQty">0 AND l."stepQty"<'Infinity'::numeric
-     AND (l."maxOrderQty" IS NULL OR l."maxOrderQty">=l."minOrderQty")
-     AND l."unitPrice">0 AND l."unitPrice"<'Infinity'::numeric
+    -- terms/tiers/unit/GST/photo: priceableListingSql (shared sellable predicate)
      ${priceableListingSql(now)}
      AND (SELECT SUM(b."onHandQty"-b."reservedQty") FROM "InventoryBalance" b
       JOIN "Warehouse" w ON w.id=b."warehouseId" AND w.active AND w."supplierId"=l."supplierId"

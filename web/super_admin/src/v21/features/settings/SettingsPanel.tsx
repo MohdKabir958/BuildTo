@@ -1,6 +1,7 @@
 import {useCallback,useEffect,useState} from 'react';
 import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
+import {HelpTip} from '../../lib/listTemplate';
 
 // Simple settings screen. All values dynamic/admin-configurable, nothing hard-coded per city/PIN.
 type Commission={configured:boolean;rateBps:number|null;version:number};
@@ -104,7 +105,9 @@ export function SettingsPanel({canEditCommission,canEditSettings}:
  const [codLimitText,setCodLimitText]=useState('');
  const [acceptText,setAcceptText]=useState('');
  const [reason,setReason]=useState('');
- const [error,setError]=useState('');const [info,setInfo]=useState('');const [busy,setBusy]=useState(false);
+ const [error,setError]=useState('');const [info,setInfo]=useState('');
+ const [busyKind,setBusyKind]=useState<'commission'|'settings'|null>(null);
+ const busy=busyKind!==null;
  const applyCommission=useCallback((data:unknown)=>{
   const parsed=parseCommission(data);
   setCommissionState(parsed.state);setCommission(parsed.commission);
@@ -118,20 +121,29 @@ export function SettingsPanel({canEditCommission,canEditSettings}:
   setCodLimitText(parsed.settings?.codLimitPaise==null?'':String(parsed.settings.codLimitPaise/100));
   setAcceptText(parsed.settings&&parsed.settings.acceptDeadlineMinutes>0?String(parsed.settings.acceptDeadlineMinutes):'');
  },[]);
- const load=useCallback(async()=>{
+ const load=useCallback(async(only?:'commission'|'settings')=>{
   setError('');
+  // Retry shows loading only in the retried section; the other
+  // section stays visible and usable.
+  if(only==='commission')setCommissionState('loading');
+  if(only==='settings')setSettingsState('loading');
   // Load each section separately: one corrupt record must not hide the other.
-  const [c,s]=await Promise.allSettled([
-   api.get<unknown>('/api/v2/admin/finance/commission-policy'),
-   api.get<unknown>('/api/v2/admin/marketplace-settings')]);
-  if(c.status==='fulfilled')applyCommission(c.value.data);
-  else if(c.reason instanceof V21ApiError&&c.reason.code==='COMMISSION_POLICY_INVALID'){
-   setCommissionState('corrupt');setCommission(null);setPercent('');
-  }else setCommissionState('error');
-  if(s.status==='fulfilled')applySettings(s.value.data);
-  else if(s.reason instanceof V21ApiError&&s.reason.code==='MARKETPLACE_SETTINGS_INVALID'){
-   setSettingsState('corrupt');setSettings(null);setCodLimitText('');setAcceptText('');
-  }else setSettingsState('error');
+  // Each section applies as soon as it settles: a slow settings
+  // request must not keep a loaded commission card blank (and a
+  // section retry refetches only that section, so unsaved edits in
+  // the other card are never overwritten).
+  const jobs:Promise<void>[]=[];
+  if(only!=='settings')jobs.push(api.get<unknown>('/api/v2/admin/finance/commission-policy')
+   .then(r=>applyCommission(r.data))
+   .catch(e=>{if(e instanceof V21ApiError&&e.code==='COMMISSION_POLICY_INVALID'){
+     setCommissionState('corrupt');setCommission(null);setPercent('');
+    }else setCommissionState('error');}));
+  if(only!=='commission')jobs.push(api.get<unknown>('/api/v2/admin/marketplace-settings')
+   .then(r=>applySettings(r.data))
+   .catch(e=>{if(e instanceof V21ApiError&&e.code==='MARKETPLACE_SETTINGS_INVALID'){
+     setSettingsState('corrupt');setSettings(null);setCodLimitText('');setAcceptText('');
+    }else setSettingsState('error');}));
+  await Promise.all(jobs);
  },[api,applyCommission,applySettings]);
  useEffect(()=>{void load();},[load]);
  async function saveCommission(){
@@ -140,7 +152,7 @@ export function SettingsPanel({canEditCommission,canEditSettings}:
   const rateBps=parsePercentToBps(percent);
   if(rateBps===undefined){setError('Commission 0% se 50% ke beech rakho. Sirf number likho, jaise 2.5');return;}
   if(reason.trim().length<12){setError('Wajah likho (kam se kam 12 akshar).');return;}
-  setBusy(true);setError('');setInfo('');
+  setBusyKind('commission');setError('');setInfo('');
   try{
    const r=await api.write<unknown>('PUT','/api/v2/admin/finance/commission-policy',
     {rateBps,expectedVersion:commission.version,reason:reason.trim()});
@@ -148,7 +160,7 @@ export function SettingsPanel({canEditCommission,canEditSettings}:
    if(parsed.state!=='configured'||!parsed.commission)throw new Error('Invalid commission response');
    applyCommission(r.data);setInfo('Commission save ho gaya: '+(rateBps/100)+'%');
   }catch(e){setError(e instanceof Error?e.message:'Save nahi hua.');}
-  finally{setBusy(false);}
+  finally{setBusyKind(null);}
  }
  async function saveSettings(){
   if(!settings||busy)return;
@@ -157,7 +169,7 @@ export function SettingsPanel({canEditCommission,canEditSettings}:
   if(!/^\d+$/.test(acceptText.trim())||Number(acceptText)<5||Number(acceptText)>1440){
    setError('Accept time 5 se 1440 minute ke beech poora number likho.');return;}
   if(reason.trim().length<8){setError('Wajah likho (kam se kam 8 akshar).');return;}
-  setBusy(true);setError('');setInfo('');
+  setBusyKind('settings');setError('');setInfo('');
   try{
    const r=await api.write<unknown>('PUT','/api/v2/admin/marketplace-settings',
     {codEnabled:settings.codEnabled,codLimitPaise,
@@ -168,69 +180,72 @@ export function SettingsPanel({canEditCommission,canEditSettings}:
    if(parsed.state!=='configured'||!parsed.settings)throw new Error('Invalid settings response');
    applySettings(r.data);setInfo('Settings save ho gayi.');
   }catch(e){setError(e instanceof Error?e.message:'Save nahi hua.');}
-  finally{setBusy(false);}
+  finally{setBusyKind(null);}
  }
- if(commissionState==='loading'||settingsState==='loading')
-  return <section className="rounded-2xl border bg-white p-6">
-   <p role="status">Settings load ho rahi hain…</p></section>;
+ const spinner=(label:string)=><p role="status" className="mt-3 flex items-center gap-2 text-sm text-slate-600"><span aria-hidden="true" className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-slate-300 border-t-[#174C86]"/>{label}</p>;
  const commissionEditable=canEditCommission&&commission!==null;
  const settingsEditable=canEditSettings&&settings!==null;
  return <section className="space-y-6 rounded-2xl border border-slate-200 bg-white p-6 sm:p-8">
-  <div><h2 className="text-2xl font-extrabold">Settings — asaan control</h2>
+  <div><span className="flex items-center gap-2"><h2 className="text-2xl font-extrabold">Settings — asaan control</h2> <HelpTip label="Settings" text="Commission, COD, support number aur accept time yahan se badlo. Har badlav ke liye wajah likhni padti hai taaki record rahe kisne kyun badla."/></span>
   <p className="mt-1 text-sm text-slate-600">Yahan se commission, COD, support number aur order accept time badlo. Code change nahi chahiye.</p></div>
   {error&&<p role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-900">{error}</p>}
   {info&&<p role="status" className="rounded-xl bg-emerald-50 p-4 text-sm text-emerald-900">{info}</p>}
+  <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
+   <span className="flex items-center gap-2"><label className="block text-sm font-semibold" htmlFor="settings-reason">Wajah likho (audit ke liye) — save se pehle yahi likhna hai</label><HelpTip label="Wajah" text="Badlav kyun kar rahe ho, ek line me likho. Ye record me rehta hai taaki baad me pata chale kisne kyun badla."/></span>
+   <input id="settings-reason" value={reason} onChange={e=>setReason(e.target.value)}
+    placeholder="Example: Launch ke liye commission 0% rakha" className="v21-input mt-2"/>
+   <p className="mt-1 text-xs text-slate-500">Ek hi wajah dono save ke liye hai: commission ke liye kam se kam 12 akshar, settings ke liye kam se kam 8 akshar.</p>
+   {!canEditSettings&&<p className="mt-2 text-sm text-amber-800">COD, support aur accept time sirf Owner badal sakta hai.{canEditCommission?' Commission aap badal sakte hain.':''}</p>}
+  </div>
   <div className="grid gap-6 lg:grid-cols-2">
    <div className="rounded-2xl border p-5">
-    <h3 className="font-extrabold">Commission (%)</h3>
+    <span className="flex items-center gap-2"><h3 className="font-extrabold">Commission (%)</h3> <HelpTip label="Commission" text="Har order par company kitna percent legi. 0% matlab abhi kuch nahi katega. Zyada se zyada 50%."/></span>
+    {commissionState==='loading'?spinner('Commission load ho raha hai…'): <>
     {commissionState==='corrupt'
      ?<p role="alert" className="mt-1 rounded-lg bg-rose-50 p-3 text-sm text-rose-900">Commission ka saved data kharab (corrupt) hai. Galat value yahan nahi dikha rahe. {commission?'Naya commission aur wajah likhkar save karo — kharab record theek (repair) ho jayega.':'Save band hai — support ko bolo record theek kare, phir page reload karo.'}</p>
      :commissionState==='error'
-     ?<p role="alert" className="mt-1 text-sm text-rose-800">Commission load nahi hua. <button type="button" className="underline" onClick={()=>void load()}>Dobara try karo</button></p>
+     ?<p role="alert" className="mt-1 text-sm text-rose-800">Commission load nahi hua. <button type="button" className="underline" onClick={()=>void load('commission')}>Dobara try karo</button></p>
      :<p className="mt-1 text-sm text-slate-600">{commissionState==='configured'
        ?'Abhi commission: '+(((commission?.rateBps)??0)/100)+'%'
        :'Abhi commission set nahi hai. Order nahi hoga. Pehle 0% set karo.'}</p>}
-    <label className="mt-4 block text-sm font-semibold" htmlFor="commission-percent">Naya commission %</label>
+    <span className="mt-4 flex items-center gap-2"><label className="block text-sm font-semibold" htmlFor="commission-percent">Naya commission %</label><HelpTip label="Naya commission" text="Naya percent likho — jaise 2.5 matlab har 100 rupaye par 2.50 rupaye commission."/></span>
     <input id="commission-percent" inputMode="decimal" value={percent} disabled={!commissionEditable}
      onChange={e=>setPercent(e.target.value)} className="v21-input mt-2"/>
     <button type="button" disabled={!commissionEditable||busy} onClick={()=>void saveCommission()}
-     className="v21-primary-button mt-4 disabled:opacity-50">Commission save karo</button>
+     className="v21-primary-button mt-4 disabled:opacity-50" aria-busy={busyKind==='commission'}>{busyKind==='commission'?'Save ho raha hai…':'Commission save karo'}</button>
+    </>}
    </div>
    <div className="rounded-2xl border p-5">
-    <h3 className="font-extrabold">COD, support aur accept time</h3>
+    <span className="flex items-center gap-2"><h3 className="font-extrabold">COD, support aur accept time</h3> <HelpTip label="COD aur support" text="COD matlab cash on delivery — customer samaan milne par paisa de. Support number customer ko dikhta hai."/></span>
+    {settingsState==='loading'?spinner('Settings load ho rahi hain…'): <>
     {settingsState==='corrupt'
      &&<p role="alert" className="mt-1 rounded-lg bg-rose-50 p-3 text-sm text-rose-900">Settings ka saved data kharab (corrupt) hai. Galat value yahan nahi dikha rahe. {settings?'Neeche saari value nayi likho (accept time zaroor), wajah likho aur save karo — kharab record theek (repair) ho jayega.':'Save band hai — support ko bolo record theek kare, phir page reload karo.'}</p>}
     {settingsState==='error'
-     &&<p role="alert" className="mt-1 text-sm text-rose-800">Settings load nahi hui. <button type="button" className="underline" onClick={()=>void load()}>Dobara try karo</button></p>}
+     &&<p role="alert" className="mt-1 text-sm text-rose-800">Settings load nahi hui. <button type="button" className="underline" onClick={()=>void load('settings')}>Dobara try karo</button></p>}
     {settingsState==='unconfigured'
      &&<p role="status" className="mt-1 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Settings abhi set nahi hain. Neeche ki value check karke pehli baar save karo — tabhi order chalega.</p>}
     <label className="mt-4 flex min-h-11 items-center gap-3 text-sm font-semibold">
      <input type="checkbox" checked={settings?.codEnabled??false} disabled={!settingsEditable}
       onChange={e=>settings&&setSettings({...settings,codEnabled:e.target.checked})}/>
-     Cash on Delivery (COD) chalu</label>
-    <label className="mt-3 block text-sm font-semibold" htmlFor="cod-limit">COD limit (₹, khaali = koi limit nahi)</label>
+     Cash on Delivery (COD) chalu <HelpTip label="COD chalu" text="Tick karo to customer samaan milne par cash de sakega. Tick hatao to sirf online payment chalega."/></label>
+    <span className="mt-3 flex items-center gap-2"><label className="block text-sm font-semibold" htmlFor="cod-limit">COD limit (₹, khaali = koi limit nahi)</label><HelpTip label="COD limit" text="COD order ki sabse badi rakam. Isse bada order COD par nahi hoga. Khaali chhodo to koi limit nahi."/></span>
     <input id="cod-limit" inputMode="decimal" disabled={!settingsEditable}
      value={codLimitText}
      onChange={e=>setCodLimitText(e.target.value)}
      className="v21-input mt-2"/>
-    <label className="mt-3 block text-sm font-semibold" htmlFor="support-phone">Support phone (+91…)</label>
+    <span className="mt-3 flex items-center gap-2"><label className="block text-sm font-semibold" htmlFor="support-phone">Support phone (+91…)</label><HelpTip label="Support phone" text="Customer ko dikhne wala phone number. +91 se shuru karo."/></span>
     <input id="support-phone" disabled={!settingsEditable} value={settings?.supportPhone??''}
      onChange={e=>settings&&setSettings({...settings,supportPhone:e.target.value||null})} className="v21-input mt-2"/>
-    <label className="mt-3 block text-sm font-semibold" htmlFor="support-wa">Support WhatsApp (+91…)</label>
+    <span className="mt-3 flex items-center gap-2"><label className="block text-sm font-semibold" htmlFor="support-wa">Support WhatsApp (+91…)</label><HelpTip label="Support WhatsApp" text="Customer ko dikhne wala WhatsApp number. +91 se shuru karo."/></span>
     <input id="support-wa" disabled={!settingsEditable} value={settings?.supportWhatsapp??''}
      onChange={e=>settings&&setSettings({...settings,supportWhatsapp:e.target.value||null})} className="v21-input mt-2"/>
-    <label className="mt-3 block text-sm font-semibold" htmlFor="accept-min">Supplier accept time (minute)</label>
+    <span className="mt-3 flex items-center gap-2"><label className="block text-sm font-semibold" htmlFor="accept-min">Supplier accept time (minute)</label><HelpTip label="Supplier accept time" text="Order aane ke baad supplier ko kitne minute me haan bolna hai. Time khatam to order aage badh jata hai."/></span>
     <input id="accept-min" inputMode="numeric" disabled={!settingsEditable} value={acceptText}
      onChange={e=>setAcceptText(e.target.value)} className="v21-input mt-2"/>
     <button type="button" disabled={!settingsEditable||busy} onClick={()=>void saveSettings()}
-     className="v21-primary-button mt-4 disabled:opacity-50">Settings save karo</button>
+     className="v21-primary-button mt-4 disabled:opacity-50" aria-busy={busyKind==='settings'}>{busyKind==='settings'?'Save ho raha hai…':'Settings save karo'}</button>
+    </>}
    </div>
-  </div>
-  <div>
-   <label className="block text-sm font-semibold" htmlFor="settings-reason">Wajah likho (audit ke liye)</label>
-   <input id="settings-reason" value={reason} onChange={e=>setReason(e.target.value)}
-    placeholder="Example: Launch ke liye commission 0% rakha" className="v21-input mt-2"/>
-   {!canEditSettings&&<p className="mt-2 text-sm text-amber-800">COD, support aur accept time sirf Owner badal sakta hai.{canEditCommission?' Commission aap badal sakte hain.':''}</p>}
   </div>
  </section>;
 }

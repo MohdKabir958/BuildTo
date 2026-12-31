@@ -30,7 +30,8 @@ export const REVIEWED_V21_MIGRATIONS=[
  '20261217_splyzo_v11_refund_reference_history',
  '20261218_splyzo_supplier_changes_requested',
  '20261228_splyzo_batch5_refund_supplier_order',
- '20261228_splyzo_batch5_address_gps'
+ '20261228_splyzo_batch5_address_gps',
+ '20261230_splyzo_batch9_master_catalog_invariants'
 ] as const;
 
 type MigrationRecord={

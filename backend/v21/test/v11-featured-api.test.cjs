@@ -1,6 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),{randomUUID}=require('node:crypto'),request=require('supertest');
 const {PrismaClient}=require('../../generated/buildto-v21'),{createV21App}=require('../dist/app'),{InMemoryTestLimiter}=require('../dist/rateLimit'),{ApiError}=require('../dist/errors'),{featuredFeed}=require('../dist/featured');
+const {approveProductPhoto}=require('./integration-db.cjs');
 require('./integration-db.cjs').assertIntegrationTestDatabaseFromEnv();
 const db=new PrismaClient();test.after(()=>db.$disconnect());const k=()=>randomUUID(),tokens={},f={};
 const api=request(createV21App({db,allowedOrigins:[],proxyHops:0,limiter:new InMemoryTestLimiter(),log:()=>{},identityVerifier:{verify:async token=>{if(!tokens[token])throw new ApiError(401,'INVALID_SESSION','Invalid token');return {subject:tokens[token],sessionId:'sess_featured_test'};}}}));
@@ -57,9 +58,10 @@ test('featured fixtures: selected area, owned address, physical options, approve
  f.none=await listing(f.s1,f.noStock,'10','1');
  f.geoOffer=await listing(f.sg,f.c,'70');
  await listing(f.s1,f.a,'2','20',{status:'PENDING',active:false,publishedAt:null});
- await listing(f.s1,f.a,'3','20',{publishedAt:new Date(Date.now()+86400000)});
- f.photo=await db.catalogImage.create({data:{mimeType:'image/png',bytes:Buffer.from([137,80,78,71]),reviewStatus:'APPROVED'}});
+ await listing(await supplier('Future area',f.area),f.a,'3','20',{publishedAt:new Date(Date.now()+86400000)});
+ f.photo=await db.catalogImage.create({data:{mimeType:'image/png',bytes:Buffer.from([137,80,78,71]),reviewStatus:'APPROVED',decodeVerifiedAt:new Date()}});
  await db.productGalleryImage.create({data:{productId:f.a.id,imageId:f.photo.id,position:0}});
+ for(const p of [f.variant,f.b,f.c,f.noStock])await approveProductPhoto(db,p.id);
 });
 test('featured starts clean, admin permissions and validation are enforced; drafts never leak',async()=>{
  assert.deepEqual((await read()).items,[]);
