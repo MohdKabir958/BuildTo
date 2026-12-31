@@ -4,7 +4,7 @@ import {uuid,quantity} from './catalog-validation';
 import {checkedQuantity} from './checkout-validation';
 import {serializable} from './transaction';
 import {evaluateOperatingHours} from './operating-hours';
-import {activeCategoryIds,visibleProductWhere,sellableProductWhere,serviceAreaCoherentSql,serviceAreaMatchesAddressSql,flatRateSql} from './catalog-visibility';
+import {activeCategoryIds,visibleProductWhere,sellableProductWhere,sellableListingIds,serviceAreaCoherentSql,serviceAreaMatchesAddressSql,flatRateSql} from './catalog-visibility';
 
 type Tx=Prisma.TransactionClient;
 const HORIZON=31*86400000;
@@ -57,7 +57,10 @@ export async function evaluateOfferAvailability(tx:Tx,userId:string,listingId:st
   supplier:{approval:'APPROVED',suspendedAt:null},product:sellableProductWhere(ids),unit:{active:true}},
   select:{id:true,supplierId:true,productId:true,unitCode:true,packSize:true,minOrderQty:true,maxOrderQty:true,stepQty:true,version:true,
    product:{select:{categoryId:true}},balances:{where:{warehouse:{active:true}},select:{onHandQty:true,reservedQty:true,warehouse:{select:{supplierId:true}}}}}});
- if(!listing)throw new ApiError(404,'NOT_FOUND','Offer not found.');
+ // Full sellable gate (terms/window tiers/allowed unit/GST/photo):
+ // a weak product-only match must never read as an available offer.
+ if(!listing||!(await sellableListingIds(tx,[listingId],ids,now)).has(listingId))
+  throw new ApiError(404,'NOT_FOUND','Offer not found.');
  checkedQuantity(listing,qty);
  const stockRows=listing.balances.filter(b=>b.warehouse.supplierId===listing.supplierId);
  const available=stockRows.reduce((sum,b)=>sum.plus(b.onHandQty.minus(b.reservedQty)),new Prisma.Decimal(0));

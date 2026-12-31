@@ -24,6 +24,12 @@ export function checkDealWindow(deal:Pick<ListingDailyDeal,'reviewStatus'|'revie
 }
 export async function validateCheckoutDeal(tx:Tx,deal:ListingDailyDeal,listing:ListingBasis,qty:Prisma.Decimal,customerId:string,addressId:string,areaId:string,now:Date){
  checkDealWindow(deal,now);
+ // Legacy deal rows can carry NaN/Infinity decimals: finite and
+ // 0 < dealPrice < referencePrice, or the deal is unavailable.
+ if(!deal.dealPrice.isFinite()||!deal.referencePrice.isFinite()||
+  !deal.maxOrderQty.isFinite()||!deal.packSize.isFinite()||
+  deal.dealPrice.lte(0)||deal.dealPrice.gte(deal.referencePrice))
+  unavailable('Deal price is invalid.');
  if(deal.listingId!==listing.id||deal.saleUnitCode!==listing.unitCode||!deal.packSize.eq(listing.packSize)||!deal.referencePrice.eq(listing.unitPrice)||deal.taxRateBps!==listing.taxRateBps||deal.taxInclusive!==listing.taxInclusive)unavailable('Deal price or offer terms changed.');
  if(deal.areaId&&deal.areaId!==areaId)unavailable('Deal does not apply to this delivery area.');
  if(qty.gt(deal.maxOrderQty))throw new ApiError(422,'DEAL_ORDER_LIMIT','Quantity exceeds this deal’s order limit.');

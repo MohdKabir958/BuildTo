@@ -26,7 +26,7 @@ test('migration forces off inactive supplier/product/unit, GST and price rows',(
   'MASTER_FORCED_OFF','"AuditEvent"','"OutboxEvent"',
  ])assert.ok(block.includes(needle),'migration block missing '+needle);
  assert.ok(block.indexOf('MASTER_FORCED_OFF')<
-  block.indexOf('CREATE UNIQUE INDEX "SupplierListing_one_visible_offer_per_product"'),
+  block.indexOf('CREATE UNIQUE INDEX IF NOT EXISTS "SupplierListing_one_visible_offer_per_product"'),
   'forced-off runs before the one-visible-offer index');
 });
 

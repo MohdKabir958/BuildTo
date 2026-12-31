@@ -2,15 +2,53 @@ import {Prisma,PrismaClient} from '../../generated/buildto-v21';
 import {ApiError} from './errors';
 import {uuid} from './catalog-validation';
 import {serializable} from './transaction';
-import {activeCategoryIds,visibleProductWhere,sellableProductWhere,approvedPhotoProductWhere,sellableListingSql} from './catalog-visibility';
+import {activeCategoryIds,visibleProductWhere,approvedPhotoImageWhere,sellableListingSql,fullSellableListingSql} from './catalog-visibility';
 import {parsePageQuery,pageResult,keysetWhere,escapeLike,type PageQuery} from './pagination';
 type Tx=Prisma.TransactionClient;
 const missing=()=>new ApiError(404,'NOT_FOUND','Catalog product not found.');
 const MAX_OFFERS=100;
-function discoveredListing(now:Date,supplierId?:string):Prisma.SupplierListingWhereInput{
+// Shaping fetch only: which listings exist/are counted is decided by
+// fullSellableListingSql existence queries and hydrateCanonical's
+// sellable dedupe, never by this weak product-only where. It only
+// bounds the preview rows attached to an already-selected product.
+function previewListingWhere(now:Date,supplierId?:string):Prisma.SupplierListingWhereInput{
  return {status:'APPROVED',active:true,deletedAt:null,publishedAt:{not:null,lte:now},
   supplier:{approval:'APPROVED',suspendedAt:null},unit:{active:true},
-  product:approvedPhotoProductWhere,...(supplierId?{supplierId}:{})};
+  ...(supplierId?{supplierId}:{})};
+}
+/**
+ * One page of visible product ids that have at least one FULL-sellable
+ * listing (optionally one supplier's), with the caller's extra SQL
+ * filter on alias p. Existence is decided in SQL before cap/cursor:
+ * filtering a weak-discovered page afterwards would both leak invalid
+ * offers and break pagination.
+ */
+async function sellableProductPageIds(tx:Tx,categoryIds:string[],now:Date,
+ extra:Prisma.Sql,limit:number,supplierId?:string):Promise<string[]>{
+ if(!categoryIds.length)return [];
+ const rows=await tx.$queryRaw<{id:string}[]>(Prisma.sql`
+  SELECT p.id FROM "Product" p
+  LEFT JOIN "Brand" b ON b.id=p."brandId"
+  WHERE p.active
+   AND p."categoryId" IN (${Prisma.join(categoryIds.map(id=>Prisma.sql`${id}::uuid`))})
+   AND (p."familyId" IS NULL OR EXISTS(SELECT 1 FROM "ProductFamily" f
+     WHERE f.id=p."familyId" AND f.active))
+   AND ${extra}
+   AND EXISTS(SELECT 1 FROM "SupplierListing" l
+    WHERE l."productId"=p.id
+     AND (${supplierId??null}::uuid IS NULL
+      OR l."supplierId"=${supplierId??null}::uuid)
+     AND ${fullSellableListingSql(categoryIds,now)})
+  ORDER BY p.id LIMIT ${limit}`);
+ return rows.map(r=>r.id);
+}
+async function productsByIds(tx:Tx,pageIds:string[],now:Date,
+ supplierId?:string):Promise<ProductRow[]>{
+ if(!pageIds.length)return [];
+ const rows=await tx.product.findMany({where:{id:{in:pageIds}},
+  select:productSelect(now,supplierId,[])});
+ const byId=new Map(rows.map(r=>[r.id,r]));
+ return pageIds.map(id=>byId.get(id)).filter(Boolean) as ProductRow[];
 }
 const stockSelect={where:{warehouse:{active:true}},select:{onHandQty:true,reservedQty:true,warehouse:{select:{supplierId:true}}},take:501} as const; // bounded; >500 balances read UNVERIFIED unless already sufficient
 function tiersSelect(now:Date){
@@ -23,9 +61,9 @@ function previewSelect(now:Date){
   balances:stockSelect,priceTiers:tiersSelect(now)} satisfies Prisma.SupplierListingSelect;
 }
 function productSelect(now:Date,supplierId?:string,listingIds?:string[]){
- const listingWhere={...discoveredListing(now,supplierId),...(listingIds?{id:{in:listingIds}}:{})};
+ const listingWhere={...previewListingWhere(now,supplierId),...(listingIds?{id:{in:listingIds}}:{})};
  return {id:true,code:true,name:true,description:true,hsnCode:true,specification:true,familyId:true,optionKey:true,optionLabel:true,netWeightKg:true,
-  gallery:{where:{image:{reviewStatus:'APPROVED'}},select:{imageId:true,position:true},orderBy:{position:'asc' as const},take:13}, // gallery cap 12 + overflow proof
+  gallery:{where:{image:approvedPhotoImageWhere},select:{imageId:true,position:true},orderBy:{position:'asc' as const},take:13}, // gallery cap 12 + overflow proof
   category:{select:{id:true,name:true,slug:true}},brand:{select:{id:true,name:true,slug:true}},
   listings:{where:listingWhere,select:previewSelect(now),orderBy:[{createdAt:'asc' as const},{id:'asc' as const}],take:MAX_OFFERS+1},
   _count:{select:{listings:{where:listingWhere}}}
@@ -147,8 +185,23 @@ async function optionCounts(tx:Tx,rows:ProductRow[],_ids:string[],now:Date){
  const result=new Map<string,number>();
  if(families.length){
   const allIds=await activeCategoryIds(tx);
-  const groups=await tx.product.groupBy({by:['familyId'],where:{...visibleProductWhere(allIds),familyId:{in:families},listings:{some:discoveredListing(now)}},_count:{_all:true}});
-  for(const g of groups)if(g.familyId)result.set(g.familyId,g._count._all);
+  if(!allIds.length)return result;
+  // Count only family options with a full-sellable listing: a weak
+  // discovered row (invalid terms/tier/GST/unit, corrupt photo) must
+  // not inflate optionCount and force a dead option choice.
+  const groups=await tx.$queryRaw<{familyId:string;n:number}[]>(Prisma.sql`
+   SELECT p."familyId",COUNT(DISTINCT p.id)::int AS n
+   FROM "Product" p
+   JOIN "ProductFamily" f ON f.id=p."familyId" AND f.active
+   WHERE p.active AND p."familyId" IN
+     (${Prisma.join(families.map(id=>Prisma.sql`${id}::uuid`))})
+    AND p."categoryId" IN
+     (${Prisma.join(allIds.map(id=>Prisma.sql`${id}::uuid`))})
+    AND EXISTS(SELECT 1 FROM "SupplierListing" l
+     WHERE l."productId"=p.id
+      AND ${fullSellableListingSql(allIds,now)})
+   GROUP BY p."familyId"`);
+  for(const g of groups)result.set(g.familyId,g.n);
  }
  return result;
 }
@@ -167,9 +220,9 @@ function card(row:ProductRow,counts:Map<string,number>,priced=false){
   requiresOfferSelection:optionCount>1||summary.offerCount>1,...summary};
 }
 function checkCursor(cursor?:string){if(cursor!==undefined)uuid(cursor,'cursor');}
-const categorySelect={id:true,parentId:true,slug:true,name:true,displayOrder:true,popularOrder:true,attributeDefinitions:{where:{active:true},orderBy:[{displayOrder:'asc'},{key:'asc'}],select:{key:true,label:true,valueType:true,unitLabel:true,choices:true,required:true},take:101},allowedUnits:{where:{active:true,unit:{active:true}},select:{unitCode:true},orderBy:{unitCode:'asc' as const},take:101},image:{select:{id:true,reviewStatus:true,uploadedBySupplierId:true,proposedProductId:true}}} satisfies Prisma.CategorySelect;
+const categorySelect={id:true,parentId:true,slug:true,name:true,displayOrder:true,popularOrder:true,attributeDefinitions:{where:{active:true},orderBy:[{displayOrder:'asc'},{key:'asc'}],select:{key:true,label:true,valueType:true,unitLabel:true,choices:true,required:true},take:101},allowedUnits:{where:{active:true,unit:{active:true}},select:{unitCode:true},orderBy:{unitCode:'asc' as const},take:101},image:{select:{id:true,reviewStatus:true,decodeVerifiedAt:true,uploadedBySupplierId:true,proposedProductId:true}}} satisfies Prisma.CategorySelect;
 function categoryDTO(row:Prisma.CategoryGetPayload<{select:typeof categorySelect}>){
- const {image,allowedUnits,attributeDefinitions,...rest}=row;const adminCover=image?.reviewStatus==='APPROVED'&&!image.uploadedBySupplierId&&!image.proposedProductId;return {...rest,attributeDefinitions:attributeDefinitions.slice(0,100),attributeDefinitionsTruncated:attributeDefinitions.length>100,allowedUnitCodes:allowedUnits.slice(0,100).map(x=>x.unitCode),allowedUnitCodesTruncated:allowedUnits.length>100,imageUrl:adminCover?'/api/v2/catalog/images/'+image.id:null};
+ const {image,allowedUnits,attributeDefinitions,...rest}=row;const adminCover=image?.reviewStatus==='APPROVED'&&!!image.decodeVerifiedAt&&!image.uploadedBySupplierId&&!image.proposedProductId;return {...rest,attributeDefinitions:attributeDefinitions.slice(0,100),attributeDefinitionsTruncated:attributeDefinitions.length>100,allowedUnitCodes:allowedUnits.slice(0,100).map(x=>x.unitCode),allowedUnitCodesTruncated:allowedUnits.length>100,imageUrl:adminCover?'/api/v2/catalog/images/'+image.id:null};
 }
 function listingDTO(listing:any) {
  // A strict allowlist: no supplier contacts, private business data, stock, or ORM rows.
@@ -259,9 +312,31 @@ export async function publicProducts(db:PrismaClient,params:ProductQuery){
  return serializable(db,async tx=>{
   const ids=await activeCategoryIds(tx,params.categoryId);
   const now=new Date();
-  const products=await tx.product.findMany({where:{...visibleProductWhere(ids),
+  // Supplier-scoped discovery requires a full-sellable listing from
+  // that supplier (SQL existence before cap/cursor); unscoped
+  // browsing still lists visible masters with no offer.
+  let pageIds:string[]|null=null;
+  if(params.supplierId){
+   const like=(term:string)=>'%'+escapeLike(term)+'%';
+   const textSql=(term:string)=>Prisma.sql`(p.name ILIKE ${like(term)} ESCAPE '\\'
+     OR p.code ILIKE ${like(term)} ESCAPE '\\'
+     OR p."optionLabel" ILIKE ${like(term)} ESCAPE '\\'
+     OR p."optionKey" ILIKE ${like(term)} ESCAPE '\\'
+     OR b.name ILIKE ${like(term)} ESCAPE '\\')`;
+   const extra=Prisma.sql`(${params.brandId??null}::uuid IS NULL
+      OR p."brandId"=${params.brandId??null}::uuid)
+     AND (${params.cursor??null}::uuid IS NULL
+      OR p.id>${params.cursor??null}::uuid)
+     ${search?Prisma.sql`AND (${textSql(search)}
+      ${weight?Prisma.sql`OR (p."netWeightKg"=${new Prisma.Decimal(weight[2])}
+       ${label?Prisma.sql`AND ${textSql(label)}`:Prisma.empty})`:Prisma.empty})`
+      :Prisma.empty}`;
+   pageIds=await sellableProductPageIds(tx,ids,now,extra,26,params.supplierId);
+  }
+  const products=pageIds
+   ?await productsByIds(tx,pageIds,now,params.supplierId)
+   :await tx.product.findMany({where:{...visibleProductWhere(ids),
    ...(params.brandId?{brandId:params.brandId}:{}),
-   ...(params.supplierId?{listings:{some:discoveredListing(now,params.supplierId)}}:{}),
    ...(search?{AND:[{OR:[
     ...searchable(search),
     ...(weight?[{netWeightKg:new Prisma.Decimal(weight[2]),...(label?{OR:searchable(label)}:{})}]:[])
@@ -271,7 +346,7 @@ export async function publicProducts(db:PrismaClient,params:ProductQuery){
   const page=products.slice(0,25) as ProductRow[];
   await hydrateCanonical(tx,page,now,params.supplierId);
   const counts=await optionCounts(tx,page,ids,now);
-  return {items:page.map(row=>card(row,counts)),nextCursor:products.length>25?page[24].id:null};
+  return {items:page.map(row=>card(row,counts)),nextCursor:(pageIds?pageIds.length:products.length)>25?page[24].id:null};
  });
 }
 async function exactProduct(tx:Tx,id:string,ids:string[],now:Date){
@@ -293,13 +368,15 @@ export async function publicProductOptions(db:PrismaClient,id:string,cursor?:str
  uuid(id,'productId');checkCursor(cursor);
  return serializable(db,async tx=>{
   const ids=await activeCategoryIds(tx),now=new Date(),row=await exactProduct(tx,id,ids,now);
-  const rows=await tx.product.findMany({where:{...visibleProductWhere(ids),
-   ...(row.familyId?{familyId:row.familyId}:{id}),listings:{some:discoveredListing(now)},...(cursor?{AND:[{id:{gt:cursor}}]}:{})},
-   select:productSelect(now,undefined,[]),orderBy:{id:'asc'},take:51});
-  const page=rows.slice(0,50) as ProductRow[];
+  const pageIds=await sellableProductPageIds(tx,ids,now,Prisma.sql`
+   (${row.familyId??null}::uuid IS NULL AND p.id=${id}::uuid
+    OR p."familyId"=${row.familyId??null}::uuid)
+   AND (${cursor??null}::uuid IS NULL OR p.id>${cursor??null}::uuid)`,51);
+  const rows=await productsByIds(tx,pageIds,now);
+  const page=rows.slice(0,50);
   await hydrateCanonical(tx,page,now);
   const counts=await optionCounts(tx,page,ids,now);
-  return {items:page.map(x=>card(x,counts)),nextCursor:rows.length>50?page[49].id:null};
+  return {items:page.map(x=>card(x,counts)),nextCursor:pageIds.length>50?page[49].id:null};
  });
 }
 function listingSelect(now:Date){
@@ -355,21 +432,32 @@ export async function publicSimilarProducts(db:PrismaClient,id:string,cursor?:st
  uuid(id,'productId');checkCursor(cursor);
  return serializable(db,async tx=>{
   const ids=await activeCategoryIds(tx),now=new Date(),row=await exactProduct(tx,id,ids,now);
-  const rows=await tx.product.findMany({where:{...visibleProductWhere(ids),categoryId:row.category.id,id:{not:id,...(cursor?{gt:cursor}:{})},
-   ...(row.familyId?{AND:[{OR:[{familyId:null},{familyId:{not:row.familyId}}]}]}:{}),listings:{some:discoveredListing(now)}},
-   select:productSelect(now,undefined,[]),orderBy:{id:'asc'},take:26});
-  const page=rows.slice(0,25) as ProductRow[];
+  const pageIds=await sellableProductPageIds(tx,ids,now,Prisma.sql`
+   p."categoryId"=${row.category.id}::uuid AND p.id<>${id}::uuid
+   AND (${cursor??null}::uuid IS NULL OR p.id>${cursor??null}::uuid)
+   AND (${row.familyId??null}::uuid IS NULL OR p."familyId" IS NULL
+    OR p."familyId"<>${row.familyId??null}::uuid)`,26);
+  const rows=await productsByIds(tx,pageIds,now);
+  const page=rows.slice(0,25);
   await hydrateCanonical(tx,page,now);
   const counts=await optionCounts(tx,page,ids,now);
-  return {items:page.map(x=>card(x,counts)),nextCursor:rows.length>25?page[24].id:null};
+  return {items:page.map(x=>card(x,counts)),nextCursor:pageIds.length>25?page[24].id:null};
  });
 }
 export async function publicSuppliers(db:PrismaClient,cursor?:string){
  checkCursor(cursor);
  return serializable(db,async tx=>{
   const ids=await activeCategoryIds(tx),now=new Date();
-  const rows=await tx.supplier.findMany({where:{approval:'APPROVED',suspendedAt:null,listings:{some:{...discoveredListing(now),product:sellableProductWhere(ids)}},...(cursor?{id:{gt:cursor}}:{})},
-   select:{id:true,displayName:true},orderBy:{id:'asc'},take:21});
+  // A public supplier must have a full-sellable listing, not merely
+  // a weak discovered row.
+  const rows=ids.length?await tx.$queryRaw<{id:string;displayName:string}[]>(Prisma.sql`
+   SELECT s.id,s."displayName" FROM "Supplier" s
+   WHERE s.approval='APPROVED' AND s."suspendedAt" IS NULL
+    AND (${cursor??null}::uuid IS NULL OR s.id>${cursor??null}::uuid)
+    AND EXISTS(SELECT 1 FROM "SupplierListing" l
+     WHERE l."supplierId"=s.id
+      AND ${fullSellableListingSql(ids,now)})
+   ORDER BY s.id LIMIT 21`):[];
   return {items:rows.slice(0,20),nextCursor:rows.length>20?rows[19].id:null};
  });
 }

@@ -2435,7 +2435,7 @@ const ENUM_EXACT={
  "AdminPhotosPage.items[].source":["LEGACY_ADMIN", "LEGACY_SUPPLIER", "LEGACY_UNKNOWN"],
  "AdminProductGalleryData.items[].image.reviewStatus":["APPROVED", "DRAFT", "REJECTED"],
  "AdminProductGalleryData.items[].source":["ADMIN", "LEGACY_SUPPLIER", "UNKNOWN"],
- "AdminSuggestionsPage.items[].originType":["CUSTOMER", "SUPPLIER"],
+ "AdminSuggestionsPage.items[].originType":["CUSTOMER", "SUPPLIER", "UNKNOWN"],
  "AdminSuggestionsPage.items[].status":["DECLINED", "DUPLICATE", "NEW", "SOURCED", "UNDER_REVIEW"],
  "AdminSupplierDetailData.approval":["APPROVED", "CHANGES_REQUESTED", "DRAFT", "PENDING", "REJECTED", "SUSPENDED", "UNDER_REVIEW"],
  "AdminSupplierDetailData.documents[].documentType":["BUSINESS_REGISTRATION", "GST_CERTIFICATE"],
@@ -2487,9 +2487,9 @@ const ENUM_EXACT={
  "CustomerReturnsPage.items[].status":["APPROVED", "CANCELLED", "IN_TRANSIT", "RECEIVED", "REJECTED", "REQUESTED", "RESOLVED", "UNDER_REVIEW"],
  "CustomerRfqData.status":["AWARDED", "CANCELLED", "CLOSED", "DRAFT", "EXPIRED", "OPEN"],
  "CustomerSuggestion.history[].status":["DECLINED", "DUPLICATE", "NEW", "SOURCED", "UNDER_REVIEW"],
- "CustomerSuggestion.originType":["CUSTOMER", "SUPPLIER"],
+ "CustomerSuggestion.originType":["CUSTOMER", "SUPPLIER", "UNKNOWN"],
  "CustomerSuggestion.status":["DECLINED", "DUPLICATE", "NEW", "SOURCED", "UNDER_REVIEW"],
- "CustomerSuggestionListItem.originType":["CUSTOMER", "SUPPLIER"],
+ "CustomerSuggestionListItem.originType":["CUSTOMER", "SUPPLIER", "UNKNOWN"],
  "CustomerSuggestionListItem.status":["DECLINED", "DUPLICATE", "NEW", "SOURCED", "UNDER_REVIEW"],
  "CustomerWishlistPage.items[].priceStatus":["ADDRESS_REQUIRED"],
  "DailyDealAdmin.reviewStatus":["APPROVED", "DRAFT", "REJECTED", "REVOKED"],
@@ -2527,7 +2527,7 @@ const ENUM_EXACT={
  "FullReturnCreditNote.kind":["CREDIT_NOTE"],
  "FullReturnCreditNote.status":["ISSUED"],
  "GetAdminSuggestionData.history[].status":["DECLINED", "DUPLICATE", "NEW", "SOURCED", "UNDER_REVIEW"],
- "GetAdminSuggestionData.originType":["CUSTOMER", "SUPPLIER"],
+ "GetAdminSuggestionData.originType":["CUSTOMER", "SUPPLIER", "UNKNOWN"],
  "GetAdminSuggestionData.status":["DECLINED", "DUPLICATE", "NEW", "SOURCED", "UNDER_REVIEW"],
  "GetCheckoutQuoteData.settingsSnapshotState":["ABSENT", "INVALID", "VALID"],
  "GetCheckoutQuoteData.status":["CONSUMED", "EXPIRED", "INVALIDATED", "OPEN"],
@@ -2624,7 +2624,7 @@ const ENUM_EXACT={
  "ReviewCatalogPhotoData.reviewStatus":["APPROVED", "DRAFT", "REJECTED"],
  "ReviewListingData.status":["APPROVED", "ARCHIVED", "DRAFT", "PENDING", "REJECTED", "SUSPENDED"],
  "ReviewSuggestionData.history[].status":["DECLINED", "DUPLICATE", "NEW", "SOURCED", "UNDER_REVIEW"],
- "ReviewSuggestionData.originType":["CUSTOMER", "SUPPLIER"],
+ "ReviewSuggestionData.originType":["CUSTOMER", "SUPPLIER", "UNKNOWN"],
  "ReviewSuggestionData.status":["DECLINED", "DUPLICATE", "NEW", "SOURCED", "UNDER_REVIEW"],
  "ReviewSupplierDocumentData.status":["EXPIRED", "PENDING", "REJECTED", "REVIEWED", "UPLOADED", "VERIFIED"],
  "ShipmentReview.disposition":["LEAVE_UNDELIVERED", "PENDING", "REPLACE"],
@@ -2704,7 +2704,7 @@ const ENUM_EXACT={
  "get /api/v2/me/catalog/suppliers 200.data.items[].storeStatus":["CLOSED", "OPEN", "UNVERIFIED"],
  "get /api/v2/me/product-suggestions ?status":["DECLINED", "DUPLICATE", "NEW", "SOURCED", "UNDER_REVIEW"],
  "get /api/v2/me/product-suggestions/{id} 200.data.history[].status":["DECLINED", "DUPLICATE", "NEW", "SOURCED", "UNDER_REVIEW"],
- "get /api/v2/me/product-suggestions/{id} 200.data.originType":["CUSTOMER", "SUPPLIER"],
+ "get /api/v2/me/product-suggestions/{id} 200.data.originType":["CUSTOMER", "SUPPLIER", "UNKNOWN"],
  "get /api/v2/me/product-suggestions/{id} 200.data.status":["DECLINED", "DUPLICATE", "NEW", "SOURCED", "UNDER_REVIEW"],
  "get /api/v2/media/{mediaId} 200.data.mimeType":["application/pdf", "image/jpeg", "image/png"],
  "get /api/v2/media/{mediaId} ?format":["base64"],
@@ -2765,6 +2765,9 @@ const ENUM_EXACT={
  "post /api/v2/suppliers/{supplierId}/shipments/{shipmentId}/out-for-delivery 200.data.status":["CANCELLED", "DELIVERED", "DISPATCHED", "FAILED", "OUT_FOR_DELIVERY", "PACKED", "PARTIALLY_DELIVERED", "PLANNED", "RETURNED"],
  "post /api/v2/suppliers/{supplierId}/shipments/{shipmentId}/pack 200.data.status":["CANCELLED", "DELIVERED", "DISPATCHED", "FAILED", "OUT_FOR_DELIVERY", "PACKED", "PARTIALLY_DELIVERED", "PLANNED", "RETURNED"],
  "put /api/v2/admin/catalog/categories/{categoryId}/specifications/{key} body.valueType":["BOOLEAN", "CHOICE", "DECIMAL", "INTEGER", "TEXT"],
+ "Version.environment":["local", "null", "staging"],
+ "Version.service":["buildto-v21-api"],
+ "Version.status":["ok"],
 };
 const NULLABLE_EXACT={
  "AddMyAddressData":["gpsAccuracyM", "gpsCapturedAt", "latitude", "longitude"],
@@ -2794,7 +2797,7 @@ const NULLABLE_EXACT={
  "AdminProductsPage":["nextCursor"],
  "AdminProductsPage.items[]":["brandId", "brandName", "hsnCode"],
  "AdminSuggestionsPage":["nextCursor"],
- "AdminSuggestionsPage.items[]":["assignedAdminId", "assignedSupplierId", "brandText", "categoryId", "duplicateOfId", "notes", "originSupplierId", "originSupplierName", "quantityText", "resolutionNote", "searchContext", "sizeText", "sourcedProductId"],
+ "AdminSuggestionsPage.items[]":["assignedAdminId", "assignedSupplierId", "brandText", "categoryId", "customerName", "duplicateOfId", "notes", "originName", "originSupplierId", "originSupplierName", "quantityText", "resolutionNote", "searchContext", "sizeText", "sourcedProductId"],
  "AdminSupplierDetailData":["applicantCorrectionNote", "billingAddress", "contactEmail", "gstin"],
  "AdminSupplierDetailData.documents[]":["reviewNote"],
  "AdminSupplierFinanceData":["ordersNextCursor", "settlementsNextCursor"],
@@ -2842,8 +2845,8 @@ const NULLABLE_EXACT={
  "CustomerReturnsPage.items[]":["resolutionNote"],
  "CustomerReturnsPage.items[].items[]":["receiptCondition", "receivedQuantity"],
  "CustomerRfqData":["notes", "projectId", "responseDueAt"],
- "CustomerSuggestion":["brandText", "categoryId", "notes", "originSupplierId", "originSupplierName", "quantityText", "searchContext", "sizeText", "sourcedProductId"],
- "CustomerSuggestionListItem":["brandText", "categoryId", "notes", "originSupplierId", "originSupplierName", "quantityText", "searchContext", "sizeText", "sourcedProductId"],
+ "CustomerSuggestion":["brandText", "categoryId", "customerName", "historyNextCursor", "notes", "originName", "originSupplierId", "originSupplierName", "quantityText", "searchContext", "sizeText", "sourcedProductId"],
+ "CustomerSuggestionListItem":["brandText", "categoryId", "customerName", "notes", "originName", "originSupplierId", "originSupplierName", "quantityText", "searchContext", "sizeText", "sourcedProductId"],
  "CustomerSuggestionsData":["nextCursor"],
  "CustomerWishlistPage":["nextCursor"],
  "CustomerWishlistPage.items[]":["unitPrice"],
@@ -2868,7 +2871,7 @@ const NULLABLE_EXACT={
  "FulfillmentShipment.events[]":["fromStatus"],
  "FulfillmentShipment.failureReview":["replacementShipmentId"],
  "FullReturnCreditNote":["returnRequestId", "sourceInvoiceId"],
- "GetAdminSuggestionData":["assignedAdminId", "assignedSupplierId", "brandText", "categoryId", "duplicateOfId", "notes", "originSupplierId", "originSupplierName", "quantityText", "resolutionNote", "searchContext", "sizeText", "sourcedProductId"],
+ "GetAdminSuggestionData":["assignedAdminId", "assignedSupplierId", "brandText", "categoryId", "customerName", "duplicateOfId", "historyNextCursor", "notes", "originName", "originSupplierId", "originSupplierName", "quantityText", "resolutionNote", "searchContext", "sizeText", "sourcedProductId"],
  "GetAdminSuggestionData.history[]":["assignedAdminId", "assignedSupplierId", "duplicateOfId", "sourcedProductId"],
  "GetCheckoutQuoteData":["marketplaceSettings", "placedOrderId"],
  "GetCustomerOrderData":["marketplaceSettings"],
@@ -2951,7 +2954,7 @@ const NULLABLE_EXACT={
  "ReturnPolicyVersionData":["categoryId", "effectiveFrom", "listingId", "platformVersionId", "reviewedAt", "reviewedByUserId", "revokedAt", "revokedByUserId", "windowDays"],
  "ReturnTerms":["policy"],
  "ReviewListingData":["imageUrl", "maxOrderQty", "mrpPaise", "productName", "publishedAt", "supplierName"],
- "ReviewSuggestionData":["assignedAdminId", "assignedSupplierId", "brandText", "categoryId", "duplicateOfId", "notes", "originSupplierId", "originSupplierName", "quantityText", "resolutionNote", "searchContext", "sizeText", "sourcedProductId"],
+ "ReviewSuggestionData":["assignedAdminId", "assignedSupplierId", "brandText", "categoryId", "customerName", "duplicateOfId", "historyNextCursor", "notes", "originName", "originSupplierId", "originSupplierName", "quantityText", "resolutionNote", "searchContext", "sizeText", "sourcedProductId"],
  "ReviewSuggestionData.history[]":["assignedAdminId", "assignedSupplierId", "duplicateOfId", "sourcedProductId"],
  "ReviewSupplierDocumentData":["reviewNote"],
  "RfqCreateInput":["projectId"],
@@ -2976,6 +2979,7 @@ const NULLABLE_EXACT={
  "SupportCaseSummary":["orderId", "resolvedAt"],
  "TransferStockData":["reason"],
  "UploadMediaData":["sha256"],
+ "Version":["commit", "commitShort", "environment"],
  "VerifiedRefundRequest":["approvalAt", "providerCompletedAt", "providerRefundId", "returnRequestId", "supplierOrderId"],
  "WarehouseCreate":["address"],
  "get /api/v2/admin/availability-review/{kind} 200.data":["nextCursor"],
@@ -3007,7 +3011,7 @@ const NULLABLE_EXACT={
  "get /api/v2/me/home/deals 200.data":["areaId", "nextCursor"],
  "get /api/v2/me/home/featured 200.data":["nextCursor"],
  "get /api/v2/me/notifications 200.data":["nextCursor"],
- "get /api/v2/me/product-suggestions/{id} 200.data":["brandText", "categoryId", "notes", "originSupplierId", "originSupplierName", "quantityText", "searchContext", "sizeText", "sourcedProductId"],
+ "get /api/v2/me/product-suggestions/{id} 200.data":["brandText", "categoryId", "customerName", "historyNextCursor", "notes", "originName", "originSupplierId", "originSupplierName", "quantityText", "searchContext", "sizeText", "sourcedProductId"],
  "get /api/v2/me/sites 200.data":["nextCursor"],
  "get /api/v2/me/sites 200.data.items[]":["accessNotes", "addressId", "contactName", "contactPhone"],
  "get /api/v2/orders 200.data":["nextCursor"],
@@ -3076,8 +3080,8 @@ function validateEnumNullableExact(specDoc){
 }
 test('enum/nullable: exact set pinned at every location',()=>{
  const counts=validateEnumNullableExact(spec);
- assert.deepEqual(counts,{enums:358,nullableObjects:279,
-  nullableNodes:816});
+ assert.deepEqual(counts,{enums:361,nullableObjects:280,
+  nullableNodes:835});
 });
 
 // Query/header parameter parity: documented params must be read by
@@ -3245,7 +3249,7 @@ const NESTED_RESPONSE_PIN={
  "AdminProductGalleryData.items[]":["createdAt", "decodable", "image", "imageId", "legacySupplierPhoto", "position", "source"],
  "AdminProductGalleryData.items[].image":["reviewStatus", "uploadedBySupplier", "uploadedBySupplierId", "uploadedByUserId"],
  "AdminProductGalleryData.items[].image.uploadedBySupplier":["displayName"],
- "AdminSuggestionsPage.items[]":["assignedAdminId", "assignedSupplierId", "brandText", "categoryId", "createdAt", "customerId", "duplicateOfId", "id", "lastActorId", "materialName", "notes", "originSupplierId", "originSupplierName", "originType", "publicNumber", "quantityText", "resolutionNote", "searchContext", "sizeText", "sourcedProductId", "status", "updatedAt", "version"],
+ "AdminSuggestionsPage.items[]":["assignedAdminId", "assignedSupplierId", "brandText", "categoryId", "createdAt", "customerId", "customerName", "duplicateOfId", "id", "lastActorId", "materialName", "notes", "originName", "originSupplierId", "originSupplierName", "originType", "publicNumber", "quantityText", "resolutionNote", "searchContext", "sizeText", "sourcedProductId", "status", "updatedAt", "version"],
  "AttributeDefinitionAdmin":["active", "categoryId", "choices", "displayOrder", "key", "label", "required", "unitLabel", "valueType"],
  "AttributeDefinitionPublic":["choices", "key", "label", "required", "unitLabel", "valueType"],
  "BestSellingItem":["availabilityScope", "brand", "canAdd", "category", "code", "deliveredOrderCount", "description", "eligibleOffers", "eta", "familyId", "fromListingId", "fromMinimumQuantity", "fromPackSize", "fromPrice", "fromPriceTaxInclusive", "fromPriceTaxRateBps", "fromUnit", "hsnCode", "id", "imageUrl", "images", "imagesTruncated", "latestDeliveryAt", "name", "netWeightKg", "offerCount", "offersTruncated", "optionCount", "optionKey", "optionLabel", "priceStatus", "requiresAddress", "requiresDeliveryConfirmation", "requiresOfferSelection", "serviceability", "specification", "stockStatus", "storeStatus", "supplierCount"],
@@ -3257,7 +3261,9 @@ const NESTED_RESPONSE_PIN={
  "CheckoutBreakdown.suppliers[]":["areaId", "deliveryPaise", "discountPaise", "freeAbovePaise", "minimumPaise", "rateId", "subtotalPaise", "supplierId", "taxPaise", "totalPaise"],
  "CustomerReturnsPage.items[]":["claimKind", "createdAt", "customerId", "evidenceMediaIds", "financialStatus", "id", "items", "reason", "resolutionNote", "status", "supplierOrderId", "updatedAt"],
  "CustomerReturnsPage.items[].items[]":["orderItemId", "quantity", "receiptCondition", "receivedQuantity"],
- "CustomerSuggestionListItem":["brandText", "categoryId", "createdAt", "id", "materialName", "notes", "originSupplierId", "originSupplierName", "originType", "publicNumber", "quantityText", "searchContext", "sizeText", "sourcedProductId", "status", "updatedAt"],
+ "CustomerSuggestion.history[]":["createdAt", "status"],
+ "get /api/v2/me/product-suggestions/{id} 200.data.history[]":["createdAt", "status"],
+ "CustomerSuggestionListItem":["brandText", "categoryId", "createdAt", "customerName", "id", "materialName", "notes", "originName", "originSupplierId", "originSupplierName", "originType", "publicNumber", "quantityText", "searchContext", "sizeText", "sourcedProductId", "status", "updatedAt"],
  "DeliveryConfirmationSnapshot":["confirmedAt", "deliveryFrom", "deliveryUntil", "id"],
  "FeaturedItem":["availabilityScope", "brand", "canAdd", "category", "code", "description", "displayOrder", "eligibleOffers", "eta", "familyId", "fromListingId", "fromMinimumQuantity", "fromPackSize", "fromPrice", "fromPriceTaxInclusive", "fromPriceTaxRateBps", "fromUnit", "hsnCode", "id", "imageUrl", "images", "imagesTruncated", "name", "netWeightKg", "offerCount", "offersTruncated", "optionCount", "optionKey", "optionLabel", "placementId", "priceStatus", "requiresAddress", "requiresDeliveryConfirmation", "requiresOfferSelection", "serviceability", "specification", "stockStatus", "storeStatus", "supplierCount"],
  "FreightSnapshot":["amountPaise", "baseFeePaise", "bracketIds", "distanceEvidence", "distanceSource", "handlingFeePaise", "perCubicMetreKmPaise", "perKmPaise", "perTonneKmPaise", "rateId", "roadDistanceKm", "trips", "vehicleClass", "version", "volumeCapacityM3", "volumeM3", "weightCapacityKg", "weightKg"],
@@ -3414,7 +3420,7 @@ function validateResponseNested(specDoc){
 test('nested response objects derive or match exact pin',()=>{
  const counts=validateResponseNested(spec);
  assert.deepEqual(counts,{total:698,
-  derived:594,pinned:104});
+  derived:592,pinned:106});
 });
 
 test('negative round 8: swaps, nested and nullable flips fail',()=>{

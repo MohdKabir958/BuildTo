@@ -3,10 +3,10 @@ import {ApiError} from './errors';
 import {record,uuid,integer,boolean} from './catalog-validation';
 import {requireAdminPermission} from './permissions';
 import {serializable} from './transaction';
-import {activeCategoryIds,visibleProductWhere,sellableProductWhere,serviceAreaMatchesAddressSql,flatRateSql} from './catalog-visibility';
+import {activeCategoryIds,visibleProductWhere,fullSellableListingSql,serviceAreaMatchesAddressSql,flatRateSql} from './catalog-visibility';
 import {featuredProductCards,type FeaturedSelection} from './catalog-read';
 import {priceableListingSql} from './home-eligibility';
-import {containsLiteral,cappedResult,parseChoiceCursor,keysetWhere} from './pagination';
+import {containsLiteral,cappedResult,parseChoiceCursor,keysetWhere,escapeLike} from './pagination';
 type Tx=Prisma.TransactionClient;
 const invalid=(message:string)=>new ApiError(400,'INVALID_FEATURED_PLACEMENT',message);
 const conflict=(message:string)=>new ApiError(409,'FEATURED_CONFLICT',message);
@@ -208,10 +208,28 @@ export async function merchandisingChoices(db:PrismaClient,userId:string,kind:st
    return cappedResult(rows,50,x=>({id:x.id,label:x.city.name+' / '+x.name}));
   }
   if(kind==='listings'){
-   const scope={active:true,status:'APPROVED' as const,deletedAt:null,publishedAt:{not:null,lte:new Date()},supplier:{approval:'APPROVED' as const,suspendedAt:null},unit:{active:true},product:sellableProductWhere(ids),OR:[{sku:contains},{supplier:{displayName:contains}},{product:{name:contains}}]};
-   if(cursor&&!await tx.supplierListing.findFirst({where:{...scope,id:cursor},select:{id:true}}))throw invalid('Choice cursor not found.');
-   const rows=await tx.supplierListing.findMany({where:{...scope,...(cursor?{id:{gt:cursor}}:{})},select:{id:true,sku:true,unitPrice:true,unitCode:true,product:{select:{name:true}},supplier:{select:{displayName:true}}},orderBy:{id:'asc'},take:51});
-   return cappedResult(rows,50,x=>({id:x.id,label:x.product.name+' · '+x.supplier.displayName+' · '+x.sku+' · INR '+x.unitPrice.toString()+'/'+x.unitCode}));
+   // Listing choices are deal/featured candidates: full sellable gate
+   // in SQL before the cap/cursor, never the weak product-only scope.
+   const now=new Date(),literal='%'+escapeLike(search)+'%';
+   const choiceWhere=Prisma.sql`FROM "SupplierListing" l
+    JOIN "Product" p ON p.id=l."productId"
+    JOIN "Supplier" sup ON sup.id=l."supplierId"
+    WHERE ${fullSellableListingSql(ids,now)}
+     AND (l.sku ILIKE ${literal} ESCAPE '\\'
+      OR sup."displayName" ILIKE ${literal} ESCAPE '\\'
+      OR p.name ILIKE ${literal} ESCAPE '\\')`;
+   if(cursor){
+    const anchor=await tx.$queryRaw<{id:string}[]>(
+     Prisma.sql`SELECT l.id ${choiceWhere} AND l.id=${cursor}::uuid`);
+    if(!anchor.length)throw invalid('Choice cursor not found.');
+   }
+   const rows=await tx.$queryRaw<{id:string;sku:string;unitPrice:Prisma.Decimal;
+    unitCode:string;productName:string;supplierName:string}[]>(Prisma.sql`
+    SELECT l.id,l.sku,l."unitPrice",l."unitCode",p.name AS "productName",
+     sup."displayName" AS "supplierName" ${choiceWhere}
+     AND (${cursor??null}::uuid IS NULL OR l.id>${cursor??null}::uuid)
+    ORDER BY l.id LIMIT 51`);
+   return cappedResult(rows,50,x=>({id:x.id,label:x.productName+' · '+x.supplierName+' · '+x.sku+' · INR '+x.unitPrice.toString()+'/'+x.unitCode}));
   }
   throw invalid('Unknown merchandising choice.');
  });

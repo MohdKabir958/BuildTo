@@ -54,8 +54,10 @@ export function visibleProductWhere(ids:string[]):Prisma.ProductWhereInput{
  * supplier picker deliberately does NOT use this: suppliers must see the
  * photo-less master (hasPhoto=false) so they know to ask admin for a photo.
  */
+export const approvedPhotoImageWhere={
+ reviewStatus:'APPROVED',decodeVerifiedAt:{not:null}} as const;
 export const approvedPhotoProductWhere:Prisma.ProductWhereInput={
- gallery:{some:{image:{reviewStatus:'APPROVED'}}}};
+ gallery:{some:{image:approvedPhotoImageWhere}}};
 export function sellableProductWhere(ids:string[]):Prisma.ProductWhereInput{
  return {...visibleProductWhere(ids),...approvedPhotoProductWhere};
 }
@@ -63,6 +65,7 @@ export function sellableProductWhere(ids:string[]):Prisma.ProductWhereInput{
 export function approvedPhotoListingSql(){
  return Prisma.sql`AND EXISTS(SELECT 1 FROM "ProductGalleryImage" g
    JOIN "CatalogImage" i ON i.id=g."imageId" AND i."reviewStatus"='APPROVED'
+    AND i."decodeVerifiedAt" IS NOT NULL
    WHERE g."productId"=l."productId")`;
 }
 /**
@@ -96,7 +99,10 @@ export function listingTermsSql(alias='l'){
 }
 /**
  * Tier-set validity in SQL (alias = SupplierListing): the twin of
- * validTierSet. At most 12 current tiers, quantities strictly
+ * validTierSet. The current/active window is effectiveUntil IS NULL
+ * OR effectiveUntil > now -- exactly the tiers pricing can select
+ * (a future-until tier is priced today, so it is validity-checked
+ * today; an already-ended tier is history). At most 12 window tiers, quantities strictly
  * increasing at/above the listing minimum, prices positive, finite
  * (NaN/Infinity rejected), at/below base and never rising with
  * quantity; staged/future current tiers count too, so an invalid
@@ -106,15 +112,19 @@ export function tierValiditySql(alias='l',now:Date=new Date()){
  const a=Prisma.raw('"'+alias+'"');
  return Prisma.sql`(NOT EXISTS(
    SELECT 1 FROM (
-    SELECT t."minQty",t."pricePerUnit",
+    SELECT t."minQty",t."pricePerUnit",t."effectiveFrom",t."effectiveUntil",
      LAG(t."minQty") OVER w AS prev_min,
      LAG(t."pricePerUnit") OVER w AS prev_price,
      COUNT(*) OVER () AS tier_count
     FROM "SupplierPriceTier" t
-    WHERE t."listingId"=${a}.id AND t."effectiveUntil" IS NULL
+    WHERE t."listingId"=${a}.id
+     AND (t."effectiveUntil" IS NULL OR t."effectiveUntil">${now})
     WINDOW w AS (ORDER BY t."minQty",t."effectiveFrom" DESC,t.id)
    ) x
-   WHERE x.tier_count>12 OR x."minQty"<${a}."minOrderQty"
+   WHERE x.tier_count>12
+    OR (x."effectiveUntil" IS NOT NULL
+     AND x."effectiveUntil"<=x."effectiveFrom")
+    OR x."minQty"<${a}."minOrderQty"
     OR x."minQty"='Infinity'::numeric OR x."minQty"='NaN'::numeric
     OR x."minQty"<=0
     OR x."pricePerUnit"<=0 OR x."pricePerUnit">${a}."unitPrice"
@@ -123,7 +133,8 @@ export function tierValiditySql(alias='l',now:Date=new Date()){
     OR (x.prev_min IS NOT NULL
      AND (x."minQty"<=x.prev_min OR x."pricePerUnit">x.prev_price)))
   AND NOT EXISTS(SELECT 1 FROM "SupplierPriceTier" t
-   WHERE t."listingId"=${a}.id AND t."effectiveUntil" IS NULL
+   WHERE t."listingId"=${a}.id
+    AND (t."effectiveUntil" IS NULL OR t."effectiveUntil">${now})
     AND t."effectiveFrom">${now}))`;
 }
 /**
@@ -159,7 +170,69 @@ export function sellableListingSql(alias='l',now:Date=new Date()){
   AND EXISTS(SELECT 1 FROM "ProductGalleryImage" g
    JOIN "CatalogImage" i ON i.id=g."imageId"
     AND i."reviewStatus"='APPROVED'
+    AND i."decodeVerifiedAt" IS NOT NULL
    WHERE g."productId"=${a}."productId"))`;
+}
+/**
+ * The FULL sellable-offer predicate for one SupplierListing row
+ * (alias `l`): active/APPROVED/published/not-deleted + supplier
+ * approved and not suspended + product active in an active-ancestry
+ * category (caller passes activeCategoryIds) with an active family
+ * + sellableListingSql (terms, window tiers, allowed active unit,
+ * GST, decode-verified approved photo). This is the gate every
+ * customer surface must use; sellableProductWhere alone is only the
+ * product half and must never decide that a listing can be bought,
+ * wishlisted, dealt, featured or counted as a discovered offer.
+ * An empty category list fails closed.
+ */
+export function fullSellableListingSql(categoryIds:string[],now:Date=new Date()){
+ if(!categoryIds.length)return Prisma.sql`false`;
+ return Prisma.sql`(l.active AND l.status='APPROVED'
+  AND l."publishedAt" IS NOT NULL AND l."publishedAt"<=${now}
+  AND l."deletedAt" IS NULL
+  AND EXISTS(SELECT 1 FROM "Supplier" fs WHERE fs.id=l."supplierId"
+   AND fs.approval='APPROVED' AND fs."suspendedAt" IS NULL)
+  AND EXISTS(SELECT 1 FROM "Product" fp WHERE fp.id=l."productId"
+   AND fp.active
+   AND fp."categoryId" IN (${Prisma.join(categoryIds.map(id=>Prisma.sql`${id}::uuid`))})
+   AND (fp."familyId" IS NULL OR EXISTS(SELECT 1 FROM "ProductFamily" ff
+     WHERE ff.id=fp."familyId" AND ff.active)))
+  AND ${sellableListingSql('l',now)})`;
+}
+/** Which of these listings pass the full sellable gate right now. */
+export async function sellableListingIds(
+ db:Pick<PrismaClient,'$queryRaw'>,listingIds:string[],
+ categoryIds:string[],now:Date=new Date()):Promise<Set<string>>{
+ const unique=[...new Set(listingIds)];
+ if(!unique.length||!categoryIds.length)return new Set();
+ const rows=await db.$queryRaw<{id:string}[]>(Prisma.sql`
+  SELECT l.id FROM "SupplierListing" l
+  WHERE l.id IN (${Prisma.join(unique.map(id=>Prisma.sql`${id}::uuid`))})
+   AND ${fullSellableListingSql(categoryIds,now)}`);
+ return new Set(rows.map(r=>r.id));
+}
+/** Single-listing form of sellableListingIds; throws a plain coded
+ * error so callers map it to their own ApiError surface. */
+export async function assertSellableListing(
+ db:Pick<PrismaClient,'$queryRaw'>,listingId:string,
+ categoryIds:string[],now:Date=new Date()):Promise<void>{
+ const ok=await sellableListingIds(db,[listingId],categoryIds,now);
+ if(!ok.has(listingId)){
+  const error=new Error('LISTING_NOT_SELLABLE') as Error&{code:string};
+  error.code='LISTING_NOT_SELLABLE';throw error;
+ }
+}
+export const isSellableListing=async(
+ db:Pick<PrismaClient,'$queryRaw'>,listingId:string,
+ categoryIds:string[],now:Date=new Date()):Promise<boolean>=>
+ (await sellableListingIds(db,[listingId],categoryIds,now)).has(listingId);
+/**
+ * Tier window as a Prisma where: effectiveUntil IS NULL OR > now.
+ * Pricing selects active tiers inside this window, so every
+ * validity/readiness/retire/activation path must use the same set.
+ */
+export function tierWindowWhere(now:Date=new Date()){
+ return {OR:[{effectiveUntil:null},{effectiveUntil:{gt:now}}]};
 }
 /**
  * The one direct-order flat-rate predicate: no vehicle/capacity/per-km

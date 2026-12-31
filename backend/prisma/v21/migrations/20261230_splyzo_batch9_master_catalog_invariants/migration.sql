@@ -19,21 +19,54 @@
 --       fully off (inactive) legacy rows.
 --    c. duplicate offers for one supplier+product (any unit), collapsed
 --       only AFTER invalid rows are off, keeping the oldest valid offer.
+--    Invalid/duplicate APPROVED rows are DEMOTED to DRAFT (audited):
+--    a forced-off APPROVED legacy row must not lift admin locks or
+--    win toggle-target selection; the supplier re-toggles the DRAFT
+--    under current terms when the blocker is fixed.
 --    Cart lines and order snapshots are untouched: history is preserved,
 --    a cart line on a forced-off listing reads unavailable at checkout.
 -- 3. A partial unique index then makes one-visible-offer-per
 --    supplier+product a database invariant, not just application logic.
--- Rollback: drop the index/column; forced-off listings stay off until the
--- supplier re-toggles them (audit rows explain why). No data is deleted.
+-- Rollback: drop the index/columns; forced-off/demoted listings stay
+-- off until the supplier re-toggles them (audit rows explain why).
+-- No listing data is deleted.
+-- OPS / OFFLINE NOTE: run in a write-freeze window. The table locks
+-- below block writes to catalog/listing/tier/photo/sourcing tables
+-- for the whole transaction (reads continue); do not run while
+-- suppliers are toggling or admins are approving photos, or those
+-- writes will queue behind the locks until commit.
 BEGIN;
 
-ALTER TABLE "ProductSourcingRequest" ADD COLUMN "originSupplierId" UUID;
+LOCK TABLE "SupplierListing","SupplierPriceTier","Category","Product",
+ "ProductFamily","Supplier","ProductGalleryImage","CatalogImage",
+ "UnitOfMeasure","CategoryAllowedUnit","ProductSourcingRequest"
+ IN SHARE ROW EXCLUSIVE MODE;
+
 ALTER TABLE "ProductSourcingRequest"
- ADD CONSTRAINT "ProductSourcingRequest_originSupplierId_fkey"
- FOREIGN KEY ("originSupplierId") REFERENCES "Supplier"("id")
- ON DELETE RESTRICT ON UPDATE CASCADE;
-CREATE INDEX "ProductSourcingRequest_originSupplierId_status_idx"
+ ADD COLUMN IF NOT EXISTS "originSupplierId" UUID;
+ALTER TABLE "ProductSourcingRequest"
+ ADD COLUMN IF NOT EXISTS "originType" VARCHAR(20);
+-- Legacy rows keep originType NULL (reads UNKNOWN, never CUSTOMER);
+-- only rows that already name an origin supplier are backfilled.
+UPDATE "ProductSourcingRequest" SET "originType"='SUPPLIER'
+ WHERE "originSupplierId" IS NOT NULL AND "originType" IS NULL;
+DO $$ BEGIN
+ IF NOT EXISTS (SELECT 1 FROM pg_constraint
+  WHERE conname='ProductSourcingRequest_originSupplierId_fkey') THEN
+  ALTER TABLE "ProductSourcingRequest"
+   ADD CONSTRAINT "ProductSourcingRequest_originSupplierId_fkey"
+   FOREIGN KEY ("originSupplierId") REFERENCES "Supplier"("id")
+   ON DELETE RESTRICT ON UPDATE CASCADE;
+ END IF;
+END $$;
+CREATE INDEX IF NOT EXISTS "ProductSourcingRequest_originSupplierId_status_idx"
  ON "ProductSourcingRequest"("originSupplierId","status");
+-- Full-decode/sanitize proof for gallery photos. Legacy APPROVED
+-- rows have no proof (NULL) and stop being customer photo proof
+-- below until an admin re-verifies (re-approve sanitizes+stamps)
+-- or re-uploads the photo.
+ALTER TABLE "CatalogImage"
+ ADD COLUMN IF NOT EXISTS "decodeVerifiedAt" TIMESTAMPTZ(3);
 
 -- a. Admin-decision rows must never be active/published.
 WITH candidates AS (
@@ -74,10 +107,11 @@ WITH candidates AS (
    AND NOT EXISTS (
     SELECT 1 FROM "ProductGalleryImage" g
     JOIN "CatalogImage" i ON i.id=g."imageId" AND i."reviewStatus"='APPROVED'
+     AND i."decodeVerifiedAt" IS NOT NULL
     WHERE g."productId"=l."productId")
 ), updated AS (
  UPDATE "SupplierListing" l
- SET active=false,"publishedAt"=NULL,version=l.version+1,"updatedAt"=NOW()
+ SET active=false,status=CASE WHEN l.status='APPROVED' THEN 'DRAFT' ELSE l.status END,"publishedAt"=NULL,version=l.version+1,"updatedAt"=NOW()
  FROM candidates c WHERE l.id=c.id
  RETURNING l.id,l."supplierId"
 ), audited AS (
@@ -89,7 +123,8 @@ WITH candidates AS (
    'publishedAt',c."publishedAt",'version',c.version,
    'productId',c."productId",'unitCode',c."unitCode"),
   jsonb_build_object('active',false,'publishedAt',NULL,
-   'version',c.version+1,'reason','LEGACY_NO_PHOTO')
+   'version',c.version+1,'reason','LEGACY_NO_PHOTO',
+   'status',CASE WHEN c.status='APPROVED' THEN 'DRAFT' ELSE c.status END)
  FROM candidates c JOIN updated u ON u.id=c.id
  RETURNING id
 )
@@ -113,7 +148,7 @@ FROM updated u;
 -- only sellable offer.
 WITH RECURSIVE visible_categories(id) AS (
  SELECT id FROM "Category" WHERE active AND "parentId" IS NULL
- UNION ALL
+ UNION
  SELECT c.id FROM "Category" c
  JOIN visible_categories v ON c."parentId"=v.id WHERE c.active
 ), candidates AS (
@@ -129,6 +164,7 @@ WITH RECURSIVE visible_categories(id) AS (
    WHEN NOT EXISTS (
      SELECT 1 FROM "ProductGalleryImage" g
      JOIN "CatalogImage" i ON i.id=g."imageId" AND i."reviewStatus"='APPROVED'
+     AND i."decodeVerifiedAt" IS NOT NULL
      WHERE g."productId"=l."productId")
     THEN 'LEGACY_NO_PHOTO'
    WHEN NOT EXISTS (SELECT 1 FROM "UnitOfMeasure" u
@@ -160,17 +196,20 @@ WITH RECURSIVE visible_categories(id) AS (
     THEN 'INVALID_PRICE'
    WHEN EXISTS (
      SELECT 1 FROM (
-      SELECT t."minQty",t."pricePerUnit",t."effectiveFrom",
+      SELECT t."minQty",t."pricePerUnit",t."effectiveFrom",t."effectiveUntil",
        LAG(t."minQty") OVER w AS prev_min,
        LAG(t."pricePerUnit") OVER w AS prev_price,
        COUNT(*) OVER () AS tier_count
       FROM "SupplierPriceTier" t
-      WHERE t."listingId"=l.id AND t."effectiveUntil" IS NULL
+      WHERE t."listingId"=l.id
+       AND (t."effectiveUntil" IS NULL OR t."effectiveUntil">NOW())
       WINDOW w AS (ORDER BY t."minQty",t."effectiveFrom" DESC,t.id)
      ) x
      WHERE x.tier_count>12 OR x."minQty"<l."minOrderQty"
       OR x."minQty"<=0 OR x."minQty"='Infinity'::numeric OR x."minQty"='NaN'::numeric
       OR x."effectiveFrom">NOW()
+      OR (x."effectiveUntil" IS NOT NULL
+       AND x."effectiveUntil"<=x."effectiveFrom")
       OR x."pricePerUnit"<=0 OR x."pricePerUnit">l."unitPrice"
       OR x."pricePerUnit"='Infinity'::numeric OR x."pricePerUnit"='NaN'::numeric
       OR (x.prev_min IS NOT NULL
@@ -193,6 +232,7 @@ WITH RECURSIVE visible_categories(id) AS (
     OR NOT EXISTS (
      SELECT 1 FROM "ProductGalleryImage" g
      JOIN "CatalogImage" i ON i.id=g."imageId" AND i."reviewStatus"='APPROVED'
+     AND i."decodeVerifiedAt" IS NOT NULL
      WHERE g."productId"=l."productId")
     OR NOT EXISTS (SELECT 1 FROM "UnitOfMeasure" u
       WHERE u.code=l."unitCode" AND u.active)
@@ -218,17 +258,20 @@ WITH RECURSIVE visible_categories(id) AS (
      AND (l."mrpPaise"<=0 OR l."mrpPaise" < l."unitPrice"*100))
     OR EXISTS (
      SELECT 1 FROM (
-      SELECT t."minQty",t."pricePerUnit",t."effectiveFrom",
+      SELECT t."minQty",t."pricePerUnit",t."effectiveFrom",t."effectiveUntil",
        LAG(t."minQty") OVER w AS prev_min,
        LAG(t."pricePerUnit") OVER w AS prev_price,
        COUNT(*) OVER () AS tier_count
       FROM "SupplierPriceTier" t
-      WHERE t."listingId"=l.id AND t."effectiveUntil" IS NULL
+      WHERE t."listingId"=l.id
+       AND (t."effectiveUntil" IS NULL OR t."effectiveUntil">NOW())
       WINDOW w AS (ORDER BY t."minQty",t."effectiveFrom" DESC,t.id)
      ) x
      WHERE x.tier_count>12 OR x."minQty"<l."minOrderQty"
       OR x."minQty"<=0 OR x."minQty"='Infinity'::numeric OR x."minQty"='NaN'::numeric
       OR x."effectiveFrom">NOW()
+      OR (x."effectiveUntil" IS NOT NULL
+       AND x."effectiveUntil"<=x."effectiveFrom")
       OR x."pricePerUnit"<=0 OR x."pricePerUnit">l."unitPrice"
       OR x."pricePerUnit"='Infinity'::numeric OR x."pricePerUnit"='NaN'::numeric
       OR (x.prev_min IS NOT NULL
@@ -245,10 +288,12 @@ WITH RECURSIVE visible_categories(id) AS (
      WHERE ae."entityType"='SupplierListing' AND ae."entityId"=l.id::text
       AND ae.action='MASTER_FORCED_OFF'
       AND ae."afterState"->>'version' ~ '^[0-9]+$'
-      AND (ae."afterState"->>'version')::int=l.version))
+      AND (ae."afterState"->>'version')::int=l.version
+      AND ae."afterState"->>'status'='DRAFT'
+      AND ae."afterState"->>'reason' IS NOT NULL))
 ), updated AS (
  UPDATE "SupplierListing" l
- SET active=false,"publishedAt"=NULL,version=l.version+1,"updatedAt"=NOW()
+ SET active=false,status=CASE WHEN l.status='APPROVED' THEN 'DRAFT' ELSE l.status END,"publishedAt"=NULL,version=l.version+1,"updatedAt"=NOW()
  FROM candidates c WHERE l.id=c.id
  RETURNING l.id,l."supplierId"
 ), audited AS (
@@ -260,7 +305,8 @@ WITH RECURSIVE visible_categories(id) AS (
    'publishedAt',c."publishedAt",'version',c.version,
    'productId',c."productId",'unitCode',c."unitCode"),
   jsonb_build_object('active',false,'publishedAt',NULL,
-   'version',c.version+1,'reason',c.reason)
+   'version',c.version+1,'reason',c.reason,
+   'status',CASE WHEN c.status='APPROVED' THEN 'DRAFT' ELSE c.status END)
  FROM candidates c JOIN updated u ON u.id=c.id
  RETURNING id
 )
@@ -271,15 +317,19 @@ SELECT gen_random_uuid(),'catalog:'||gen_random_uuid()::text,'SupplierListing',u
 FROM updated u JOIN candidates c ON c.id=u.id;
 
 -- c. Collapse duplicate offers per supplier+product (all units), AFTER
--- invalid rows are forced off above. Ranking prefers a row with valid
--- publish terms, then a fully visible row, then the oldest, so even
--- this block sliced on its own never keeps an invalid canonical row
--- over a valid duplicate. Partial duplicates (active-but-unpublished
--- or published-but-inactive) collapse too; a lone partial row is
--- block d's job, not a duplicate.
+-- invalid rows are forced off/demoted above. Ranking: sellable terms
+-- first (so this block sliced on its own never keeps an invalid
+-- canonical row over a valid duplicate), then ON/APPROVED (the
+-- aligned duplicate ordering picker/bounded/source/target use),
+-- then createdAt,id. Partial (active-but-unpublished or
+-- published-but-inactive) and future-published valid duplicates are
+-- explicit candidates here and collapse behind a sellable ON row;
+-- in the full migration block d has already forced off/demoted
+-- partial/future APPROVED rows, and a lone partial row is block d's
+-- job, not a duplicate.
 WITH RECURSIVE visible_categories(id) AS (
  SELECT id FROM "Category" WHERE active AND "parentId" IS NULL
- UNION ALL
+ UNION
  SELECT c.id FROM "Category" c
  JOIN visible_categories v ON c."parentId"=v.id WHERE c.active
 ), ranked AS (
@@ -295,6 +345,7 @@ WITH RECURSIVE visible_categories(id) AS (
     OR NOT EXISTS (
      SELECT 1 FROM "ProductGalleryImage" g
      JOIN "CatalogImage" i ON i.id=g."imageId" AND i."reviewStatus"='APPROVED'
+     AND i."decodeVerifiedAt" IS NOT NULL
      WHERE g."productId"=l."productId")
     OR NOT EXISTS (SELECT 1 FROM "UnitOfMeasure" u
       WHERE u.code=l."unitCode" AND u.active)
@@ -320,23 +371,27 @@ WITH RECURSIVE visible_categories(id) AS (
      AND (l."mrpPaise"<=0 OR l."mrpPaise" < l."unitPrice"*100))
     OR EXISTS (
      SELECT 1 FROM (
-      SELECT t."minQty",t."pricePerUnit",t."effectiveFrom",
+      SELECT t."minQty",t."pricePerUnit",t."effectiveFrom",t."effectiveUntil",
        LAG(t."minQty") OVER w AS prev_min,
        LAG(t."pricePerUnit") OVER w AS prev_price,
        COUNT(*) OVER () AS tier_count
       FROM "SupplierPriceTier" t
-      WHERE t."listingId"=l.id AND t."effectiveUntil" IS NULL
+      WHERE t."listingId"=l.id
+       AND (t."effectiveUntil" IS NULL OR t."effectiveUntil">NOW())
       WINDOW w AS (ORDER BY t."minQty",t."effectiveFrom" DESC,t.id)
      ) x
      WHERE x.tier_count>12 OR x."minQty"<l."minOrderQty"
       OR x."minQty"<=0 OR x."minQty"='Infinity'::numeric OR x."minQty"='NaN'::numeric
       OR x."effectiveFrom">NOW()
+      OR (x."effectiveUntil" IS NOT NULL
+       AND x."effectiveUntil"<=x."effectiveFrom")
       OR x."pricePerUnit"<=0 OR x."pricePerUnit">l."unitPrice"
       OR x."pricePerUnit"='Infinity'::numeric OR x."pricePerUnit"='NaN'::numeric
       OR (x.prev_min IS NOT NULL
        AND (x."minQty"<=x.prev_min OR x."pricePerUnit">x.prev_price)))
    ) ASC,
     (l.active AND l."publishedAt" IS NOT NULL AND l."publishedAt"<=NOW()) DESC,
+    (l.status='APPROVED') DESC,
     l."createdAt",l.id) AS rn
  FROM "SupplierListing" l
  JOIN "Supplier" s ON s.id=l."supplierId"
@@ -345,7 +400,7 @@ WITH RECURSIVE visible_categories(id) AS (
    AND (l.active OR l."publishedAt" IS NOT NULL)
 ), candidates AS (SELECT * FROM ranked WHERE rn>1), updated AS (
  UPDATE "SupplierListing" l
- SET active=false,"publishedAt"=NULL,version=l.version+1,"updatedAt"=NOW()
+ SET active=false,status=CASE WHEN l.status='APPROVED' THEN 'DRAFT' ELSE l.status END,"publishedAt"=NULL,version=l.version+1,"updatedAt"=NOW()
  FROM candidates c WHERE l.id=c.id
  RETURNING l.id,l."supplierId"
 ), audited AS (
@@ -357,7 +412,7 @@ WITH RECURSIVE visible_categories(id) AS (
    'publishedAt',c."publishedAt",'version',c.version,
    'productId',c."productId",'unitCode',c."unitCode"),
   jsonb_build_object('active',false,'publishedAt',NULL,
-   'version',c.version+1,'reason','DUPLICATE_COLLAPSED')
+   'version',c.version+1,'reason','DUPLICATE_COLLAPSED','status','DRAFT')
  FROM candidates c JOIN updated u ON u.id=c.id
  RETURNING id
 )
@@ -367,7 +422,7 @@ SELECT gen_random_uuid(),'catalog:'||gen_random_uuid()::text,'SupplierListing',u
  jsonb_build_object('listingId',u.id::text,'reason','DUPLICATE_COLLAPSED')
 FROM updated u JOIN candidates c ON c.id=u.id;
 
-CREATE UNIQUE INDEX "SupplierListing_one_visible_offer_per_product"
+CREATE UNIQUE INDEX IF NOT EXISTS "SupplierListing_one_visible_offer_per_product"
  ON "SupplierListing"("supplierId","productId")
  WHERE active AND status='APPROVED' AND "publishedAt" IS NOT NULL
    AND "deletedAt" IS NULL;

@@ -30,10 +30,10 @@ export function registerSourcing(app:Express,db:PrismaClient,auth:RequestHandler
   }catch(e){next(e);}
  });
  app.get(c,auth,result((req,res)=>customerSuggestions(db,actor(res),listQuery(req))));
- app.get(c+'/:id',auth,result((req,res)=>getCustomerSuggestion(db,actor(res),req.params.id)));
+ app.get(c+'/:id',auth,result((req,res)=>getCustomerSuggestion(db,actor(res),req.params.id,req.query.historyCursor)));
  app.get(a,auth,result((req,res)=>adminSuggestions(db,actor(res),listQuery(req))));
  app.get(a+'/choices/:kind',auth,result((req,res)=>sourcingChoices(db,actor(res),req.params.kind,q(req.query.search,'search')??'',req.query.cursor)));
- app.get(a+'/:id',auth,result((req,res)=>getAdminSuggestion(db,actor(res),req.params.id)));
+ app.get(a+'/:id',auth,result((req,res)=>getAdminSuggestion(db,actor(res),req.params.id,req.query.historyCursor)));
  app.patch(a+'/:id',auth,result((req,res)=>reviewSuggestion(db,actor(res),req.params.id,req.body)));
  app.post(s,auth,async(req,res,next)=>{
   try{

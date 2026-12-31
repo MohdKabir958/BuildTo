@@ -38,7 +38,12 @@ async function event(tx:Tx,aggregateId:string,actorId:string,action:string,role:
   payload:{orderId:aggregateId,...extra}});
 }
 
-/** Customer chooses COD once, before any gateway attempt. This is not payment evidence. */
+/** Customer chooses COD once, before any gateway attempt. This is not payment evidence.
+ * Snapshot semantics: the order was priced/placed through the full
+ * sellable gate at checkout; selectCod deliberately does NOT re-gate
+ * the listing (a supplier toggling OFF after placement must not trap
+ * a legit placed order), and an invalid listing can never reach a
+ * placed order in the first place. */
 export async function selectCod(db:PrismaClient,customerId:string,orderId:string,key:string,body:unknown) {
  if(!isUuid(orderId))throw new ApiError(400,'INVALID_ORDER_ID','Invalid order reference.');
  if(!keyValid(key))throw new ApiError(400,'BAD_IDEMPOTENCY_KEY','Idempotency-Key is required.');

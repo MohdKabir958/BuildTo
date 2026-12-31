@@ -362,7 +362,7 @@ test('R2 migration: invalid visible rows forced off, never resurrect',async()=>{
  const dBlock=sql.slice(sql.indexOf('-- d. Invalid publish terms'),
   sql.indexOf('-- c. Collapse duplicate'));
  const cBlock=sql.slice(sql.indexOf('-- c. Collapse duplicate'),
-  sql.indexOf('CREATE UNIQUE INDEX "SupplierListing_one_visible_offer_per_product"'));
+  sql.indexOf('CREATE UNIQUE INDEX IF NOT EXISTS "SupplierListing_one_visible_offer_per_product"'));
  await db.$executeRawUnsafe(dBlock);
  await db.$executeRawUnsafe(cBlock);
  const reasons={};
@@ -421,7 +421,7 @@ test('R3 migration GST: REGULAR+verified but gstin NULL forced off',async()=>{
  const dBlock=sql.slice(sql.indexOf('-- d. Invalid publish terms'),
   sql.indexOf('-- c. Collapse duplicate'));
  const cBlock=sql.slice(sql.indexOf('-- c. Collapse duplicate'),
-  sql.indexOf('CREATE UNIQUE INDEX "SupplierListing_one_visible_offer_per_product"'));
+  sql.indexOf('CREATE UNIQUE INDEX IF NOT EXISTS "SupplierListing_one_visible_offer_per_product"'));
  await db.$executeRawUnsafe(dBlock);
  await db.$executeRawUnsafe(cBlock);
  const row=await db.supplierListing.findUniqueOrThrow({where:{id:listing.id}});

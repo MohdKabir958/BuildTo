@@ -50,10 +50,9 @@ function samePhotoFamily(detected:string,declared:string) {
 }
 
 /**
- * Header-level decodability for queue/gallery truth: declared type is a
- * known photo type, the magic bytes match it, and the size is inside
- * the photo cap. Full decode still happens on approve/preview; this
- * only stops canApprove/preview claims for bytes that can never pass.
+ * Header sniff only (declared type + magic bytes + size cap). This is
+ * NOT decodability proof and must never back a decodable/canApprove
+ * claim; photoDecodable (full sanitize) is that proof.
  */
 export function photoHeaderSniffable(header:Buffer,byteLength:number,
  declared:string):boolean{
@@ -180,6 +179,15 @@ export async function sanitizeCatalogPhoto(bytes:Buffer,declared:string):
    'Photo could not be decoded safely. Use a JPEG or PNG photo.');
  }
 }
+/**
+ * Sanitize-equivalent decodability: true only if the exact bytes pass
+ * sanitizeCatalogPhoto (full sharp decode/re-encode, or the exact BMP
+ * layout rebuild). Header sniffing alone never proves decodable.
+ */
+export async function photoDecodable(bytes:Buffer,declared:string):Promise<boolean>{
+ try{await sanitizeCatalogPhoto(bytes,declared);return true;}
+ catch{return false;}
+}
 const missing=()=>new ApiError(404,'NOT_FOUND','Photo not found.');
 const pathFor=(id:string)=>'/api/v2/catalog/images/'+id;
 async function reviewer(tx:Tx,actorId:string){
@@ -190,7 +198,7 @@ export async function readProductPhoto(db:PrismaClient,id:string) {
  if(!isUuid(id))throw missing();
  return serializable(db,async tx=>{
   const ids=await activeCategoryIds(tx);
-  const row=await tx.catalogImage.findFirst({where:{id,reviewStatus:'APPROVED',OR:[
+  const row=await tx.catalogImage.findFirst({where:{id,reviewStatus:'APPROVED',decodeVerifiedAt:{not:null},OR:[
    {galleryEntries:{some:{product:visibleProductWhere(ids)}}},
    // Category covers are admin-created only: a legacy supplier/product
    // photo reused as a category cover is not customer proof.
@@ -207,7 +215,7 @@ export async function adminPhoto(db:PrismaClient,actorId:string,id:string){
  if(!row)throw missing();
  return row;
 }
-const meta={id:true,reviewStatus:true,proposedProductId:true,uploadedBySupplierId:true,createdAt:true} as const;
+const meta={id:true,reviewStatus:true,proposedProductId:true,uploadedBySupplierId:true,createdAt:true,decodeVerifiedAt:true} as const;
 // Legacy DRAFT queue (Batch 9 migration policy): supplier photo upload is
 // removed, so every DRAFT row is legacy. Admin either adopts it (approve:
 // attaches to its proposed/gallery product as a master photo, independent
@@ -234,44 +242,67 @@ export async function adminPhotos(db:PrismaClient,actorId:string,cursor?:string)
   .filter((x):x is string=>!!x))];
  const proposedIds=[...new Set(page.map(r=>r.proposedProductId)
   .filter((x):x is string=>!!x))];
- const [memberships,galleryCounts]=await Promise.all([
+ const [memberships,occupied,proposedAttached]=await Promise.all([
   supplierIds.length?db.supplierMember.findMany({
    where:{userId:actorId,supplierId:{in:supplierIds}},
    select:{supplierId:true},take:50}):Promise.resolve([]),
-  proposedIds.length?db.productGalleryImage.groupBy({
-   by:['productId'],where:{productId:{in:proposedIds}},
-   _count:{_all:true}}):Promise.resolve([]),
+  // Exact full check matching reviewCatalogPhoto: approval needs a
+  // free position in 0..11, not merely a gallery count below 12 (a
+  // 12-row gallery with a gap position can still accept, and an
+  // 11-row gallery occupying all of 0..10 plus 99 still has 11 free).
+  proposedIds.length?db.$queryRaw<{productId:string;occupied:number}[]>(Prisma.sql`
+   SELECT "productId",COUNT(DISTINCT position)::int AS occupied
+   FROM "ProductGalleryImage"
+   WHERE "productId" IN (${Prisma.join(proposedIds.map(id=>Prisma.sql`${id}::uuid`))})
+    AND position BETWEEN 0 AND 11
+   GROUP BY "productId"`):Promise.resolve([]),
+  // Exact proposed-attach pairs: the capped galleryEntries page can
+  // miss the proposed product past 13 attachments.
+  page.length?db.$queryRaw<{imageId:string;productId:string}[]>(Prisma.sql`
+   SELECT g."imageId",g."productId" FROM "ProductGalleryImage" g
+   JOIN "CatalogImage" i ON i.id=g."imageId"
+    AND i."proposedProductId"=g."productId"
+   WHERE g."imageId" IN (${Prisma.join(page.map(r=>Prisma.sql`${r.id}::uuid`))})`)
+   :Promise.resolve([]),
  ]);
  const ownSuppliers=new Set(memberships.map(m=>m.supplierId));
- const galleryCountByProduct=new Map(galleryCounts.map(g=>[g.productId,g._count._all]));
- // Undecodable legacy bytes can never be approved (approve sanitizes
- // and fails closed), so canApprove must not claim otherwise. Header
- // bytes + length only, never the whole photo per queue row.
- const headers=page.length?await db.$queryRaw<{id:string;header:Buffer;
-   byteLength:number;mimeType:string}[]>(Prisma.sql`
-  SELECT id,substring(bytes from 1 for 16) AS header,
-   octet_length(bytes)::int AS "byteLength","mimeType"
-  FROM "CatalogImage" WHERE id IN
-   (${Prisma.join(page.map(r=>Prisma.sql`${r.id}::uuid`))})`):[];
- const decodableById=new Map(headers.map(h=>[h.id,
-  photoHeaderSniffable(Buffer.from(h.header),h.byteLength,h.mimeType)]));
+ const occupiedByProduct=new Map(occupied.map(g=>[g.productId,g.occupied]));
+ const proposedAttachedIds=new Set(proposedAttached.map(r=>r.imageId));
+ // Decodable is sanitize-equivalent full decode (incl. BMP layout),
+ // computed bounded to this page, one photo at a time. Header
+ // sniffing alone let corrupt bytes claim canApprove.
+ const decodableById=new Map<string,boolean>();
+ for(const row of page){
+  const full=await db.catalogImage.findUnique({where:{id:row.id},
+   select:{mimeType:true,bytes:true}});
+  decodableById.set(row.id,!!full&&
+   await photoDecodable(Buffer.from(full.bytes),full.mimeType));
+ }
  return pageResult(rows,50,row=>{
   const galleryEntries=row.galleryEntries.slice(0,12);
   const categoryCovers=row.categoryCovers.slice(0,12);
   const attached=galleryEntries.length>0||categoryCovers.length>0;
   const proposedGalleryFull=!!row.proposedProductId&&
-   !galleryEntries.some(e=>e.productId===row.proposedProductId)&&
-   (galleryCountByProduct.get(row.proposedProductId)??0)>=12;
-  return {...row,galleryEntries,
+   !proposedAttachedIds.has(row.id)&&
+   (occupiedByProduct.get(row.proposedProductId)??0)>=12;
+  const decodable=decodableById.get(row.id)??false;
+  const approvalBlockReason=
+   row.uploadedByUserId===actorId?'Independent reviewer required.'
+   :row.uploadedBySupplierId&&ownSuppliers.has(row.uploadedBySupplierId)
+    ?'Independent reviewer required.'
+   :!decodable?'Photo cannot be decoded safely.'
+   :!attached&&!row.proposedProductId
+    ?'Attach the photo to a product or category first.'
+   :proposedGalleryFull?'Proposed product gallery is full (12 photos).'
+   :null;
+  const {decodeVerifiedAt,...safeRow}=row;
+  return {...safeRow,galleryEntries,
    galleryEntriesTruncated:row.galleryEntries.length>12,
    categoryCovers,categoryCoversTruncated:row.categoryCovers.length>12,
    source:row.uploadedBySupplierId?'LEGACY_SUPPLIER'
     :row.uploadedByUserId?'LEGACY_ADMIN':'LEGACY_UNKNOWN',
-   attached,decodable:decodableById.get(row.id)??false,
-   canApprove:(attached||!!row.proposedProductId)&&!proposedGalleryFull
-    &&(decodableById.get(row.id)??false)
-    &&row.uploadedByUserId!==actorId
-    &&!(row.uploadedBySupplierId&&ownSuppliers.has(row.uploadedBySupplierId)),
+   attached,decodable,decodeVerified:!!decodeVerifiedAt,
+   approvalBlockReason,canApprove:!approvalBlockReason,
    canReject:true};
  });
 }
@@ -279,7 +310,7 @@ export async function adminPhotos(db:PrismaClient,actorId:string,cursor?:string)
 // update. Retain the image row and proposal; only detach gallery slots.
 // Lock affected products in deterministic order before changing their gallery.
 async function refreshApprovedCover(tx:Tx,productId:string){
- const cover=await tx.productGalleryImage.findFirst({where:{productId,image:{reviewStatus:'APPROVED'}},orderBy:{position:'asc'},select:{imageId:true}});
+ const cover=await tx.productGalleryImage.findFirst({where:{productId,image:{reviewStatus:'APPROVED',decodeVerifiedAt:{not:null}}},orderBy:{position:'asc'},select:{imageId:true}});
  await tx.product.update({where:{id:productId},data:{imageUrl:cover?pathFor(cover.imageId):null}});
 }
 // All products this image is attached to, collected in bounded
@@ -365,7 +396,9 @@ export async function reviewCatalogPhoto(db:PrismaClient,actorId:string,id:strin
    throw new ApiError(409,'PHOTO_NOT_ATTACHED','Attach a photo to a catalog product or category before approval.');
   await tx.catalogImage.update({where:{id},data:{reviewStatus:decision,
    ...(decision==='APPROVED'&&sanitized
-    ?{mimeType:sanitized.mimeType,bytes:sanitized.bytes}:{})}});
+    ?{mimeType:sanitized.mimeType,bytes:sanitized.bytes,
+      decodeVerifiedAt:new Date()}
+    :{decodeVerifiedAt:null})}});
   // Compatibility cover points only at an approved canonical image. Never
   // replace another supplier's shared image directly from a listing edit.
   if(decision==='REJECTED'){
@@ -382,7 +415,16 @@ export async function reviewCatalogPhoto(db:PrismaClient,actorId:string,id:strin
    }
   }
   const currentEntries=await tx.productGalleryImage.findMany({where:{imageId:id},select:{productId:true,position:true},orderBy:[{productId:'asc'},{position:'asc'}],take:101});
-  await tx.auditEvent.create({data:{actorUserId:actorId,actorRole:'ADMIN_'+access.role,action:'CATALOG_PHOTO_'+decision,entityType:'CatalogImage',entityId:id,beforeState:{reviewStatus:row.reviewStatus,proposedProductId:row.proposedProductId,galleryEntries:row.galleryEntries},afterState:{reviewStatus:decision,metadataStripped:decision==='APPROVED',approvalRevoked:row.reviewStatus==='APPROVED'&&decision==='REJECTED',galleryEntries:currentEntries,releasedSlots:decision==='REJECTED'?row.galleryEntries:[],clearedCategoryIds:decision==='REJECTED'?row.categoryCovers.map(c=>c.id):[]}}});
+  const [beforeAttachCount,afterAttachCount,categoryCoverCount]=await Promise.all([
+   tx.productGalleryImage.count({where:{imageId:id}}),
+   Promise.resolve(currentEntries.length),
+   tx.category.count({where:{imageId:id}}),
+  ]);
+  // Attach lists in audit are capped at 100 with exact counts and
+  // truncated flags: a legacy image in 500 galleries must not write
+  // an unbounded audit row or silently pretend 100 was all of it.
+  const beforeCount=decision==='REJECTED'?affected.size:beforeAttachCount;
+  await tx.auditEvent.create({data:{actorUserId:actorId,actorRole:'ADMIN_'+access.role,action:'CATALOG_PHOTO_'+decision,entityType:'CatalogImage',entityId:id,beforeState:{reviewStatus:row.reviewStatus,proposedProductId:row.proposedProductId,galleryEntries:row.galleryEntries.slice(0,100),galleryEntriesCount:beforeCount,galleryEntriesTruncated:beforeCount>100},afterState:{reviewStatus:decision,metadataStripped:decision==='APPROVED',decodeVerified:decision==='APPROVED',approvalRevoked:row.reviewStatus==='APPROVED'&&decision==='REJECTED',galleryEntries:currentEntries.slice(0,100),galleryEntriesCount:afterAttachCount>100?beforeAttachCount:afterAttachCount,galleryEntriesTruncated:currentEntries.length>100,releasedSlots:decision==='REJECTED'?row.galleryEntries.slice(0,100):[],releasedSlotsCount:decision==='REJECTED'?beforeCount:0,releasedSlotsTruncated:decision==='REJECTED'&&beforeCount>100,clearedCategoryIds:decision==='REJECTED'?row.categoryCovers.slice(0,100).map(c=>c.id):[],clearedCategoryCount:decision==='REJECTED'?categoryCoverCount:0,clearedCategoryTruncated:decision==='REJECTED'&&categoryCoverCount>100}}});
   return {id,reviewStatus:decision};
  });
 }
@@ -390,25 +432,28 @@ export async function reviewCatalogPhoto(db:PrismaClient,actorId:string,id:strin
 const gallerySelect={imageId:true,position:true,createdAt:true,image:{select:{reviewStatus:true,uploadedBySupplierId:true,uploadedByUserId:true,uploadedBySupplier:{select:{displayName:true}}}}} as const;
 export const MAX_GALLERY_CLEANUP_IDS=10000;
 async function galleryRows(tx:Tx,productId:string){
- const rows=await tx.productGalleryImage.findMany({where:{productId},select:gallerySelect,orderBy:{position:'asc'},take:51});
- const headers=rows.length?await tx.$queryRaw<{id:string;header:Buffer;
-   byteLength:number;mimeType:string}[]>(Prisma.sql`
-  SELECT id,substring(bytes from 1 for 16) AS header,
-   octet_length(bytes)::int AS "byteLength","mimeType"
-  FROM "CatalogImage" WHERE id IN
-   (${Prisma.join(rows.map(r=>Prisma.sql`${r.imageId}::uuid`))})`):[];
- const decodableById=new Map(headers.map(h=>[h.id,
-  photoHeaderSniffable(Buffer.from(h.header),h.byteLength,h.mimeType)]));
- // Flag provenance on every gallery row: an admin-approved legacy
- // supplier photo in the gallery is customer-visible by admin decision,
- // but admin must never be told the gallery is admin-uploaded only.
- // Decodability is flagged the same way: an approved-but-undecodable
- // legacy row is not photo proof admin should trust.
- return rows.map(row=>({...row,
-  decodable:decodableById.get(row.imageId)??false,
-  source:row.image.uploadedBySupplierId?'LEGACY_SUPPLIER' as const
-   :row.image.uploadedByUserId?'ADMIN' as const:'UNKNOWN' as const,
-  legacySupplierPhoto:!!row.image.uploadedBySupplierId}));
+ const rows=await tx.productGalleryImage.findMany({where:{productId},select:{...gallerySelect,image:{select:{reviewStatus:true,uploadedBySupplierId:true,uploadedByUserId:true,decodeVerifiedAt:true,uploadedBySupplier:{select:{displayName:true}}}}},orderBy:{position:'asc'},take:51});
+ // Decodable is sanitize-equivalent: persisted decode proof, or a
+ // bounded full decode of the exact bytes (incl. BMP). An approved
+ // corrupt legacy row reads decodable=false and, without proof, is
+ // excluded by every customer/publish photo gate.
+ const decodableById=new Map<string,boolean>();
+ for(const row of rows){
+  if(row.image.decodeVerifiedAt){decodableById.set(row.imageId,true);continue;}
+  const full=await tx.catalogImage.findUnique({where:{id:row.imageId},
+   select:{mimeType:true,bytes:true}});
+  decodableById.set(row.imageId,!!full&&
+   await photoDecodable(Buffer.from(full.bytes),full.mimeType));
+ }
+ return rows.map(row=>{
+  const {decodeVerifiedAt,...image}=row.image;
+  return {...row,image,
+   decodable:decodableById.get(row.imageId)??false,
+   decodeVerified:!!decodeVerifiedAt,
+   source:row.image.uploadedBySupplierId?'LEGACY_SUPPLIER' as const
+    :row.image.uploadedByUserId?'ADMIN' as const:'UNKNOWN' as const,
+   legacySupplierPhoto:!!row.image.uploadedBySupplierId};
+ });
 }
 /**
  * True gallery size plus every image id (bounded), so a legacy gallery
@@ -444,21 +489,10 @@ export async function adminProductGallery(db:PrismaClient,actor:string,id:string
 export async function adminPhotoPreview(db:PrismaClient,actor:string,id:string){
  const row=await adminPhoto(db,actor,id);
  const mime=productPhotoContentType(row.mimeType);
- if(!mime||!photoHeaderSniffable(Buffer.from(row.bytes).subarray(0,16),
-  row.bytes.length,row.mimeType))
+ // Preview proof is sanitize-equivalent full decode (BMP included),
+ // never header/metadata sniffing.
+ if(!mime||!await photoDecodable(Buffer.from(row.bytes),row.mimeType))
   throw new ApiError(415,'UNSUPPORTED_IMAGE','This historical image cannot be previewed safely.');
- // A header that sniffs but does not decode is not a preview: decode
- // (metadata only) before handing admin a broken image as proof.
- if(mime!=='image/bmp'){
-  try{
-   const metadata=await sharp(Buffer.from(row.bytes),
-    {limitInputPixels:20_000_000,failOn:'error'}).metadata();
-   if(metadata.format!==SHARP_FORMAT[mime]||!metadata.width||!metadata.height)
-    throw new Error('format mismatch');
-  }catch{
-   throw new ApiError(415,'UNSUPPORTED_IMAGE','This historical image cannot be previewed safely.');
-  }
- }
  return {dataUrl:'data:'+mime+';base64,'+Buffer.from(row.bytes).toString('base64')};
 }
 function galleryIds(input:unknown,name:string,max=12){
@@ -490,7 +524,7 @@ export async function saveAdminGallery(db:PrismaClient,actor:string,id:string,in
   if(ids.length)await tx.productGalleryImage.createMany({data:ids.map((imageId,position)=>({productId:id,imageId,position,createdAt:byId.get(imageId)!.createdAt}))});
   await refreshApprovedCover(tx,id);
   await forceOffIfNoApprovedPhoto(tx,{actorId:actor,actorRole:'ADMIN_'+access.role,productId:id});
-  await tx.auditEvent.create({data:{actorUserId:actor,actorRole:'ADMIN_'+access.role,action:'CATALOG_GALLERY_UPDATED',entityType:'Product',entityId:id,beforeState:{imageIds:expected},afterState:{imageIds:ids}}});
+  await tx.auditEvent.create({data:{actorUserId:actor,actorRole:'ADMIN_'+access.role,action:'CATALOG_GALLERY_UPDATED',entityType:'Product',entityId:id,beforeState:{imageIds:expected.slice(0,100),imageIdsCount:expected.length,imageIdsTruncated:expected.length>100},afterState:{imageIds:ids,imageIdsCount:ids.length,imageIdsTruncated:false}}});
   return galleryReply(tx,id);
  });
 }
@@ -503,7 +537,7 @@ export async function uploadAdminGalleryPhoto(db:PrismaClient,actor:string,id:st
   const access=await reviewer(tx,actor);const old=await lockGallery(tx,id);
   if(old.length>=12)throw new ApiError(409,'GALLERY_FULL','Gallery has 12 photos.');
   // Append to the saved order, compacting gaps without changing image provenance.
-  const photo=await tx.catalogImage.create({data:{mimeType,bytes:safeBytes,uploadedByUserId:actor,proposedProductId:id,reviewStatus:'APPROVED'},select:{id:true}});
+  const photo=await tx.catalogImage.create({data:{mimeType,bytes:safeBytes,uploadedByUserId:actor,proposedProductId:id,reviewStatus:'APPROVED',decodeVerifiedAt:new Date()},select:{id:true}});
   await tx.productGalleryImage.deleteMany({where:{productId:id}});
   await tx.productGalleryImage.createMany({data:[...old.map((x,i)=>({productId:id,imageId:x.imageId,position:i,createdAt:x.createdAt})),{productId:id,imageId:photo.id,position:old.length}]});
   await refreshApprovedCover(tx,id);

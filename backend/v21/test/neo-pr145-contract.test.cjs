@@ -49,7 +49,7 @@ test('missing-product request carries brandText note, never category choice',()=
  assert.ok('note' in schemas.SupplierMissingProductInput.properties);
  assert.ok('originSupplierId' in schemas.CustomerSuggestion.properties);
  assert.equal(schemas.CustomerSuggestion.properties.originType.enum.join(','),
-  'CUSTOMER,SUPPLIER');
+  'CUSTOMER,SUPPLIER,UNKNOWN');
 });
 
 test('gallery rows flag provenance; legacy media PUT documents 410 only',()=>{
