@@ -154,7 +154,17 @@
           }
         },
         "x-required-permissions": [],
-        "parameters": []
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/PageFlag"
+          }
+        ]
       }
     },
     "/api/v2/admin/access": {
@@ -2282,6 +2292,16 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 180
             }
           }
         ],
@@ -15459,7 +15479,8 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 50
-            }
+            },
+            "required": false
           },
           {
             "name": "cursor",
@@ -15467,7 +15488,8 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "required": false
           },
           {
             "name": "status",
@@ -15483,7 +15505,8 @@
                 "CANCELLED",
                 "CLOSED"
               ]
-            }
+            },
+            "required": false
           },
           {
             "name": "number",
@@ -15491,7 +15514,8 @@
             "schema": {
               "type": "string",
               "maxLength": 40
-            }
+            },
+            "required": false
           }
         ],
         "responses": {
@@ -15707,7 +15731,8 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 50
-            }
+            },
+            "required": false
           },
           {
             "name": "cursor",
@@ -15715,7 +15740,8 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "required": false
           },
           {
             "name": "status",
@@ -15728,7 +15754,8 @@
                 "DISPUTED",
                 "REVERSED"
               ]
-            }
+            },
+            "required": false
           }
         ],
         "responses": {
@@ -15782,7 +15809,8 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 50
-            }
+            },
+            "required": false
           },
           {
             "name": "cursor",
@@ -15790,7 +15818,8 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "required": false
           }
         ],
         "responses": {
@@ -15844,7 +15873,8 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 50
-            }
+            },
+            "required": false
           },
           {
             "name": "cursor",
@@ -15852,7 +15882,8 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "required": false
           }
         ],
         "responses": {
@@ -16595,7 +16626,8 @@
               "enum": [
                 "base64"
               ]
-            }
+            },
+            "required": false
           }
         ],
         "x-required-permissions": [
@@ -16890,7 +16922,8 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "required": false
           }
         ],
         "x-required-permissions": []
@@ -17335,7 +17368,8 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "required": false
           },
           {
             "name": "addressId",
@@ -18171,7 +18205,8 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "required": false
           }
         ],
         "responses": {
@@ -18511,13 +18546,49 @@
         "requestBody": {
           "required": true,
           "content": {
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
             "image/png": {
               "schema": {
                 "type": "string",
                 "format": "binary"
               }
             },
-            "image/jpeg": {
+            "image/webp": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/gif": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/bmp": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/heic": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/heif": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/avif": {
               "schema": {
                 "type": "string",
                 "format": "binary"
@@ -18627,7 +18698,28 @@
         "x-required-permissions": [
           "CATALOG_APPROVE"
         ],
-        "parameters": []
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 25
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
       },
       "post": {
         "operationId": "createProductFamily",
@@ -18979,13 +19071,49 @@
         "requestBody": {
           "required": true,
           "content": {
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
             "image/png": {
               "schema": {
                 "type": "string",
                 "format": "binary"
               }
             },
-            "image/jpeg": {
+            "image/webp": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/gif": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/bmp": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/heic": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/heif": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/avif": {
               "schema": {
                 "type": "string",
                 "format": "binary"
@@ -19290,7 +19418,8 @@
                 "SUSPENDED",
                 "ARCHIVED"
               ]
-            }
+            },
+            "required": false
           },
           {
             "name": "cursor",
@@ -19298,7 +19427,8 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "required": false
           }
         ],
         "responses": {
@@ -19544,7 +19674,8 @@
                 "REJECTED",
                 "ALL"
               ]
-            }
+            },
+            "required": false
           },
           {
             "name": "cursor",
@@ -19552,7 +19683,8 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "required": false
           }
         ],
         "responses": {
@@ -19744,14 +19876,16 @@
                 "DECLINED",
                 "DUPLICATE"
               ]
-            }
+            },
+            "required": false
           },
           {
             "name": "cursor",
             "in": "query",
             "schema": {
               "type": "string"
-            }
+            },
+            "required": false
           }
         ],
         "responses": {
@@ -19977,7 +20111,8 @@
             "schema": {
               "type": "string",
               "maxLength": 100
-            }
+            },
+            "required": false
           },
           {
             "name": "cursor",
@@ -20041,7 +20176,8 @@
             "in": "query",
             "schema": {
               "type": "string"
-            }
+            },
+            "required": false
           },
           {
             "name": "limit",
@@ -20050,7 +20186,8 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 50
-            }
+            },
+            "required": false
           }
         ],
         "responses": {
@@ -20293,7 +20430,8 @@
             "in": "query",
             "schema": {
               "type": "string"
-            }
+            },
+            "required": false
           },
           {
             "name": "limit",
@@ -20302,7 +20440,8 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 50
-            }
+            },
+            "required": false
           },
           {
             "name": "status",
@@ -20315,7 +20454,8 @@
                 "REJECTED",
                 "REVOKED"
               ]
-            }
+            },
+            "required": false
           }
         ],
         "responses": {
@@ -20598,7 +20738,8 @@
             "in": "query",
             "schema": {
               "type": "string"
-            }
+            },
+            "required": false
           },
           {
             "name": "cursor",
@@ -20678,14 +20819,16 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "required": false
           },
           {
             "name": "cursor",
             "in": "query",
             "schema": {
               "type": "string"
-            }
+            },
+            "required": false
           }
         ],
         "responses": {
@@ -20802,7 +20945,8 @@
             "in": "query",
             "schema": {
               "type": "integer"
-            }
+            },
+            "required": false
           },
           {
             "name": "status",
@@ -20815,7 +20959,8 @@
                 "REJECTED",
                 "REVOKED"
               ]
-            }
+            },
+            "required": false
           }
         ],
         "responses": {
@@ -21100,7 +21245,8 @@
             "in": "query",
             "schema": {
               "type": "string"
-            }
+            },
+            "required": false
           },
           {
             "name": "cursor",
@@ -22143,6 +22289,21 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "NEW",
+                "UNDER_REVIEW",
+                "SOURCED",
+                "DECLINED",
+                "DUPLICATE"
+              ]
+            }
           }
         ],
         "responses": {
@@ -22190,7 +22351,18 @@
       "post": {
         "operationId": "submitProductSuggestion",
         "summary": "Submit a product suggestion",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 180
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Submit a product suggestion (payload in data envelope)",
@@ -22263,7 +22435,58 @@
             "clerkBearer": []
           }
         ],
-        "x-required-permissions": []
+        "x-required-permissions": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "categoryId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "nullable": true
+                  },
+                  "searchContext": {
+                    "type": "string",
+                    "maxLength": 240,
+                    "nullable": true
+                  },
+                  "materialName": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 240
+                  },
+                  "brandText": {
+                    "type": "string",
+                    "maxLength": 160,
+                    "nullable": true
+                  },
+                  "sizeText": {
+                    "type": "string",
+                    "maxLength": 160,
+                    "nullable": true
+                  },
+                  "quantityText": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "nullable": true
+                  },
+                  "notes": {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "nullable": true
+                  }
+                },
+                "required": [
+                  "materialName"
+                ]
+              }
+            }
+          }
+        }
       }
     },
     "/api/v2/me/product-suggestions/{id}": {
@@ -22546,7 +22769,21 @@
             "clerkBearer": []
           }
         ],
-        "x-required-permissions": []
+        "x-required-permissions": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {},
+                "required": [],
+                "description": "Empty JSON object: this action takes no body fields; extra fields are rejected."
+              }
+            }
+          }
+        }
       }
     },
     "/api/v2/me/offers/{listingId}/availability": {
@@ -23348,7 +23585,32 @@
         ],
         "x-required-permissions": [
           "DELIVERY_MANAGE"
-        ]
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "deliveryFrom": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "deliveryUntil": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                },
+                "required": [
+                  "deliveryFrom",
+                  "deliveryUntil"
+                ]
+              }
+            }
+          }
+        }
       }
     },
     "/api/v2/suppliers/{supplierId}/checkout-delivery/{quoteId}/revoke": {
@@ -23438,6 +23700,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 180
+            }
           }
         ],
         "responses": {
@@ -23512,7 +23784,34 @@
             "clerkBearer": []
           }
         ],
-        "x-required-permissions": []
+        "x-required-permissions": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "clientRequestId": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 120,
+                    "pattern": "^[A-Za-z0-9._:-]{8,120}$"
+                  },
+                  "addressId": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "clientRequestId",
+                  "addressId"
+                ]
+              }
+            }
+          }
+        }
       }
     },
     "/api/v2/catalog/category-tree": {
@@ -24246,7 +24545,60 @@
         ],
         "x-required-permissions": [
           "CATALOG_WRITE"
-        ]
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/webp": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/gif": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/bmp": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/heic": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/heif": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/avif": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        }
       }
     },
     "/api/v2/suppliers/{supplierId}/product-photos/page": {
@@ -24463,7 +24815,27 @@
         ],
         "x-required-permissions": [
           "CATALOG_WRITE"
-        ]
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "listingId": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "listingId"
+                ]
+              }
+            }
+          }
+        }
       }
     },
     "/api/v2/suppliers/{supplierId}/product-photos/{imageId}": {
@@ -24885,6 +25257,17 @@
                 "slas"
               ]
             }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 180
+            },
+            "description": "Optional: when sent, the submission is idempotent under this key."
           }
         ],
         "responses": {
@@ -24936,7 +25319,98 @@
         ],
         "x-required-permissions": [
           "DELIVERY_MANAGE"
-        ]
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "description": "kind=schedules takes weeklyHours/exceptions; kind=slas takes the listing/rate SLA fields. The handler rejects fields from the other shape.",
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "weeklyHours": {
+                        "type": "array",
+                        "minItems": 7,
+                        "maxItems": 7,
+                        "items": {
+                          "$ref": "#/components/schemas/ScheduleWindows"
+                        },
+                        "description": "Seven weekday arrays (Monday first) of [startMinute,endMinute] opening windows."
+                      },
+                      "exceptions": {
+                        "$ref": "#/components/schemas/ScheduleExceptions"
+                      }
+                    },
+                    "required": [
+                      "weeklyHours"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "listingId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "rateId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "maxQuantity": {
+                        "type": "string",
+                        "pattern": "^[0-9]+(?:\\.[0-9]{1,3})?$",
+                        "description": "Exact positive decimal quantity."
+                      },
+                      "dispatchMinMinutes": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 43200
+                      },
+                      "dispatchMaxMinutes": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 43200
+                      },
+                      "transitMinMinutes": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 43200
+                      },
+                      "transitMaxMinutes": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 43200
+                      },
+                      "validFrom": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "validUntil": {
+                        "type": "string",
+                        "format": "date-time"
+                      }
+                    },
+                    "required": [
+                      "listingId",
+                      "rateId",
+                      "maxQuantity",
+                      "dispatchMinMinutes",
+                      "dispatchMaxMinutes",
+                      "transitMinMinutes",
+                      "transitMaxMinutes",
+                      "validFrom",
+                      "validUntil"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
       }
     },
     "/api/v2/me/catalog/products/{productId}/similar": {
@@ -26796,7 +27270,8 @@
                     "DELIVERED",
                     "FAILED",
                     "RETURNED",
-                    "CANCELLED"
+                    "CANCELLED",
+                    null
                   ]
                 },
                 "toStatus": {
@@ -29418,7 +29893,8 @@
               "CATALOG",
               "FINANCE",
               "SUPPORT",
-              "AUDITOR"
+              "AUDITOR",
+              null
             ],
             "nullable": true
           },
@@ -32685,7 +33161,8 @@
                     "PENDING",
                     "PUBLISHED",
                     "HIDDEN",
-                    "REJECTED"
+                    "REJECTED",
+                    null
                   ]
                 },
                 "supplierContact": {
@@ -33009,7 +33486,8 @@
                     "PENDING",
                     "PUBLISHED",
                     "HIDDEN",
-                    "REJECTED"
+                    "REJECTED",
+                    null
                   ]
                 },
                 "supplierContact": {
@@ -34874,7 +35352,8 @@
                         "nullable": true,
                         "enum": [
                           "OTP",
-                          "APPROVED_EXCEPTION"
+                          "APPROVED_EXCEPTION",
+                          null
                         ]
                       },
                       "exceptionApproved": {
@@ -38549,7 +39028,8 @@
             "enum": [
               "PERCENTAGE",
               "FIXED_PAISE",
-              "FREE_DELIVERY"
+              "FREE_DELIVERY",
+              null
             ]
           },
           "promotionAmountPaise": {
@@ -41686,7 +42166,6 @@
           },
           "failureReview": {
             "type": "object",
-            "nullable": false,
             "additionalProperties": false,
             "properties": {
               "caseId": {

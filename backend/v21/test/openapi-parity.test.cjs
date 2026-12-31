@@ -1,16 +1,21 @@
 'use strict';
 // OpenAPI parity gate (Neo PR144): the spec must not drift from the
-// handlers, per route. Input bodies equal a field list reachable
-// from their own route's handler graph (96/96, no allowlist);
-// response data objects (inline and named) equal a return/select
-// object reachable from their own route, required included; enums
-// equal a Prisma/handler-derived set, input enums their own route's
-// validation set; status codes, security, permissions, envelope and
-// path params derive from route registrations, duplicate
-// registrations classified rather than skipped. Required sets that
-// cannot be derived (inputs, nested DTOs) are pinned exactly for
-// every object. Gates are pure functions with negative mutation
-// tests proving they fail instead of falling back.
+// handlers, per route. Every documented body (nested objects and
+// oneOf variants included, empty and binary classified, never
+// skipped) equals a field list reachable from its own route's
+// handler graph, and a route whose registration reads req.body must
+// document a body. Response data objects, nested included, equal a
+// return/select/literal object reachable from their own route or an
+// exact pinned shape where the handler builds it by spread/snapshot.
+// Enums equal a Prisma/handler-derived set AND the exact set pinned
+// at their location, so swapping two enums fails; input enums also
+// equal their own route's validation set where one exists, with the
+// no-validation remainder pinned exactly. Nullable and optional
+// (required) sets are pinned exactly per object. Status codes,
+// security, permissions, envelope, path/query/header params derive
+// from route registrations; duplicate registrations are classified
+// rather than skipped. Gates are pure functions with negative
+// mutation tests proving they fail instead of falling back.
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const spec=require('../openapi.json');
@@ -764,6 +769,7 @@ function validateClosedAndEmpty(specDoc){
   'spec/paths//api/v2/rfqs/{rfqId}/quotes/{quoteId}/award/post/requestBody/content/application/json/schema',
   'spec/paths//api/v2/orders/{orderId}/cancel/post/requestBody/content/application/json/schema',
   'spec/paths//api/v2/orders/{orderId}/payments/{paymentId}/cancel/post/requestBody/content/application/json/schema',
+  'spec/paths//api/v2/orders/{orderId}/payments/{paymentId}/resume/post/requestBody/content/application/json/schema',
   'spec/paths//api/v2/webhooks/razorpay/post/requestBody/content/application/json/schema/properties/payload',
   'spec/paths//api/v2/orders/{orderId}/cod/post/requestBody/content/application/json/schema',
   'spec/paths//api/v2/suppliers/{supplierId}/orders/{supplierOrderId}/invoices/post/requestBody/content/application/json/schema',
@@ -1047,6 +1053,18 @@ function fieldListsIn(idx,file,text){
    const open=m.index+m[0].length-1,end=balanced(text,open);
    const args=splitArgs(text.slice(open+1,end-1));
    if(args.length<2)continue;
+   // A typed/defaulted argument is the helper's own definition
+   // site (record(fields:readonly string[]), validate(stored=false),
+   // fields(x:Record<string,unknown>,...)), and a boolean/number
+   // second argument is a same-named non-validator call
+   // (validate(true)); neither is a field-list call that could be
+   // silently skipped. Ternary field lists (cond?[...]:[...]) are
+   // real calls and do not match these shapes.
+   if(/^(true|false|\d+)$/.test(args[1].trim())||
+      args.some(a=>/^[A-Za-z_$][\w$]*\s*:\s*(readonly\s+)?([A-Z]|string\[\])/
+        .test(a.trim())||
+       /^[A-Za-z_$][\w$]*\s*=\s*(true|false|\d+)$/.test(a.trim())||
+       a.trim()==='unknown>'))continue;
    const parsed=parseFieldListExpr(idx,file,text,args[1]);
    if(parsed)lists.push(...parsed);
    else unparsed.push(`${name}(${args[1].slice(0,40)})`);
@@ -1101,34 +1119,141 @@ function reachableFieldLists(idx,r){
  }
  return {lists,unparsed};
 }
+// OneOf input variants whose shape is a branch exclusion, not a
+// validator list: listingFields() accepts one 17-field list, then
+// rejects productName/description/specification on the existing-
+// product branch and productId on the new-product branch, and
+// expectedVersion is patch-only. The variant sets are pinned
+// exactly here and must still be subsets of the reachable list, so
+// an invented or renamed variant field fails either way.
+const INPUT_VARIANT_PIN={
+ 'post /api/v2/suppliers/{supplierId}/listings body<ListingCreate>.oneOf[0]<ExistingProductListingCreate>':
+  ['categoryId','imageUrl','maxOrderQty','minOrderQty','mrpPaise','packSize',
+   'productId','sku','stepQty','taxInclusive','taxRateBps','unitCode','unitPrice'],
+ 'post /api/v2/suppliers/{supplierId}/listings body<ListingCreate>.oneOf[1]<NewProductListingProposal>':
+  ['categoryId','description','imageUrl','maxOrderQty','minOrderQty','mrpPaise',
+   'packSize','productName','sku','specification','stepQty','taxInclusive',
+   'taxRateBps','unitCode','unitPrice'],
+};
+// Routes whose registration passes the whole request to a handler
+// that reads r.body itself (projects.ts editProject/editSite), so
+// req.body does not appear in the registration text.
+const BODY_VIA_REQUEST_HANDLER={
+ 'patch /api/v2/me/projects/{projectId}':'editProject',
+ 'post /api/v2/me/sites':'editSite',
+ 'patch /api/v2/me/sites/{siteId}':'editSite',
+};
+function photoMediaTypes(){
+ // Canonical raw-photo media types derive from the handler's own
+ // declared-type table, not from the spec being checked.
+ const src=fs.readFileSync(pathMod.join(SRC,'catalog-photos.ts'),'utf8');
+ const table=src.match(/DECLARED_PHOTO_TYPES[^=]*=\{([^}]*)\}/);
+ assert.ok(table,'DECLARED_PHOTO_TYPES not found in catalog-photos.ts');
+ return [...new Set([...table[1].matchAll(/:\s*'(image\/[^']+)'/g)]
+  .map(m=>m[1]))].sort();
+}
 function validateInputBodies(specDoc){
  const idx=sharedIndex();
  const routes=new Map(terminalRoutes(extractRoutes())
   .map(r=>[`${r.method} ${r.path}`,r]));
- let checked=0;const failures=[];
+ let checked=0,objects=0,nested=0,empty=0,binary=0,variants=0;
+ const failures=[];
  for(const [path,methods] of Object.entries(specDoc.paths))
   for(const [method,op] of Object.entries(methods)){
-   const sch=op?.requestBody?.content?.['application/json']?.schema;
-   if(!sch)continue;
+   if(!op||typeof op!=='object')continue;
+   const key=`${method} ${path}`;
+   const route=routes.get(key);
+   assert.ok(route,`spec operation has no handler route: ${key}`);
+   const callReadsBody=/req\.body/.test(route.call);
+   const rb=op.requestBody;
+   // No skip in either direction: a handler reading a body must
+   // document one, and a documented body must be read (empty-body
+   // actions and the request-handler routes above excepted).
+   if(callReadsBody&&!rb)
+    failures.push(`${key} handler reads req.body but spec `+
+     'documents no requestBody');
+   if(!rb)continue;
+   assert.equal(rb.required,true,
+    `${key} requestBody.required must be true (handlers reject a missing body)`);
+   const media=sorted(Object.keys(rb.content||{}));
+   if(/express\.raw\(/.test(route.call)&&
+      route.call.includes('productPhotoContentType')){
+    binary++;
+    assert.deepEqual(media,photoMediaTypes(),
+     `${key} raw photo media types drifted from DECLARED_PHOTO_TYPES`);
+    for(const m of media)
+     assert.deepEqual(rb.content[m].schema,
+      {type:'string',format:'binary'},
+      `${key} ${m} body must be binary`);
+    continue;
+   }
+   assert.deepEqual(media,['application/json'],
+    `${key} body media types ${media} are not derived from the handler`);
+   const sch=rb.content['application/json'].schema;
    const resolved=sch.$ref
     ?specDoc.components.schemas[sch.$ref.split('/').pop()]:sch;
-   const props=Object.keys(resolved.properties||{});
-   if(!props.length)continue;
+   const isEmpty=resolved.type==='object'&&
+    !Object.keys(resolved.properties||{}).length;
+   if(!callReadsBody&&!isEmpty){
+    const via=BODY_VIA_REQUEST_HANDLER[key];
+    if(!via||!route.call.includes(via))
+     failures.push(`${key} documents a body its registration `+
+      'never reads (no req.body, not an empty-body action)');
+   }
    checked++;
-   const route=routes.get(`${method} ${path}`);
-   assert.ok(route,`spec body has no handler route: ${method} ${path}`);
    const {lists,unparsed}=reachableFieldLists(idx,route);
-   const key=sorted(props).join('|');
-   if(!lists.some(l=>sorted(l).join('|')===key))
-    failures.push(`${method} ${path} body [${sorted(props)}] matches `+
-     `no handler field list reachable from its route `+
-     `(${route.file}; ${lists.length} lists, unparsed: `+
-     `${[...new Set(unparsed)].slice(0,3).join('; ')||'none'})`);
+   // An unparsed validator call is a skipped field list: fail
+   // instead of letting another list coincidentally match.
+   if(unparsed.length)
+    failures.push(`${key} unparsed validator field list(s): `+
+     [...new Set(unparsed)].join('; '));
+   const listKeys=new Set(lists.map(l=>sorted(l).join('|')));
+   let routeObjects=0;
+   const walk=(node,where,depth,stack)=>{
+    if(!node||typeof node!=='object')return;
+    if(node.$ref){
+     const name=node.$ref.split('/').pop();
+     if(stack.has(name))return; // recursive map (JsonValue)
+     const ns=new Set(stack);ns.add(name);
+     return walk(specDoc.components.schemas[name],
+      `${where}<${name}>`,depth,ns);
+    }
+    if(node.type==='object'){
+     const props=sorted(Object.keys(node.properties||{}));
+     if(!props.length){empty++;routeObjects++;return;}
+     objects++;routeObjects++;if(depth>0)nested++;
+     const pin=INPUT_VARIANT_PIN[`${key} ${where}`];
+     if(pin){
+      variants++;
+      if(props.join('|')!==pin.join('|'))
+       failures.push(`${key} ${where} variant [${props}] != `+
+        `exact branch pin [${pin}]`);
+      if(!lists.some(l=>props.every(p=>l.includes(p))))
+       failures.push(`${key} ${where} variant [${props}] is not `+
+        'a subset of any handler field list reachable from its route');
+     }else if(!listKeys.has(props.join('|')))
+      failures.push(`${key} ${where} [${props}] matches no handler `+
+       `field list reachable from its route (${route.file}; `+
+       `${lists.length} lists)`);
+    }
+    for(const [k,v] of Object.entries(node.properties||{}))
+     walk(v,`${where}.${k}`,depth+1,stack);
+    if(node.items)walk(node.items,`${where}[]`,depth+1,stack);
+    for(const k of ['oneOf','anyOf','allOf'])
+     (node[k]||[]).forEach((v,i)=>
+      walk(v,`${where}.${k}[${i}]`,depth+1,stack));
+    if(node.additionalProperties&&
+       typeof node.additionalProperties==='object')
+     walk(node.additionalProperties,`${where}.*`,depth+1,stack);
+   };
+   walk(sch,'body',0,new Set());
+   if(!routeObjects)
+    failures.push(`${key} body contains no object schema to derive`);
   }
  assert.deepEqual(failures,[],
   'input bodies drifted from their own route handlers');
- assert.ok(checked>=96,`input derivation shrank: ${checked} bodies`);
- return {checked,exact:checked};
+ assert.ok(checked>=120,`input derivation shrank: ${checked} bodies`);
+ return {checked,objects,nested,empty,binary,variants};
 }
 test('every input body property set derives from handler field lists',()=>{
  validateInputBodies(spec);
@@ -1295,7 +1420,7 @@ test('negative: gates fail on mutated spec/handler, never fall back',()=>{
 // schemas, so inline required sets could drift freely). Response
 // top-level required is derived from handler objects above; every
 // remaining object (inputs, nested DTOs) is pinned EXACTLY here —
-// all 73 optional sets, named, inline and nested. This is a pin,
+// all 75 optional sets, named, inline and nested. This is a pin,
 // not a derivation claim: handler validation styles vary too much
 // to derive input requiredness reliably, so any flip must be a
 // deliberate edit to this table in the same commit.
@@ -1327,6 +1452,7 @@ const OPTIONAL_EXACT={
   "/api/v2/admin/support/cases/{caseId}/patch body":["note"],
   "/api/v2/checkouts/{quoteId}/place/post body":["deliveryConfirmationIds"],
   "/api/v2/me/addresses/{addressId}/patch body":["cityId", "gpsAccuracyM", "gpsCapturedAt", "gpsConsent", "isDefault", "label", "latitude", "line1", "line2", "locality", "longitude", "phoneE164", "postalCode", "recipientName"],
+  "/api/v2/me/product-suggestions/post body":["brandText", "categoryId", "notes", "quantityText", "searchContext", "sizeText"],
   "/api/v2/me/projects/post body":["reference"],
   "/api/v2/me/projects/{projectId}/patch body":["name", "reference", "status"],
   "/api/v2/me/sites/post body":["accessNotes", "active", "contactName", "contactPhone", "projectId"],
@@ -1338,6 +1464,7 @@ const OPTIONAL_EXACT={
   "/api/v2/orders/{orderId}/shipments/{shipmentId}/otp/post body":["replace"],
   "/api/v2/supplier-applications/post body":["gstin"],
   "/api/v2/suppliers/{supplierId}/delivery/areas/{areaId}/put body":["minimumPaise"],
+  "/api/v2/suppliers/{supplierId}/availability/{kind}/post body/oneOf[0]":["exceptions"],
   "/api/v2/suppliers/{supplierId}/inventory/warehouses/{warehouseId}/patch body":["active", "address", "name"],
   "/api/v2/suppliers/{supplierId}/listings/{listingId}/patch body":["imageUrl", "maxOrderQty", "minOrderQty", "mrpPaise", "packSize", "stepQty", "taxInclusive", "taxRateBps", "unitPrice"],
   "/api/v2/suppliers/{supplierId}/orders/{supplierOrderId}/cod/post body":["note"],
@@ -1400,7 +1527,7 @@ function validateRequiredExact(specDoc){
 }
 test('required: every object optional set is exact pinned',()=>{
  const {pinned}=validateRequiredExact(spec);
- assert.equal(pinned,73);
+ assert.equal(pinned,75);
  assert.ok(DTO_SOURCES.length>=25);
 });
 // Enum exactness (Neo: presence checking let a missing/extra value
@@ -1530,60 +1657,149 @@ function derivedEnumSets(){
   add([m[2]]);
  _enumSets=sets;return sets;
 }
+// Input enums whose handler validates by a shape this gate cannot
+// read as a literal set (type union, const table in another module,
+// format check). They are pinned exactly by ENUM_EXACT below; this
+// list is exact so a new input enum without route validation fails
+// here instead of being silently skipped.
+const INPUT_ENUM_NO_ROUTE_VALIDATION=[
+ // Conditional on the decision field (APPROVED only with REJECTED),
+ // so no single literal validation set exists in the handler.
+ 'post /api/v2/admin/catalog/photos/{imageId}/review body.expectedReviewStatus',
+];
 function validateEnums(specDoc){
  const sets=derivedEnumSets();
  const keyOf=v=>JSON.stringify([...v].map(String).sort());
  let checked=0;const failures=[];
+ // Every enum node anywhere (property, array items, parameter,
+ // additionalProperties, oneOf variant), not only object properties:
+ // an items/parameter enum replaced with another existing set used
+ // to pass because the walk never visited it.
  const walk=(node,where)=>{
   if(!node||typeof node!=='object')return;
   if(Array.isArray(node))return node.forEach((v,i)=>walk(v,`${where}[${i}]`));
-  for(const [field,prop] of Object.entries(node.properties||{}))
-   if(prop&&Array.isArray(prop.enum)){
-    checked++;
-    const values=prop.enum.filter(v=>v!==null);
-    if(!sets.has(keyOf(values)))
-     failures.push(`${where}.${field} enum [${values}] equals no `+
-      'Prisma/handler-derived set');
-   }
+  if(Array.isArray(node.enum)){
+   checked++;
+   const values=node.enum.filter(v=>v!==null);
+   if(!sets.has(keyOf(values)))
+    failures.push(`${where} enum [${values}] equals no `+
+     'Prisma/handler-derived set');
+  }
   for(const [k,v] of Object.entries(node))walk(v,`${where}/${k}`);
  };
  walk(specDoc,'spec');
- // Per-route input enums.
+ // Per-route input enums, nested included: the enum must equal the
+ // validation set reachable from its own route, or be on the exact
+ // no-route-validation list above (never a silent continue).
  const idx=sharedIndex();
  const routes=new Map(terminalRoutes(extractRoutes())
   .map(r=>[`${r.method} ${r.path}`,r]));
+ const noValidation=[];
+ let inputEnums=0;
  for(const [path,methods] of Object.entries(specDoc.paths))
   for(const [method,op] of Object.entries(methods)){
    const sch=op?.requestBody?.content?.['application/json']?.schema;
    if(!sch)continue;
-   const resolved=sch.$ref
-    ?specDoc.components.schemas[sch.$ref.split('/').pop()]:sch;
-   const enumFields=Object.entries(resolved.properties||{})
-    .filter(([,prop])=>Array.isArray(prop?.enum));
-   if(!enumFields.length)continue;
    const route=routes.get(`${method} ${path}`);
    assert.ok(route,`spec body has no handler route: ${method} ${path}`);
    const bodies=routeGraph(idx,route);
-   for(const [field,prop] of enumFields){
+   const enumFields=[];
+   const collect=(node,where,field,stack)=>{
+    if(!node||typeof node!=='object')return;
+    if(node.$ref){
+     const name=node.$ref.split('/').pop();
+     if(stack.has(name))return;
+     const ns=new Set(stack);ns.add(name);
+     return collect(specDoc.components.schemas[name],
+      `${where}<${name}>`,field,ns);
+    }
+    if(Array.isArray(node.enum)&&field)
+     enumFields.push({field,prop:node,where});
+    for(const [k,v] of Object.entries(node.properties||{}))
+     collect(v,`${where}.${k}`,k,stack);
+    if(node.items)collect(node.items,`${where}[]`,field,stack);
+    for(const k of ['oneOf','anyOf','allOf'])
+     (node[k]||[]).forEach((v,i)=>
+      collect(v,`${where}.${k}[${i}]`,field,stack));
+    if(node.additionalProperties&&
+       typeof node.additionalProperties==='object')
+     collect(node.additionalProperties,`${where}.*`,field,stack);
+   };
+   collect(sch,'body',null,new Set());
+   for(const {field,prop,where} of enumFields){
+    inputEnums++;
     const validation=[];
+    // Local aliases of the field (const type=o.valueType,
+    // const decision=input.disposition, mime=String(o.mimeType)):
+    // validation mentioning the alias validates the field.
+    const aliases=new Set([field]);
+    for(const body of bodies)
+     for(const m of body.text.matchAll(new RegExp(
+      '(?:const|let|var|,)\\s*([A-Za-z_$][\\w$]*)\\s*=\\s*'+
+      '(?:String\\()?[^;,]*\\.'+field+'\\b','g')))
+      aliases.add(m[1]);
+    const mentionsField=text=>[...aliases].some(a=>
+     new RegExp('\\b'+a+'\\b').test(text));
     for(const body of bodies){
      for(const m of body.text.matchAll(
       /\[((?:'[^']*'\s*,?\s*)+)\]\.includes\(([^)]*)\)/g))
-      if(new RegExp('\\b'+field+'\\b').test(m[2]))
-       validation.push([...m[1].matchAll(/'([^']*)'/g)].map(x=>x[1]));
+      if(mentionsField(m[2])){
+       const values=[...m[1].matchAll(/'([^']*)'/g)].map(x=>x[1]);
+       validation.push(values);
+       // Branch union: ['image/png','image/jpeg'].includes(mime)
+       // plus mime==='application/pdf' in the same function is one
+       // validation set split across branches.
+       const extra=[...body.text.matchAll(new RegExp(
+        '(?:'+[...aliases].join('|')+")\\s*===\\s*'([^']*)'",'g'))]
+        .map(x=>x[1]).filter(v=>!values.includes(v));
+       if(extra.length)validation.push([...values,...extra]);
+      }
      for(const m of body.text.matchAll(new RegExp(
-      '([A-Za-z_$][\\w$.]*\\.'+field+'|'+field+
+      '([A-Za-z_$][\\w$.]*\\.'+field+'|'+[...aliases].join('|')+
       ")!=='[^']*'(?:\\s*&&\\s*\\1!=='[^']*')+",'g')))
       validation.push([...m[0].matchAll(/!=='([^']*)'/g)].map(x=>x[1]));
      // Const-array validation: ROLES.includes(x.role)
      for(const m of body.text.matchAll(
       /\b([A-Z][A-Z0-9_]*)\.includes\(([^)]*)\)/g))
-      if(new RegExp('\\b'+field+'\\b').test(m[2])){
+      if(mentionsField(m[2])){
+       const values=resolveConstArray(idx,body.file,m[1]);
+       if(values)validation.push(values);
+      }
+     // Const-array validation via a lowercase const table:
+     // statuses.includes(x) where the field is the validated value.
+     for(const m of body.text.matchAll(
+      /\b([a-z][A-Za-z0-9_]*)\.includes\(([^)]*)\)/g))
+      if(mentionsField(m[2])){
        const values=resolveConstArray(idx,body.file,m[1]);
        if(values)validation.push(values);
       }
     }
-    if(!validation.length)continue;
+    // Validator-function validation: statusValue(o.status) /
+    // role(data.role), where the callee checks its parameter
+    // against a const/literal set in its own body.
+    for(const callee of bodies){
+     if(callee.name==='<route>')continue;
+     const called=bodies.some(b=>b!==callee&&
+      [...b.text.matchAll(new RegExp(
+       '\\b'+callee.name+'\\(([^)]*)\\)','g'))]
+       .some(m=>mentionsField(m[1])));
+     if(!called)continue;
+     for(const m of callee.text.matchAll(
+      /\[((?:'[^']*'\s*,?\s*)+)\]\.includes\(([^)]*)\)/g))
+      validation.push([...m[1].matchAll(/'([^']*)'/g)].map(x=>x[1]));
+     for(const m of callee.text.matchAll(
+      /\b([A-Za-z_$][\w$]*)(?:\s+as\s+[^)]*)?\.?\s*\.includes\(([^)]*)\)|\(([A-Za-z_$][\w$]*)\s+as\s+[^)]*\)\.includes\(([^)]*)\)/g)){
+      const values=resolveConstArray(idx,callee.file,m[1]||m[3]);
+      if(values)validation.push(values);
+     }
+     for(const m of callee.text.matchAll(
+      /([A-Za-z_$][\w$]*)!=='[^']*'(?:\s*&&\s*\1!=='[^']*')+/g))
+      validation.push([...m[0].matchAll(/!=='([^']*)'/g)].map(x=>x[1]));
+    }
+    if(!validation.length){
+     noValidation.push(`${method} ${path} ${where}`);
+     continue;
+    }
     const want=sorted(prop.enum.filter(v=>v!==null)).join('|');
     const ok=validation.some(values=>{
      if(sorted(values).join('|')===want)return true;
@@ -1593,23 +1809,29 @@ function validateEnums(specDoc){
      return extra.length===1&&bodies.some(b=>
       b.text.includes(field+"==='"+extra[0]+"'"));
     });
-    if(!ok)failures.push(`${method} ${path} input ${field} enum `+
+    if(!ok)failures.push(`${method} ${path} input ${where} enum `+
      `[${prop.enum}] != validation set reachable from its route `+
      `(${validation.map(v=>v.join(',')).join(' / ')})`);
    }
   }
+ assert.deepEqual(noValidation.sort(),
+  [...INPUT_ENUM_NO_ROUTE_VALIDATION].sort(),
+  'input enums without route validation drifted; derive the '+
+  'validation set or pin the entry deliberately');
  assert.deepEqual(failures,[],'enums drifted from derived sets');
- assert.ok(checked>=308,`enum derivation shrank: ${checked}`);
- return {checked};
+ assert.ok(checked>=345,`enum derivation shrank: ${checked}`);
+ return {checked,inputEnums,noValidation:noValidation.length};
 }
 test('enum: every enum equals a derived set, inputs per route',()=>{
  validateEnums(spec);
 });
 test('input exact counts and media route derived, not skipped',()=>{
- // Every documented body (96) equals a field list reachable from its
- // own route; there is no allowlist left.
- const {checked,exact}=validateInputBodies(spec);
- assert.equal(checked,96);assert.equal(exact,96);
+ // Every documented JSON body (121) is derived recursively from its
+ // own route: 118 objects (18 nested, 2 branch-pinned variants),
+ // 28 empty/map objects and 3 raw-photo binary bodies, no skips.
+ const input=validateInputBodies(spec);
+ assert.deepEqual(input,{checked:121,objects:118,nested:18,
+  empty:28,binary:3,variants:2});
  // POST /media: the app.ts registration is a classified pre-handler
  // (terminalRoutes), and the terminal media.ts handler goes through
  // the same route/status/input derivation as every other route.
@@ -2020,4 +2242,1194 @@ test('negative round 7: per-route gates fail on swaps and flips',()=>{
  renamed.properties.file=renamed.properties.base64;
  delete renamed.properties.base64;
  assert.throws(()=>validateInputBodies(mutated),/input bodies drifted/);
+});
+
+// --- Round 8 (Neo PR144): exact location pins for enums/nullable,
+// parameter parity, and nested response recursion. Derivation above
+// proves a set/shape exists in the handler; the pins below prove it
+// is assigned to THIS location, so swapping two enums, flipping
+// nullable, or renaming a nested field fails even when the mutated
+// value exists somewhere else. A handler change breaks derivation;
+// a spec-only change breaks the pin. Both must be edited together,
+// deliberately, in the same commit.
+function specLocations(specDoc){
+ const enums={},nullable={},objects={};
+ const nullableNodes=[],nullableFalse=[],enumNullableMismatch=[];
+ const enumValue=v=>v===null?'null':
+  typeof v==='string'?v:`${typeof v}:${v}`;
+ const visit=(node,where)=>{
+  if(!node||typeof node!=='object')return;
+  if(Array.isArray(node))
+   return node.forEach((v,i)=>visit(v,`${where}[${i}]`));
+  if(Array.isArray(node.enum)){
+   assert.ok(!(where in enums),`duplicate enum location ${where}`);
+   enums[where]=node.enum.map(enumValue).sort();
+   if((node.enum.includes(null))!==(node.nullable===true))
+    enumNullableMismatch.push(where);
+   // The declared type must agree with the enum values themselves.
+   const valueTypes=new Set(node.enum.filter(v=>v!==null)
+    .map(v=>typeof v==='number'&&Number.isInteger(v)?'integer':typeof v));
+   if(node.type&&valueTypes.size===1&&!valueTypes.has(node.type)&&
+      !(node.type==='number'&&valueTypes.has('integer')))
+    enumNullableMismatch.push(`${where} type ${node.type} != enum values`);
+  }
+  if(node.nullable===true)nullableNodes.push(where);
+  if(node.nullable===false)nullableFalse.push(where);
+  if(node.type==='object'&&node.properties){
+   objects[where]=sorted(Object.keys(node.properties));
+   const nulls=sorted(Object.entries(node.properties)
+    .filter(([,v])=>v&&v.nullable===true).map(([k])=>k));
+   if(nulls.length)nullable[where]=nulls;
+  }
+  for(const [k,v] of Object.entries(node)){
+   if(k==='properties'&&v&&typeof v==='object'){
+    for(const [pk,pv] of Object.entries(v))visit(pv,`${where}.${pk}`);
+   }else if(k==='items')visit(v,`${where}[]`);
+   else if(k==='additionalProperties'&&v&&typeof v==='object')
+    visit(v,`${where}.*`);
+   else if(['oneOf','anyOf','allOf'].includes(k)&&Array.isArray(v))
+    v.forEach((x,i)=>visit(x,`${where}.${k}[${i}]`));
+   else if(k==='parameters'&&Array.isArray(v))
+    v.forEach(par=>{
+     if(par.$ref)return; // component parameter visited once below
+     visit(par.schema,
+      `${where} ${par.in==='query'?'?':par.in+':'}${par.name}`);
+    });
+   else if(k==='requestBody')
+    visit(v?.content?.['application/json']?.schema,`${where} body`);
+   else if(k==='responses'&&v&&typeof v==='object'){
+    for(const [code,resp] of Object.entries(v))
+     visit(resp?.content?.['application/json']?.schema,
+      `${where} ${code}`);
+   }else if(k==='paths'&&v&&typeof v==='object'){
+    for(const [path,methods] of Object.entries(v))
+     for(const [method,op] of Object.entries(methods))
+      visit(op,`${method} ${path}`);
+   }else if(k==='components'&&v&&typeof v==='object'){
+    for(const [name,sch] of Object.entries(v.schemas||{}))
+     visit(sch,name);
+    for(const [name,par] of Object.entries(v.parameters||{}))
+     visit(par.schema,`param:${name}`);
+   }
+   // info/security/descriptions are not schema locations.
+  }
+ };
+ visit(specDoc,'');
+ return {enums,nullable,objects,nullableNodes,nullableFalse,
+  enumNullableMismatch};
+}
+const ENUM_EXACT={
+ "AcceptCustomerQuoteData.status":["AWARDED"],
+ "AcceptSupplierOrderData.status":["CONFIRMED"],
+ "AddressCatalogCard.availabilityScope":["DELIVERY_AREA", "STOCK_ONLY"],
+ "AddressCatalogCard.eligibleOffers[].deliveryMode":["FLAT"],
+ "AddressCatalogCard.eligibleOffers[].stockStatus":["SUFFICIENT"],
+ "AddressCatalogCard.priceStatus":["ADDRESS_REQUIRED", "CHOOSE_OFFER", "COMPARABLE_MINIMUM_PRICE", "NO_OFFER", "OUT_OF_STOCK", "UNVERIFIED"],
+ "AddressCatalogCard.stockStatus":["NO_OFFER", "OUT_OF_STOCK", "SUFFICIENT", "UNVERIFIED"],
+ "AddressCatalogCard.storeStatus":["CLOSED", "OPEN", "UNVERIFIED"],
+ "AdjustStockData.kind":["ADJUSTMENT", "DAMAGE", "RECEIPT", "RESERVATION_RELEASE", "RETURN", "SALE", "TRANSFER_IN", "TRANSFER_OUT"],
+ "AdminAccessData.role":["AUDITOR", "CATALOG", "FINANCE", "OPERATIONS", "OWNER", "SUPPORT"],
+ "AdminCancelSupplierChildData.codStatus":["NOT_COD", "VOID"],
+ "AdminCancelSupplierChildData.parentStatus":["CANCELLED", "CLOSED", "CONFIRMED", "FULFILLED", "PARTIALLY_CANCELLED", "PARTIALLY_FULFILLED", "PLACED"],
+ "AdminCancelSupplierChildData.status":["CANCELLED", "CONFIRMED", "DELIVERED", "DISPATCHED", "PACKING", "PARTIALLY_DELIVERED", "PENDING_ACCEPTANCE", "READY", "REJECTED"],
+ "AdminCodQueuePage.items[].status":["DISPUTED", "RECORDED", "REVERSED", "VERIFIED"],
+ "AdminOrderDetailData.payments[].paymentMethod":["CARD", "COD", "NET_BANKING", "OTHER", "UPI"],
+ "AdminOrderDetailData.payments[].provider":["MANUAL", "OTHER", "RAZORPAY"],
+ "AdminOrderDetailData.payments[].status":["AUTHORIZED", "CANCELLED", "CAPTURED", "CREATED", "FAILED", "PENDING"],
+ "AdminOrderDetailData.status":["CANCELLED", "CLOSED", "CONFIRMED", "FULFILLED", "PARTIALLY_CANCELLED", "PARTIALLY_FULFILLED", "PLACED"],
+ "AdminOrderDetailData.supplierOrders[].codStatus":["DUE", "NOT_COD", "RECORDED_UNVERIFIED", "VERIFIED", "VOID"],
+ "AdminOrderDetailData.supplierOrders[].shipments[].handoverMethod":["APPROVED_EXCEPTION", "OTP", "null"],
+ "AdminOrderDetailData.supplierOrders[].shipments[].status":["CANCELLED", "DELIVERED", "DISPATCHED", "FAILED", "OUT_FOR_DELIVERY", "PACKED", "PARTIALLY_DELIVERED", "PLANNED", "RETURNED"],
+ "AdminOrderDetailData.supplierOrders[].status":["CANCELLED", "CONFIRMED", "DELIVERED", "DISPATCHED", "PACKING", "PARTIALLY_DELIVERED", "PENDING_ACCEPTANCE", "READY", "REJECTED"],
+ "AdminOrdersPage.items[].status":["CANCELLED", "CLOSED", "CONFIRMED", "FULFILLED", "PARTIALLY_CANCELLED", "PARTIALLY_FULFILLED", "PLACED"],
+ "AdminOrdersPage.items[].supplierOrders[].status":["CANCELLED", "CONFIRMED", "DELIVERED", "DISPATCHED", "PACKING", "PARTIALLY_DELIVERED", "PENDING_ACCEPTANCE", "READY", "REJECTED"],
+ "AdminPhotosPage.items[].reviewStatus":["APPROVED", "DRAFT", "REJECTED"],
+ "AdminProductGalleryData.items[].image.reviewStatus":["APPROVED", "DRAFT", "REJECTED"],
+ "AdminSuggestionsPage.items[].status":["DECLINED", "DUPLICATE", "NEW", "SOURCED", "UNDER_REVIEW"],
+ "AdminSupplierDetailData.approval":["APPROVED", "CHANGES_REQUESTED", "DRAFT", "PENDING", "REJECTED", "SUSPENDED", "UNDER_REVIEW"],
+ "AdminSupplierDetailData.documents[].documentType":["BUSINESS_REGISTRATION", "GST_CERTIFICATE"],
+ "AdminSupplierDetailData.documents[].mimeType":["application/pdf", "image/jpeg", "image/png"],
+ "AdminSupplierDetailData.documents[].status":["EXPIRED", "PENDING", "REJECTED", "REVIEWED", "UPLOADED", "VERIFIED"],
+ "AdminSupplierDetailData.gstRegistration":["COMPOSITION", "EXEMPT", "REGULAR", "UNREGISTERED", "UNVERIFIED"],
+ "AdminSupplierFinanceData.orders[].fundingType":["COD_SUPPLIER_HELD", "ONLINE_UNVERIFIED", "RAZORPAY_CAPTURE_VERIFIED"],
+ "AdminSupplierQueuePage.items[].approval":["APPROVED", "CHANGES_REQUESTED", "DRAFT", "PENDING", "REJECTED", "SUSPENDED", "UNDER_REVIEW"],
+ "AdminSupplierQueuePage.items[].gstRegistration":["COMPOSITION", "EXEMPT", "REGULAR", "UNREGISTERED", "UNVERIFIED"],
+ "AdminTeamGrantInput.role":["AUDITOR", "CATALOG", "FINANCE", "OPERATIONS", "OWNER", "SUPPORT"],
+ "AdminTeamMember.role":["AUDITOR", "CATALOG", "FINANCE", "OPERATIONS", "OWNER", "SUPPORT"],
+ "AdminTeamRoleInput.role":["AUDITOR", "CATALOG", "FINANCE", "OPERATIONS", "OWNER", "SUPPORT"],
+ "AttachSupplierDocumentData.documentType":["BUSINESS_REGISTRATION", "GST_CERTIFICATE"],
+ "AttachSupplierDocumentData.status":["EXPIRED", "PENDING", "REJECTED", "REVIEWED", "UPLOADED", "VERIFIED"],
+ "AttributeDefinitionAdmin.valueType":["BOOLEAN", "CHOICE", "DECIMAL", "INTEGER", "TEXT"],
+ "AttributeDefinitionPublic.valueType":["BOOLEAN", "CHOICE", "DECIMAL", "INTEGER", "TEXT"],
+ "AvailabilitySchedule.reviewStatus":["APPROVED", "DRAFT", "REJECTED"],
+ "AvailabilitySla.reviewStatus":["APPROVED", "DRAFT", "REJECTED"],
+ "BestSellingItem.availabilityScope":["DELIVERY_AREA", "STOCK_ONLY"],
+ "BestSellingItem.eligibleOffers[].deliveryMode":["FLAT"],
+ "BestSellingItem.eligibleOffers[].stockStatus":["SUFFICIENT"],
+ "BestSellingItem.priceStatus":["ADDRESS_REQUIRED", "CHOOSE_OFFER", "COMPARABLE_MINIMUM_PRICE", "NO_OFFER", "OUT_OF_STOCK", "UNVERIFIED"],
+ "BestSellingItem.stockStatus":["NO_OFFER", "OUT_OF_STOCK", "SUFFICIENT", "UNVERIFIED"],
+ "BestSellingItem.storeStatus":["CLOSED", "OPEN", "UNVERIFIED"],
+ "CancelCustomerOrderData.state":["CANCELLED"],
+ "CancelCustomerRfqData.status":["CANCELLED"],
+ "CancelPaymentSessionData.status":["CANCELLED"],
+ "CancelReviewedReplacementData.status":["CANCELLED"],
+ "CancelShipmentData.status":["CANCELLED"],
+ "CatalogCard.availabilityScope":["DELIVERY_AREA", "STOCK_ONLY"],
+ "CatalogCard.priceStatus":["ADDRESS_REQUIRED", "CHOOSE_OFFER", "COMPARABLE_MINIMUM_PRICE", "NO_OFFER", "OUT_OF_STOCK", "UNVERIFIED"],
+ "CatalogCard.stockStatus":["NO_OFFER", "OUT_OF_STOCK", "SUFFICIENT", "UNVERIFIED"],
+ "CheckoutBreakdown.deliveryConfirmationRequired":["boolean:true"],
+ "CheckoutBreakdown.promotionType":["FIXED_PAISE", "FREE_DELIVERY", "PERCENTAGE", "null"],
+ "CodCommissionReceivable.status":["OPEN", "PARTIALLY_OFFSET", "SETTLED", "WRITTEN_OFF"],
+ "CodReceipt.currency":["INR"],
+ "CodReceipt.status":["DISPUTED", "RECORDED", "REVERSED", "VERIFIED"],
+ "CodSelection.method":["COD"],
+ "CodSelection.status":["COLLECTION_DUE"],
+ "CommissionPolicy.basis":["NET_MATERIALS"],
+ "CreateCustomerRfqData.status":["AWARDED", "CANCELLED", "CLOSED", "DRAFT", "EXPIRED", "OPEN"],
+ "CreateListingData.status":["APPROVED", "ARCHIVED", "DRAFT", "PENDING", "REJECTED", "SUSPENDED"],
+ "CreatePromotionData.type":["FIXED_PAISE", "FREE_DELIVERY", "PERCENTAGE"],
+ "CustomerReturn.claimKind":["DAMAGED_OR_WRONG", "LEGACY_REVIEW", "STANDARD"],
+ "CustomerReturn.financialStatus":["NOT_REFUNDED"],
+ "CustomerReturn.status":["APPROVED", "CANCELLED", "IN_TRANSIT", "RECEIVED", "REJECTED", "REQUESTED", "RESOLVED", "UNDER_REVIEW"],
+ "CustomerReturnsPage.items[].claimKind":["DAMAGED_OR_WRONG", "LEGACY_REVIEW", "STANDARD"],
+ "CustomerReturnsPage.items[].financialStatus":["NOT_REFUNDED"],
+ "CustomerReturnsPage.items[].status":["APPROVED", "CANCELLED", "IN_TRANSIT", "RECEIVED", "REJECTED", "REQUESTED", "RESOLVED", "UNDER_REVIEW"],
+ "CustomerRfqData.status":["AWARDED", "CANCELLED", "CLOSED", "DRAFT", "EXPIRED", "OPEN"],
+ "CustomerSuggestion.history[].status":["DECLINED", "DUPLICATE", "NEW", "SOURCED", "UNDER_REVIEW"],
+ "CustomerSuggestion.status":["DECLINED", "DUPLICATE", "NEW", "SOURCED", "UNDER_REVIEW"],
+ "CustomerSuggestionListItem.status":["DECLINED", "DUPLICATE", "NEW", "SOURCED", "UNDER_REVIEW"],
+ "CustomerWishlistPage.items[].priceStatus":["ADDRESS_REQUIRED"],
+ "DailyDealAdmin.reviewStatus":["APPROVED", "DRAFT", "REJECTED", "REVOKED"],
+ "DailyDealAdminListItem.reviewStatus":["APPROVED", "DRAFT", "REJECTED", "REVOKED"],
+ "DailyDealEligibleOffer.deliveryMode":["FLAT"],
+ "DailyDealEligibleOffer.stockStatus":["SUFFICIENT"],
+ "DailyDealItem.deliveryMode":["FLAT"],
+ "DailyDealItem.serviceability":["SERVICEABLE"],
+ "DailyDealItem.stockStatus":["SUFFICIENT"],
+ "DailyDealItem.storeStatus":["OPEN"],
+ "DailyDealItem.timezone":["Asia/Kolkata"],
+ "DeviceRegistration.app":["customer", "supplier"],
+ "DeviceRegistration.platform":["android", "ios", "web"],
+ "DisposeRejectedShipmentData.disposition":["LEAVE_UNDELIVERED", "PENDING", "REPLACE"],
+ "DisposeRejectedShipmentData.nextStep":["Awaiting Support review. Contact Support with the case reference.", "Replacement authorized. Check shipment tracking or contact Support for the current status.", "Reviewed outcome: rejected quantities remain undelivered. Contact Support for next steps."],
+ "FeaturedItem.availabilityScope":["DELIVERY_AREA", "STOCK_ONLY"],
+ "FeaturedItem.eligibleOffers[].deliveryMode":["FLAT"],
+ "FeaturedItem.eligibleOffers[].stockStatus":["SUFFICIENT"],
+ "FeaturedItem.priceStatus":["ADDRESS_REQUIRED", "CHOOSE_OFFER", "COMPARABLE_MINIMUM_PRICE", "NO_OFFER", "OUT_OF_STOCK", "UNVERIFIED"],
+ "FeaturedItem.stockStatus":["NO_OFFER", "OUT_OF_STOCK", "SUFFICIENT", "UNVERIFIED"],
+ "FeaturedItem.storeStatus":["CLOSED", "OPEN", "UNVERIFIED"],
+ "FinanceSettlement.payoutState":["DUPLICATE_PAYOUT_MANUAL_REVIEW", "NOT_DISBURSED", "PAYOUT_EXCEPTION_MANUAL_REVIEW", "PAYOUT_INTENT_NOT_SENT", "PROVIDER_PROCESSED_BANK_STATEMENT_NOT_API_VERIFIED", "PROVIDER_PROCESSING"],
+ "FinanceSettlement.status":["APPROVED", "CANCELLED", "FAILED", "ON_HOLD", "OPEN", "PAID", "PROCESSING"],
+ "FinanceSettlement.transfers[].status":["FAILED", "PENDING", "PROCESSING", "SUCCEEDED"],
+ "FinanceSupplierChoicesPage.items[].approval":["APPROVED", "CHANGES_REQUESTED", "DRAFT", "PENDING", "REJECTED", "SUSPENDED", "UNDER_REVIEW"],
+ "FreightRate.quoteRequired":["boolean:true"],
+ "FreightSnapshot.distanceSource":["SUPPLIER_ATTESTED"],
+ "FreightSnapshot.version":["number:1"],
+ "FulfillmentShipment.events[].fromStatus":["CANCELLED", "DELIVERED", "DISPATCHED", "FAILED", "OUT_FOR_DELIVERY", "PACKED", "PARTIALLY_DELIVERED", "PLANNED", "RETURNED", "null"],
+ "FulfillmentShipment.events[].toStatus":["CANCELLED", "DELIVERED", "DISPATCHED", "FAILED", "OUT_FOR_DELIVERY", "PACKED", "PARTIALLY_DELIVERED", "PLANNED", "RETURNED"],
+ "FulfillmentShipment.failureReview.disposition":["LEAVE_UNDELIVERED", "PENDING", "REPLACE"],
+ "FulfillmentShipment.failureReview.nextStep":["Awaiting Support review. Contact Support with the case reference.", "Replacement authorized. Check shipment tracking or contact Support for the current status.", "Reviewed outcome: rejected quantities remain undelivered. Contact Support for next steps."],
+ "FulfillmentShipment.handoverMethod":["APPROVED_EXCEPTION", "OTP", "null"],
+ "FulfillmentShipment.status":["CANCELLED", "DELIVERED", "DISPATCHED", "FAILED", "OUT_FOR_DELIVERY", "PACKED", "PARTIALLY_DELIVERED", "PLANNED", "RETURNED"],
+ "FullReturnCreditNote.kind":["CREDIT_NOTE"],
+ "FullReturnCreditNote.status":["ISSUED"],
+ "GetAdminSuggestionData.history[].status":["DECLINED", "DUPLICATE", "NEW", "SOURCED", "UNDER_REVIEW"],
+ "GetAdminSuggestionData.status":["DECLINED", "DUPLICATE", "NEW", "SOURCED", "UNDER_REVIEW"],
+ "GetCheckoutQuoteData.settingsSnapshotState":["ABSENT", "INVALID", "VALID"],
+ "GetCheckoutQuoteData.status":["CONSUMED", "EXPIRED", "INVALIDATED", "OPEN"],
+ "GetCustomerOrderData.paymentStatus":["AUTHORIZED", "CAPTURED", "CAPTURED_NEEDS_REVIEW", "COD_DUE", "COD_RECORDED_UNVERIFIED", "COD_VERIFIED", "NOT_CAPTURED", "NOT_STARTED", "PENDING"],
+ "GetCustomerOrderData.settingsSnapshotState":["ABSENT", "INVALID", "VALID"],
+ "GetCustomerOrderData.status":["CANCELLED", "CLOSED", "CONFIRMED", "FULFILLED", "PARTIALLY_CANCELLED", "PARTIALLY_FULFILLED", "PLACED"],
+ "GetCustomerOrderData.suppliers[].reviewStatus":["HIDDEN", "PENDING", "PUBLISHED", "REJECTED", "null"],
+ "GetCustomerOrderData.suppliers[].status":["CANCELLED", "CONFIRMED", "DELIVERED", "DISPATCHED", "PACKING", "PARTIALLY_DELIVERED", "PENDING_ACCEPTANCE", "READY", "REJECTED"],
+ "GetSupplierSuggestionData.status":["DECLINED", "DUPLICATE", "NEW", "SOURCED", "UNDER_REVIEW"],
+ "HandoverReplayData.failureReview.disposition":["LEAVE_UNDELIVERED", "PENDING", "REPLACE"],
+ "HandoverReplayData.failureReview.nextStep":["Awaiting Support review. Contact Support with the case reference.", "Replacement authorized. Check shipment tracking or contact Support for the current status.", "Reviewed outcome: rejected quantities remain undelivered. Contact Support for next steps."],
+ "HandoverReplayData.status":["CANCELLED", "DELIVERED", "DISPATCHED", "FAILED", "OUT_FOR_DELIVERY", "PACKED", "PARTIALLY_DELIVERED", "PLANNED", "RETURNED"],
+ "HandoverResultData.failureReview.disposition":["LEAVE_UNDELIVERED", "PENDING", "REPLACE"],
+ "HandoverResultData.failureReview.nextStep":["Awaiting Support review. Contact Support with the case reference.", "Replacement authorized. Check shipment tracking or contact Support for the current status.", "Reviewed outcome: rejected quantities remain undelivered. Contact Support for next steps."],
+ "HandoverResultData.handoverMethod":["APPROVED_EXCEPTION", "OTP"],
+ "HandoverResultData.status":["CANCELLED", "DELIVERED", "DISPATCHED", "FAILED", "OUT_FOR_DELIVERY", "PACKED", "PARTIALLY_DELIVERED", "PLANNED", "RETURNED"],
+ "HandoverResultData.supplierOrderStatus":["CANCELLED", "CLOSED", "CONFIRMED", "FULFILLED", "PARTIALLY_CANCELLED", "PARTIALLY_FULFILLED", "PLACED"],
+ "Health.service":["buildto-v21-api"],
+ "Health.status":["ok"],
+ "InvitedSupplierRfqsPage.items[].status":["AWARDED", "CANCELLED", "CLOSED", "DRAFT", "EXPIRED", "OPEN"],
+ "ListCustomerRfqsPage.items[].status":["AWARDED", "CANCELLED", "CLOSED", "DRAFT", "EXPIRED", "OPEN"],
+ "ListMovementsPage.items[].kind":["ADJUSTMENT", "DAMAGE", "RECEIPT", "RESERVATION_RELEASE", "RETURN", "SALE", "TRANSFER_IN", "TRANSFER_OUT"],
+ "ListOwnMembershipsData.adminRole":["AUDITOR", "CATALOG", "FINANCE", "OPERATIONS", "OWNER", "SUPPORT", "null"],
+ "ListPromotionsPage.items[].type":["FIXED_PAISE", "FREE_DELIVERY", "PERCENTAGE"],
+ "Membership.role":["CATALOG", "FINANCE", "FULFILLMENT", "INVENTORY", "MANAGER", "OWNER", "VIEWER"],
+ "ModeratedReview.status":["HIDDEN", "PENDING", "PUBLISHED", "REJECTED"],
+ "NotificationItem.kind":["INVENTORY", "ORDER", "PAYMENT", "PROMOTION", "SHIPMENT", "SUPPORT", "SYSTEM"],
+ "OfferAvailabilityData.deliveryMode":["FLAT", "FREIGHT_QUOTE", "NONE"],
+ "OfferAvailabilityData.serviceability":["NOT_SERVICEABLE", "SERVICEABLE", "UNVERIFIED"],
+ "OfferAvailabilityData.status":["ETA_UNKNOWN", "NOT_SERVICEABLE", "OUT_OF_STOCK", "STORE_CLOSED", "UNVERIFIED"],
+ "OfferAvailabilityData.stockStatus":["OUT_OF_STOCK", "SUFFICIENT", "UNVERIFIED"],
+ "OfferAvailabilityData.storeStatus":["CLOSED", "OPEN", "UNVERIFIED"],
+ "OwnApprovedListingsPage.items[].status":["APPROVED", "ARCHIVED", "DRAFT", "PENDING", "REJECTED", "SUSPENDED"],
+ "OwnSupplierApplicationDetailData.approval":["APPROVED", "CHANGES_REQUESTED", "DRAFT", "PENDING", "REJECTED", "SUSPENDED", "UNDER_REVIEW"],
+ "OwnSupplierApplicationDetailData.documents[].documentType":["BUSINESS_REGISTRATION", "GST_CERTIFICATE"],
+ "OwnSupplierApplicationDetailData.documents[].status":["EXPIRED", "PENDING", "REJECTED", "REVIEWED", "UPLOADED", "VERIFIED"],
+ "OwnSupplierApplicationDetailData.gstRegistration":["COMPOSITION", "EXEMPT", "REGULAR", "UNREGISTERED", "UNVERIFIED"],
+ "OwnSupplierApplicationDetailData.requiredDocuments[]":["BUSINESS_REGISTRATION", "GST_CERTIFICATE"],
+ "OwnSupplierApplicationsPage.items[].approval":["APPROVED", "CHANGES_REQUESTED", "DRAFT", "PENDING", "REJECTED", "SUSPENDED", "UNDER_REVIEW"],
+ "OwnSupplierApplicationsPage.items[].gstRegistration":["COMPOSITION", "EXEMPT", "REGULAR", "UNREGISTERED", "UNVERIFIED"],
+ "PayoutTransferStatus.bankEvidenceType":["PROVIDER_ONLY"],
+ "PayoutTransferStatus.currency":["INR"],
+ "PayoutTransferStatus.payoutStatusMeaning":["AWAITING_EXTERNAL_ACTION", "PROVIDER_REVIEW_REQUIRED", "RAZORPAYX_PROCESSED"],
+ "PayoutTransferStatus.settlementStatus":["APPROVED", "CANCELLED", "FAILED", "ON_HOLD", "OPEN", "PAID", "PROCESSING"],
+ "PayoutTransferStatus.status":["FAILED", "PENDING", "PROCESSING", "SUCCEEDED"],
+ "PendingListingsPage.items[].status":["APPROVED", "ARCHIVED", "DRAFT", "PENDING", "REJECTED", "SUSPENDED"],
+ "PlaceCheckoutOrderData.paymentStatus":["AUTHORIZED", "CAPTURED", "CAPTURED_NEEDS_REVIEW", "COD_DUE", "COD_RECORDED_UNVERIFIED", "COD_VERIFIED", "NOT_CAPTURED", "NOT_STARTED", "PENDING"],
+ "PlaceCheckoutOrderData.settingsSnapshotState":["ABSENT", "INVALID", "VALID"],
+ "PlaceCheckoutOrderData.status":["CANCELLED", "CLOSED", "CONFIRMED", "FULFILLED", "PARTIALLY_CANCELLED", "PARTIALLY_FULFILLED", "PLACED"],
+ "PlaceCheckoutOrderData.suppliers[].codStatus":["DUE", "NOT_COD", "RECORDED_UNVERIFIED", "VERIFIED", "VOID"],
+ "PlaceCheckoutOrderData.suppliers[].reviewStatus":["HIDDEN", "PENDING", "PUBLISHED", "REJECTED", "null"],
+ "PlaceCheckoutOrderData.suppliers[].status":["CANCELLED", "CONFIRMED", "DELIVERED", "DISPATCHED", "PACKING", "PARTIALLY_DELIVERED", "PENDING_ACCEPTANCE", "READY", "REJECTED"],
+ "PreviewCheckoutData.settingsSnapshotState":["ABSENT", "INVALID", "VALID"],
+ "PreviewCheckoutData.status":["CONSUMED", "EXPIRED", "INVALIDATED", "OPEN"],
+ "ProjectData.status":["ACTIVE", "ARCHIVED", "COMPLETED", "ON_HOLD"],
+ "ProjectDetailData.status":["ACTIVE", "ARCHIVED", "COMPLETED", "ON_HOLD"],
+ "ProjectsPage.items[].status":["ACTIVE", "ARCHIVED", "COMPLETED", "ON_HOLD"],
+ "PromotionInput.type":["FIXED_PAISE", "FREE_DELIVERY", "PERCENTAGE"],
+ "PublicListingsData.items[].availabilityScope":["DELIVERY_AREA", "STOCK_ONLY"],
+ "PublicListingsData.items[].priceStatus":["ADDRESS_REQUIRED", "CHOOSE_OFFER", "COMPARABLE_MINIMUM_PRICE", "NO_OFFER", "OUT_OF_STOCK", "UNVERIFIED"],
+ "PublicListingsData.items[].status":["APPROVED", "ARCHIVED", "DRAFT", "PENDING", "REJECTED", "SUSPENDED"],
+ "PublicListingsData.items[].stockStatus":["OUT_OF_STOCK", "SUFFICIENT", "UNVERIFIED"],
+ "PublicOffersPage.items[].availabilityScope":["DELIVERY_AREA", "STOCK_ONLY"],
+ "PublicOffersPage.items[].priceStatus":["ADDRESS_REQUIRED", "CHOOSE_OFFER", "COMPARABLE_MINIMUM_PRICE", "NO_OFFER", "OUT_OF_STOCK", "UNVERIFIED"],
+ "PublicOffersPage.items[].status":["APPROVED", "ARCHIVED", "DRAFT", "PENDING", "REJECTED", "SUSPENDED"],
+ "PublicOffersPage.items[].stockStatus":["OUT_OF_STOCK", "SUFFICIENT", "UNVERIFIED"],
+ "PublicReturnPolicyData.status":["REVIEWED", "UNKNOWN"],
+ "PublicSupplierReview.status":["HIDDEN", "PENDING", "PUBLISHED", "REJECTED"],
+ "PublicUnitsPage.items[].dimension":["AREA", "COUNT", "LENGTH", "MASS", "VOLUME"],
+ "RazorpayPayment.currency":["INR"],
+ "RazorpayPayment.paymentMethod":["CARD", "COD", "NET_BANKING", "OTHER", "UPI"],
+ "RazorpayPayment.provider":["RAZORPAY"],
+ "RazorpayPayment.status":["AUTHORIZED", "CANCELLED", "CAPTURED", "CREATED", "FAILED", "PENDING"],
+ "Ready.ready":["boolean:true"],
+ "RefundCandidatesPage.items[].creditNote.kind":["BILL_OF_SUPPLY", "CREDIT_NOTE", "DEBIT_NOTE", "TAX_INVOICE"],
+ "RefundCandidatesPage.items[].creditNote.status":["CREDITED", "ISSUED", "VOIDED"],
+ "RefundCandidatesPage.items[].status":["RECEIVED"],
+ "RegisterDeviceData.app":["customer", "supplier"],
+ "RegisterDeviceData.platform":["android", "ios", "web"],
+ "RequestStockedRevisionData.status":["OPEN"],
+ "ReturnPolicyListItem.reviewStatus":["APPROVED", "DRAFT", "REJECTED", "REVOKED"],
+ "ReturnPolicyListItem.scope":["CATEGORY", "LISTING", "PLATFORM"],
+ "ReturnPolicySnapshot.scope":["CATEGORY", "LISTING", "PLATFORM"],
+ "ReturnPolicyVersionData.reviewStatus":["APPROVED", "DRAFT", "REJECTED", "REVOKED"],
+ "ReturnPolicyVersionData.scope":["CATEGORY", "LISTING", "PLATFORM"],
+ "ReturnTerms.status":["REVIEWED", "UNKNOWN"],
+ "ReviewCatalogPhotoData.reviewStatus":["APPROVED", "DRAFT", "REJECTED"],
+ "ReviewListingData.status":["APPROVED", "ARCHIVED", "DRAFT", "PENDING", "REJECTED", "SUSPENDED"],
+ "ReviewSuggestionData.history[].status":["DECLINED", "DUPLICATE", "NEW", "SOURCED", "UNDER_REVIEW"],
+ "ReviewSuggestionData.status":["DECLINED", "DUPLICATE", "NEW", "SOURCED", "UNDER_REVIEW"],
+ "ReviewSupplierDocumentData.status":["EXPIRED", "PENDING", "REJECTED", "REVIEWED", "UPLOADED", "VERIFIED"],
+ "ShipmentReview.disposition":["LEAVE_UNDELIVERED", "PENDING", "REPLACE"],
+ "ShipmentReview.nextStep":["Awaiting Support review. Contact Support with the case reference.", "Replacement authorized. Check shipment tracking or contact Support for the current status.", "Reviewed outcome: rejected quantities remain undelivered. Contact Support for next steps."],
+ "ShipmentReview.replacement.status":["CANCELLED", "DELIVERED", "DISPATCHED", "FAILED", "OUT_FOR_DELIVERY", "PACKED", "PARTIALLY_DELIVERED", "PLANNED", "RETURNED"],
+ "StartPaymentData.paymentMethod":["CARD", "COD", "NET_BANKING", "OTHER", "UPI"],
+ "StartPaymentData.provider":["MANUAL", "OTHER", "RAZORPAY"],
+ "StartPaymentData.status":["AUTHORIZED", "CANCELLED", "CAPTURED", "CREATED", "FAILED", "PENDING"],
+ "StockAdjustment.kind":["ADJUSTMENT", "DAMAGE", "RECEIPT"],
+ "SubmitSupplierApplicationData.approval":["APPROVED", "CHANGES_REQUESTED", "DRAFT", "PENDING", "REJECTED", "SUSPENDED", "UNDER_REVIEW"],
+ "SubmitSupplierApplicationData.gstRegistration":["COMPOSITION", "EXEMPT", "REGULAR", "UNREGISTERED", "UNVERIFIED"],
+ "SubmitSupplierGalleryPhotoData.reviewStatus":["APPROVED", "DRAFT", "REJECTED"],
+ "SubmitSupplierQuoteData.status":["ACCEPTED", "DRAFT", "EXPIRED", "REJECTED", "REVISED", "SUBMITTED", "WITHDRAWN"],
+ "SupplierAccessData.role":["CATALOG", "FINANCE", "FULFILLMENT", "INVENTORY", "MANAGER", "OWNER", "VIEWER"],
+ "SupplierOrderSummary.codStatus":["DUE", "NOT_COD", "RECORDED_UNVERIFIED", "VERIFIED", "VOID"],
+ "SupplierOrderSummary.settingsSnapshotState":["ABSENT", "INVALID", "VALID"],
+ "SupplierOrderSummary.status":["CANCELLED", "CONFIRMED", "DELIVERED", "DISPATCHED", "PACKING", "PARTIALLY_DELIVERED", "PENDING_ACCEPTANCE", "READY", "REJECTED"],
+ "SupplierPhotoPageData.items[].reviewStatus":["APPROVED", "DRAFT", "REJECTED"],
+ "SupplierPhotosPage.items[].reviewStatus":["APPROVED", "DRAFT", "REJECTED"],
+ "SupplierQuote.status":["ACCEPTED", "DRAFT", "EXPIRED", "REJECTED", "REVISED", "SUBMITTED", "WITHDRAWN"],
+ "SupplierSuggestionsPage.items[].status":["DECLINED", "DUPLICATE", "NEW", "SOURCED", "UNDER_REVIEW"],
+ "SupportCaseDetail.priority":["HIGH", "LOW", "NORMAL", "URGENT"],
+ "SupportCaseDetail.status":["ASSIGNED", "CLOSED", "IN_PROGRESS", "OPEN", "RESOLVED", "WAITING_CUSTOMER"],
+ "SupportCaseSummary.priority":["HIGH", "LOW", "NORMAL", "URGENT"],
+ "SupportCaseSummary.status":["ASSIGNED", "CLOSED", "IN_PROGRESS", "OPEN", "RESOLVED", "WAITING_CUSTOMER"],
+ "SystemEnvelope.data.apiVersion":["v2"],
+ "SystemEnvelope.data.automaticPayoutExecution":["boolean:false"],
+ "SystemEnvelope.data.automaticRefundExecution":["boolean:false"],
+ "SystemEnvelope.data.bankStatementAPIReconciled":["boolean:false"],
+ "SystemEnvelope.data.currency":["INR"],
+ "SystemEnvelope.data.moneyFormat":["decimal-string-paise"],
+ "SystemEnvelope.data.partialGstCreditSupported":["boolean:false"],
+ "SystemEnvelope.data.productionReady":["boolean:false"],
+ "SystemEnvelope.data.releaseStage":["unreleased-staging-candidate"],
+ "TaxInvoice.kind":["BILL_OF_SUPPLY", "CREDIT_NOTE", "DEBIT_NOTE", "TAX_INVOICE"],
+ "TaxInvoice.seller.gstRegistration":["COMPOSITION", "EXEMPT", "REGULAR", "UNREGISTERED", "UNVERIFIED"],
+ "TaxInvoice.status":["CREDITED", "ISSUED", "VOIDED"],
+ "UploadMediaData.mimeType":["application/pdf", "image/png"],
+ "VerifiedRefundRequest.currency":["INR"],
+ "VerifiedRefundRequest.customerBankCredit":["NOT_VERIFIED"],
+ "VerifiedRefundRequest.provider":["RAZORPAY"],
+ "VerifiedRefundRequest.status":["APPROVED", "FAILED", "MANUAL_REVIEW", "PROCESSING", "REJECTED", "REQUESTED", "SUCCEEDED"],
+ "WebhookAckApplied.accepted":["boolean:true"],
+ "WebhookAckIgnored.accepted":["boolean:true"],
+ "WebhookAckIgnored.ignored":["boolean:true"],
+ "get /api/v2/admin/availability-review/{kind} ?status":["ALL", "APPROVED", "DRAFT", "REJECTED"],
+ "get /api/v2/admin/availability-review/{kind} path:kind":["schedules", "slas"],
+ "get /api/v2/admin/availability/{kind} ?page":["true"],
+ "get /api/v2/admin/availability/{kind} path:kind":["schedules", "slas"],
+ "get /api/v2/admin/catalog/listings 200.data.items[].status":["APPROVED", "ARCHIVED", "DRAFT", "PENDING", "REJECTED", "SUSPENDED"],
+ "get /api/v2/admin/catalog/listings 200.data.items[].supplierApproval":["APPROVED", "CHANGES_REQUESTED", "DRAFT", "PENDING", "REJECTED", "SUSPENDED", "UNDER_REVIEW"],
+ "get /api/v2/admin/catalog/listings ?status":["APPROVED", "ARCHIVED", "DRAFT", "PENDING", "REJECTED", "SUSPENDED"],
+ "get /api/v2/admin/catalog/sourcing ?status":["DECLINED", "DUPLICATE", "NEW", "SOURCED", "UNDER_REVIEW"],
+ "get /api/v2/admin/catalog/sourcing/choices/{kind} path:kind":["admins", "duplicates", "products", "suppliers"],
+ "get /api/v2/admin/finance/cod ?status":["DISPUTED", "RECORDED", "REVERSED", "VERIFIED"],
+ "get /api/v2/admin/finance/journals/{journalId} 200.data.eventType":["COD_COMMISSION_MEMORANDUM", "SETTLEMENT_ACCRUAL_MEMORANDUM"],
+ "get /api/v2/admin/finance/payouts-reconciliation 200.data.bankStatementAPIReconciled":["boolean:false"],
+ "get /api/v2/admin/finance/payouts-reconciliation 200.data.payoutExecutionEnabledByApi":["boolean:false"],
+ "get /api/v2/admin/finance/payouts-reconciliation 200.data.payouts[].status":["FAILED", "PENDING", "PROCESSING", "SUCCEEDED"],
+ "get /api/v2/admin/finance/refunds ?page":["true"],
+ "get /api/v2/admin/home/choices/{kind} path:kind":["areas", "listings", "products"],
+ "get /api/v2/admin/home/deals ?status":["APPROVED", "DRAFT", "REJECTED", "REVOKED"],
+ "get /api/v2/admin/orders ?status":["CANCELLED", "CLOSED", "CONFIRMED", "FULFILLED", "PARTIALLY_CANCELLED", "PARTIALLY_FULFILLED", "PLACED"],
+ "get /api/v2/admin/return-policies ?status":["APPROVED", "DRAFT", "REJECTED", "REVOKED"],
+ "get /api/v2/admin/return-policies/choices/{kind} path:kind":["categories", "listings", "platform"],
+ "get /api/v2/admin/reviews ?status":["HIDDEN", "PENDING", "PUBLISHED", "REJECTED"],
+ "get /api/v2/admin/suppliers ?status":["APPROVED", "CHANGES_REQUESTED", "DRAFT", "PENDING", "REJECTED", "SUSPENDED", "UNDER_REVIEW"],
+ "get /api/v2/admin/support/cases ?page":["true"],
+ "get /api/v2/catalog/products/{productId} 200.data.attributeDefinitions[].valueType":["BOOLEAN", "CHOICE", "DECIMAL", "INTEGER", "TEXT"],
+ "get /api/v2/catalog/products/{productId} 200.data.availabilityScope":["DELIVERY_AREA", "STOCK_ONLY"],
+ "get /api/v2/catalog/products/{productId} 200.data.priceStatus":["ADDRESS_REQUIRED", "CHOOSE_OFFER", "COMPARABLE_MINIMUM_PRICE", "NO_OFFER", "OUT_OF_STOCK", "UNVERIFIED"],
+ "get /api/v2/catalog/products/{productId} 200.data.stockStatus":["NO_OFFER", "OUT_OF_STOCK", "SUFFICIENT", "UNVERIFIED"],
+ "get /api/v2/me/catalog/nearby-suppliers 200.data.items[].deliveryMode":["FLAT", "FREIGHT_QUOTE", "NONE"],
+ "get /api/v2/me/catalog/nearby-suppliers 200.data.items[].stockStatus":["NO_OFFER", "OUT_OF_STOCK", "SUFFICIENT", "UNVERIFIED"],
+ "get /api/v2/me/catalog/nearby-suppliers 200.data.items[].storeStatus":["CLOSED", "OPEN", "UNVERIFIED"],
+ "get /api/v2/me/catalog/products/{productId}/offers 200.data.items[].deliveryMode":["FLAT", "FREIGHT_QUOTE", "NONE"],
+ "get /api/v2/me/catalog/products/{productId}/offers 200.data.items[].stockStatus":["NO_OFFER", "OUT_OF_STOCK", "SUFFICIENT", "UNVERIFIED"],
+ "get /api/v2/me/catalog/suppliers 200.data.items[].deliveryMode":["FLAT", "FREIGHT_QUOTE", "NONE"],
+ "get /api/v2/me/catalog/suppliers 200.data.items[].stockStatus":["NO_OFFER", "OUT_OF_STOCK", "SUFFICIENT", "UNVERIFIED"],
+ "get /api/v2/me/catalog/suppliers 200.data.items[].storeStatus":["CLOSED", "OPEN", "UNVERIFIED"],
+ "get /api/v2/me/product-suggestions ?status":["DECLINED", "DUPLICATE", "NEW", "SOURCED", "UNDER_REVIEW"],
+ "get /api/v2/me/product-suggestions/{id} 200.data.history[].status":["DECLINED", "DUPLICATE", "NEW", "SOURCED", "UNDER_REVIEW"],
+ "get /api/v2/me/product-suggestions/{id} 200.data.status":["DECLINED", "DUPLICATE", "NEW", "SOURCED", "UNDER_REVIEW"],
+ "get /api/v2/media/{mediaId} 200.data.mimeType":["application/pdf", "image/jpeg", "image/png"],
+ "get /api/v2/media/{mediaId} ?format":["base64"],
+ "get /api/v2/orders ?page":["true"],
+ "get /api/v2/orders/{orderId}/refunds ?page":["true"],
+ "get /api/v2/suppliers/{supplierId}/availability/{kind} ?page":["true"],
+ "get /api/v2/suppliers/{supplierId}/availability/{kind} path:kind":["schedules", "slas"],
+ "get /api/v2/suppliers/{supplierId}/orders ?page":["true"],
+ "get /api/v2/support/cases ?page":["true"],
+ "param:PageFlag":["true"],
+ "patch /api/v2/admin/availability/{kind}/{id} body.decision":["APPROVED", "REJECTED"],
+ "patch /api/v2/admin/availability/{kind}/{id} path:kind":["schedules", "slas"],
+ "patch /api/v2/admin/catalog/sourcing/{id} body.status":["DECLINED", "DUPLICATE", "NEW", "SOURCED", "UNDER_REVIEW"],
+ "patch /api/v2/admin/home/deals/{id} body.decision":["APPROVED", "REJECTED", "REVOKED"],
+ "patch /api/v2/admin/return-policies/{id} body.decision":["APPROVED", "REJECTED", "REVOKED"],
+ "patch /api/v2/admin/support/cases/{caseId} body.status":["ASSIGNED", "CLOSED", "IN_PROGRESS", "RESOLVED", "WAITING_CUSTOMER"],
+ "patch /api/v2/me/projects/{projectId} body.status":["ACTIVE", "ARCHIVED", "COMPLETED", "ON_HOLD"],
+ "post /api/v2/admin/catalog/listings/{listingId}/review body.decision":["APPROVE", "REJECT", "SUSPEND"],
+ "post /api/v2/admin/catalog/photos/{imageId}/review body.decision":["APPROVED", "REJECTED"],
+ "post /api/v2/admin/catalog/photos/{imageId}/review body.expectedReviewStatus":["APPROVED", "DRAFT"],
+ "post /api/v2/admin/finance/cod-commissions/{supplierOrderId}/recognize 200.data.status":["OPEN", "PARTIALLY_OFFSET", "SETTLED", "WRITTEN_OFF"],
+ "post /api/v2/admin/finance/cod/{receiptId}/review body.decision":["DISPUTE", "VERIFY"],
+ "post /api/v2/admin/finance/payouts/{payoutId}/bank-attest 200.data.bankEvidenceType":["HUMAN_ATTESTATION"],
+ "post /api/v2/admin/finance/payouts/{payoutId}/reconcile 200.data.providerStatus":["cancelled", "failed", "pending", "processed", "processing", "queued", "rejected", "reversed"],
+ "post /api/v2/admin/finance/refunds/{refundId}/reconcile 200.data.providerStatus":["failed", "pending", "processed"],
+ "post /api/v2/admin/finance/settlements/{settlementId}/approve 200.data.bankEvidenceType":["HUMAN_ATTESTED"],
+ "post /api/v2/admin/finance/settlements/{settlementId}/approve 200.data.payoutState":["NOT_DISBURSED"],
+ "post /api/v2/admin/finance/settlements/{settlementId}/approve 200.data.status":["APPROVED"],
+ "post /api/v2/admin/finance/settlements/{settlementId}/cancel 200.data.status":["CANCELLED"],
+ "post /api/v2/admin/return-policies body.scope":["CATEGORY", "LISTING", "PLATFORM"],
+ "post /api/v2/admin/returns/{returnId}/review 200.data.financialStatus":["NOT_REFUNDED"],
+ "post /api/v2/admin/returns/{returnId}/review 200.data.status":["APPROVED", "CANCELLED", "IN_TRANSIT", "RECEIVED", "REJECTED", "REQUESTED", "RESOLVED", "UNDER_REVIEW"],
+ "post /api/v2/admin/returns/{returnId}/review body.decision":["APPROVE", "RECOVER_RECEIPT", "REJECT", "REVIEW"],
+ "post /api/v2/admin/reviews/{reviewId}/moderate body.decision":["HIDE", "PUBLISH", "REJECT"],
+ "post /api/v2/admin/suppliers/{supplierId}/documents/{documentId}/review body.decision":["REJECTED", "VERIFIED"],
+ "post /api/v2/admin/suppliers/{supplierId}/review body.decision":["APPROVED", "CHANGES_REQUESTED", "REJECTED", "SUSPENDED", "UNDER_REVIEW"],
+ "post /api/v2/admin/support/cases/{caseId}/shipment-disposition body.disposition":["LEAVE_UNDELIVERED", "REPLACE"],
+ "post /api/v2/me/devices body.app":["customer", "supplier"],
+ "post /api/v2/me/devices body.platform":["android", "ios", "web"],
+ "post /api/v2/me/supplier-applications/{supplierId} body.gstRegistration":["COMPOSITION", "EXEMPT", "REGULAR", "UNREGISTERED"],
+ "post /api/v2/media body.mimeType":["application/pdf", "image/jpeg", "image/png"],
+ "post /api/v2/media body.purpose":["CATALOG_IMAGE", "EVIDENCE"],
+ "post /api/v2/orders/{orderId}/payments body.paymentMethod":["CARD", "NET_BANKING", "UPI"],
+ "post /api/v2/orders/{orderId}/returns body.claimKind":["DAMAGED_OR_WRONG", "STANDARD"],
+ "post /api/v2/returns/{returnId}/cancel 200.data.status":["APPROVED", "CANCELLED", "IN_TRANSIT", "RECEIVED", "REJECTED", "REQUESTED", "RESOLVED", "UNDER_REVIEW"],
+ "post /api/v2/supplier-applications body.gstRegistration":["COMPOSITION", "EXEMPT", "REGULAR", "UNREGISTERED"],
+ "post /api/v2/supplier-applications/{supplierId}/documents body.documentType":["BUSINESS_REGISTRATION", "GST_CERTIFICATE"],
+ "post /api/v2/suppliers/{supplierId}/availability/{kind} path:kind":["schedules", "slas"],
+ "post /api/v2/suppliers/{supplierId}/orders/{supplierOrderId}/reject 200.data.codStatus":["NOT_COD", "VOID"],
+ "post /api/v2/suppliers/{supplierId}/orders/{supplierOrderId}/reject 200.data.parentStatus":["CANCELLED", "CLOSED", "CONFIRMED", "FULFILLED", "PARTIALLY_CANCELLED", "PARTIALLY_FULFILLED", "PLACED"],
+ "post /api/v2/suppliers/{supplierId}/orders/{supplierOrderId}/reject 200.data.status":["REJECTED"],
+ "post /api/v2/suppliers/{supplierId}/product-photos 201.data.reviewStatus":["APPROVED", "DRAFT", "REJECTED"],
+ "post /api/v2/suppliers/{supplierId}/returns/{returnId}/receive 200.data.financialStatus":["NOT_REFUNDED"],
+ "post /api/v2/suppliers/{supplierId}/returns/{returnId}/receive 200.data.status":["APPROVED", "CANCELLED", "IN_TRANSIT", "RECEIVED", "REJECTED", "REQUESTED", "RESOLVED", "UNDER_REVIEW"],
+ "post /api/v2/suppliers/{supplierId}/shipments/{shipmentId}/dispatch 200.data.status":["CANCELLED", "DELIVERED", "DISPATCHED", "FAILED", "OUT_FOR_DELIVERY", "PACKED", "PARTIALLY_DELIVERED", "PLANNED", "RETURNED"],
+ "post /api/v2/suppliers/{supplierId}/shipments/{shipmentId}/handover body.lines[].rejectionReason":["CUSTOMER_REFUSED", "DAMAGED", "OTHER", "SHORT_DELIVERY", "WRONG_MATERIAL"],
+ "post /api/v2/suppliers/{supplierId}/shipments/{shipmentId}/handover body.method":["EXCEPTION", "OTP"],
+ "post /api/v2/suppliers/{supplierId}/shipments/{shipmentId}/out-for-delivery 200.data.status":["CANCELLED", "DELIVERED", "DISPATCHED", "FAILED", "OUT_FOR_DELIVERY", "PACKED", "PARTIALLY_DELIVERED", "PLANNED", "RETURNED"],
+ "post /api/v2/suppliers/{supplierId}/shipments/{shipmentId}/pack 200.data.status":["CANCELLED", "DELIVERED", "DISPATCHED", "FAILED", "OUT_FOR_DELIVERY", "PACKED", "PARTIALLY_DELIVERED", "PLANNED", "RETURNED"],
+ "put /api/v2/admin/catalog/categories/{categoryId}/specifications/{key} body.valueType":["BOOLEAN", "CHOICE", "DECIMAL", "INTEGER", "TEXT"],
+};
+const NULLABLE_EXACT={
+ "AddMyAddressData":["gpsAccuracyM", "gpsCapturedAt", "latitude", "longitude"],
+ "AddressCatalogCard":["brand", "description", "eta", "familyId", "fromListingId", "fromMinimumQuantity", "fromPackSize", "fromPrice", "fromPriceTaxInclusive", "fromPriceTaxRateBps", "fromUnit", "hsnCode", "imageUrl", "netWeightKg", "optionKey", "optionLabel", "supplierCount"],
+ "AddressCatalogCard.eligibleOffers[]":["deliveryFeePaise", "freeAbovePaise", "maxOrderQty", "minimumPaise", "supplierName", "unitPrice"],
+ "AddressInput":["latitude", "line2", "longitude"],
+ "AdjustStockData":["reason"],
+ "AdminAreasPage":["nextCursor"],
+ "AdminAreasPage.items[]":["centerLat", "centerLng", "radiusKm"],
+ "AdminAuditPage":["nextCursor"],
+ "AdminAuditPage.items[]":["actorRole", "actorUserId"],
+ "AdminBrandsPage":["nextCursor"],
+ "AdminCancelSupplierChildData":["codCollectionDuePaise", "codObligationAmountPaise", "refundAmountPaise", "refundRequestId"],
+ "AdminCategoriesPage":["nextCursor"],
+ "AdminCategoriesPage.items[]":["imageId", "parentId", "popularOrder"],
+ "AdminCitiesPage":["nextCursor"],
+ "AdminCodQueuePage":["nextCursor"],
+ "AdminCodQueuePage.items[].dispute":["reason", "recordedAt", "reviewerId"],
+ "AdminOrderDetailData.payments[]":["verifiedAt"],
+ "AdminOrderDetailData.supplierOrders[]":["codCollectionDuePaise", "codObligationAmountPaise"],
+ "AdminOrderDetailData.supplierOrders[].shipments[]":["deliveredAt", "handoverMethod"],
+ "AdminOrdersPage":["nextCursor"],
+ "AdminOverviewData":["financeEvidence"],
+ "AdminPhotosPage":["nextCursor"],
+ "AdminPhotosPage.items[]":["proposedProduct", "proposedProductId", "uploadedBySupplier", "uploadedBySupplierId"],
+ "AdminProductGalleryData.items[].image":["uploadedBySupplierId"],
+ "AdminProductsPage":["nextCursor"],
+ "AdminProductsPage.items[]":["brandId", "brandName", "hsnCode"],
+ "AdminSuggestionsPage":["nextCursor"],
+ "AdminSuggestionsPage.items[]":["assignedAdminId", "assignedSupplierId", "brandText", "categoryId", "duplicateOfId", "notes", "quantityText", "resolutionNote", "searchContext", "sizeText", "sourcedProductId"],
+ "AdminSupplierDetailData":["applicantCorrectionNote", "billingAddress", "contactEmail", "gstin"],
+ "AdminSupplierDetailData.documents[]":["reviewNote"],
+ "AdminSupplierFinanceData":["ordersNextCursor", "settlementsNextCursor"],
+ "AdminSupplierQueuePage":["nextCursor"],
+ "AdminSupplierQueuePage.items[]":["gstin"],
+ "AdminTeamListEnvelope.data":["nextCursor"],
+ "AdminTeamMember":["email", "revokedAt"],
+ "AttributeDefinitionAdmin":["choices", "unitLabel"],
+ "AttributeDefinitionPublic":["choices", "unitLabel"],
+ "AvailabilitySchedule":["effectiveFrom", "reviewedAt", "reviewedByUserId"],
+ "AvailabilitySla":["reviewedAt", "reviewedByUserId"],
+ "BestSellingAddressChoicePage":["nextCursor"],
+ "BestSellingFeedData":["areaId", "nextCursor"],
+ "BestSellingItem":["brand", "description", "eta", "familyId", "fromListingId", "fromMinimumQuantity", "fromPackSize", "fromPrice", "fromPriceTaxInclusive", "fromPriceTaxRateBps", "fromUnit", "hsnCode", "imageUrl", "netWeightKg", "optionKey", "optionLabel", "supplierCount"],
+ "BestSellingItem.eligibleOffers[]":["deliveryFeePaise", "freeAbovePaise", "maxOrderQty", "minimumPaise", "supplierName", "unitPrice"],
+ "CartData":["updatedAt"],
+ "CartItem":["maxOrderQty"],
+ "CatalogCard":["brand", "description", "familyId", "fromListingId", "fromMinimumQuantity", "fromPackSize", "fromPrice", "fromPriceTaxInclusive", "fromPriceTaxRateBps", "fromUnit", "hsnCode", "imageUrl", "netWeightKg", "optionKey", "optionLabel", "supplierCount"],
+ "CategoryDetailData":["imageId", "parentId", "popularOrder"],
+ "CategoryImagePreviewData":["dataUrl"],
+ "CategoryTreePage":["nextCursor"],
+ "CategoryTreePage.items[]":["imageUrl", "parentId", "popularOrder"],
+ "CheckSupplierDeliveryData":["freeAbovePaise"],
+ "CheckoutBreakdown":["promotionCode", "promotionType", "siteId"],
+ "CheckoutBreakdown.items[]":["brandName", "dailyDealId", "hsnCode"],
+ "CheckoutBreakdown.suppliers[]":["freeAbovePaise"],
+ "CheckoutInput":["promotionCode", "siteId"],
+ "ChoicePage":["nextCursor"],
+ "CodReceipt":["shipmentId", "verifiedAt"],
+ "CommissionPolicy":["rateBps"],
+ "ConfirmCheckoutDeliveryData":["revokedAt"],
+ "CreateCategoryData":["imageId", "parentId", "popularOrder"],
+ "CreateCustomerRfqData":["notes", "projectId", "responseDueAt"],
+ "CreateFamilyData":["brandId"],
+ "CreateFeaturedData":["areaId", "endsAt", "reviewedAt", "reviewedByUserId", "startsAt"],
+ "CreateListingData":["imageUrl", "maxOrderQty", "mrpPaise", "productName", "publishedAt", "supplierName"],
+ "CreateProductData":["brandId", "description", "familyId", "hsnCode", "netWeightKg", "optionKey", "optionLabel"],
+ "CreatePromotionData":["amountPaise", "capPaise", "globalLimit", "minCartPaise", "perUserLimit", "percentageBps"],
+ "CreateWarehouseData":["address"],
+ "CustomerInvoicesPage":["nextCursor"],
+ "CustomerQuotesData":["nextCursor"],
+ "CustomerReturn":["resolutionNote"],
+ "CustomerReturn.items[]":["receiptCondition", "receivedQuantity"],
+ "CustomerReturnsPage":["nextCursor"],
+ "CustomerReturnsPage.items[]":["resolutionNote"],
+ "CustomerReturnsPage.items[].items[]":["receiptCondition", "receivedQuantity"],
+ "CustomerRfqData":["notes", "projectId", "responseDueAt"],
+ "CustomerSuggestion":["brandText", "categoryId", "notes", "quantityText", "searchContext", "sizeText", "sourcedProductId"],
+ "CustomerSuggestionListItem":["brandText", "categoryId", "notes", "quantityText", "searchContext", "sizeText", "sourcedProductId"],
+ "CustomerSuggestionsData":["nextCursor"],
+ "CustomerWishlistPage":["nextCursor"],
+ "CustomerWishlistPage.items[]":["unitPrice"],
+ "DailyDealAdmin":["areaId", "globalQtyLimit", "perCustomerQtyLimit", "reviewedAt", "reviewedByUserId", "revokedAt", "revokedByUserId"],
+ "DailyDealAdminListItem":["areaId", "areaLabel", "globalQtyLimit", "perCustomerQtyLimit", "reviewedAt", "reviewedByUserId", "revokedAt", "revokedByUserId"],
+ "DailyDealEligibleOffer":["freeAbovePaise"],
+ "DailyDealItem":["brand", "customerRemaining", "eta", "familyId", "freeAbovePaise", "globalRemaining", "imageUrl", "netWeightKg", "optionKey", "optionLabel"],
+ "DevicePage":["nextCursor"],
+ "DisposeRejectedShipmentData":["replacementShipmentId"],
+ "EditSiteData":["accessNotes"],
+ "ExistingProductListingCreate":["categoryId", "maxOrderQty", "mrpPaise"],
+ "FamiliesPage":["nextCursor"],
+ "FamiliesPage.items[]":["brandId"],
+ "FeaturedItem":["brand", "description", "eta", "familyId", "fromListingId", "fromMinimumQuantity", "fromPackSize", "fromPrice", "fromPriceTaxInclusive", "fromPriceTaxRateBps", "fromUnit", "hsnCode", "imageUrl", "netWeightKg", "optionKey", "optionLabel", "supplierCount"],
+ "FeaturedItem.eligibleOffers[]":["deliveryFeePaise", "freeAbovePaise", "maxOrderQty", "minimumPaise", "supplierName", "unitPrice"],
+ "FinanceSettlement":["approvedById", "paidAt"],
+ "FinanceSupplierChoicesPage":["nextCursor"],
+ "FlatDeliveryRate":["freeAbovePaise"],
+ "FlatDeliveryRateInput":["freeAbovePaise"],
+ "FreightRateInput":["volumeCapacityM3", "weightCapacityKg"],
+ "FreightSnapshot":["vehicleClass", "volumeCapacityM3", "volumeM3", "weightCapacityKg", "weightKg"],
+ "FulfillmentShipment":["carrierName", "carrierPhoneE164", "deliveredAt", "dispatchedAt", "failureReview", "handoverMethod", "replacementForShipmentId", "scheduledFrom", "scheduledTo", "trackingReference", "vehicleLabel"],
+ "FulfillmentShipment.events[]":["fromStatus"],
+ "FulfillmentShipment.failureReview":["replacementShipmentId"],
+ "FullReturnCreditNote":["returnRequestId", "sourceInvoiceId"],
+ "GetAdminSuggestionData":["assignedAdminId", "assignedSupplierId", "brandText", "categoryId", "duplicateOfId", "notes", "quantityText", "resolutionNote", "searchContext", "sizeText", "sourcedProductId"],
+ "GetAdminSuggestionData.history[]":["assignedAdminId", "assignedSupplierId", "duplicateOfId", "sourcedProductId"],
+ "GetCheckoutQuoteData":["marketplaceSettings", "placedOrderId"],
+ "GetCustomerOrderData":["marketplaceSettings"],
+ "GetCustomerOrderData.suppliers[]":["deliveryConfirmationSnapshot", "deliveryWindow", "freightSnapshot", "reviewStatus", "supplierContact", "supplierName"],
+ "GetCustomerOrderData.suppliers[].items[]":["returnPolicySnapshot"],
+ "GetCustomerOrderData.suppliers[].supplierContact":["name", "phone"],
+ "GetSupplierSuggestionData":["brandText", "categoryId", "quantityText", "sizeText"],
+ "HandoverReplayData":["failureReview"],
+ "HandoverReplayData.failureReview":["replacementShipmentId"],
+ "HandoverResultData.failureReview":["replacementShipmentId"],
+ "InvitedSupplierRfqsPage":["nextCursor"],
+ "InvitedSupplierRfqsPage.items[]":["notes", "projectId", "responseDueAt"],
+ "ListAreasPage":["nextCursor"],
+ "ListAreasPage.items[]":["centerLat", "centerLng", "radiusKm"],
+ "ListAvailabilityData":["nextPage"],
+ "ListCitiesPage":["nextCursor"],
+ "ListCustomerRfqsPage":["nextCursor"],
+ "ListCustomerRfqsPage.items[]":["responseDueAt"],
+ "ListFeaturedPage":["nextCursor"],
+ "ListFeaturedPage.items[]":["areaId", "areaLabel", "endsAt", "reviewedAt", "reviewedByUserId", "startsAt"],
+ "ListMovementsPage":["nextCursor"],
+ "ListMovementsPage.items[]":["reason"],
+ "ListMyAddressesPage":["nextCursor"],
+ "ListMyAddressesPage.items[]":["gpsAccuracyM", "gpsCapturedAt", "latitude", "longitude"],
+ "ListOwnMembershipsData":["adminRole", "suppliersNextCursor"],
+ "ListPromotionsPage":["nextCursor"],
+ "ListPromotionsPage.items[]":["amountPaise", "capPaise", "globalLimit", "minCartPaise", "perUserLimit", "percentageBps"],
+ "ListStockPage":["nextCursor"],
+ "ListWarehousesPage":["nextCursor"],
+ "ListWarehousesPage.items[]":["address"],
+ "MarketplaceSettings":["acceptDeadlineMinutes", "codEnabled", "codLimitPaise", "supportPhone", "supportWhatsapp"],
+ "MarketplaceSettingsSnapshot":["codLimitPaise", "supportPhone", "supportWhatsapp"],
+ "ModeratedReview":["comment"],
+ "NewProductListingProposal":["maxOrderQty", "mrpPaise"],
+ "NotificationItem":["deepLink", "payload", "readAt"],
+ "OfferAvailabilityData":["areaId", "deliveryFeePaise", "eta", "etaReason", "freeAbovePaise", "minimumPaise", "nextOpening", "rateId"],
+ "OfferMeta":["deliveryFeePaise", "freeAbovePaise", "minimumPaise", "supplierName"],
+ "OwnApprovedListingsPage":["nextCursor"],
+ "OwnApprovedListingsPage.items[]":["imageUrl", "maxOrderQty", "mrpPaise", "productName", "publishedAt", "supplierName"],
+ "OwnSupplierApplicationDetailData":["billingAddress", "gstin", "supplierFeedback"],
+ "OwnSupplierApplicationDetailData.documents[]":["reviewNote"],
+ "OwnSupplierApplicationsPage":["nextCursor"],
+ "OwnSupplierApplicationsPage.items[]":["gstin"],
+ "PayoutBeneficiary":["accountHolder", "ifsc", "maskedBankAccount", "providerFundAccountId", "validationId", "verifiedAt"],
+ "PayoutTransferStatus":["completedAt", "maskedBankAccount", "providerPayoutId"],
+ "PendingListingsPage":["nextCursor"],
+ "PendingListingsPage.items[]":["imageUrl", "maxOrderQty", "mrpPaise", "productName", "publishedAt", "supplierName"],
+ "PlaceCheckoutOrderData":["marketplaceSettings"],
+ "PlaceCheckoutOrderData.suppliers[]":["codCollectionDuePaise", "codObligationAmountPaise", "deliveryConfirmationSnapshot", "freightSnapshot", "reviewStatus", "supplierName"],
+ "PlaceCheckoutOrderData.suppliers[].items[]":["returnPolicySnapshot"],
+ "PlaceCheckoutOrderData.suppliers[].supplierContact":["name", "phone"],
+ "PreviewCheckoutData":["marketplaceSettings"],
+ "PriceTier":["effectiveUntil"],
+ "ProjectSite":["accessNotes"],
+ "ProjectsPage":["nextCursor"],
+ "PromotionInput":["amountPaise", "capPaise", "globalLimit", "minCartPaise", "perUserLimit", "percentageBps"],
+ "PublicBrandsPage":["nextCursor"],
+ "PublicCategoriesPage":["nextCursor"],
+ "PublicCategoriesPage.items[]":["imageUrl", "parentId", "popularOrder"],
+ "PublicListingsData":["nextCursor"],
+ "PublicListingsData.items[]":["imageUrl", "maxOrderQty", "mrpPaise", "productName", "publishedAt", "supplierName", "unitPrice"],
+ "PublicOffersPage":["nextCursor"],
+ "PublicOffersPage.items[]":["imageUrl", "maxOrderQty", "mrpPaise", "productName", "publishedAt", "supplierName", "unitPrice"],
+ "PublicReturnPolicyData":["policy"],
+ "PublicSupplierReview":["comment"],
+ "PublicSuppliersPage":["nextCursor"],
+ "PublicSupportContactData":["supportPhone", "supportWhatsapp"],
+ "PublicUnitsPage":["nextCursor"],
+ "QuoteLine":["listingId"],
+ "RazorpayPayment":["providerOrderId"],
+ "RefundCandidatesPage":["nextCursor"],
+ "ReturnPolicyListItem":["category", "categoryId", "effectiveFrom", "listing", "listingId", "platformVersion", "platformVersionId", "reviewBlockReason", "reviewedAt", "reviewedByUserId", "revokedAt", "revokedByUserId", "windowDays"],
+ "ReturnPolicySnapshot":["effectiveFrom", "platformVersionId", "windowDays"],
+ "ReturnPolicyVersionData":["categoryId", "effectiveFrom", "listingId", "platformVersionId", "reviewedAt", "reviewedByUserId", "revokedAt", "revokedByUserId", "windowDays"],
+ "ReturnTerms":["policy"],
+ "ReviewListingData":["imageUrl", "maxOrderQty", "mrpPaise", "productName", "publishedAt", "supplierName"],
+ "ReviewSuggestionData":["assignedAdminId", "assignedSupplierId", "brandText", "categoryId", "duplicateOfId", "notes", "quantityText", "resolutionNote", "searchContext", "sizeText", "sourcedProductId"],
+ "ReviewSuggestionData.history[]":["assignedAdminId", "assignedSupplierId", "duplicateOfId", "sourcedProductId"],
+ "ReviewSupplierDocumentData":["reviewNote"],
+ "RfqCreateInput":["projectId"],
+ "RfqItem":["productId"],
+ "ShipmentReview":["replacement", "replacementShipmentId", "warehouseId"],
+ "ShipmentReview.replacement":["warehouseName"],
+ "StartPaymentData":["providerOrderId"],
+ "SubmitSupplierApplicationData":["gstin"],
+ "SubmitSupplierQuoteData":["acceptedAt", "deliveryTerms", "freightSnapshot", "validUntil"],
+ "SupplierCoverageRate":["freeAbovePaise", "vehicleClass", "volumeCapacityM3", "weightCapacityKg"],
+ "SupplierOrderSummary":["acceptBy", "acceptanceBlockReason", "customerContact", "deliveryWindow", "siteAccessNotes"],
+ "SupplierOrderSummary.customerContact":["city", "instructions", "line1", "line2", "locality", "name", "phone", "postalCode"],
+ "SupplierOrderSummary.items[]":["dailyDealId", "returnPolicySnapshot", "returnPolicyVersionId"],
+ "SupplierPhotoPageData":["nextCursor"],
+ "SupplierPhotoPageData.items[]":["proposedProductId", "uploadedBySupplierId"],
+ "SupplierPhotosPage":["nextCursor"],
+ "SupplierPhotosPage.items[]":["proposedProductId", "uploadedBySupplierId"],
+ "SupplierQuote":["acceptedAt", "deliveryTerms", "freightSnapshot", "validUntil"],
+ "SupplierQuoteInput.lines[]":["listingId"],
+ "SupplierStatementData":["codCommissionReceivablesNextCursor", "settlementsNextCursor"],
+ "SupplierSuggestionsPage":["nextCursor"],
+ "SupplierSuggestionsPage.items[]":["brandText", "categoryId", "quantityText", "sizeText"],
+ "SupportCaseDetail":["orderId", "previousCursor", "resolvedAt", "shipmentReview"],
+ "SupportCasePage":["nextCursor"],
+ "SupportCaseSummary":["orderId", "resolvedAt"],
+ "TransferStockData":["reason"],
+ "UploadMediaData":["sha256"],
+ "VerifiedRefundRequest":["approvalAt", "providerCompletedAt", "providerRefundId", "returnRequestId", "supplierOrderId"],
+ "WarehouseCreate":["address"],
+ "get /api/v2/admin/availability-review/{kind} 200.data":["nextCursor"],
+ "get /api/v2/admin/catalog/listings 200.data":["nextCursor"],
+ "get /api/v2/admin/catalog/listings 200.data.items[]":["approvalBlockReason", "imageUrl", "maxOrderQty", "mrpPaise", "productName", "publishedAt", "supplierName"],
+ "get /api/v2/admin/finance/journals/{journalId} 200.data":["postedAt"],
+ "get /api/v2/admin/finance/journals/{journalId} 200.data.lines[]":["memo"],
+ "get /api/v2/admin/finance/payouts 200.data":["nextCursor"],
+ "get /api/v2/admin/finance/payouts-reconciliation 200.data":["nextCursor"],
+ "get /api/v2/admin/finance/payouts-reconciliation 200.data.payouts[]":["providerPayoutId"],
+ "get /api/v2/admin/finance/suppliers/{supplierId}/beneficiaries 200.data":["nextCursor"],
+ "get /api/v2/admin/home/deals 200.data":["nextCursor"],
+ "get /api/v2/admin/return-policies 200.data":["nextCursor", "nextPage"],
+ "get /api/v2/admin/reviews 200.data":["nextCursor"],
+ "get /api/v2/catalog/products 200.data":["nextCursor"],
+ "get /api/v2/catalog/products/{productId} 200.data":["brand", "description", "familyId", "fromListingId", "fromMinimumQuantity", "fromPackSize", "fromPrice", "fromPriceTaxInclusive", "fromPriceTaxRateBps", "fromUnit", "hsnCode", "imageUrl", "netWeightKg", "optionKey", "optionLabel", "supplierCount"],
+ "get /api/v2/catalog/products/{productId} 200.data.attributeDefinitions[]":["choices", "unitLabel"],
+ "get /api/v2/catalog/products/{productId}/options 200.data":["nextCursor"],
+ "get /api/v2/catalog/products/{productId}/similar 200.data":["nextCursor"],
+ "get /api/v2/me/catalog/nearby-suppliers 200.data":["nextCursor"],
+ "get /api/v2/me/catalog/nearby-suppliers 200.data.items[]":["distanceKm", "eta", "freeAbovePaise", "nextOpening"],
+ "get /api/v2/me/catalog/products 200.data":["nextCursor"],
+ "get /api/v2/me/catalog/products/{productId}/offers 200.data":["nextCursor"],
+ "get /api/v2/me/catalog/products/{productId}/offers 200.data.items[]":["deliveryFeePaise", "freeAbovePaise", "maxOrderQty", "minimumPaise", "supplierName", "unitPrice"],
+ "get /api/v2/me/catalog/products/{productId}/options 200.data":["nextCursor"],
+ "get /api/v2/me/catalog/products/{productId}/similar 200.data":["nextCursor"],
+ "get /api/v2/me/catalog/suppliers 200.data":["nextCursor"],
+ "get /api/v2/me/catalog/suppliers 200.data.items[]":["distanceKm", "eta", "freeAbovePaise", "nextOpening"],
+ "get /api/v2/me/home/deals 200.data":["areaId", "nextCursor"],
+ "get /api/v2/me/home/featured 200.data":["nextCursor"],
+ "get /api/v2/me/notifications 200.data":["nextCursor"],
+ "get /api/v2/me/product-suggestions/{id} 200.data":["brandText", "categoryId", "notes", "quantityText", "searchContext", "sizeText", "sourcedProductId"],
+ "get /api/v2/me/sites 200.data":["nextCursor"],
+ "get /api/v2/me/sites 200.data.items[]":["accessNotes", "addressId", "contactName", "contactPhone"],
+ "get /api/v2/orders 200.data":["nextCursor"],
+ "get /api/v2/orders/{orderId}/reviews 200.data":["nextCursor"],
+ "get /api/v2/suppliers/{supplierId}/checkout-delivery 200.data":["nextCursor"],
+ "get /api/v2/suppliers/{supplierId}/checkout-delivery 200.data.items[]":["confirmation"],
+ "get /api/v2/suppliers/{supplierId}/checkout-delivery 200.data.items[].location":["city", "locality", "postalCode"],
+ "get /api/v2/suppliers/{supplierId}/delivery 200.data":["nextCursor"],
+ "get /api/v2/suppliers/{supplierId}/finance/beneficiaries 200.data":["nextCursor"],
+ "get /api/v2/suppliers/{supplierId}/finance/payouts 200.data":["nextCursor"],
+ "get /api/v2/suppliers/{supplierId}/orders 200.data":["nextCursor"],
+ "get /api/v2/suppliers/{supplierId}/reviews 200.data":["nextCursor"],
+ "get /api/v2/suppliers/{supplierId}/reviews/manage 200.data":["nextCursor"],
+ "patch /api/v2/admin/catalog/categories/{categoryId} body":["imageId", "parentId", "popularOrder"],
+ "patch /api/v2/admin/catalog/products/{productId} body":["description", "hsnCode", "netWeightKg", "optionKey", "optionLabel"],
+ "patch /api/v2/admin/catalog/sourcing/{id} body":["assignedSupplierId"],
+ "patch /api/v2/admin/delivery/areas/{areaId} body":["centerLat", "centerLng", "radiusKm"],
+ "patch /api/v2/admin/home/featured/{id} body":["areaId", "endsAt", "startsAt"],
+ "patch /api/v2/me/addresses/{addressId} body":["latitude", "line2", "longitude"],
+ "patch /api/v2/me/projects/{projectId} body":["reference"],
+ "patch /api/v2/me/sites/{siteId} body":["accessNotes", "contactName", "contactPhone", "projectId"],
+ "patch /api/v2/suppliers/{supplierId}/inventory/warehouses/{warehouseId} body":["address"],
+ "patch /api/v2/suppliers/{supplierId}/listings/{listingId} body":["maxOrderQty", "mrpPaise"],
+ "post /api/v2/admin/catalog/categories body":["parentId"],
+ "post /api/v2/admin/catalog/families body":["brandId"],
+ "post /api/v2/admin/catalog/products body":["brandId", "description", "familyId", "hsnCode", "netWeightKg", "optionKey", "optionLabel"],
+ "post /api/v2/admin/delivery/areas body":["centerLat", "centerLng", "radiusKm"],
+ "post /api/v2/admin/home/deals body":["areaId", "globalQtyLimit", "perCustomerQtyLimit"],
+ "post /api/v2/admin/home/featured body":["areaId", "endsAt", "startsAt"],
+ "post /api/v2/admin/return-policies body":["windowDays"],
+ "post /api/v2/me/product-suggestions body":["brandText", "categoryId", "notes", "quantityText", "searchContext", "sizeText"],
+ "post /api/v2/me/projects body":["reference"],
+ "post /api/v2/me/sites body":["accessNotes", "contactName", "contactPhone", "projectId"],
+ "post /api/v2/me/supplier-applications/{supplierId} body":["gstin"],
+ "post /api/v2/supplier-applications body":["gstin"],
+ "post /api/v2/suppliers/{supplierId}/orders/{supplierOrderId}/reject 200.data":["codCollectionDuePaise", "codObligationAmountPaise", "refundAmountPaise", "refundRequestId"],
+ "put /api/v2/admin/catalog/categories/{categoryId}/specifications/{key} body":["choices", "unitLabel"],
+ "put /api/v2/admin/marketplace-settings body":["codLimitPaise", "supportPhone", "supportWhatsapp"],
+};
+// Nullable nodes that are not an object property (the free-form
+// JsonValue schema itself); every other nullable:true must appear
+// in NULLABLE_EXACT under its parent object.
+const NULLABLE_NON_PROPERTY=[
+ "JsonValue",
+];
+function validateEnumNullableExact(specDoc){
+ const loc=specLocations(specDoc);
+ assert.deepEqual(loc.enums,ENUM_EXACT,
+  'enum set at a location drifted; update the exact pin deliberately');
+ assert.deepEqual(loc.nullable,NULLABLE_EXACT,
+  'nullable field set drifted; update the exact pin deliberately');
+ const propertyNullable=new Set();
+ for(const [where,fields] of Object.entries(loc.nullable))
+  for(const f of fields)propertyNullable.add(`${where}.${f}`);
+ assert.deepEqual(
+  loc.nullableNodes.filter(w=>!propertyNullable.has(w)).sort(),
+  [...NULLABLE_NON_PROPERTY].sort(),
+  'nullable node outside an object property drifted');
+ assert.deepEqual(loc.nullableFalse,[],
+  'nullable:false is noise that hides a flip; omit it');
+ assert.deepEqual(loc.enumNullableMismatch,[],
+  'nullable enum must list null, and a null enum value must be nullable');
+ return {enums:Object.keys(loc.enums).length,
+  nullableObjects:Object.keys(loc.nullable).length,
+  nullableNodes:loc.nullableNodes.length};
+}
+test('enum/nullable: exact set pinned at every location',()=>{
+ const counts=validateEnumNullableExact(spec);
+ assert.deepEqual(counts,{enums:346,nullableObjects:277,
+  nullableNodes:761});
+});
+
+// Query/header parameter parity: documented params must be read by
+// the route's handler graph (an invented param fails), params the
+// registration itself reads must be documented (a dropped param
+// fails), required flags are explicit and the required set is exact.
+const REQUIRED_PARAMS=[
+ "get /api/v2/admin/delivery/areas query:cityId",
+ "get /api/v2/admin/home/best-selling query:addressId",
+ "get /api/v2/catalog/listings query:productId",
+ "get /api/v2/delivery/areas query:cityId",
+ "get /api/v2/delivery/suppliers/{supplierId}/eligibility query:addressId",
+ "get /api/v2/me/catalog/nearby-suppliers query:addressId",
+ "get /api/v2/me/catalog/products query:addressId",
+ "get /api/v2/me/catalog/products/{productId}/offers query:addressId",
+ "get /api/v2/me/catalog/products/{productId}/options query:addressId",
+ "get /api/v2/me/catalog/products/{productId}/similar query:addressId",
+ "get /api/v2/me/catalog/suppliers query:addressId",
+ "get /api/v2/me/home/best-selling query:addressId",
+ "get /api/v2/me/home/deals query:addressId",
+ "get /api/v2/me/home/featured query:addressId",
+ "get /api/v2/me/offers/{listingId}/availability query:addressId",
+ "get /api/v2/me/offers/{listingId}/availability query:quantity",
+ "post /api/v2/admin/finance/refunds/requests/{returnId} header:Idempotency-Key",
+ "post /api/v2/admin/finance/settlements/drafts header:Idempotency-Key",
+ "post /api/v2/admin/finance/settlements/{settlementId}/payout-intent header:Idempotency-Key",
+ "post /api/v2/checkouts header:Idempotency-Key",
+ "post /api/v2/checkouts/{quoteId}/place header:Idempotency-Key",
+ "post /api/v2/me/product-suggestions header:Idempotency-Key",
+ "post /api/v2/orders/{orderId}/cod header:Idempotency-Key",
+ "post /api/v2/orders/{orderId}/payments header:Idempotency-Key",
+ "post /api/v2/orders/{orderId}/returns header:Idempotency-Key",
+ "post /api/v2/rfqs header:Idempotency-Key",
+ "post /api/v2/rfqs/{rfqId}/quotes/{quoteId}/order header:Idempotency-Key",
+ "post /api/v2/suppliers/{supplierId}/inventory/adjustments header:Idempotency-Key",
+ "post /api/v2/suppliers/{supplierId}/inventory/transfers header:Idempotency-Key",
+ "post /api/v2/suppliers/{supplierId}/listings header:Idempotency-Key",
+ "post /api/v2/suppliers/{supplierId}/orders/{supplierOrderId}/cod header:Idempotency-Key",
+ "post /api/v2/suppliers/{supplierId}/orders/{supplierOrderId}/shipments header:Idempotency-Key",
+ "post /api/v2/suppliers/{supplierId}/rfqs/{rfqId}/quotes header:Idempotency-Key",
+ "post /api/v2/support/cases header:Idempotency-Key",
+ "post /api/v2/webhooks/razorpay header:x-razorpay-event-id",
+ "post /api/v2/webhooks/razorpay header:x-razorpay-signature",
+];
+const PARAM_NOT_DERIVED=[
+ // Exact empty today: every documented query/header parameter is
+ // derived from its route's handler graph.
+];
+function validateParameters(specDoc){
+ const idx=sharedIndex();
+ const routes=new Map(terminalRoutes(extractRoutes())
+  .map(r=>[`${r.method} ${r.path}`,r]));
+ const required=[],notDerived=[],failures=[];
+ let documented=0;
+ const queryNames=text=>{
+  const names=new Set();
+  for(const m of text.matchAll(/req\.query\.([A-Za-z_$][\w$]*)/g))
+   names.add('query:'+m[1]);
+  for(const m of text.matchAll(/\{([^{}]*)\}\s*=\s*req\.query/g))
+   for(const part of m[1].split(',')){
+    const name=part.trim().split(/[:=]/)[0].trim();
+    if(/^[A-Za-z_$][\w$]*$/.test(name))names.add('query:'+name);
+   }
+  return names;
+ };
+ const headerNames=text=>{
+  const names=new Set();
+  for(const m of text.matchAll(
+   /req\.(?:header|get)\(['"]([^'"]+)['"]\)/g))
+   names.add('header:'+m[1].toLowerCase());
+  for(const m of text.matchAll(/req\.headers\[['"]([^'"]+)['"]\]/g))
+   names.add('header:'+m[1].toLowerCase());
+  // Transport headers are the media type / auth scheme, documented
+  // as content/security, not as parameters.
+  names.delete('header:content-type');
+  names.delete('header:authorization');
+  return names;
+ };
+ for(const [path,methods] of Object.entries(specDoc.paths))
+  for(const [method,op] of Object.entries(methods)){
+   if(!op||typeof op!=='object')continue;
+   const key=`${method} ${path}`;
+   const route=routes.get(key);
+   assert.ok(route,`spec operation has no handler route: ${key}`);
+   const refs=(op.parameters||[]).filter(p=>p.$ref)
+    .map(p=>p.$ref.split('/').pop());
+   assert.ok(refs.length===0||
+    refs.join(',')==='Cursor,Limit,PageFlag',
+    `${key} pagination parameter refs drifted: ${refs}`);
+   const doc=new Map();
+   for(const par of op.parameters||[]){
+    const resolved=par.$ref
+     ?specDoc.components.parameters[par.$ref.split('/').pop()]:par;
+    assert.equal(typeof resolved.required,'boolean',
+     `${key} parameter ${resolved.name} must state required explicitly`);
+    if(resolved.in==='path')
+     assert.equal(resolved.required,true,
+      `${key} path parameter ${resolved.name} must be required`);
+    else{
+     documented++;
+     doc.set(resolved.in==='header'
+      ?`header:${resolved.name.toLowerCase()}`
+      :`${resolved.in}:${resolved.name}`,resolved);
+     if(resolved.required)
+      required.push(`${key} ${resolved.in}:${resolved.name}`);
+    }
+   }
+   const bodies=routeGraph(idx,route);
+   const graphDerived=new Set();
+   for(const b of bodies){
+    queryNames(b.text).forEach(n=>graphDerived.add(n));
+    headerNames(b.text).forEach(n=>graphDerived.add(n));
+    if(/parsePageQuery\(/.test(b.text)){
+     graphDerived.add('query:cursor');graphDerived.add('query:limit');
+     graphDerived.add('query:page');
+    }
+   }
+   for(const name of doc.keys())
+    if(!graphDerived.has(name))notDerived.push(`${key} ${name}`);
+   // Params the registration itself reads must be documented.
+   const callDerived=new Set([...queryNames(route.call),
+    ...headerNames(route.call)]);
+   if(/\blistQuery\(req\)/.test(route.call)){
+    const src=idx.files[route.file]||'';
+    const at=src.indexOf('const listQuery=');
+    assert.ok(at>=0,`${key} listQuery not defined in ${route.file}`);
+    queryNames(src.slice(at,at+600)).forEach(n=>callDerived.add(n));
+   }
+   if(/\bidem\(req\)/.test(route.call)||
+      route.call.includes("'Idempotency-Key'"))
+    callDerived.add('header:idempotency-key');
+   if(/req\.query\)/.test(route.call)&&
+      bodies.some(b=>/parsePageQuery\(/.test(b.text))){
+    callDerived.add('query:cursor');callDerived.add('query:limit');
+    callDerived.add('query:page');
+   }
+   for(const name of callDerived)
+    if(!doc.has(name))
+     failures.push(`${key} handler reads ${name} but spec `+
+      'does not document it');
+  }
+ assert.deepEqual(failures,[],'undocumented parameters read by handlers');
+ assert.deepEqual(required.sort(),[...REQUIRED_PARAMS].sort(),
+  'required query/header parameter set drifted');
+ assert.deepEqual(notDerived.sort(),[...PARAM_NOT_DERIVED].sort(),
+  'documented parameters not derived from handler graph drifted; '+
+  'derive them or pin the entry deliberately');
+ return {documented,required:required.length};
+}
+test('parameters: query/header parity with handler source',()=>{
+ validateParameters(spec);
+});
+
+// Nested response recursion: every object inside response data
+// (items, nested DTOs, snapshot objects) must equal an object shape
+// reachable from its own route, or the exact pinned shape below
+// where the handler builds it by spread/select-transform/snapshot
+// JSON that no literal in the graph spells out. The pin list is
+// exact: a new underivable nested object fails instead of joining
+// silently, and renaming a pinned field fails against the pin.
+const NESTED_RESPONSE_PIN={
+ "AddressSnapshot":["city", "cityId", "instructions", "latitude", "line1", "line2", "locality", "longitude", "phoneE164", "postalCode", "recipientName", "siteAccessNotes", "stateCode"],
+ "AdminProductGalleryData.items[].image":["reviewStatus", "uploadedBySupplierId"],
+ "AttributeDefinitionAdmin":["active", "categoryId", "choices", "displayOrder", "key", "label", "required", "unitLabel", "valueType"],
+ "AttributeDefinitionPublic":["choices", "key", "label", "required", "unitLabel", "valueType"],
+ "BestSellingItem":["availabilityScope", "brand", "canAdd", "category", "code", "deliveredOrderCount", "description", "eligibleOffers", "eta", "familyId", "fromListingId", "fromMinimumQuantity", "fromPackSize", "fromPrice", "fromPriceTaxInclusive", "fromPriceTaxRateBps", "fromUnit", "hsnCode", "id", "imageUrl", "images", "imagesTruncated", "latestDeliveryAt", "name", "netWeightKg", "offerCount", "offersTruncated", "optionCount", "optionKey", "optionLabel", "priceStatus", "requiresAddress", "requiresDeliveryConfirmation", "requiresOfferSelection", "serviceability", "specification", "stockStatus", "storeStatus", "supplierCount"],
+ "BillingAddress":["city", "line1", "line2", "pinCode", "state"],
+ "CancelReviewedReplacementData.lines[]":["orderItemId", "segregatedQty", "sellableQty"],
+ "CheckSupplierDeliveryData":["areaId", "freeAbovePaise", "message", "minimumOrderPaise", "previewOnly", "reason", "serviceable", "standardDeliveryFeePaise"],
+ "CheckoutBreakdown":["addressId", "addressSnapshot", "cartVersion", "commissionPolicyVersion", "commissionRateBps", "deliveryBeforePromotionPaise", "deliveryConfirmationRequired", "deliveryPaise", "discountPaise", "items", "promotionAmountPaise", "promotionCode", "promotionType", "siteId", "subtotalPaise", "suppliers", "taxPaise", "totalPaise"],
+ "CheckoutBreakdown.items[]":["brandName", "cessPaise", "cgstPaise", "dailyDealId", "discountPaise", "hsnCode", "igstPaise", "lineTotalPaise", "listingId", "listingVersion", "packSize", "productName", "quantity", "returnTerms", "sgstPaise", "sku", "supplierId", "taxInclusive", "taxPaise", "taxRateBps", "taxablePaise", "unitCode", "unitPrice", "utgstPaise"],
+ "CheckoutBreakdown.suppliers[]":["areaId", "deliveryPaise", "discountPaise", "freeAbovePaise", "minimumPaise", "rateId", "subtotalPaise", "supplierId", "taxPaise", "totalPaise"],
+ "CustomerReturnsPage.items[]":["claimKind", "createdAt", "customerId", "evidenceMediaIds", "financialStatus", "id", "items", "reason", "resolutionNote", "status", "supplierOrderId", "updatedAt"],
+ "CustomerReturnsPage.items[].items[]":["orderItemId", "quantity", "receiptCondition", "receivedQuantity"],
+ "DeliveryConfirmationSnapshot":["confirmedAt", "deliveryFrom", "deliveryUntil", "id"],
+ "FeaturedItem":["availabilityScope", "brand", "canAdd", "category", "code", "description", "displayOrder", "eligibleOffers", "eta", "familyId", "fromListingId", "fromMinimumQuantity", "fromPackSize", "fromPrice", "fromPriceTaxInclusive", "fromPriceTaxRateBps", "fromUnit", "hsnCode", "id", "imageUrl", "images", "imagesTruncated", "name", "netWeightKg", "offerCount", "offersTruncated", "optionCount", "optionKey", "optionLabel", "placementId", "priceStatus", "requiresAddress", "requiresDeliveryConfirmation", "requiresOfferSelection", "serviceability", "specification", "stockStatus", "storeStatus", "supplierCount"],
+ "FreightSnapshot":["amountPaise", "baseFeePaise", "bracketIds", "distanceEvidence", "distanceSource", "handlingFeePaise", "perCubicMetreKmPaise", "perKmPaise", "perTonneKmPaise", "rateId", "roadDistanceKm", "trips", "vehicleClass", "version", "volumeCapacityM3", "volumeM3", "weightCapacityKg", "weightKg"],
+ "FulfillmentShipment.events[].rejectedLines[]":["orderItemId", "reason", "rejectedQty"],
+ "ListCustomerRfqsPage.items[]":["createdAt", "id", "items", "notes", "projectId", "publicNumber", "responseDueAt", "siteSnapshot", "status"],
+ "ListCustomerRfqsPage.items[].items[]":["description", "id", "productId", "quantity", "specification", "unitCode"],
+ "ListMyAddressesPage.items[]":["cityId", "cityName", "createdAt", "gpsAccuracyM", "gpsCapturedAt", "gpsConsent", "id", "isDefault", "label", "latitude", "line1", "line2", "locality", "longitude", "phoneE164", "postalCode", "recipientName", "stateCode"],
+ "ListStockPage.items[]":["availableQty", "id", "listingId", "onHandQty", "reservedQty", "updatedAt", "version", "warehouseId"],
+ "PayoutBeneficiary":["accountHolder", "active", "bankValidationApproved", "externalPayoutExecutionOnly", "id", "ifsc", "maskedBankAccount", "providerFundAccountId", "supplierId", "validationId", "verifiedAt"],
+ "PayoutTransferStatus":["amountPaise", "bankEvidenceType", "completedAt", "createdAt", "currency", "externalReferenceId", "id", "maskedBankAccount", "payoutExecutionByBuildtoApi", "payoutStatusMeaning", "providerPayoutId", "settlementId", "settlementStatus", "status", "supplierId"],
+ "PendingListingsPage.items[]":["active", "id", "imageUrl", "maxOrderQty", "minOrderQty", "mrpPaise", "packSize", "priceTiers", "priceTiersTruncated", "productId", "productName", "publishedAt", "sku", "status", "stepQty", "supplierId", "supplierName", "taxInclusive", "taxRateBps", "unitCode", "unitPrice", "version"],
+ "PriceTier":["effectiveFrom", "effectiveUntil", "minQty", "pricePerUnit"],
+ "PublicCategoriesPage.items[]":["allowedUnitCodes", "attributeDefinitions", "displayOrder", "id", "imageUrl", "name", "parentId", "popularOrder", "slug"],
+ "PublicSupplierReview":["comment", "createdAt", "id", "rating", "status", "supplierId"],
+ "RequestStockedRevisionData":["id", "quoteId", "revisionRequested", "rfqId", "status"],
+ "ReturnPolicyListItem":["canReview", "category", "categoryId", "conditions", "createdAt", "effectiveFrom", "exchangeAllowed", "exclusions", "id", "listing", "listingId", "platformVersion", "platformVersionId", "returnsAllowed", "reviewBlockReason", "reviewStatus", "reviewedAt", "reviewedByUserId", "revokedAt", "revokedByUserId", "scope", "scopeKey", "supportInstructions", "title", "updatedAt", "version", "windowDays"],
+ "ReturnPolicySnapshot":["conditions", "effectiveFrom", "exchangeAllowed", "exclusions", "id", "platformVersionId", "returnsAllowed", "scope", "supportInstructions", "title", "version", "windowDays"],
+ "ReturnTerms":["policy", "status"],
+ "ShipmentReview":["caseId", "caseNumber", "custody", "disposition", "items", "nextStep", "note", "replacement", "replacementShipmentId", "shipmentId", "warehouseId"],
+ "SupplierOrderSummary":["acceptBy", "acceptanceBlockReason", "canAccept", "canReject", "canRejectUnpaid", "codRecordedPaise", "codStatus", "codVerifiedPaise", "createdAt", "customerContact", "deliveryWindow", "id", "items", "placedAt", "purchaseOrderId", "settingsSnapshotState", "siteAccessNotes", "snapshotInvalid", "status", "totalPaise"],
+ "SupplierPhotoPageData.items[]":["createdAt", "id", "previewUrl", "proposedProductId", "reviewStatus", "uploadedBySupplierId"],
+ "SupplierPhotosPage.items[]":["createdAt", "id", "previewUrl", "proposedProductId", "reviewStatus", "uploadedBySupplierId"],
+ "TaxInvoice":["buyer", "cessPaise", "cgstPaise", "currency", "financialYear", "id", "igstPaise", "invoiceNumber", "issuedAt", "kind", "lines", "seller", "sgstPaise", "status", "supplierId", "supplierOrderId", "taxPaise", "taxablePaise", "totalPaise", "utgstPaise"],
+ "TaxInvoice.buyer":["buyerTaxIdentity", "city", "gstin", "line1", "locality", "phoneE164", "postalCode", "purchaseOrderNumber", "recipientName", "stateCode"],
+ "TaxInvoice.lines":["delivery", "items", "policy"],
+ "TaxInvoice.lines.delivery":["amountPaise", "classification", "taxPaise"],
+ "TaxInvoice.lines.items[]":["cessPaise", "cgstPaise", "discountPaise", "hsn", "igstPaise", "lineTotalPaise", "name", "quantity", "sgstPaise", "sku", "taxPaise", "taxRateBps", "taxablePaise", "unitCode", "unitPrice", "utgstPaise"],
+ "TaxInvoice.seller":["address", "gstRegistration", "gstin", "legalName"],
+ "TaxInvoice.seller.address":["city", "line1", "locality", "postalCode", "stateCode"],
+ "WarehouseAddress":["city", "line1", "locality", "postalCode", "stateCode"],
+ "get /api/v2/me/catalog/nearby-suppliers 200.data.items[]":["areaId", "deliveryFeePaise", "deliveryMode", "displayName", "distanceKm", "eta", "freeAbovePaise", "id", "minimumPaise", "nextOpening", "requiresDeliveryConfirmation", "serviceability", "stockStatus", "storeStatus"],
+ "get /api/v2/me/catalog/products/{productId}/offers 200.data.items[]":["deliveryFeePaise", "deliveryMode", "freeAbovePaise", "listingId", "listingVersion", "maxOrderQty", "minOrderQty", "minimumPaise", "packSize", "priceTiers", "priceTiersTruncated", "stepQty", "stockStatus", "supplierId", "supplierName", "taxInclusive", "taxRateBps", "unitCode", "unitPrice"],
+ "get /api/v2/me/catalog/suppliers 200.data.items[]":["areaId", "deliveryFeePaise", "deliveryMode", "displayName", "distanceKm", "eta", "freeAbovePaise", "id", "minimumPaise", "nextOpening", "requiresDeliveryConfirmation", "serviceability", "stockStatus", "storeStatus"],
+ "get /api/v2/me/sites 200.data.items[]":["accessNotes", "active", "addressId", "contactName", "contactPhone", "createdAt", "id", "name", "projectId"],
+};
+const _literalCache=new Map(),_typeShapeCache=new Map(),
+ _objectSetCache=new Map();
+function literalObjectSets(file,name,text){
+ // Route bodies all share the name '<route>', so the cache key
+ // must include the body text itself, not only file:name.
+ let hash=0;
+ for(let i=0;i<text.length;i++)hash=(hash*31+text.charCodeAt(i))|0;
+ const cacheKey=file+':'+name+':'+text.length+':'+hash;
+ if(_literalCache.has(cacheKey))return _literalCache.get(cacheKey);
+ const sets=[];
+ for(let i=0;i<text.length;i++){
+  if(text[i]!=='{')continue;
+  try{
+   const {keys,conditional}=objectKeysAt(text,i);
+   const all=[...keys,
+    ...conditional.filter(k=>!k.startsWith('...'))];
+   if(all.length)sets.push(sorted([...new Set(all)]).join('|'));
+  }catch{/* not an object literal */}
+ }
+ _literalCache.set(cacheKey,sets);return sets;
+}
+function typeObjectSets(idx,file){
+ if(_typeShapeCache.has(file))return _typeShapeCache.get(file);
+ const src=idx.files[file]||'',sets=[];
+ for(const m of src.matchAll(
+  /(?:type\s+\w+\s*=\s*|interface\s+\w+\s*)\{/g)){
+  const open=m.index+m[0].length-1;
+  let depth=0,end=open;
+  for(let j=open;j<src.length;j++){
+   if(src[j]==='{')depth++;
+   else if(src[j]==='}'){depth--;if(!depth){end=j;break;}}
+  }
+  const fields=[];let d=0,cur='';
+  const flush=()=>{
+   const f=cur.trim().match(/^([A-Za-z_$][\w$]*)\??:/);
+   if(f)fields.push(f[1]);cur='';
+  };
+  for(const ch of src.slice(open+1,end)){
+   if('{[(<'.includes(ch))d++;
+   if('}])>'.includes(ch))d--;
+   if((ch===';'||ch===',')&&d===0)flush();else cur+=ch;
+  }
+  flush();
+  if(fields.length)sets.push(sorted([...new Set(fields)]).join('|'));
+ }
+ _typeShapeCache.set(file,sets);return sets;
+}
+function validateResponseNested(specDoc){
+ const idx=sharedIndex();
+ const routes=new Map(terminalRoutes(extractRoutes())
+  .map(r=>[`${r.method} ${r.path}`,r]));
+ let total=0,derived=0,pinned=0;const failures=[];
+ for(const [path,methods] of Object.entries(specDoc.paths))
+  for(const [method,op] of Object.entries(methods)){
+   if(!op||typeof op!=='object'||!op.responses)continue;
+   const key=`${method} ${path}`;
+   const route=routes.get(key);
+   assert.ok(route,`spec operation has no handler route: ${key}`);
+   const bodies=routeGraph(idx,route);
+   const candidates=new Set();
+   for(const b of bodies){
+    let hash=0;
+    for(let i=0;i<b.text.length;i++)
+     hash=(hash*31+b.text.charCodeAt(i))|0;
+    const cacheKey=b.file+':'+b.name+':'+b.text.length+':'+hash;
+    if(!_objectSetCache.has(cacheKey))
+     _objectSetCache.set(cacheKey,
+      objectSetsIn(idx,b.file,b.text)
+       .map(s=>sorted([...new Set(s.keys)]).join('|')));
+    _objectSetCache.get(cacheKey).forEach(k=>candidates.add(k));
+    literalObjectSets(b.file,b.name,b.text)
+     .forEach(k=>candidates.add(k));
+    typeObjectSets(idx,b.file).forEach(k=>candidates.add(k));
+   }
+   for(const [code,resp] of Object.entries(op.responses)){
+    if(!code.startsWith('2'))continue;
+    const media=resp.content?.['application/json'];
+    if(!media)continue; // binary routes classified in DTO gate
+    const root=media.schema.$ref
+     ?specDoc.components.schemas[media.schema.$ref.split('/').pop()]
+     :media.schema;
+    const data=root.properties?.data;
+    if(!data)continue;
+    const walk=(node,where,stack)=>{
+     if(!node||typeof node!=='object')return;
+     if(node.$ref){
+      const name=node.$ref.split('/').pop();
+      if(stack.has(name))return;
+      const ns=new Set(stack);ns.add(name);
+      return walk(specDoc.components.schemas[name],name,ns);
+     }
+     if(node.type==='object'&&node.properties&&
+        Object.keys(node.properties).length){
+      total++;
+      const props=sorted(Object.keys(node.properties));
+      if(candidates.has(props.join('|')))derived++;
+      else if(NESTED_RESPONSE_PIN[where]&&
+       NESTED_RESPONSE_PIN[where].join('|')===props.join('|'))pinned++;
+      else failures.push(`${key} ${code} ${where} [${props}] `+
+       'matches no object reachable from its route and is not '+
+       'an exact pinned nested shape');
+     }
+     for(const [k,v] of Object.entries(node.properties||{}))
+      walk(v,`${where}.${k}`,stack);
+     if(node.items)walk(node.items,`${where}[]`,stack);
+     for(const k of ['oneOf','anyOf','allOf'])
+      (node[k]||[]).forEach((v,i)=>
+       walk(v,`${where}.${k}[${i}]`,stack));
+     if(node.additionalProperties&&
+        typeof node.additionalProperties==='object')
+      walk(node.additionalProperties,`${where}.*`,stack);
+    };
+    walk(data,`${key} ${code}.data`,new Set());
+   }
+  }
+ assert.deepEqual(failures,[],
+  'nested response objects drifted from their own route handlers');
+ return {total,derived,pinned};
+}
+test('nested response objects derive or match exact pin',()=>{
+ const counts=validateResponseNested(spec);
+ assert.deepEqual(counts,{total:682,
+  derived:585,pinned:97});
+});
+
+test('negative round 8: swaps, nested and nullable flips fail',()=>{
+ const clone=()=>structuredClone(spec);
+ // Enum swap between two fields in one DTO: each set still exists
+ // somewhere in the handlers, but not at that location.
+ let mutated=clone();
+ const tax=mutated.components.schemas.TaxInvoice.properties;
+ [tax.kind.enum,tax.status.enum]=[tax.status.enum,tax.kind.enum];
+ assert.throws(()=>validateEnumNullableExact(mutated),
+  /enum set at a location drifted/);
+ // Enum swap between query parameters on different routes.
+ mutated=clone();
+ const paramEnum=(doc,path,name)=>doc.paths[path].get.parameters
+  .find(p=>p.name===name).schema;
+ const a=paramEnum(mutated,'/api/v2/admin/suppliers','status');
+ const b=paramEnum(mutated,'/api/v2/admin/catalog/sourcing','status');
+ [a.enum,b.enum]=[b.enum,a.enum];
+ assert.throws(()=>validateEnumNullableExact(mutated),
+  /enum set at a location drifted/);
+ // Array-items enum replaced with another existing set.
+ mutated=clone();
+ const itemsEnum=mutated.components.schemas.OwnSupplierApplicationDetailData
+  .properties.requiredDocuments.items;
+ itemsEnum.enum=['APPROVED','INVENTED'];
+ assert.throws(()=>validateEnums(mutated),/enums drifted/);
+ assert.throws(()=>validateEnumNullableExact(mutated),
+  /enum set at a location drifted/);
+ // Nullable flip on a DTO field, and nullable added where absent.
+ mutated=clone();
+ delete mutated.components.schemas.CatalogCard.properties
+  .description.nullable;
+ assert.throws(()=>validateEnumNullableExact(mutated),
+  /nullable field set drifted/);
+ mutated=clone();
+ mutated.components.schemas.CatalogCard.properties.name.nullable=true;
+ assert.throws(()=>validateEnumNullableExact(mutated),
+  /nullable field set drifted/);
+ // Nested input rename (required field, optional set unchanged).
+ mutated=clone();
+ const billing=mutated.paths['/api/v2/me/supplier-applications/{supplierId}']
+  .post.requestBody.content['application/json'].schema
+  .properties.billingAddress;
+ billing.properties.lineX=billing.properties.line1;
+ delete billing.properties.line1;
+ billing.required=billing.required.map(r=>r==='line1'?'lineX':r);
+ assert.throws(()=>validateInputBodies(mutated),
+  /input bodies drifted/);
+ // Nested component input rename.
+ mutated=clone();
+ const rfqItem=mutated.components.schemas.RfqCreateInput
+  .properties.items.items;
+ rfqItem.properties.descriptionX=rfqItem.properties.description;
+ delete rfqItem.properties.description;
+ rfqItem.required=rfqItem.required
+  .map(r=>r==='description'?'descriptionX':r);
+ assert.throws(()=>validateInputBodies(mutated),
+  /input bodies drifted/);
+ // OneOf variant field renamed.
+ mutated=clone();
+ const variant=mutated.components.schemas.ExistingProductListingCreate;
+ variant.properties.skuX=variant.properties.sku;
+ delete variant.properties.sku;
+ variant.required=variant.required.map(r=>r==='sku'?'skuX':r);
+ assert.throws(()=>validateInputBodies(mutated),
+  /input bodies drifted/);
+ // Body deleted from a route whose handler reads it, body added
+ // to a route whose handler does not, and required flipped.
+ mutated=clone();
+ delete mutated.paths['/api/v2/me/product-suggestions'].post.requestBody;
+ assert.throws(()=>validateInputBodies(mutated),
+  /input bodies drifted/);
+ mutated=clone();
+ mutated.paths['/api/v2/catalog/listings'].get.requestBody={
+  required:true,content:{'application/json':{schema:{
+   type:'object',additionalProperties:false,required:['x'],
+   properties:{x:{type:'string'}}}}}};
+ assert.throws(()=>validateInputBodies(mutated),
+  /input bodies drifted/);
+ mutated=clone();
+ mutated.paths['/api/v2/media'].post.requestBody.required=false;
+ assert.throws(()=>validateInputBodies(mutated),
+  /requestBody\.required must be true/);
+ // Nested response rename, add and remove.
+ mutated=clone();
+ const events=mutated.components.schemas.FulfillmentShipment
+  .properties.events.items;
+ events.properties.fromStatusX=events.properties.fromStatus;
+ delete events.properties.fromStatus;
+ events.required=events.required
+  .map(r=>r==='fromStatus'?'fromStatusX':r);
+ assert.throws(()=>validateResponseNested(mutated),
+  /nested response objects drifted/);
+ mutated=clone();
+ mutated.components.schemas.FreightSnapshot.properties.invented=
+  {type:'string'};
+ assert.throws(()=>validateResponseNested(mutated),
+  /nested response objects drifted/);
+ mutated=clone();
+ delete mutated.components.schemas.FreightSnapshot.properties.trips;
+ mutated.components.schemas.FreightSnapshot.required=
+  mutated.components.schemas.FreightSnapshot.required
+   .filter(r=>r!=='trips');
+ assert.throws(()=>validateResponseNested(mutated),
+  /nested response objects drifted/);
+ // Invented query parameter, dropped documented parameter and
+ // required flip.
+ mutated=clone();
+ mutated.paths['/api/v2/catalog/listings'].get.parameters.push(
+  {name:'invented',in:'query',required:false,
+   schema:{type:'string'}});
+ assert.throws(()=>validateParameters(mutated),
+  /not derived from handler graph/);
+ mutated=clone();
+ const families=mutated.paths['/api/v2/admin/catalog/families'].get;
+ families.parameters=families.parameters
+  .filter(p=>p.name!=='cursor');
+ assert.throws(()=>validateParameters(mutated),
+  /undocumented parameters/);
+ mutated=clone();
+ mutated.paths['/api/v2/rfqs'].post.parameters
+  .find(p=>p.name==='Idempotency-Key').required=false;
+ assert.throws(()=>validateParameters(mutated),
+  /required query\/header parameter set drifted/);
 });
