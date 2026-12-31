@@ -253,7 +253,7 @@ test('similar/daily optionCount uses unfiltered family offers; daily offerMeta',
   'minimumPaise','freeAbovePaise','requiresOfferSelection','family_offers'])
   assert.ok(daily.includes(field),'daily deals missing '+field);
  const catalog=fs.readFileSync(path.join(__dirname,'../src/catalog-read.ts'),'utf8');
- assert.match(catalog,/offersTruncated:row\._count\.listings>MAX_OFFERS/);
+ assert.match(catalog,/offersTruncated:canonicalCount>MAX_OFFERS/);
  assert.match(catalog,/priceTiersTruncated/);
 });
 

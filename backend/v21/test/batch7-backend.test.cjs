@@ -81,9 +81,12 @@ test('optionCount unfiltered by search-one-sibling and supplier filter',async()=
    stepQty:'1',version:1,unitPrice:'100',taxRateBps:0,taxInclusive:true,
    balances:[{onHandQty:'5',reservedQty:'0',warehouse:{supplierId:id}}],priceTiers:[]}]};
  let groupWhere;
+ // Canonical dedupe hydration: raw query yields id/productId/total and
+ // listing rows load through the supplierListing delegate.
  const tx={product:{findMany:async()=>[row],
    groupBy:async input=>{groupWhere=input.where;return [{familyId:id2,_count:{_all:2}}];}},
-  $queryRaw:async()=>[{id}]};
+  supplierListing:{findMany:async()=>[{...row.listings[0],productId:id}]},
+  $queryRaw:async()=>[{id,productId:id,total:1}]};
  const db={...tx,$transaction:async work=>work(tx)};
  // Search matches only this sibling; supplier filter names one supplier.
  const data=await publicProducts(db,{search:'Cement 50',supplierId:id,categoryId:id});

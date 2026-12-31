@@ -318,7 +318,7 @@ test('R4 selected subtree + bounded myListings',async()=>{
 test('R4 canApprove: category cover, gallery full, pending sibling',async()=>{
  // Category-cover-only legacy draft is approvable by another admin.
  const cover=await db.catalogImage.create({data:{mimeType:'image/jpeg',
-  bytes:jpeg,reviewStatus:'DRAFT',uploadedByUserId:id()}});
+  bytes:jpeg,reviewStatus:'DRAFT',uploadedByUserId:st.seller.id}});
  const cat=await db.category.create({data:{slug:'n145r4cov-'+id(),
   name:'N145R4 Cover',active:true,imageId:cover.id}});
  void cat;
@@ -331,7 +331,7 @@ test('R4 canApprove: category cover, gallery full, pending sibling',async()=>{
    imageId:img.id,position:i}});
  }
  const proposed=await db.catalogImage.create({data:{mimeType:'image/jpeg',
-  bytes:jpeg,reviewStatus:'DRAFT',uploadedByUserId:id(),
+  bytes:jpeg,reviewStatus:'DRAFT',uploadedByUserId:st.seller.id,
   proposedProductId:full.id}});
  let coverRow=null,proposedRow=null,cursor=null;
  for(let i=0;i<30&&(!coverRow||!proposedRow);i++){

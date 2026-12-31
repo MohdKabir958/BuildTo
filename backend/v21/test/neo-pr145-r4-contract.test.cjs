@@ -96,6 +96,11 @@ test('migration + staging proof: pack/tax/quantity tiers',()=>{
   '"effectiveFrom">NOW()'])
   assert.ok(migration.includes(marker),marker);
  // Invalid terms are forced off before duplicate collapse/index.
+ // Project each tier column once: a duplicated projection makes the
+ // outer x."effectiveFrom" reference ambiguous (SQLSTATE 42702) and
+ // aborts deploy-empty before any API test can run.
+ assert.doesNotMatch(migration,/t\."effectiveFrom",t\."effectiveFrom"/);
+ assert.equal((migration.match(/SELECT t\."minQty",t\."pricePerUnit",t\."effectiveFrom",/g)||[]).length,3);
  assert.ok(migration.indexOf('-- d. Invalid publish terms')<
   migration.indexOf('-- c. Collapse duplicate'));
  assert.ok(migration.indexOf('-- c. Collapse duplicate')<

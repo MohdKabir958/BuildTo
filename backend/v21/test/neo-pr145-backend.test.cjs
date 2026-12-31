@@ -266,7 +266,8 @@ test('B3b approve/toggle collapse a visible sibling instead of P2002',async()=>{
  const draftKg=await seedListing(p2.id,
   {unitCode:'KG',status:'DRAFT',active:false,publishedAt:null});
  const on=await send('put',toggleUrl(p2.id),'seller',
-  {on:true,unitCode:'KG',unitPrice:'300',expectedVersion:draftKg.version});
+  {on:true,unitCode:'KG',unitPrice:'300',expectedListingId:draftKg.id,
+   expectedVersion:draftKg.version});
  assert.equal(on.status,200,JSON.stringify(on.body));
  assert.equal(on.body.data.id,draftKg.id);assert.equal(on.body.data.on,true);
  const collapsed2=await db.supplierListing.findUniqueOrThrow(

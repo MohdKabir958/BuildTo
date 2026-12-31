@@ -54,8 +54,12 @@ test('customer card images are admin gallery only, legacy media excluded',async(
   images:[{id:legacyId,position:0}],
   category:{id,name:'Concrete',slug:'concrete'},brand:null,
   _count:{listings:0},listings:[]};
- const db={$queryRaw:async()=>[{id}],
-  $transaction:async work=>work({$queryRaw:async()=>[{id}],
+ // Canonical dedupe hydration reads listing rows through the
+ // supplierListing delegate; this card has no offers, so both the
+ // canonical query (productId/total shape) and hydration are empty.
+ const db={$queryRaw:async()=>[{id,productId:id,total:0}],
+  $transaction:async work=>work({$queryRaw:async()=>[{id,productId:id,total:0}],
+   supplierListing:{findMany:async()=>[]},
    product:{findMany:async input=>{query=input;return [row];}}})};
  const data=await publicProducts(db,{});
  assert.deepEqual(data.items[0].images,[{id:galleryId,position:1}]);

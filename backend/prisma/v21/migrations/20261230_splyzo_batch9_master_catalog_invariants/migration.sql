@@ -160,7 +160,7 @@ WITH RECURSIVE visible_categories(id) AS (
     THEN 'INVALID_PRICE'
    WHEN EXISTS (
      SELECT 1 FROM (
-      SELECT t."minQty",t."pricePerUnit",t."effectiveFrom",t."effectiveFrom",
+      SELECT t."minQty",t."pricePerUnit",t."effectiveFrom",
        LAG(t."minQty") OVER w AS prev_min,
        LAG(t."pricePerUnit") OVER w AS prev_price,
        COUNT(*) OVER () AS tier_count
@@ -218,7 +218,7 @@ WITH RECURSIVE visible_categories(id) AS (
      AND (l."mrpPaise"<=0 OR l."mrpPaise" < l."unitPrice"*100))
     OR EXISTS (
      SELECT 1 FROM (
-      SELECT t."minQty",t."pricePerUnit",t."effectiveFrom",t."effectiveFrom",
+      SELECT t."minQty",t."pricePerUnit",t."effectiveFrom",
        LAG(t."minQty") OVER w AS prev_min,
        LAG(t."pricePerUnit") OVER w AS prev_price,
        COUNT(*) OVER () AS tier_count
@@ -320,7 +320,7 @@ WITH RECURSIVE visible_categories(id) AS (
      AND (l."mrpPaise"<=0 OR l."mrpPaise" < l."unitPrice"*100))
     OR EXISTS (
      SELECT 1 FROM (
-      SELECT t."minQty",t."pricePerUnit",t."effectiveFrom",t."effectiveFrom",
+      SELECT t."minQty",t."pricePerUnit",t."effectiveFrom",
        LAG(t."minQty") OVER w AS prev_min,
        LAG(t."pricePerUnit") OVER w AS prev_price,
        COUNT(*) OVER () AS tier_count

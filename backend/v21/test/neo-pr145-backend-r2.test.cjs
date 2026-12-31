@@ -444,7 +444,8 @@ test('R3 sourcing: supplier category choice rejected, name-only accepted',async(
 
 test('R3 lock: duplicate PENDING cannot be created or submitted',async()=>{
  const p=await product('N145R3 Dup Pending');
- const approved=await seedListing(p.id,{});
+ // No APPROVED sibling: one-offer-per-product would (truthfully) report
+ // LISTING_ALREADY_APPROVED first and mask the pending lock under test.
  await seedListing(p.id,{unitCode:'KG',status:'PENDING',active:false,
   publishedAt:null,unitPrice:'30'});
  const create=await send('post','/api/v2/suppliers/'+st.supplier.id+'/listings',
@@ -457,7 +458,6 @@ test('R3 lock: duplicate PENDING cannot be created or submitted',async()=>{
   '/listings/'+draft.id+'/submit','seller',{expectedVersion:draft.version});
  assert.equal(submit.status,409,JSON.stringify(submit.body));
  assert.equal(submit.body.error.code,'LISTING_PENDING_REVIEW');
- void approved;
 });
 
 test('R3 unit switch: stale source version and blind target overwrite 409',async()=>{

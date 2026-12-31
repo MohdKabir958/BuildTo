@@ -182,7 +182,10 @@ test('integration gate: explicit opt-in only, non-test DB fails closed',()=>{
 });
 
 // --- Partial caps completed ----------------------------------------------
-test('caps: price tiers beyond 30 are complete, not disclosed-truncated',()=>{
+test('caps: tiers beyond master-catalog max 12 are disclosed-truncated',()=>{
+ // Master catalog validity caps a current tier set at 12 (readiness
+ // rejects more); a legacy row beyond that must disclose truncation,
+ // never silently present a partial tier list as complete.
  const tiers=Array.from({length:40},(_,i)=>({
   minQty:dec(String(i+1)),pricePerUnit:dec('90'),
   effectiveFrom:new Date(0),effectiveUntil:null}));
@@ -193,8 +196,8 @@ test('caps: price tiers beyond 30 are complete, not disclosed-truncated',()=>{
   taxInclusive:true,status:'APPROVED',active:true,version:1,
   product:{name:'Cement',imageUrl:null},publishedAt:new Date(),
   priceTiers:tiers});
- assert.equal(dto.priceTiers.length,40);
- assert.equal(dto.priceTiersTruncated,false);
+ assert.equal(dto.priceTiers.length,12);
+ assert.equal(dto.priceTiersTruncated,true);
 });
 test('caps: supplier coverage rates beyond 1000 are complete',async()=>{
  const supplierId=randomUUID(),areaId=randomUUID();
