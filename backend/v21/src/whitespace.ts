@@ -25,7 +25,8 @@ export const collapseWhitespace=(value:string)=>
  value.trim().replace(/\s+/g,' ');
 
 /** One identity normalization for JS, mirrored in SQL as
- * regexp_replace(regexp_replace(normalize(x,'NFKC'),
+ * regexp_replace(regexp_replace(regexp_replace(normalize(x,'NFKC'),
+ *   SQL_WHITESPACE_RUN_PATTERN,' ','g'),
  *   SQL_FORMAT_CHARS_PATTERN,'','g'), SQL_WHITESPACE_RUN_PATTERN,' ','g')
  * then btrim. NFKC folds fullwidth letters/digits and NBSP variants to
  * ASCII (a fullwidth bank reference is the same reference); format
@@ -34,4 +35,8 @@ export const collapseWhitespace=(value:string)=>
  * this on the JS side and the mirrored expression on the SQL side, or
  * a Unicode variant evades the duplicate/match check. */
 export const normalizeIdentityText=(value:string)=>
- collapseWhitespace(value.normalize('NFKC').replace(FORMAT_CHARS,''));
+ // Collapse first: U+FEFF is both a format char and JS whitespace, and
+ // historical rows normalized it to a space; stripping first would
+ // join the words and let a FEFF variant evade those rows.
+ collapseWhitespace(collapseWhitespace(value.normalize('NFKC'))
+  .replace(FORMAT_CHARS,''));

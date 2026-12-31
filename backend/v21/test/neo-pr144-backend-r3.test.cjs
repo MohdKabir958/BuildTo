@@ -46,7 +46,7 @@ test('NBSP and Unicode spaces normalize like ASCII whitespace everywhere',()=>{
  ])
   assert.equal(normalizeBankStatementReference(variant),plain,variant);
  assert.equal(bankStatementReferenceMatches(
-  '\uFF55\uFF54\uFF52\u00A01234567890\u200BAB',plain),true);
+  '\uFF55\uFF54\uFF52\u00A01234567890 \u200BAB',plain),true);
  assert.equal(normalizeIdentityText('Ram\u200B Kumar'),'Ram Kumar');
  for(const ch of ['\u00AD','\u180E','\u200B','\u200D','\u2060'])
   assert.ok(SQL_FORMAT_CHARS_PATTERN.includes(ch),
@@ -74,7 +74,7 @@ test('bank history and category duplicate SQL bind the Unicode pattern',async()=
  await validateCategoryGraph(ctx,null,null,'Cement Bags','cement-bags',false)
   .catch(()=>{});
  const bound=categoryQuery.values.filter(v=>v===SQL_WHITESPACE_RUN_PATTERN);
- assert.equal(bound.length,2,
+ assert.equal(bound.length,4,
   'category duplicate check collapses stored and input names with the pattern');
  assert.equal(categoryQuery.values.filter(
   v=>v===SQL_FORMAT_CHARS_PATTERN).length,2,

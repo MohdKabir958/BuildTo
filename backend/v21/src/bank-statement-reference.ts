@@ -78,8 +78,9 @@ export async function findBankStatementAttestations(
   FROM "AuditEvent"
   WHERE action IN (${Prisma.join([...BANK_STATEMENT_ACTIONS])})
    AND "afterState"->>'bankStatementReference' IS NOT NULL
-   AND upper(btrim(regexp_replace(regexp_replace(
+   AND upper(btrim(regexp_replace(regexp_replace(regexp_replace(
     normalize("afterState"->>'bankStatementReference','NFKC'),
+    ${SQL_WHITESPACE_RUN_PATTERN},' ','g'),
     ${SQL_FORMAT_CHARS_PATTERN},'','g'),
     ${SQL_WHITESPACE_RUN_PATTERN},' ','g')))
     =${normalized}
