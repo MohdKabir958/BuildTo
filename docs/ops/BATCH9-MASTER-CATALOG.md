@@ -24,6 +24,14 @@ vendor app must consume the flat picker fields, accept `id:null` /
 - Supplier product-photo routes **removed entirely** (404). Admin gallery
   (`/admin/catalog/products/:id/gallery`) and admin review of legacy photos
   (`/admin/catalog/photos*`) stay; EXIF-stripping sanitizer unchanged.
+  Legacy `MediaAsset` catalog media is gallery-only truth: uploading with
+  purpose `CATALOG_IMAGE` and the old admin link
+  `PUT /admin/catalog/products/:id/images/:mediaId` both return
+  `410 LEGACY_CATALOG_MEDIA_GONE` with no mutation (never APPROVED plus a
+  catalog URL that 404s); DELETE on that path remains historical cleanup.
+  Customer photo proof everywhere (cards, detail, offers, cart, deals,
+  category covers) is the approved gallery / admin-created category
+  cover only — a legacy `imageUrl` alone is not proof in backend or apps.
 - `GET /api/v2/suppliers/:supplierId/master-products?search&categoryId&cursor&limit&selectedOnly`
   — name-ordered keyset pagination with truthful
   `nextCursor/hasMore/truncated`. Each item carries **both** shapes:
@@ -62,6 +70,13 @@ vendor app must consume the flat picker fields, accept `id:null` /
     Idempotent: already-off is a no-op; never-listed returns `id:null`,
     `myListing:null`, `on:false`. Both directions return the listing DTO
     + `on` + `myListing` + `readiness`.
+  - Unit-switch CAS: `expectedVersion` is the held row's version (ON
+    source row when switching units, target row same-unit). Backend
+    accepts the source-or-target claim, conflicts on a stale source,
+    and conflicts on blind reprice/switch with no claim; vendor sheet
+    and conflict-retry both send the held/fresh version. One visible
+    offer per supplier+product across all units is also the customer
+    dedupe rule (first/backend-canonical row, never cheapest unit).
   - Terms truth (B7): explicit MRP zero or below the selling price →
     `422 MRP_BELOW_PRICE`; a stale carried MRP/max overtaken by a price/min
     rise is cleared instead of trapping the supplier; pack/step/max/MRP
@@ -103,6 +118,12 @@ photo removed/revoked/gallery-save, and supplier leaving `APPROVED`
 (suspension/rejection). Cart lines on a forced-off/archived listing read
 unavailable and fail checkout; order name/SKU/price snapshots are never
 rewritten.
+
+Gallery rows flag provenance (`source`:
+`LEGACY_SUPPLIER`/`ADMIN`/`UNKNOWN`, `legacySupplierPhoto`, uploader
+supplier name) and the admin gallery UI shows it — an admin-approved
+legacy supplier photo may stay customer-visible by admin decision, but
+is never presented as admin-uploaded.
 
 ## Legacy DRAFT photos (B9)
 
@@ -185,17 +206,40 @@ SELECT COUNT(*) FROM "CatalogImage" WHERE "reviewStatus"='DRAFT';
 
 ## Tests
 
+Proof truth: the DB suites below are **not** unit proof and do not pass
+by being listed here. They require the disposable integration database
+(loopback `buildto_v21_test` plus the explicit allowlist env in
+`integration-db.cjs`); without it they fail closed at the gate, they are
+not silently skipped. Contract/unit suites run without a database.
+Record the actual command output (pass/fail/skip counts) in the PR;
+never claim a suite green from this document.
+
 - `backend/v21/test/neo-pr145-backend.test.cjs` — DB behavioural suite
   B1–B7/B9 (picker flat contract, first-ON null version, OFF all
   units/duplicates + DB unique index, admin locks, legacy no-photo
   invisibility, forced-off/no-resurrect, cart/order snapshots, sourcing
   origin/replay, legacy photo queue, suspension forced-off + OFF while
   suspended).
+- `backend/v21/test/neo-pr145-backend-r2.test.cjs` — DB suite: GST
+  defaults, readiness, unit-switch CAS (stale/blind 409, switch-back
+  with held source version succeeds), legacy media direct-404.
 - `backend/v21/test/neo-pr145-contract.test.cjs` +
   `fixtures/master-catalog-contract.json` — shared wire contract fixture
-  (backend/vendor) and OpenAPI shape checks.
-- `backend/v21/test/batch9-master-catalog.test.cjs` — original Batch 9 E2E.
+  (backend/vendor), gallery provenance and legacy-media 410 OpenAPI
+  shape checks (no DB).
+- `backend/v21/test/neo-pr145-r2-contract.test.cjs` — migration and
+  gallery-only customer card contract (no DB).
+- `backend/v21/test/media-storage.test.cjs` — real `registerMedia`
+  legacy-media 410/no-public-route proof (no DB; not a stub route).
+- `backend/v21/test/batch9-master-catalog.test.cjs` — original Batch 9
+  E2E (DB). `business-completion.test.cjs` — legacy media 410 (DB).
 - `openapi-parity.test.cjs`, `listing-create-contract.test.cjs`,
   `catalog.test.cjs`, `v11-photo-moderation.test.cjs`.
+- Vendor: `supplier_catalog_widget_test.dart` (unit-switch CAS wire,
+  readiness Selling truth), `supplier_catalog_repository_test.dart`
+  (gallery-cover provenance/unknown photo). Customer:
+  `customer_batch9_test.dart` (legacy any-image not proof, dedupe one
+  offer per supplier across units). Admin:
+  `CatalogBatch9.test.tsx` (gallery provenance flag, canApprove gate).
 - Fixtures seeding approved listings now attach an approved gallery photo
   via `approveProductPhoto` in `integration-db.cjs`, matching production.

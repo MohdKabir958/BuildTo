@@ -184,13 +184,30 @@ void main() {
     expect(page.nextCursor, listingId);
   });
 
-  test('foreign image URLs on master products are dropped, never loaded', () {
+  test('foreign image URLs dropped; cover derives from gallery id only', () {
     final parsed = MasterProduct.fromJson({
       ...master(),
       'coverImageUrl': 'https://evil.example/x.png',
     });
-    expect(parsed.imageUrl, isNull);
+    // Foreign URL never loaded; path is rebuilt from the gallery
+    // cover id, which is the actual photo proof.
+    expect(parsed.imageUrl, '/api/v2/catalog/images/$cover');
     expect(parsed.on, isFalse);
+    // Legacy flat imageUrl with no cover id/flag: unknown provenance,
+    // dropped and photo state marked unknown (never Selling proof).
+    final legacy = MasterProduct.fromJson({
+      'id': product,
+      'name': 'Portland cement 43',
+      'code': 'CEM-43',
+      'categoryId': category,
+      'categoryName': 'Cement',
+      'brandName': null,
+      'imageUrl': '/api/v2/catalog/images/$cover',
+      'allowedUnitCodes': ['BAG'],
+      'myListing': null,
+    });
+    expect(legacy.imageUrl, isNull);
+    expect(legacy.hasApprovedPhotoKnown, isFalse);
   });
 
   test('nested brand null, no photo, and legacy flat rows all parse', () {
@@ -216,6 +233,7 @@ void main() {
     });
     expect(flat.categoryId, category);
     expect(flat.hasApprovedPhoto, isTrue);
+    expect(flat.hasApprovedPhotoKnown, isFalse);
     // A present-but-null nested category is a contract break.
     expect(
       () => MasterProduct.fromJson({...master(), 'category': null}),

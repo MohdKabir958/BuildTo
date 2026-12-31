@@ -543,6 +543,7 @@ class MasterProduct {
     this.coverImageId,
     this.imageUrl,
     this.hasApprovedPhoto = true,
+    this.hasApprovedPhotoKnown = true,
     this.productActive,
     bool? gstVerified,
     int? defaultTaxRateBps,
@@ -558,6 +559,10 @@ class MasterProduct {
   /// blocks ON in the picker; a legacy flat row without the flag is
   /// unknown (true here) and the backend gate still decides.
   final bool hasApprovedPhoto;
+
+  /// Whether [hasApprovedPhoto] is backend truth or a legacy-row
+  /// guess. Unknown photo state must never support a "Selling" claim.
+  final bool hasApprovedPhotoKnown;
 
   /// Backend `productActive` (master + category + family all live).
   /// Null on a legacy row: unknown, never assumed active for a
@@ -605,6 +610,7 @@ class MasterProduct {
         coverImageId: coverImageId,
         imageUrl: imageUrl,
         hasApprovedPhoto: hasApprovedPhoto,
+        hasApprovedPhotoKnown: hasApprovedPhotoKnown,
         productActive: productActive,
         gstVerified: _gstVerified,
         defaultTaxRateBps: _defaultTaxRateBps,
@@ -677,9 +683,18 @@ class MasterProduct {
       return value;
     }
 
-    // Only our own catalog image path is ever rendered; anything else
-    // from the wire is dropped, never loaded as a remote URL.
-    final cover = data['coverImageUrl'] ?? data['imageUrl'];
+    // Gallery-only cover: derive the path from the gallery cover id
+    // itself. A flat legacy imageUrl with no cover id / explicit
+    // approved-photo flag is unknown provenance and is dropped, and a
+    // foreign coverImageUrl is never loaded.
+    final cover = coverId != null
+        ? '/api/v2/catalog/images/$coverId'
+        : (hasPhoto == true &&
+                data['imageUrl'] is String &&
+                (data['imageUrl'] as String)
+                    .startsWith('/api/v2/catalog/images/')
+            ? data['imageUrl'] as String
+            : null);
     return MasterProduct(
       id: catalogId(data['id']),
       name: catalogString(data['name'], max: 240),
@@ -691,11 +706,11 @@ class MasterProduct {
       brandName: brandName,
       brandSlug: brandSlug,
       coverImageId: coverId as String?,
-      imageUrl: cover is String && cover.startsWith('/api/v2/catalog/images/')
-          ? cover
-          : null,
+      imageUrl: cover,
       hasApprovedPhoto: (hasPhoto as bool?) ??
           (coverId != null || !data.containsKey('coverImageId')),
+      hasApprovedPhotoKnown:
+          hasPhoto != null || data.containsKey('coverImageId'),
       productActive: flag('productActive'),
       gstVerified: flag('gstVerified'),
       defaultTaxRateBps: data['defaultTaxRateBps'] == null

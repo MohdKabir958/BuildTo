@@ -27,7 +27,7 @@ function productSelect(now:Date,supplierId?:string,listingIds?:string[]){
  return {id:true,code:true,name:true,description:true,hsnCode:true,specification:true,familyId:true,optionKey:true,optionLabel:true,netWeightKg:true,
   gallery:{where:{image:{reviewStatus:'APPROVED'}},select:{imageId:true,position:true},orderBy:{position:'asc' as const}}, // complete gallery
   category:{select:{id:true,name:true,slug:true}},brand:{select:{id:true,name:true,slug:true}},
-  listings:{where:listingWhere,select:previewSelect(now),orderBy:{id:'asc' as const},take:MAX_OFFERS+1},
+  listings:{where:listingWhere,select:previewSelect(now),orderBy:[{createdAt:'asc' as const},{id:'asc' as const}],take:MAX_OFFERS+1},
   _count:{select:{listings:{where:listingWhere}}}
  } satisfies Prisma.ProductSelect;
 }
@@ -108,9 +108,9 @@ function card(row:ProductRow,counts:Map<string,number>,priced=false){
   requiresOfferSelection:optionCount>1||summary.offerCount>1,...summary};
 }
 function checkCursor(cursor?:string){if(cursor!==undefined)uuid(cursor,'cursor');}
-const categorySelect={id:true,parentId:true,slug:true,name:true,displayOrder:true,popularOrder:true,attributeDefinitions:{where:{active:true},orderBy:[{displayOrder:'asc'},{key:'asc'}],select:{key:true,label:true,valueType:true,unitLabel:true,choices:true,required:true}},allowedUnits:{where:{active:true,unit:{active:true}},select:{unitCode:true},orderBy:{unitCode:'asc' as const}},image:{select:{id:true,reviewStatus:true}}} satisfies Prisma.CategorySelect;
+const categorySelect={id:true,parentId:true,slug:true,name:true,displayOrder:true,popularOrder:true,attributeDefinitions:{where:{active:true},orderBy:[{displayOrder:'asc'},{key:'asc'}],select:{key:true,label:true,valueType:true,unitLabel:true,choices:true,required:true}},allowedUnits:{where:{active:true,unit:{active:true}},select:{unitCode:true},orderBy:{unitCode:'asc' as const}},image:{select:{id:true,reviewStatus:true,uploadedBySupplierId:true,proposedProductId:true}}} satisfies Prisma.CategorySelect;
 function categoryDTO(row:Prisma.CategoryGetPayload<{select:typeof categorySelect}>){
- const {image,allowedUnits,...rest}=row;return {...rest,allowedUnitCodes:allowedUnits.map(x=>x.unitCode),imageUrl:image?.reviewStatus==='APPROVED'?'/api/v2/catalog/images/'+image.id:null};
+ const {image,allowedUnits,...rest}=row;const adminCover=image?.reviewStatus==='APPROVED'&&!image.uploadedBySupplierId&&!image.proposedProductId;return {...rest,allowedUnitCodes:allowedUnits.map(x=>x.unitCode),imageUrl:adminCover?'/api/v2/catalog/images/'+image.id:null};
 }
 function listingDTO(listing:any) {
  // A strict allowlist: no supplier contacts, private business data, stock, or ORM rows.
@@ -133,7 +133,8 @@ function listingDTO(listing:any) {
    // revoked/draft/legacy-linked photo and must never be presented as the
    // master photo, including when the caller did not select the gallery.
    imageUrl:listing.product?.gallery?.length
-    ?'/api/v2/catalog/images/'+listing.product.gallery[0].imageId
+    ?'/api/v2/catalog/images/'+[...listing.product.gallery]
+      .sort((a:any,b:any)=>(a.position??0)-(b.position??0))[0].imageId
     :null,
    publishedAt:listing.publishedAt?.toISOString()??null,
    priceTiers:tiers,priceTiersTruncated:false,
@@ -244,7 +245,7 @@ export async function publicOfferPage(db:PrismaClient,productId:string,cursor?:s
  uuid(productId,'productId');checkCursor(cursor);
  return serializable(db,async tx=>{
   const ids=await activeCategoryIds(tx),now=new Date();
-  const rows=await tx.supplierListing.findMany({where:{...discoveredListing(now),productId,product:sellableProductWhere(ids),...(cursor?{id:{gt:cursor}}:{})},select:listingSelect(now),orderBy:{id:'asc'},take:limit+1});
+  const rows=await tx.supplierListing.findMany({where:{...discoveredListing(now),productId,product:sellableProductWhere(ids),...(cursor?{id:{gt:cursor}}:{})},select:listingSelect(now),orderBy:[{createdAt:'asc'},{id:'asc'}],take:limit+1});
   const seen=new Set<string>();
   const deduped=rows.filter(row=>{const k=row.supplierId;
    if(seen.has(k))return false;seen.add(k);return true;});
@@ -297,7 +298,13 @@ export async function areaProductCards(tx:Tx,selection:AreaProductSelection[],no
   const counts=new Map<string,number>();if(row.familyId)counts.set(row.familyId,s.optionCount);
   const summary=card({...row,_count:{listings:s.offerCount}},counts,true);
   const meta=new Map((s.offerMeta??[]).map(m=>[m.listingId,m]));
-  const offers=row.listings.slice(0,MAX_OFFERS).map(l=>({
+  // One visible offer per supplier+product across ALL units, even if a
+  // stale selection carries legacy duplicate unit rows.
+  const seenSuppliers=new Set<string>();
+  const dedupedListings=row.listings.filter(l=>{
+   if(seenSuppliers.has(l.supplierId))return false;
+   seenSuppliers.add(l.supplierId);return true;});
+  const offers=dedupedListings.slice(0,MAX_OFFERS).map(l=>({
    listingId:l.id,supplierId:l.supplierId,
    supplierName:meta.get(l.id)?.supplierName??null,
    deliveryFeePaise:meta.get(l.id)?.deliveryFeePaise??null,
@@ -309,10 +316,13 @@ export async function areaProductCards(tx:Tx,selection:AreaProductSelection[],no
    priceTiers:listingDTO(l).priceTiers,priceTiersTruncated:false,
    deliveryMode:'FLAT' as const,stockStatus:'SUFFICIENT' as const
   }));
+  const completeSelection=row.listings.length>=s.offerCount;
+  const dedupedCount=completeSelection?dedupedListings.length:s.offerCount;
   return {...summary,availabilityScope:'DELIVERY_AREA' as const,
-   supplierCount:s.supplierCount,optionCount:s.optionCount,eligibleOffers:offers,offersTruncated:s.offerCount>MAX_OFFERS,
-   requiresOfferSelection:s.optionCount>1||s.offerCount>1,
-   canAdd:s.optionCount===1&&s.offerCount===1&&offers[0].unitPrice!==null,
+   offerCount:dedupedCount,
+   supplierCount:completeSelection?Math.min(s.supplierCount,dedupedCount):s.supplierCount,optionCount:s.optionCount,eligibleOffers:offers,offersTruncated:dedupedCount>MAX_OFFERS,
+   requiresOfferSelection:s.optionCount>1||dedupedCount>1,
+   canAdd:s.optionCount===1&&dedupedCount===1&&offers[0]?.unitPrice!==null,
    storeStatus:'OPEN' as const,serviceability:'SERVICEABLE' as const,eta:null,requiresDeliveryConfirmation:true};
  });
 }
@@ -329,7 +339,14 @@ export async function addressOfferDTOs(tx:Tx,selection:AddressOfferSelection[],n
  if(!selection.length)return [];
  const rows=await tx.supplierListing.findMany({where:{id:{in:selection.map(x=>x.listingId)}},select:listingSelect(now)});
  const byId=new Map(rows.map(row=>[row.id,row]));
- return selection.map(s=>{
+ const seenOffers=new Set<string>();
+ return selection.filter(s=>{
+  const l=byId.get(s.listingId);
+  if(!l)return true; // missing row still fails closed below
+  const key=l.supplierId+'|'+l.productId;
+  if(seenOffers.has(key))return false;
+  seenOffers.add(key);return true;
+ }).map(s=>{
   const l=byId.get(s.listingId);
   if(!l)throw new ApiError(503,'HOME_CATALOG_UNAVAILABLE','Catalog changed. Retry.');
   const price=comparablePrice(l);

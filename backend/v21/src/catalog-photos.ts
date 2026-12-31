@@ -179,7 +179,10 @@ export async function readProductPhoto(db:PrismaClient,id:string) {
   const ids=await activeCategoryIds(tx);
   const row=await tx.catalogImage.findFirst({where:{id,reviewStatus:'APPROVED',OR:[
    {galleryEntries:{some:{product:visibleProductWhere(ids)}}},
-   {categoryCovers:{some:{id:{in:ids}}}},
+   // Category covers are admin-created only: a legacy supplier/product
+   // photo reused as a category cover is not customer proof.
+   {uploadedBySupplierId:null,proposedProductId:null,
+    categoryCovers:{some:{id:{in:ids}}}},
   ]},select:{mimeType:true,bytes:true}});
   if(!row)throw missing();return row;
  });
@@ -313,9 +316,16 @@ export async function reviewCatalogPhoto(db:PrismaClient,actorId:string,id:strin
  });
 }
 
-const gallerySelect={imageId:true,position:true,createdAt:true,image:{select:{reviewStatus:true,uploadedBySupplierId:true}}} as const;
+const gallerySelect={imageId:true,position:true,createdAt:true,image:{select:{reviewStatus:true,uploadedBySupplierId:true,uploadedByUserId:true,uploadedBySupplier:{select:{displayName:true}}}}} as const;
 async function galleryRows(tx:Tx,productId:string){
- return tx.productGalleryImage.findMany({where:{productId},select:gallerySelect,orderBy:{position:'asc'}});
+ const rows=await tx.productGalleryImage.findMany({where:{productId},select:gallerySelect,orderBy:{position:'asc'}});
+ // Flag provenance on every gallery row: an admin-approved legacy
+ // supplier photo in the gallery is customer-visible by admin decision,
+ // but admin must never be told the gallery is admin-uploaded only.
+ return rows.map(row=>({...row,
+  source:row.image.uploadedBySupplierId?'LEGACY_SUPPLIER' as const
+   :row.image.uploadedByUserId?'ADMIN' as const:'UNKNOWN' as const,
+  legacySupplierPhoto:!!row.image.uploadedBySupplierId}));
 }
 async function lockGallery(tx:Tx,id:string){
  await tx.$queryRaw`SELECT id FROM "Product" WHERE id=${id}::uuid FOR UPDATE`;

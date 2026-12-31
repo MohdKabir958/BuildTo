@@ -59,9 +59,9 @@ describe('Batch 9 admin catalog workflow',()=>{
  it('gallery keeps the legacy pending-photo queue and shows product category',async()=>{
   const get=vi.fn(async(path:string)=>{
    if(path.endsWith('/gallery'))return {data:{items:[
-    {imageId:'draft-1',position:0,image:{reviewStatus:'DRAFT',uploadedBySupplierId:'s1'}}]},requestId:'g'};
+    {imageId:'draft-1',position:0,source:'LEGACY_SUPPLIER',legacySupplierPhoto:true,image:{reviewStatus:'DRAFT',uploadedBySupplierId:'s1',uploadedBySupplier:{displayName:'Old Supplier'}}}]},requestId:'g'};
    if(path==='/api/v2/admin/catalog/photos')return {data:{items:[
-    {id:'legacy-1',reviewStatus:'DRAFT',proposedProductId:product.id,uploadedBySupplierId:'s1',
+    {id:'legacy-1',reviewStatus:'DRAFT',proposedProductId:product.id,uploadedBySupplierId:'s1',source:'LEGACY_SUPPLIER',canApprove:false,canReject:true,
      createdAt:'2026-12-30T00:00:00Z',proposedProduct:{name:'Cement 50 kg',code:'CEM-50'},
      uploadedBySupplier:{displayName:'Old Supplier'},galleryEntries:[]},
     {id:'legacy-2',reviewStatus:'DRAFT',proposedProductId:null,uploadedBySupplierId:null,
@@ -78,16 +78,16 @@ describe('Batch 9 admin catalog workflow',()=>{
   expect(screen.getByText(/No product attached/)).toBeTruthy();
   // Unattached legacy photo cannot be approved from the UI.
   expect((screen.getByRole('button',{name:'Approve legacy photo 2'}) as HTMLButtonElement).disabled).toBe(true);
-  expect(screen.getByText(/suppliers do not upload product photos/)).toBeTruthy();
+  expect(screen.getAllByText(/Suppliers cannot upload new product photos/).length).toBeGreaterThan(0);
+  // Backend canApprove=false disables approve with a reason.
+  expect((screen.getByRole('button',{name:'Approve legacy photo 1'}) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByText(/different admin must approve/)).toBeTruthy();
   fireEvent.change(screen.getByLabelText('Gallery product'),{target:{value:product.id}});
   expect(await screen.findByRole('button',{name:'Reject pending photo 1'})).toBeTruthy();
   expect(screen.getByRole('option',{name:/Cement 50 kg \(CEM-50\) · Cement · Not published/})).toBeTruthy();
   expect(get.mock.calls.some(([p])=>p==='/api/v2/admin/catalog/photos')).toBe(true);
-  // Legacy queue approve goes through the same review endpoint.
-  fireEvent.click(screen.getByRole('button',{name:'Approve legacy photo 1'}));
-  fireEvent.click(screen.getByRole('button',{name:'Confirm photo decision'}));
-  await waitFor(()=>expect(write).toHaveBeenCalledWith('POST',
-   '/api/v2/admin/catalog/photos/legacy-1/review',{decision:'APPROVED',expectedReviewStatus:'DRAFT'}));
+  // Gallery provenance is flagged, not claimed admin-only.
+  expect(screen.getByText(/Legacy supplier photo/)).toBeTruthy();
   // Pending gallery photo can be approved too, not only rejected.
   expect(screen.getByRole('button',{name:'Approve pending photo 1'})).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'Reject pending photo 1'}));

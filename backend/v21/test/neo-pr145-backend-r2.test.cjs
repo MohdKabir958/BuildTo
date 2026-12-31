@@ -469,6 +469,18 @@ test('R3 unit switch: stale source version and blind target overwrite 409',async
   {on:true,unitCode:'BAG',unitPrice:'310'});
  assert.equal(blind.status,409,JSON.stringify(blind.body));
  assert.equal(blind.body.error.code,'LISTING_VERSION_CONFLICT');
+ // Switch back claiming the held KG source version: must succeed,
+ // not 409 forever (picker holds only the ON row's version).
+ const back=await send('put',toggleUrl(p.id),'seller',
+  {on:true,unitCode:'BAG',unitPrice:'310',
+   expectedVersion:switched.body.data.version});
+ assert.equal(back.status,200,JSON.stringify(back.body));
+ assert.equal(back.body.data.unitCode,'BAG');
+ // Blind same-unit reprice of the visible row also conflicts.
+ const blindSame=await send('put',toggleUrl(p.id),'seller',
+  {on:true,unitCode:'BAG',unitPrice:'320'});
+ assert.equal(blindSame.status,409,JSON.stringify(blindSame.body));
+ assert.equal(blindSame.body.error.code,'LISTING_VERSION_CONFLICT');
 });
 
 test('R3 legacy media: direct legacy id 404 even with gallery photo',async()=>{

@@ -650,11 +650,9 @@ class _SupplierMaterialThumbnailState extends State<SupplierMaterialThumbnail> {
         category: widget.category,
       );
       for (final product in page.items) {
-        final images = rows(product['images']);
-        final path = product['imageUrl']?.toString() ??
-            (images.isNotEmpty
-                ? '/api/v2/catalog/images/${images.first['id']}'
-                : null);
+        // Gallery only: a legacy imageUrl with no gallery images is
+        // not photo proof and must not become the supplier preview.
+        final path = galleryCoverPath(product);
         if (api.imageUri(path) != null) {
           return {...product, 'imageUrl': path};
         }
@@ -1792,8 +1790,29 @@ class ProductGrid extends StatelessWidget {
 bool productHasApprovedPhoto(Data product) {
   if (product['hasApprovedPhoto'] == true) return true;
   if (product['hasApprovedPhoto'] == false) return false;
-  if (field(product, 'imageUrl').isNotEmpty) return true;
+  // Gallery only: any-image is not proof. A legacy imageUrl (legacy
+  // CATALOG_IMAGE media / old product.imageUrl) with an empty or
+  // missing gallery must never make a product sellable.
   return rows(product['images']).any((image) => field(image, 'id').isNotEmpty);
+}
+
+/// Cover path from the approved gallery only. The flat imageUrl is
+/// honoured only when the payload explicitly proves an approved
+/// gallery photo (hasApprovedPhoto) and carries no gallery list to
+/// contradict it; an empty images list always wins over imageUrl.
+String? galleryCoverPath(Data product) {
+  final images = rows(product['images'])
+      .where((image) => field(image, 'id').isNotEmpty)
+      .toList();
+  if (images.isNotEmpty) {
+    return '/api/v2/catalog/images/${images.first['id']}';
+  }
+  if (product.containsKey('images')) return null;
+  if (product['hasApprovedPhoto'] != true) return null;
+  final url = product['imageUrl']?.toString();
+  return (url != null && url.startsWith('/api/v2/catalog/images/'))
+      ? url
+      : null;
 }
 
 bool productIsSellable(Data product) =>
@@ -1820,33 +1839,20 @@ bool offerIsSellable(Data offer, {Data? product}) {
 }
 
 String _offerDuplicateKey(Data offer) => [
+      field(offer, 'productId'),
       field(offer, 'supplierId', field(offer, 'supplierName')),
-      field(offer, 'unitCode'),
-      field(offer, 'packSize', '1'),
-      field(offer, 'minOrderQty'),
-      field(offer, 'stepQty'),
     ].join('|');
 
-/// Collapse duplicate listings for the same supplier + unit + pack terms
-/// (legacy duplicates the toggle now prevents) to the cheapest one, and
-/// drop exact listing repeats. Different pack/minimum terms stay separate
-/// because they are a real customer choice.
+/// One visible offer per supplier+product across ALL units (Batch 9):
+/// collapse legacy duplicate unit rows from the same supplier to the
+/// first (backend-canonical) one. Prices across units are not
+/// comparable, so never keep the numerically cheapest unit row.
 List<Data> dedupeOffers(List<Data> offers) {
-  final byKey = <String, Data>{};
-  final order = <String>[];
-  double priceOf(Data offer) =>
-      double.tryParse('${offer['unitPrice']}') ?? double.infinity;
-  for (final offer in offers) {
-    final key = _offerDuplicateKey(offer);
-    final existing = byKey[key];
-    if (existing == null) {
-      byKey[key] = offer;
-      order.add(key);
-    } else if (priceOf(offer) < priceOf(existing)) {
-      byKey[key] = offer;
-    }
-  }
-  return [for (final key in order) byKey[key]!];
+  final seen = <String>{};
+  return [
+    for (final offer in offers)
+      if (seen.add(_offerDuplicateKey(offer))) offer,
+  ];
 }
 
 List<Data> sellableOffers(List<Data> offers, {Data? product}) => dedupeOffers(
@@ -1859,13 +1865,7 @@ class ProductPhoto extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final api = CustomerScope.of(context).api;
-    final images = rows(product['images']);
-    final uri = api.imageUri(
-      product['imageUrl']?.toString() ??
-          (images.isNotEmpty
-              ? '/api/v2/catalog/images/${images.first['id']}'
-              : null),
-    );
+    final uri = api.imageUri(galleryCoverPath(product));
     final fallback = Center(
       child: Icon(
         materialIcon(field(product, 'name')),
@@ -2912,7 +2912,7 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
             offers.add(offer);
           }
         }
-        // Legacy duplicates collapse to the cheapest identical-terms
+        // Legacy duplicates collapse to the first same-supplier
         // listing; a selection pointing at a collapsed duplicate moves
         // to the kept sibling instead of vanishing or double-showing.
         final collapsed = dedupeOffers(offers);
@@ -2939,7 +2939,7 @@ class _ProductDetailBodyState extends State<_ProductDetailBody> {
             selectedOffer = field(selectedSibling, 'id');
           }
           // A deep-linked offer that was a collapsed duplicate selects
-          // the kept identical-terms sibling from the same supplier.
+          // the kept same-supplier sibling from the same supplier.
           if (selectedOffer == null) {
             final wantedSibling = remap(wanted);
             if (wantedSibling != null) {

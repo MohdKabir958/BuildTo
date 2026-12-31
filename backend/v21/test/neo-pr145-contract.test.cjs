@@ -52,6 +52,18 @@ test('missing-product request carries brandText note, never category choice',()=
   'CUSTOMER,SUPPLIER');
 });
 
+test('gallery rows flag provenance; legacy media PUT documents 410 only',()=>{
+ const items=schemas.AdminProductGalleryData.properties.items.items;
+ for(const key of ['source','legacySupplierPhoto'])
+  assert.ok(key in items.properties,key);
+ assert.deepEqual(items.properties.source.enum,
+  ['LEGACY_SUPPLIER','ADMIN','UNKNOWN']);
+ const put=spec.paths['/api/v2/admin/catalog/products/{productId}/images/{mediaId}'].put;
+ assert.ok(!('200' in put.responses),'no APPROVED success claim');
+ assert.ok('410' in put.responses);
+ assert.ok('hasApprovedPhoto' in schemas.CartItem.properties);
+});
+
 test('legacy photo queue exposes provenance and allowed decisions',()=>{
  const items=schemas.AdminPhotosPage.properties.items.items;
  for(const key of ['source','attached','canApprove','canReject','uploadedByUserId'])

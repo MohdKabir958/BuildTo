@@ -22,8 +22,8 @@ const select={
  priceTiers:{where:{effectiveUntil:null},select:{
    minQty:true,pricePerUnit:true,effectiveFrom:true,effectiveUntil:true
  },orderBy:[{minQty:'asc' as const},{effectiveFrom:'desc' as const},{id:'asc' as const}]}, // complete tiers
- product:{select:{name:true,imageUrl:true,
-  gallery:{where:{image:{reviewStatus:'APPROVED'}},select:{imageId:true},
+ product:{select:{name:true,
+  gallery:{where:{image:{reviewStatus:'APPROVED'}},select:{imageId:true,position:true},
    orderBy:{position:'asc' as const},take:1}}},
 } satisfies Prisma.SupplierListingSelect;
 function autoSku(name:string,unitCode:string){
@@ -438,7 +438,7 @@ export async function adminListingPage(db:PrismaClient,actor:string,status?:stri
  return serial(db,async tx=>{
   const access=await reviewer(tx,actor);
   const ids=await activeCategoryIds(tx);
-  const rows=await tx.supplierListing.findMany({where:{deletedAt:null,...(status?{status:status as typeof allowed[number]}:{}),...(cursor?{id:{gt:cursor}}:{})},select:{...select,supplier:{select:{displayName:true,approval:true,suspendedAt:true,gstRegistration:true,gstin:true,verifiedAt:true,members:{where:{userId:actor},select:{userId:true}}}},unit:{select:{active:true}},product:{select:{name:true,code:true,imageUrl:true,active:true,categoryId:true,familyId:true,family:{select:{active:true}},gallery:{where:{image:{reviewStatus:'APPROVED'}},select:{imageId:true},take:1}}}},orderBy:{id:'asc'},take:51});
+  const rows=await tx.supplierListing.findMany({where:{deletedAt:null,...(status?{status:status as typeof allowed[number]}:{}),...(cursor?{id:{gt:cursor}}:{})},select:{...select,supplier:{select:{displayName:true,approval:true,suspendedAt:true,gstRegistration:true,gstin:true,verifiedAt:true,members:{where:{userId:actor},select:{userId:true}}}},unit:{select:{active:true}},product:{select:{name:true,code:true,active:true,categoryId:true,familyId:true,family:{select:{active:true}},gallery:{where:{image:{reviewStatus:'APPROVED'}},select:{imageId:true,position:true},orderBy:{position:'asc'},take:1}}}},orderBy:{id:'asc'},take:51});
   return {items:await Promise.all(rows.slice(0,50).map(async row=>{
    const productActive=row.product.active&&ids.includes(row.product.categoryId)&&(!row.product.familyId||row.product.family?.active===true);
    const hasApprovedPhoto=row.product.gallery.length>0;
@@ -646,19 +646,26 @@ export async function toggleMasterProduct(db:PrismaClient,actorId:string,supplie
   // Prefer the currently-on row, then the oldest reusable row; a fresh row
   // is created only when no reusable row for this unit exists.
   const existing=reusable.find(isOn)??reusable[0];
-  if(expectedVersion!==undefined&&existing&&existing.version!==expectedVersion)
-   throw new ApiError(409,'LISTING_VERSION_CONFLICT','Refresh the product and retry with the current version.');
-  if(expectedVersion!==undefined&&!existing){
-   // Unit switch to a unit with no reusable row: the claimed version
-   // belongs to the source row this view held. It must still match a
-   // current row, otherwise a concurrent change is being overwritten.
-   const source=rows.find(isOn)??rows[0];
-   if(source?source.version!==expectedVersion:expectedVersion!==0)
+  // CAS claim semantics (vendor wire): expectedVersion is the version
+  // of the row the vendor view held -- the ON source row when switching
+  // units, or the target row itself on a same-unit save. The picker
+  // only holds one myListing, so it cannot claim both; accepting the
+  // source claim is what makes switch-back onto an existing OFF unit
+  // row possible at all, and a stale source still conflicts. Terms are
+  // always explicitly entered in the sheet, never silently carried
+  // from the target row being overwritten.
+  const source=rows.find(isOn)??rows[0];
+  if(expectedVersion!==undefined){
+   const claims=[existing,source].filter((r,i,a)=>r&&a.indexOf(r)===i);
+   if(claims.length?claims.every(r=>r!.version!==expectedVersion)
+     :expectedVersion!==0)
     throw new ApiError(409,'LISTING_VERSION_CONFLICT','Refresh the product and retry with the current version.');
   }
-  if(expectedVersion===undefined&&existing&&rows.some(r=>isOn(r)&&r.id!==existing.id))
-   // Switching units onto an existing target row without claiming any
-   // version would CAS-overwrite that row's terms blind.
+  if(expectedVersion===undefined&&existing&&
+     (isOn(existing)||rows.some(r=>isOn(r)&&r.id!==existing.id)))
+   // Repricing the visible row, or switching units onto an existing
+   // target row, without claiming any version would overwrite the
+   // current offer blind.
    throw new ApiError(409,'LISTING_VERSION_CONFLICT','Refresh the product and retry with the current version.');
   const product=await assertCatalogReady(tx,productId,unitCode as string,true);
   const unitPrice=(data.unitPrice as Prisma.Decimal|undefined)??existing?.unitPrice;
@@ -769,7 +776,7 @@ export async function supplierMasterProducts(db:PrismaClient,actorId:string,supp
   if(cursor&&!anchor)throw new ApiError(404,'NOT_FOUND','Master product cursor not found.');
   const rows=await tx.product.findMany({
    where:{AND:[where,keysetWhere('name','asc',anchor)]},
-   select:{id:true,code:true,name:true,description:true,imageUrl:true,active:true,
+   select:{id:true,code:true,name:true,description:true,active:true,
     category:{select:{id:true,name:true,slug:true,active:true,
      allowedUnits:{where:{active:true,unit:{active:true}},select:{unitCode:true},
       orderBy:{unitCode:'asc'}}}},
@@ -789,7 +796,7 @@ export async function supplierMasterProducts(db:PrismaClient,actorId:string,supp
   const allUnits=(await tx.unitOfMeasure.findMany({
    where:{active:true},select:{code:true},orderBy:{code:'asc'}})).map(u=>u.code);
   const page=pageResult(rows,limit,row=>{
-   const {gallery,listings,category,brand,family,imageUrl,...product}=row;
+   const {gallery,listings,category,brand,family,...product}=row;
    const cover=gallery[0]?.imageId??null;
    const coverUrl=cover?'/api/v2/catalog/images/'+cover:null;
    // Prefer the toggled-on listing, then the most recently touched one.

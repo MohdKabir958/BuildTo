@@ -631,7 +631,7 @@ void main() {
     expect(find.text('Selling'), findsOneWidget);
   });
 
-  testWidgets('switching unit sends no borrowed version, pack or step',
+  testWidgets('switching unit claims held source version, resets pack/step',
       (tester) async {
     final server = PickerServer()
       ..cementUnits = const ['BAG', 'KG']
@@ -651,9 +651,10 @@ void main() {
     await tester.pumpAndSettle();
     final body = server.toggles.single;
     expect(body['unitCode'], 'KG');
-    // BAG row is version 3 with pack/step 5; the KG row is a
-    // different backend row, so none of that may be claimed.
-    expect(body.containsKey('expectedVersion'), isFalse);
+    // BAG row is version 3 with pack/step 5. Pack/step restart for KG,
+    // but version 3 is the CAS source claim backend checks; omitting
+    // it made switch-back a blind 409 retry could never pass.
+    expect(body['expectedVersion'], 3);
     expect(body['packSize'], '1');
     expect(body['stepQty'], '1');
   });

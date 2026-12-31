@@ -283,7 +283,7 @@ function isGenericData(d){
 }
 test('ratchet: no generic data responses, typed count only improves',()=>{
  const GENERIC_CEILING=0; // was 221/332 before round-2 typing
- const TYPED_FLOOR=286; // 288 on PR144 minus 5 removed supplier-photo routes plus 3 master-catalog typed responses (net -2)
+ const TYPED_FLOOR=285; // 286 minus 1: legacy catalog-media PUT is now 410-only (no success response to type)
  let generic=0,typed=0;
  for(const {method,path,op} of ops)
   for(const code of Object.keys(op.responses||{})){
@@ -968,6 +968,10 @@ function derivedCodes(r){
  if(codes.size)return [...codes].sort();
  if(/res\.json\(|res\.send\(|res\.type\([^)]*\)\.send\(/.test(r.call))
   return ['200'];
+ // Throw-only gone routes (legacy catalog-media PUT): no success
+ // branch exists, so the truthful derived 2xx set is empty. The spec
+ // must document the 410 instead of inventing a 200.
+ if(/throw new ApiError\(410,/.test(r.call))return [];
  assert.fail(`cannot derive status codes for ${r.method} ${r.path} (${r.file})`);
 }
 test('derived status codes: spec 2xx set equals handler branches, all routes',()=>{

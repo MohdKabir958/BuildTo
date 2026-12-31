@@ -11,9 +11,9 @@ const itemsSelect={id:true,version:true,updatedAt:true,lines:{
  select:{sku:true,unitCode:true,unitPrice:true,minOrderQty:true,stepQty:true,maxOrderQty:true,active:true,status:true,deletedAt:true,publishedAt:true,
   unit:{select:{active:true}},
   supplier:{select:{id:true,displayName:true,approval:true,suspendedAt:true}},
-  product:{select:{name:true,imageUrl:true,active:true,categoryId:true,familyId:true,
+  product:{select:{name:true,active:true,categoryId:true,familyId:true,
    category:{select:{active:true}},family:{select:{active:true}},
-   gallery:{where:{image:{reviewStatus:'APPROVED'}},select:{imageId:true},take:1}}},
+   gallery:{where:{image:{reviewStatus:'APPROVED'}},select:{imageId:true,position:true},orderBy:{position:'asc' as const},take:1}}},
  }}},orderBy:{listingId:'asc' as const}
 }} as const;
 function dto(cart:any,activeIds?:string[]){
@@ -23,6 +23,7 @@ function dto(cart:any,activeIds?:string[]){
    unitCode:x.listing.unitCode,displayName:x.listing.product.name,
    supplierId:x.listing.supplier.id,supplierName:x.listing.supplier.displayName,
    unitPrice:x.listing.unitPrice.toString(),
+   hasApprovedPhoto:x.listing.product.gallery.length>0,
    imageUrl:x.listing.product.gallery.length
     ?'/api/v2/catalog/images/'+x.listing.product.gallery[0].imageId:null,
    minOrderQty:x.listing.minOrderQty.toString(),stepQty:x.listing.stepQty.toString(),maxOrderQty:x.listing.maxOrderQty?.toString()??null,
