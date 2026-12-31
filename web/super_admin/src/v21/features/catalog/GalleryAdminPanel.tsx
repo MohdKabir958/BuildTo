@@ -3,6 +3,7 @@ import {useV21Api} from '../../lib/ApiProvider';
 import {V21ApiError} from '../../lib/apiClient';
 import {humanEnumLabel} from '../../lib/labels';
 import {assertFreshCursor} from '../../lib/pagination';
+import {EmptyState,Field,HelpTip,Modal,ModalFooter,MoreMenu,StatusPill} from '../../lib/listTemplate';
 type Product={id:string;name:string;code:string;categoryName?:string;active?:boolean};
 type Entry={imageId:string;position:number;source?:string;legacySupplierPhoto?:boolean;decodable?:boolean;attached?:boolean;categoryCovers?:{categoryId:string;name:string;code?:string}[];image:{reviewStatus:string;uploadedBySupplierId:string|null;uploadedByUserId?:string|null;canApprove?:boolean;canReject?:boolean;approvalBlockReason?:string|null;uploadedBySupplier?:{displayName:string}|null}};
 // Exact backend photo DTO: attached/categoryCovers/truncated flags
@@ -85,52 +86,143 @@ export function GalleryAdminPanel({products,moreProducts,loadingProducts,initial
  }
  const entryMap=new Map(entries.map(x=>[x.imageId,x]));
  const cover=ids.find(id=>entryMap.get(id)?.image.reviewStatus==='APPROVED');
+ const [productSearch,setProductSearch]=useState('');
+ const visibleProducts=products.filter(p=>p.id===productId
+  ||(p.name+' '+p.code+' '+(p.categoryName??'')).toLowerCase().includes(productSearch.trim().toLowerCase()));
+ const statusTone=(status:string)=>status==='APPROVED'?'green':status==='DRAFT'?'amber':'rose';
  return <div className="mt-5 space-y-5">
   {error&&<p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}{notice&&<p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</p>}
-  <section aria-label="Product gallery" className="space-y-3 rounded-xl border p-4">
-   <h3 className="text-lg font-bold">Product gallery</h3><p className="text-sm text-slate-500">Suppliers cannot upload new product photos. Manage up to 12 photos per master product; the first approved photo is the cover. A legacy supplier photo approved by an admin can remain in the gallery and is flagged below. A product needs at least one approved photo before it can be published.</p>
-   <label className="block text-sm font-semibold">Gallery product<select aria-label="Gallery product" className="v21-input mt-1 w-full" value={productId} disabled={busy||dirty||galleryLoading} onChange={e=>{setProductId(e.target.value);setPreviewId('');setNotice('');setError('');}}><option value="">Choose a product</option>{productId&&!products.some(p=>p.id===productId)&&<option value={productId}>Selected product (not in this list)</option>}{products.map(p=><option key={p.id} value={p.id}>{p.name} ({p.code}){p.categoryName?' · '+p.categoryName:''}{p.active===false?' · Not published':''}</option>)}</select></label>
+  <section aria-label="Product gallery" className="space-y-4 rounded-xl border p-4">
+   <div><span className="flex items-center gap-2"><h3 className="text-lg font-bold">Product gallery</h3>
+     <HelpTip label="Product gallery" text="Har master product ki photo yahan lagti hai. Pehli approved photo cover banti hai jo customer ko sabse pehle dikhti hai. Bina approved photo ke product publish nahi hota."/></span>
+    <p className="text-sm text-slate-500">Suppliers cannot upload new product photos. Manage up to 12 photos per master product; the first approved photo is the cover. A legacy supplier photo approved by an admin can remain in the gallery and is flagged below. A product needs at least one approved photo before it can be published.</p></div>
+   <div className="grid gap-3 sm:grid-cols-2">
+    <Field label="Search gallery products" help="Product naam ya code likho, neeche wali list chhanti jayegi.">
+     <input className="v21-input mt-1 w-full" value={productSearch} placeholder="e.g. Cement"
+      onChange={e=>setProductSearch(e.target.value)}/></Field>
+    <Field label="Gallery product" help="Kis product ki photo dekhni ya badalni hai, woh chuno.">
+     <select aria-label="Gallery product" className="v21-input mt-1 w-full" value={productId} disabled={busy||dirty||galleryLoading} onChange={e=>{setProductId(e.target.value);setPreviewId('');setNotice('');setError('');}}><option value="">Choose a product</option>{productId&&!products.some(p=>p.id===productId)&&<option value={productId}>Selected product (not in this list)</option>}{visibleProducts.map(p=><option key={p.id} value={p.id}>{p.name} ({p.code}){p.categoryName?' · '+p.categoryName:''}{p.active===false?' · Not published':''}</option>)}</select></Field>
+   </div>
+   {dirty&&<p role="status" className="rounded-lg bg-amber-50 p-3 text-sm font-semibold text-amber-900">Photo order me badlav save nahi hua hai. Pehle “Save gallery order” dabao, tabhi dusra product chun sakte ho.</p>}
    {moreProducts&&<><p role="status" className="text-xs font-semibold text-amber-900">Showing the first {products.length} products. More exist beyond this list — load more to reach them.</p><button type="button" className={button} disabled={loadingProducts||busy} onClick={moreProducts}>Load more gallery products</button></>}
    {galleryLoading?<p role="status">Loading gallery…</p>:productId&&<>
-    <div className="flex flex-wrap gap-2"><button type="button" className={button} disabled={busy} onClick={()=>void run(async()=>{await readGallery();setPreviewId('');},'Gallery reloaded.')}>Reload gallery (discard edits)</button></div>
-    {galleryReady&&<><p className="text-sm font-semibold">{galleryTotal} / 12 photos{galleryTruncated?' — showing the first '+ids.length+'; remove photos and save to clean up to 12':''}{galleryIdsTruncated?' — the full photo id list is truncated; saving is blocked until a complete list loads':''}{hasApprovedPhoto===true?' · Approved photo present':hasApprovedPhoto===false?' · No approved photo yet':''}</p>{!ids.length&&<p>No gallery photos yet. Upload a photo below — this product cannot be published until it has an approved photo.</p>}
-    <ol className="space-y-2">{ids.map((id,i)=>{const entry=entryMap.get(id)!;return <li key={id} className="flex flex-wrap items-center gap-2 rounded-lg border p-3"><span className="min-w-0 flex-1 break-all text-sm"><b>Photo {i+1}</b> · {humanEnumLabel(entry.image.reviewStatus)}{cover===id?' · Cover':''}<span className="block text-xs font-semibold text-amber-900">{entry.legacySupplierPhoto||entry.source==='LEGACY_SUPPLIER'||entry.image.uploadedBySupplierId?'Legacy supplier photo — admin-approved for this gallery'+(entry.image.uploadedBySupplier?.displayName?' · '+entry.image.uploadedBySupplier.displayName:''):entry.source==='ADMIN'||entry.image.uploadedByUserId?'Admin-uploaded photo':'Photo source unknown'}</span><span className="block text-xs text-slate-500">{id}</span>{entry.decodable===false&&<span className="block text-xs font-semibold text-rose-700">This photo file is damaged and cannot be shown. Remove or revoke it.</span>}{(entry.categoryCovers?.length??0)>0&&<span className="block text-xs font-semibold text-amber-900">Category cover for {entry.categoryCovers!.map(c=>c.name+(c.code?' ('+c.code+')':'')).join(', ')}</span>}{entry.image.approvalBlockReason&&<span className="block text-xs font-semibold text-amber-900">{entry.image.approvalBlockReason}</span>}</span>
-      <button type="button" className={button} disabled={busy} onClick={()=>setPreviewId(id)}>Preview photo {i+1}</button>
-      <button type="button" className={button} disabled={busy||i===0||entry.image.reviewStatus!=='APPROVED'} onClick={()=>move(i,0)}>Set cover photo {i+1}</button>
-      <button type="button" className={button} disabled={busy||i===0} onClick={()=>move(i,i-1)}>Move photo {i+1} up</button>
-      <button type="button" className={button} disabled={busy||i===ids.length-1} onClick={()=>move(i,i+1)}>Move photo {i+1} down</button>
-      {entry.image.reviewStatus==='APPROVED'&&<button type="button" className={button} disabled={busy||dirty} onClick={()=>setConfirm({id,decision:'REJECTED',revoke:true})}>Revoke approval for photo {i+1}</button>}
-      {entry.image.reviewStatus==='DRAFT'&&<><button type="button" className={button} disabled={busy||dirty||entry.image.canApprove!==true} onClick={()=>setConfirm({id,decision:'APPROVED'})}>Approve pending photo {i+1}</button><button type="button" className={button} disabled={busy||dirty||entry.image.canReject!==true} onClick={()=>setConfirm({id,decision:'REJECTED'})}>Reject pending photo {i+1}</button></>}
-      <button type="button" className={button} disabled={busy||entry.image.reviewStatus==='DRAFT'} onClick={()=>setIds(old=>old.filter(x=>x!==id))}>Remove photo {i+1}</button></li>;})}</ol>
-    {dirty&&<div className="flex flex-wrap gap-2"><button type="button" className={primary} disabled={busy} onClick={()=>ids.length<initial.length||galleryTotal>12?setConfirm('save'):save()}>Save gallery order</button><button type="button" className={button} disabled={busy} onClick={()=>setIds(initial)}>Cancel gallery edits</button></div>}
-    <label className="block text-sm font-semibold">Gallery photo file<input ref={fileInput} aria-label="Gallery photo file" className="v21-input mt-1 w-full" type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/bmp,image/heic,image/heif,image/avif" disabled={busy||dirty||ids.length>=12} onChange={e=>setFile(e.target.files?.[0]??null)}/></label>
-    <button type="button" className={primary} disabled={busy||dirty||!file||ids.length>=12} onClick={upload}>Upload gallery photo (approved immediately)</button></>}
+    <div className="flex flex-wrap items-center gap-2">
+     <button type="button" className={button} disabled={busy} onClick={()=>void run(async()=>{await readGallery();setPreviewId('');},'Gallery reloaded.')}>Reload gallery (discard edits)</button>
+     <HelpTip label="Reload gallery" text="Photo ki taaza list server se layega. Bina save kiya order badlav hat jayega."/></div>
+    {galleryReady&&<>
+     <p className="text-sm font-semibold">{galleryTotal} / 12 photos{galleryTruncated?' — showing the first '+ids.length+'; remove photos and save to clean up to 12':''}{galleryIdsTruncated?' — the full photo id list is truncated; saving is blocked until a complete list loads':''}{hasApprovedPhoto===true?' · Approved photo present':hasApprovedPhoto===false?' · No approved photo yet':''}</p>
+     {!ids.length&&<EmptyState title="No gallery photos yet"
+       text="Neeche se photo upload karo. Bina approved photo ke ye product publish nahi hoga."/>}
+     <ol className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{ids.map((id,i)=>{const entry=entryMap.get(id)!;return <li key={id} className="flex flex-col overflow-hidden rounded-xl border">
+      <PhotoThumb id={id} alt={'Photo '+(i+1)+' thumbnail'}/>
+      <div className="flex flex-1 flex-col gap-2 p-3">
+       <span className="flex flex-wrap items-center gap-2 text-sm"><b>Photo {i+1}</b>
+        <StatusPill text={humanEnumLabel(entry.image.reviewStatus)} tone={statusTone(entry.image.reviewStatus)}/>
+        {cover===id&&<StatusPill text="Cover" tone="green"/>}</span>
+       <span className="text-xs font-semibold text-amber-900">{entry.legacySupplierPhoto||entry.source==='LEGACY_SUPPLIER'||entry.image.uploadedBySupplierId?'Legacy supplier photo — admin-approved for this gallery'+(entry.image.uploadedBySupplier?.displayName?' · '+entry.image.uploadedBySupplier.displayName:''):entry.source==='ADMIN'||entry.image.uploadedByUserId?'Admin-uploaded photo':'Photo source unknown'}</span>
+       {entry.decodable===false&&<span className="text-xs font-semibold text-rose-700">This photo file is damaged and cannot be shown. Remove or revoke it.</span>}
+       {(entry.categoryCovers?.length??0)>0&&<span className="text-xs font-semibold text-amber-900">Category cover for {entry.categoryCovers!.map(c=>c.name+(c.code?' ('+c.code+')':'')).join(', ')}</span>}
+       {entry.image.approvalBlockReason&&<span className="text-xs font-semibold text-amber-900">{entry.image.approvalBlockReason}</span>}
+       <span className="break-all text-[11px] text-slate-400">{id}</span>
+       <span className="mt-auto flex flex-wrap gap-2 pt-1">
+        <button type="button" className={button} disabled={busy} onClick={()=>setPreviewId(id)}>Preview photo {i+1}</button>
+        {entry.image.reviewStatus==='APPROVED'&&i>0&&<button type="button" className={button} disabled={busy} onClick={()=>move(i,0)}>Set cover photo {i+1}</button>}
+        {entry.image.reviewStatus==='DRAFT'&&<><button type="button" className={primary} disabled={busy||dirty||entry.image.canApprove!==true} onClick={()=>setConfirm({id,decision:'APPROVED'})}>Approve pending photo {i+1}</button>
+         <button type="button" className={button} disabled={busy||dirty||entry.image.canReject!==true} onClick={()=>setConfirm({id,decision:'REJECTED'})}>Reject pending photo {i+1}</button></>}
+        <MoreMenu label={'photo '+(i+1)}>
+         <button type="button" className={button} disabled={busy||i===0} onClick={()=>move(i,i-1)}>Move photo {i+1} up</button>
+         <button type="button" className={button} disabled={busy||i===ids.length-1} onClick={()=>move(i,i+1)}>Move photo {i+1} down</button>
+         {entry.image.reviewStatus==='APPROVED'&&i===0&&<button type="button" className={button} disabled>Set cover photo {i+1}</button>}
+         {entry.image.reviewStatus==='APPROVED'&&<button type="button" className={button} disabled={busy||dirty} onClick={()=>setConfirm({id,decision:'REJECTED',revoke:true})}>Revoke approval for photo {i+1}</button>}
+         <button type="button" className={button} disabled={busy||entry.image.reviewStatus==='DRAFT'} onClick={()=>setIds(old=>old.filter(x=>x!==id))}>Remove photo {i+1}</button>
+        </MoreMenu>
+       </span>
+      </div></li>;})}</ol>
+     {dirty&&<div className="flex flex-wrap items-center gap-2 rounded-xl bg-amber-50 p-3">
+      <span className="text-sm font-semibold text-amber-900">Unsaved photo order</span>
+      <button type="button" className={primary} disabled={busy} onClick={()=>ids.length<initial.length||galleryTotal>12?setConfirm('save'):save()}>Save gallery order</button>
+      <button type="button" className={button} disabled={busy} onClick={()=>setIds(initial)}>Cancel gallery edits</button></div>}
+     <div className="space-y-3 rounded-xl bg-slate-50 p-4">
+      <h4 className="flex items-center gap-2 font-bold">Upload photo
+       <HelpTip label="Upload photo" text="Admin ki upload ki photo turant approved ho jati hai, isliye upload se pehle photo achhi tarah dekh lo. Ek product par zyada se zyada 12 photo."/></h4>
+      <Field label="Gallery photo file" help="Phone ya computer se photo chuno. 8 MB se chhoti photo chalegi.">
+       <input ref={fileInput} aria-label="Gallery photo file" className="v21-input mt-1 w-full" type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/bmp,image/heic,image/heif,image/avif" disabled={busy||dirty||ids.length>=12} onChange={e=>setFile(e.target.files?.[0]??null)}/></Field>
+      <button type="button" className={primary} disabled={busy||dirty||!file||ids.length>=12} onClick={upload}>Upload gallery photo (approved immediately)</button>
+      {ids.length>=12&&<p className="text-xs font-semibold text-amber-900">12 photo poori ho gayi hain. Nayi photo ke liye pehle ek purani hatao aur save karo.</p>}
+     </div>
+    </>}
    </>}
   </section>
   <details aria-label="Legacy pending photo queue" className="space-y-3 rounded-xl border p-4">
    <summary className="cursor-pointer text-lg font-bold">Legacy pending photos</summary>
-   <p className="text-sm text-slate-500">Migration policy: these photos were uploaded before the master-catalog lock, when suppliers could still submit product photos. Suppliers cannot upload new product photos. Keep this queue until it is empty: approve a photo only if it truly shows the named product (approval attaches it to that product gallery), otherwise reject it. Photos you upload yourself in the gallery above are approved immediately, so check them before uploading; a legacy supplier photo may need a different admin to approve it.</p>
+   <p className="flex items-center gap-2 text-sm text-slate-500">Migration policy: these photos were uploaded before the master-catalog lock, when suppliers could still submit product photos. Suppliers cannot upload new product photos. Keep this queue until it is empty: approve a photo only if it truly shows the named product (approval attaches it to that product gallery), otherwise reject it. Photos you upload yourself in the gallery above are approved immediately, so check them before uploading; a legacy supplier photo may need a different admin to approve it.
+    <HelpTip label="Legacy pending photos" text="Ye purani supplier photo hain jo approval ke liye ruki hain. Photo sahi product ki ho tabhi approve karo, warna reject karo."/></p>
    {queueError?<div role="alert"><p>{queueError}</p><button type="button" className={button} disabled={busy} onClick={()=>void run(async()=>{setQueueError('');await loadQueue();},'Legacy photo queue reloaded.')}>Retry legacy photo queue</button></div>
    :queueLoading?<p role="status">Loading legacy pending photos…</p>
    :!queue.length?<p role="status">No legacy pending photos. The migration queue is empty.</p>
    :<><p className="text-sm font-semibold">{queue.length} legacy pending photo{queue.length===1?'':'s'} shown{queueCursor||queueTruncated?' — more exist beyond this list':''}</p>
-   <ol className="space-y-2">{queue.map((photo,i)=>{
+   <ol className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{queue.map((photo,i)=>{
     const targets=[...(photo.proposedProduct?[photo.proposedProduct]:[]),...(photo.galleryEntries??[]).map(g=>g.product)];
     const attached=photo.attached===true||targets.length>0;
     const covers=photo.categoryCovers??[];
     const targetLabel=targets.length?[...new Map(targets.map(t=>[t.code,t])).values()].map(t=>t.name+' ('+t.code+')').join(', '):attached?'Attached (product name unavailable)':'No product attached — approval will be refused until it is attached; reject it if it is not needed';
-    return <li key={photo.id} className="flex flex-wrap items-center gap-2 rounded-lg border p-3">
-     <span className="min-w-0 flex-1 break-all text-sm"><b>Legacy photo {i+1}</b> · {humanEnumLabel(photo.reviewStatus)} · {targetLabel}
-     <span className="block text-xs text-slate-500">Uploaded by {photo.uploadedBySupplier?.displayName??(photo.uploadedBySupplierId?'a supplier (name unavailable)':'admin / unknown')} · {new Date(photo.createdAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST</span>
-     {covers.length>0&&<span className="block text-xs font-semibold text-amber-900">Category cover for {covers.map(c=>c.name+(c.code?' ('+c.code+')':'')).join(', ')} — rejecting or revoking removes that cover</span>}
-     <span className="block text-xs text-slate-500">{photo.id}</span></span>
-     <button type="button" className={button} disabled={busy} onClick={()=>setPreviewId(photo.id)}>Preview legacy photo {i+1}</button>
-     <button type="button" className={button} disabled={busy||!attached||photo.canApprove!==true} onClick={()=>setConfirm({id:photo.id,decision:'APPROVED',legacy:true})}>Approve legacy photo {i+1}</button>{photo.decodable===false?<span className="text-xs font-semibold text-rose-700">This photo file is damaged and cannot be approved. Reject it.</span>:photo.approvalBlockReason?<span className="text-xs font-semibold text-amber-900">{photo.approvalBlockReason}</span>:photo.canApprove!==true&&<span className="text-xs font-semibold text-amber-900">Approval is not available for this photo</span>}
-     <button type="button" className={button} disabled={busy||photo.canReject!==true} onClick={()=>setConfirm({id:photo.id,decision:'REJECTED',legacy:true})}>Reject legacy photo {i+1}</button>
-    </li>;})}</ol>
+    return <li key={photo.id} className="flex flex-col overflow-hidden rounded-xl border">
+     <PhotoThumb id={photo.id} alt={'Legacy photo '+(i+1)+' thumbnail'}/>
+     <div className="flex flex-1 flex-col gap-2 p-3">
+      <span className="flex flex-wrap items-center gap-2 text-sm"><b>Legacy photo {i+1}</b>
+       <StatusPill text={humanEnumLabel(photo.reviewStatus)} tone={statusTone(photo.reviewStatus)}/></span>
+      <span className="text-sm">{targetLabel}</span>
+      <span className="text-xs text-slate-500">Uploaded by {photo.uploadedBySupplier?.displayName??(photo.uploadedBySupplierId?'a supplier (name unavailable)':'admin / unknown')} · {new Date(photo.createdAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST</span>
+      {covers.length>0&&<span className="text-xs font-semibold text-amber-900">Category cover for {covers.map(c=>c.name+(c.code?' ('+c.code+')':'')).join(', ')} — rejecting or revoking removes that cover</span>}
+      {photo.decodable===false?<span className="text-xs font-semibold text-rose-700">This photo file is damaged and cannot be approved. Reject it.</span>
+       :photo.approvalBlockReason?<span className="text-xs font-semibold text-amber-900">{photo.approvalBlockReason}</span>
+       :photo.canApprove!==true&&<span className="text-xs font-semibold text-amber-900">Approval is not available for this photo</span>}
+      <span className="break-all text-[11px] text-slate-400">{photo.id}</span>
+      <span className="mt-auto flex flex-wrap gap-2 pt-1">
+       <button type="button" className={button} disabled={busy} onClick={()=>setPreviewId(photo.id)}>Preview legacy photo {i+1}</button>
+       <button type="button" className={primary} disabled={busy||!attached||photo.canApprove!==true} onClick={()=>setConfirm({id:photo.id,decision:'APPROVED',legacy:true})}>Approve legacy photo {i+1}</button>
+       <button type="button" className={button} disabled={busy||photo.canReject!==true} onClick={()=>setConfirm({id:photo.id,decision:'REJECTED',legacy:true})}>Reject legacy photo {i+1}</button>
+      </span>
+     </div></li>;})}</ol>
    {queueCursor&&<button type="button" className={button} disabled={busy} onClick={()=>void run(async()=>{await loadQueue(queueCursor);},'More legacy pending photos loaded.')}>Load more legacy photos</button>}</>}
   </details>
-  {previewId&&<section aria-label="Private photo preview" className="rounded-xl border p-4"><div className="flex justify-between gap-2"><h3 className="font-bold">Private photo preview</h3><button type="button" className={button} onClick={()=>setPreviewId('')}>Close photo preview</button></div>{previewError?<p role="alert">{previewError}</p>:preview?<img alt="Selected catalog photo" src={preview} className="mx-auto max-h-80 max-w-full object-contain"/>:<p role="status">Loading private preview…</p>}</section>}
+  {previewId&&<Modal title="Private photo preview"
+   subtitle="Ye photo sirf admin ko dikh rahi hai."
+   help="Badi photo dekh kar check karo ki ye sahi product ki hai aur saaf dikh rahi hai."
+   onClose={()=>setPreviewId('')}>
+   <section aria-label="Private photo preview">
+    {previewError?<p role="alert">{previewError}</p>
+     :preview?<img alt="Selected catalog photo" src={preview} className="mx-auto max-h-[70vh] max-w-full rounded-lg object-contain"/>
+     :<p role="status">Loading private preview…</p>}
+    <ModalFooter><button type="button" className={button} onClick={()=>setPreviewId('')}>Close photo preview</button></ModalFooter>
+   </section>
+  </Modal>}
   {confirm&&<div role="dialog" aria-modal="true" aria-label="Confirm gallery change" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4"><div className="w-full max-w-md rounded-xl bg-white p-5"><h3 className="font-bold">Confirm gallery change</h3><p className="my-3 text-sm">{confirm==='save'?'Removed photos will be detached from this product, not deleted from storage.':confirm.legacy&&confirm.decision==='APPROVED'?'Approve this legacy photo? It will join the named product gallery and can become the cover customers see.':confirm.revoke?'Revoke approval everywhere? The photo will become private and be removed from every product gallery and category cover.':'Reject this pending photo and release its gallery slot?'}</p><div className="flex flex-wrap gap-2"><button type="button" className={primary} disabled={busy} onClick={()=>{const target=confirm;setConfirm(null);if(target==='save')save();else review(target.id,target.decision,target.revoke);}}>{confirm==='save'?'Confirm gallery save':'Confirm photo decision'}</button><button type="button" className={button} onClick={()=>setConfirm(null)}>Cancel</button></div></div></div>}
  </div>;
+}
+
+// Small card thumbnail from the same private preview endpoint the big
+// preview uses. Results are cached per photo id for the session so
+// re-renders and tab switches do not refetch; a failed or damaged
+// photo shows a clear placeholder instead of a broken image.
+const thumbCache=new Map<string,string>();
+function PhotoThumb({id,alt}:{id:string;alt:string}){
+ const api=useV21Api();
+ const [src,setSrc]=useState<string|null>(thumbCache.get(id)??null);
+ const [failed,setFailed]=useState(false);
+ useEffect(()=>{
+  if(thumbCache.has(id)){setSrc(thumbCache.get(id)!);return;}
+  const c=new AbortController();
+  api.get<{dataUrl:string}>(root+'photos/'+encodeURIComponent(id)+'/preview',c.signal)
+   .then(r=>{if(c.signal.aborted)return;
+    if(typeof r.data.dataUrl==='string'&&r.data.dataUrl){
+     if(thumbCache.size>60)thumbCache.clear();
+     thumbCache.set(id,r.data.dataUrl);setSrc(r.data.dataUrl);
+    }else setFailed(true);})
+   .catch(()=>{if(!c.signal.aborted)setFailed(true);});
+  return ()=>c.abort();
+ },[api,id]);
+ if(src)return <img alt={alt} src={src} className="h-40 w-full bg-slate-50 object-cover"/>;
+ return <div role="img" aria-label={alt} className="flex h-40 w-full items-center justify-center bg-slate-100 px-3 text-center text-xs font-semibold text-slate-500">
+  {failed?'Photo preview unavailable':'Loading photo…'}</div>;
 }

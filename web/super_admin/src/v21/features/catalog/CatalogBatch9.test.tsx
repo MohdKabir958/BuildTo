@@ -53,7 +53,7 @@ describe('Batch 9 admin catalog workflow',()=>{
  it('publishes with active category and approved photo, with one process nav',async()=>{
   const {write}=catalogSetup([{imageId:'x',image:{reviewStatus:'APPROVED'}}]);
   // One nav row carries the whole process; there is no second steps row.
-  expect(await screen.findByLabelText(/Catalog process/)).toBeTruthy();
+  expect(await screen.findByLabelText('Catalog process: Category, Brand, Master product, Photo, Publish')).toBeTruthy();
   expect(screen.getByText(/Process: Category → Brand → Master product → Photo → Publish/)).toBeTruthy();
   expect(screen.getByText(/Suppliers only switch a product on/)).toBeTruthy();
   await openProductsAndPublish();

@@ -10,6 +10,7 @@ import {fetchPublicRelease,validateApiOrigin} from './publicRelease';
 import type {PublicRelease} from './publicRelease';
 import {canViewSection} from './auth/roles';
 import {roleLabel} from './lib/labels';
+import {HelpTip} from './lib/listTemplate';
 import {TeamPanel} from './features/team/TeamPanel';
 import {SupplierPanel} from './features/suppliers/SupplierPanel';
 import {CatalogAdminPanel} from './features/catalog/CatalogAdminPanel';
@@ -150,7 +151,8 @@ export function AdminShell({apiBaseUrl,administrator,onSignOut}:Props) {
             <button type="button" className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 lg:hidden" aria-label="Open navigation" onClick={()=>setMobileOpen(true)}><Menu size={21}/></button>
             <div>
               <p className="text-xs font-extrabold uppercase tracking-[0.18em] text-[#36577d]">Splyzo / Administration</p>
-              <h1 className="mt-1 text-2xl font-extrabold tracking-[-0.035em] text-[#152f50] sm:text-[27px]">{current.label}</h1>
+              <span className="mt-1 flex items-center gap-2"><h1 className="text-2xl font-extrabold tracking-[-0.035em] text-[#152f50] sm:text-[27px]">{current.label}</h1>
+                <HelpTip label={current.label} text={current.help}/></span>
             </div>
           </div>
           <div className="flex items-center gap-2">

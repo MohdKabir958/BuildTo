@@ -180,7 +180,7 @@ describe('loading honesty and single process (manual-test fixes)',()=>{
   fireEvent.click(await screen.findByRole('tab',{name:/Master product/}));
   fireEvent.click(await screen.findByRole('button',{name:'New master product'}));
   fireEvent.click(screen.getByRole('button',{name:'+ New brand here'}));
-  fireEvent.change(screen.getByLabelText(/New brand name/),{target:{value:'Birla A1'}});
+  fireEvent.change(screen.getByLabelText('New brand name'),{target:{value:'Birla A1'}});
   fireEvent.click(screen.getByRole('button',{name:'Create brand'}));
   await waitFor(()=>expect(write).toHaveBeenCalledWith('POST',
    '/api/v2/admin/catalog/brands',{name:'Birla A1',slug:'birla-a1'}));
