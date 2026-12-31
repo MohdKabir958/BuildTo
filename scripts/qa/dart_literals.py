@@ -31,12 +31,15 @@ simple English). The scanner is lexical, not regex-on-lines:
   slug/storage-key getters ('home.daily-deals') stay data;
 - raw month/weekday names in any casing/position ('JAN' list, map
   values, switch returns, 'Mon-Fri' ranges, 'Jan,' punctuation),
-  string lists rendered through .map/.expand/for-in/index/join
-  (literal or variable, Text(e) / Text('$e') / Text.new tear-off),
-  and DateFormat name patterns count in every spelling: adjacent or
-  concatenated pattern literals, a pattern held in a variable/const,
-  MMM/MMMM, LLL/LLLL, E/EE/EEE/EEEE, ccc, QQQ, AM/PM 'a', era 'G',
-  zone 'z', quoted literal words, and named skeletons (yMMMd, jm):
+  string lists/sets and map keys/values/entries rendered through
+  .map/.expand/for-in/index/first/last/elementAt/join (literal,
+  variable or alias chain, Text(e) / Text(e.key) / Text('$e') /
+  Text.new tear-off), and DateFormat name patterns count in every
+  spelling: adjacent or concatenated pattern literals, a pattern
+  held in a variable/const/alias, MMM/MMMM, LLL/LLLL, E/EE/EEE/EEEE,
+  eee/eeee (local weekday), ccc, QQQ, AM/PM 'a', flexible day
+  period 'b'/'B', era 'G', zone names 'z'/'v'/'V'/'O', cyclic year
+  'U', quoted literal words, and named skeletons (yMMMd, jm):
   calendar text belongs in the catalog (monthShort/weekdayName);
 - map values under lowercase keys ({'vehicle': 'Vehicle class'}),
   record group headings (('Shop by category', items, null)), fallback
@@ -290,10 +293,11 @@ def wordy_ui(text):
 
 def date_pattern_renders_names(pattern):
     """True when a DateFormat pattern renders locale names outside
-    the catalog: month/weekday/quarter names (MMM+, LLL+, E+, ccc+,
-    QQQ+), AM/PM (a), era (G), zone names (z), flexible day period
-    (B), or a quoted literal word ('Jan' dd). Numeric patterns
-    (dd/MM/yyyy, HH:mm) are clean."""
+    the catalog: month/weekday/quarter names (MMM+, LLL+, E+, eee+
+    local weekday, ccc+, QQQ+), AM/PM (a), flexible day period
+    (b/B), era (G), zone names (z/v/V/O), cyclic year name (U), or
+    a quoted literal word ('Jan' dd). Numeric patterns (dd/MM/yyyy,
+    HH:mm, e/ee/cc local weekday numbers) are clean."""
     quoted = []
     rest = []
     i = 0
@@ -316,7 +320,7 @@ def date_pattern_renders_names(pattern):
            or q.strip().rstrip('.').lower() in CALENDAR_WORDS
            for q in quoted):
         return True
-    return bool(re.search(r'M{3,}|L{3,}|E+|c{3,}|Q{3,}|[aGBz]',
+    return bool(re.search(r'M{3,}|L{3,}|E+|e{3,}|c{3,}|Q{3,}|[abGBzvVOU]',
                           ''.join(rest)))
 
 
@@ -329,7 +333,7 @@ def is_date_pattern_text(text):
         return False
     unquoted = re.sub(r"'[^']*'", '', text)
     return bool(re.fullmatch(
-        r"[dDyYMmLlEeCcQqAaHhKkSsFfwWzZGBXx\s/\-:.,()0-9]*",
+        r"[dDyYMmLlEeCcQqAaBbHhKkSsFfwWzZGBXxVvOUg\s/\-:.,()0-9]*",
         unquoted)) and bool(unquoted.strip() or "'" in text)
 
 
@@ -578,7 +582,8 @@ def extract_registry(s, path='<src>'):
                 for x in rhs:
                     if x[0] in ('string', 'nested_string') \
                             and (wordy(x[1])
-                                 or is_date_pattern_text(x[1])):
+                                 or (len(x[1].strip()) >= 3
+                                     and is_date_pattern_text(x[1]))):
                         hits.append((path, line_of(x[2]), x[1],
                                      'ui-constant', x[2], x[3]))
                 if hits:
@@ -831,6 +836,8 @@ def scan_source(s, path='<src>', registry=None):
     list_string_defs = {}
     map_string_defs = {}
     join_defs = {}
+    # name -> (keys, values) for `final es = m.entries;` aliases.
+    entries_defs = {}
     assignments = []
     i = 0
     while i < len(toks):
@@ -858,6 +865,10 @@ def scan_source(s, path='<src>', registry=None):
                 colon = next((k for k in range(x, y)
                               if toks[k][1] == ':'), None)
                 if colon is None:
+                    # Set literal: elements render like a list.
+                    elements = string_elements(start + 1, b - 1)
+                    if elements:
+                        list_string_defs[name] = elements
                     keys, values = [], []
                     break
                 key = string_chain(x, colon)
@@ -888,6 +899,61 @@ def scan_source(s, path='<src>', registry=None):
                                     join_defs[name] = elements
                                 break
                 break
+
+    # Alias definitions: `final b = a;`, `const b = a;`,
+    # `final b = (a);`, `final b = Foo.label;` and the derived
+    # `final ks = m.keys;` / `final es = m.entries;`. An alias is
+    # data until rendered, exactly like its source; rendering sites
+    # below decide. Propagate to a fixpoint for chains (c = b = a).
+    alias_defs = {}
+    for name, a, b in assignments:
+        rhs = [(t[0], t[1]) for t in toks[a:b]]
+        if rhs and rhs[0][1] == '(' and rhs[-1][1] == ')':
+            rhs = rhs[1:-1]
+        if len(rhs) == 1 and rhs[0][0] == 'ident':
+            if rhs[0][1] != name:
+                alias_defs[name] = rhs[0][1]
+        elif len(rhs) == 3 and rhs[0][0] == 'ident' \
+                and rhs[1][1] == '.' and rhs[2][0] == 'ident':
+            source, member = rhs[0][1], rhs[2][1]
+            if member in ('keys', 'values') \
+                    and source in map_string_defs:
+                keys, values = map_string_defs[source]
+                list_string_defs[name] = \
+                    keys if member == 'keys' else values
+            elif member == 'entries' and source in map_string_defs:
+                entries_defs[name] = map_string_defs[source]
+            elif member not in ('keys', 'values', 'entries'):
+                alias_defs[name] = source + '.' + member
+    for _ in range(len(alias_defs) + 1):
+        changed = False
+        for name, source in alias_defs.items():
+            for table in (string_defs, list_string_defs,
+                          map_string_defs, join_defs, entries_defs):
+                if name not in table and source in table:
+                    table[name] = table[source]
+                    changed = True
+            for table in (defs, list_defs):
+                if source in table and table.get(name) != table[source]:
+                    table[name] = list(table[source])
+                    changed = True
+        # .keys/.values/.entries of an aliased map.
+        for name, a, b in assignments:
+            rhs = [(t[0], t[1]) for t in toks[a:b]]
+            if len(rhs) == 3 and rhs[1][1] == '.' \
+                    and rhs[0][1] in map_string_defs:
+                keys, values = map_string_defs[rhs[0][1]]
+                if rhs[2][1] in ('keys', 'values') \
+                        and name not in list_string_defs:
+                    list_string_defs[name] = \
+                        keys if rhs[2][1] == 'keys' else values
+                    changed = True
+                elif rhs[2][1] == 'entries' \
+                        and name not in entries_defs:
+                    entries_defs[name] = (keys, values)
+                    changed = True
+        if not changed:
+            break
 
     used_in_ui = set()
 
@@ -1302,6 +1368,109 @@ def scan_source(s, path='<src>', registry=None):
                                  _matching(toks, close + 3))
         return False
 
+    def _callback_params(a, b):
+        if a < b and toks[a][1] == '(':
+            # Parameter list only: (e), (MapEntry e), (String k, v).
+            b = _matching(toks, a)
+            a += 1
+        params = []
+        depth = 0
+        seg = []
+        for k in range(a, b):
+            if toks[k][1] in ('=>', '{') and depth == 0:
+                break
+            if toks[k][0] == 'punct' and toks[k][1] in '([{':
+                depth += 1
+            elif toks[k][0] == 'punct' and toks[k][1] in ')]}':
+                depth -= 1
+            elif toks[k][1] == ',' and depth == 0:
+                if seg:
+                    params.append(seg[-1])
+                seg = []
+                continue
+            if toks[k][0] == 'ident':
+                seg.append(toks[k][1])
+        if seg:
+            params.append(seg[-1])
+        return params
+
+    def entry_shown(a, b):
+        """MapEntry callback range [a, b): which sides are shown
+        raw -- Text(e.key), Text('${e.value}'), label: e.key count
+        that side; Text('$e') shows both; a localized wrapper
+        Text(statusLabel(e.key)) shows neither."""
+        params = _callback_params(a, b)
+        if not params:
+            return set()
+        param = params[0]
+        sides = set()
+        for k in range(a, b - 1):
+            if toks[k][1] in ('Text', 'SelectableText',
+                              'RequiredLabel') \
+                    and toks[k + 1][1] == '(':
+                close = _matching(toks, k + 1)
+                depth = 1
+                for m in range(k + 2, close):
+                    if toks[m][1] in '([{':
+                        depth += 1
+                    elif toks[m][1] in ')]}':
+                        depth -= 1
+                    elif depth == 1 and toks[m][0] == 'ident' \
+                            and toks[m][1] == param:
+                        if m + 2 < close and toks[m + 1][1] == '.' \
+                                and toks[m + 2][1] in ('key', 'value'):
+                            sides.add(toks[m + 2][1])
+                        else:
+                            sides.update(('key', 'value'))
+                for hit in re.finditer(
+                        r'\$\{?\s*' + re.escape(param) +
+                        r'(?:\.(key|value))?(?:\.[A-Za-z]+'
+                        r'(?:\([^)]*\))?)?\s*\}?',
+                        s[toks[k][2]:toks[close][3]]):
+                    if hit.group(1):
+                        sides.add(hit.group(1))
+                    else:
+                        sides.update(('key', 'value'))
+            if toks[k][1] in UI_NAMED and toks[k + 1][1] == ':' \
+                    and k + 2 < b and toks[k + 2][1] == param:
+                if k + 4 < b and toks[k + 3][1] == '.' \
+                        and toks[k + 4][1] in ('key', 'value'):
+                    sides.add(toks[k + 4][1])
+                else:
+                    sides.update(('key', 'value'))
+        return sides
+
+    def rendered_via_entries(close):
+        """close is the 'entries' / ident index before
+        '.map'/'.expand'; returns the shown sides."""
+        if close + 3 < len(toks) and toks[close + 1][1] == '.' \
+                and toks[close + 2][1] in ('map', 'expand') \
+                and toks[close + 3][1] == '(':
+            return entry_shown(close + 4,
+                               _matching(toks, close + 3))
+        return set()
+
+    def add_entry_sides(keys, values, sides, kind='ui-map-entries'):
+        if 'key' in sides:
+            add_elements(keys, kind)
+        if 'value' in sides:
+            add_elements(values, kind)
+
+    def parse_map_literal(j, close):
+        keys, values = [], []
+        for x, y in _split_args(toks, j + 1, close):
+            colon = next((k for k in range(x, y)
+                          if toks[k][1] == ':'), None)
+            if colon is None:
+                return [], []
+            key = string_chain(x, colon)
+            value = string_chain(colon + 1, y)
+            if key is not None:
+                keys.append(key)
+            if value is not None:
+                values.append(value)
+        return keys, values
+
     for j, t in enumerate(toks):
         if t[1] == '[' and bracket_kind.get(j) == 'data-list':
             close = _matching(toks, j)
@@ -1317,6 +1486,59 @@ def scan_source(s, path='<src>', registry=None):
         if t[0] == 'ident' and t[1] in list_string_defs \
                 and rendered_via_map(j):
             add_elements(list_string_defs[t[1]], 'ui-list-map')
+        elif t[0] == 'ident' and rendered_via_map(j):
+            # Rendered list defined in another file (or through an
+            # alias of one): its const definition counts there.
+            used_in_ui.add(t[1])
+        if t[0] == 'ident' and t[1] in entries_defs:
+            sides = rendered_via_entries(j)
+            if sides:
+                add_entry_sides(*entries_defs[t[1]], sides)
+        if t[0] == 'ident' and t[1] in map_string_defs \
+                and j + 2 < len(toks) and toks[j + 1][1] == '.' \
+                and toks[j + 2][1] == 'entries':
+            sides = rendered_via_entries(j + 2)
+            if sides:
+                add_entry_sides(*map_string_defs[t[1]], sides)
+        if t[0] == 'ident' and t[1] in map_string_defs \
+                and j + 2 < len(toks) and toks[j + 1][1] == '.' \
+                and toks[j + 2][1] == 'map' and j + 3 < len(toks) \
+                and toks[j + 3][1] == '(':
+            # Map.map((k, v) => ... Text(k) / Text(v))
+            close = _matching(toks, j + 3)
+            params = _callback_params(j + 4, close)
+            keys, values = map_string_defs[t[1]]
+            for param, elements in zip(params, (keys, values)):
+                # Reuse entry_shown by treating the param as an
+                # entry whose shown side is this one: check raw
+                # Text(param) / label: param directly.
+                shown = False
+                for k in range(j + 4, close - 1):
+                    if toks[k][1] in ('Text', 'SelectableText',
+                                      'RequiredLabel') \
+                            and toks[k + 1][1] == '(':
+                        tclose = _matching(toks, k + 1)
+                        depth = 1
+                        for m in range(k + 2, tclose):
+                            if toks[m][1] in '([{':
+                                depth += 1
+                            elif toks[m][1] in ')]}':
+                                depth -= 1
+                            elif depth == 1 and toks[m][0] == 'ident' \
+                                    and toks[m][1] == param:
+                                shown = True
+                        if re.search(r'\$\{?\s*' + re.escape(param) +
+                                     r'(?:\.[A-Za-z]+'
+                                     r'(?:\([^)]*\))?)?\s*\}?',
+                                     s[toks[k][2]:toks[tclose][3]]):
+                            shown = True
+                    if toks[k][1] in UI_NAMED \
+                            and toks[k + 1][1] == ':' \
+                            and k + 2 < close \
+                            and toks[k + 2][1] == param:
+                        shown = True
+                if shown:
+                    add_elements(elements, 'ui-map-entries')
         if t[0] == 'ident' and t[1] in map_string_defs \
                 and j + 2 < len(toks) and toks[j + 1][1] == '.' \
                 and toks[j + 2][1] in ('keys', 'values') \
@@ -1329,24 +1551,23 @@ def scan_source(s, path='<src>', registry=None):
             if close + 2 < len(toks) and toks[close + 1][1] == '.' \
                     and toks[close + 2][1] in ('keys', 'values') \
                     and rendered_via_map(close + 2):
-                keys, values = [], []
-                for x, y in _split_args(toks, j + 1, close):
-                    colon = next((k for k in range(x, y)
-                                  if toks[k][1] == ':'), None)
-                    if colon is None:
-                        keys, values = [], []
-                        break
-                    key = string_chain(x, colon)
-                    value = string_chain(colon + 1, y)
-                    if key is not None:
-                        keys.append(key)
-                    if value is not None:
-                        values.append(value)
+                keys, values = parse_map_literal(j, close)
                 if keys or values:
                     add_elements(
                         keys if toks[close + 2][1] == 'keys' else values,
                         'ui-list-map')
-    # for (final e in ['Jan', 'Feb'] / labels) Text(e)
+            elif close + 2 < len(toks) and toks[close + 1][1] == '.' \
+                    and toks[close + 2][1] == 'entries':
+                sides = rendered_via_entries(close + 2)
+                if sides:
+                    add_entry_sides(*parse_map_literal(j, close), sides)
+            elif rendered_via_map(close):
+                # Set literal {'orders', 'pending'}.map(...)
+                elements = string_elements(j + 1, close)
+                if elements:
+                    add_elements(elements, 'ui-list-map')
+    # for (final e in ['Jan', 'Feb'] / labels / m.entries /
+    # m.keys) Text(e) / Text(e.key)
     for j in range(len(toks) - 1):
         if toks[j][1] != 'in' or j == 0:
             continue
@@ -1360,18 +1581,82 @@ def scan_source(s, path='<src>', registry=None):
                               s[toks[k][2]:
                                 toks[_matching(toks, k + 1)][3]]))
             for k in range(len(toks) - 2))
-        if not shown_raw:
+        # Entry sides shown anywhere as Text(var.key/value),
+        # Text('${var.key}') or label: var.key. Only an entries
+        # source can produce them, so skip the scan otherwise.
+        entry_sides = set()
+        src0 = j + 1
+        entries_source = (
+            toks[src0][0] == 'ident' and (
+                toks[src0][1] in entries_defs
+                or (src0 + 2 < len(toks)
+                    and toks[src0 + 1][1] == '.'
+                    and toks[src0 + 2][1] == 'entries'
+                    and toks[src0][1] in map_string_defs))
+            or (toks[src0][1] == '{'
+                and _matching(toks, src0) + 2 < len(toks)
+                and toks[_matching(toks, src0) + 1][1] == '.'
+                and toks[_matching(toks, src0) + 2][1] == 'entries'))
+        for k in range(len(toks) - 2) if entries_source else []:
+            if toks[k][1] in ('Text', 'SelectableText') \
+                    and toks[k + 1][1] == '(':
+                close = _matching(toks, k + 1)
+                for hit in re.finditer(
+                        r'\b' + re.escape(var) + r'\.(key|value)\b',
+                        s[toks[k][2]:toks[close][3]]):
+                    entry_sides.add(hit.group(1))
+            if toks[k][1] in UI_NAMED and toks[k + 1][1] == ':' \
+                    and toks[k + 2][1] == var and k + 4 < len(toks) \
+                    and toks[k + 3][1] == '.' \
+                    and toks[k + 4][1] in ('key', 'value'):
+                entry_sides.add(toks[k + 4][1])
+        if not shown_raw and not entry_sides:
             continue
-        if toks[j + 1][1] == '[':
-            close = _matching(toks, j + 1)
+        src = j + 1
+        if toks[src][1] == '[':
+            close = _matching(toks, src)
             elements = [e for e in
                         (string_chain(x, y) for x, y in
-                         _split_args(toks, j + 2, close))
+                         _split_args(toks, src + 1, close))
                         if e is not None]
             add_elements(elements, 'ui-list')
-        elif toks[j + 1][0] == 'ident' \
-                and toks[j + 1][1] in list_string_defs:
-            add_elements(list_string_defs[toks[j + 1][1]], 'ui-list')
+        elif toks[src][1] == '{':
+            close = _matching(toks, src)
+            if close + 2 < len(toks) and toks[close + 1][1] == '.' \
+                    and toks[close + 2][1] == 'entries' \
+                    and entry_sides:
+                add_entry_sides(*parse_map_literal(src, close),
+                                entry_sides, 'ui-list')
+            elif close + 2 < len(toks) and toks[close + 1][1] == '.' \
+                    and toks[close + 2][1] in ('keys', 'values'):
+                keys, values = parse_map_literal(src, close)
+                add_elements(
+                    keys if toks[close + 2][1] == 'keys' else values,
+                    'ui-list')
+            else:
+                elements = string_elements(src + 1, close)
+                if elements:
+                    add_elements(elements, 'ui-list')
+        elif toks[src][0] == 'ident' \
+                and src + 2 < len(toks) and toks[src + 1][1] == '.' \
+                and toks[src + 2][1] in ('entries', 'keys', 'values') \
+                and toks[src][1] in map_string_defs:
+            keys, values = map_string_defs[toks[src][1]]
+            if toks[src + 2][1] == 'entries':
+                if entry_sides:
+                    add_entry_sides(keys, values, entry_sides,
+                                    'ui-list')
+            else:
+                add_elements(
+                    keys if toks[src + 2][1] == 'keys' else values,
+                    'ui-list')
+        elif toks[src][0] == 'ident' \
+                and toks[src][1] in entries_defs and entry_sides:
+            add_entry_sides(*entries_defs[toks[src][1]], entry_sides,
+                            'ui-list')
+        elif toks[src][0] == 'ident' \
+                and toks[src][1] in list_string_defs:
+            add_elements(list_string_defs[toks[src][1]], 'ui-list')
     # Text(labels[i]) / label: labels[i] / Text(labels.join(', '))
     ui_ranges = []
     for j in range(len(toks) - 1):
@@ -1381,13 +1666,41 @@ def scan_source(s, path='<src>', registry=None):
             ui_ranges.append((j + 2, _expr_end(toks, j + 2)))
     for a, b in ui_ranges:
         for k in range(a, b - 1):
-            if toks[k][0] == 'ident' \
-                    and toks[k][1] in list_string_defs \
-                    and (toks[k + 1][1] == '['
-                         or (toks[k + 1][1] == '.'
-                             and k + 2 < b
-                             and toks[k + 2][1] == 'join')):
-                add_elements(list_string_defs[toks[k][1]], 'ui-list')
+            if toks[k][0] != 'ident':
+                continue
+            name = toks[k][1]
+            seq = [t[1] for t in toks[k + 1:b]]
+            pick = ('first', 'last', 'single', 'elementAt')
+            if name in list_string_defs and (
+                    toks[k + 1][1] == '['
+                    or (len(seq) >= 2 and seq[0] == '.'
+                        and seq[1] in pick + ('join',))):
+                add_elements(list_string_defs[name], 'ui-list')
+            if name in map_string_defs and len(seq) >= 4 \
+                    and seq[0] == '.' \
+                    and seq[1] in ('keys', 'values') \
+                    and seq[2] == '.' \
+                    and seq[3] in pick + ('join',):
+                keys, values = map_string_defs[name]
+                add_elements(keys if seq[1] == 'keys' else values,
+                             'ui-list')
+            # Text(m.entries.first.key) /
+            # Text(m.entries.elementAt(i).value) /
+            # Text(m.entries.toList()[i].key) / es.first.key
+            entry_pair = None
+            rest = seq
+            if name in map_string_defs and len(seq) >= 2 \
+                    and seq[0] == '.' and seq[1] == 'entries':
+                entry_pair = map_string_defs[name]
+                rest = seq[2:]
+            elif name in entries_defs:
+                entry_pair = entries_defs[name]
+            if entry_pair and rest:
+                side = next((x for x in rest
+                             if x in ('key', 'value')), None)
+                picked = any(x in pick + ('toList',) for x in rest)
+                if side and picked:
+                    add_entry_sides(*entry_pair, {side}, 'ui-list')
     # DateFormat patterns/named constructors that render locale names
     # produce text outside the catalog. The pattern may be adjacent
     # or concatenated literals ('dd ' 'MMM', 'dd ' + 'MMM'), nested
@@ -1436,6 +1749,12 @@ def scan_source(s, path='<src>', registry=None):
                     (path, line_of(tok[2]), tok[1],
                      'date-format-names', tok[2], tok[3]))
 
+    for _ in range(len(alias_defs) + 1):
+        added = {alias_defs[n] for n in list(used_in_ui)
+                 if n in alias_defs}
+        if added <= used_in_ui:
+            break
+        used_in_ui |= added
     ident_counts = Counter(t[1] for t in toks if t[0] == 'ident')
     referenced = {name for name, n in ident_counts.items() if n > 1}
     for name in used_in_ui:
@@ -1746,6 +2065,100 @@ def _self_test():
                  " final x = labels[0]; print(x);") == 0
     assert count("children: ['Jan' 'uary', 'Feb']"
                  ".map((e) => Text(e)).toList()") == 2
+    # DateFormat local-weekday 'eee' and sibling name patterns;
+    # numeric local weekday e/ee/cc stays clean.
+    assert count("Text(DateFormat('eee dd').format(d))") == 1
+    assert count("Text(DateFormat('eeee').format(d))") == 1
+    assert count("const p = 'eee'; Text(DateFormat(p).format(d))") == 1
+    assert count("Text(DateFormat('ee dd').format(d))") == 0
+    assert count("Text(DateFormat('e dd').format(d))") == 0
+    assert count("Text(DateFormat('cc dd').format(d))") == 0
+    assert count("Text(DateFormat('HH:mm v').format(d))") == 1
+    assert count("Text(DateFormat('hh:mm b').format(d))") == 1
+    # Map entries rendering: key/value sides, literal/variable/
+    # alias maps, .map/.expand/for-in, interpolation and label:.
+    # A localized wrapper or a data transform stays clean, and
+    # single-letter map keys are data, not date patterns.
+    assert count("final m = {'orders': 1, 'pending': 2};"
+                 " children: m.entries.map((e) => Text(e.key))"
+                 ".toList()") == 2
+    assert count("final m = {'a': 'orders', 'b': 'pending'};"
+                 " children: m.entries.map((e) => Text(e.value))"
+                 ".toList()") == 2
+    assert count("children: {'orders': 1, 'pending': 2}.entries"
+                 ".map((e) => Text(e.key)).toList()") == 2
+    assert count("final m = {'orders': 1, 'pending': 2};"
+                 " children: m.entries.expand((e) => [Text(e.key)])"
+                 ".toList()") == 2
+    assert count("final m = {'orders': 1, 'pending': 2};"
+                 " children: [for (final e in m.entries)"
+                 " Text(e.key)]") == 2
+    assert count("final m = {'orders': 1, 'pending': 2};"
+                 " children: m.entries.map((e) => Text('${e.key}'))"
+                 ".toList()") == 2
+    assert count("final m = {'orders': 1, 'pending': 2};"
+                 " children: m.entries.map((e) =>"
+                 " Chip(label: e.key)).toList()") == 2
+    assert count("final m = {'orders': 'pending'};"
+                 " children: m.entries.map((e) => Text('$e'))"
+                 ".toList()") == 2
+    assert count("final m = {'orders': 1, 'pending': 2};"
+                 " final es = m.entries;"
+                 " children: es.map((e) => Text(e.key)).toList()") == 2
+    assert count("final m = {'orders': 1, 'pending': 2};"
+                 " final ks = m.keys;"
+                 " children: ks.map((e) => Text(e)).toList()") == 2
+    assert count("final m = {'orders': 1};"
+                 " children: m.entries.map((e) =>"
+                 " Text(statusLabel(e.key))).toList()") == 0
+    assert count("final m = {'orders': 1};"
+                 " final x = m.entries.map((e) =>"
+                 " e.key.toUpperCase());") == 0
+    assert count("final m = {'orders': 1, 'pending': 2};"
+                 " final x = m.map((k, v) => MapEntry(k, Text(k)));"
+                 ) == 2
+    assert count("final m = {'a': 'orders', 'b': 'pending'};"
+                 " final x = m.map((k, v) => MapEntry(k, Text(v)));"
+                 ) == 2
+    assert count("final m = {'orders': 1, 'pending': 2};"
+                 " Text(m.entries.first.key)") == 2
+    assert count("final m = {'a': 'orders', 'b': 'pending'};"
+                 " Text(m.entries.elementAt(i).value)") == 2
+    assert count("final m = {'orders': 1, 'pending': 2};"
+                 " children: [for (final e in m.keys) Text(e)]") == 2
+    # Alias chains: c = b = a renders exactly like a, for lists,
+    # maps, strings, joins and DateFormat patterns. An alias that
+    # is only read as data stays clean.
+    assert count("const a = ['orders', 'pending']; final b = a;"
+                 " children: b.map((e) => Text(e)).toList()") == 2
+    assert count("const a = ['orders', 'pending']; final b = a;"
+                 " final c = b;"
+                 " children: c.map((e) => Text(e)).toList()") == 2
+    assert count("const a = ['orders', 'pending']; final b = (a);"
+                 " Text(b[i])") == 2
+    assert count("const a = ['orders', 'pending']; final b = a;"
+                 " children: [for (final e in b) Text(e)]") == 2
+    assert count("final m = {'orders': 1, 'pending': 2};"
+                 " final n = m;"
+                 " children: n.entries.map((e) => Text(e.key))"
+                 ".toList()") == 2
+    assert count("const a = 'Open now'; final b = a; Text(b)") == 1
+    assert count("const p = 'eee'; final q = p;"
+                 " Text(DateFormat(q).format(d))") == 1
+    assert count("final labels = ['orders', 'pending'];"
+                 " final x = labels.join(', '); final y = x;"
+                 " Text(y)") == 2
+    assert count("const a = ['orders', 'pending']; final b = a;"
+                 " final x = b[0]; print(x);") == 0
+    # Set literals and first/last/elementAt picks render too.
+    assert count("children: {'orders', 'pending'}"
+                 ".map((e) => Text(e)).toList()") == 2
+    assert count("final s = {'orders', 'pending'};"
+                 " children: s.map((e) => Text(e)).toList()") == 2
+    assert count("final l = ['orders', 'pending'];"
+                 " Text(l.first)") == 2
+    assert count("final l = ['orders', 'pending'];"
+                 " Text(l.elementAt(i))") == 2
     # A localized wrapper around the element is not raw display.
     assert count("children: ['ACTIVE', 'ON_HOLD'].map((v) =>"
                  " DropdownMenuItem(value: v,"
@@ -1791,6 +2204,10 @@ def _self_test():
                  " InputDecoration(label: RequiredLabel(hint)))));",
                  "ask(c, 'Required quantity', 'Quantity in $unit')") == 2
     assert cross("const shopLabel = 'Shop open';", "Text(shopLabel)") == 1
+    assert cross("const shopLabel = 'Shop open';",
+                 "final b = shopLabel; Text(b)") == 1
+    assert cross("const labels = ['Orders today', 'Pending now'];",
+                 "children: labels.map((e) => Text(e)).toList()") == 2
     assert cross("class Foo { static const label = 'Shop open'; }",
                  "Text(Foo.label)") == 1
     reg = merge_registries([
