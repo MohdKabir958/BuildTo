@@ -742,6 +742,27 @@ class _QuantitySheetState extends State<QuantitySheet> {
                 field(item, 'displayName'),
                 style: const TextStyle(color: muted),
               ),
+              // Minimum/step/maximum up front, not only as an error
+              // after typing a smaller quantity.
+              if (minimum != null && minimum != '0') ...[
+                const SizedBox(height: 6),
+                Text(
+                  step != null && step != '0'
+                      ? SplyzoLanguageScope.of(context)
+                          .minimumIncrementsLine(minimum, unit, step)
+                      : SplyzoLanguageScope.of(context)
+                          .minimumOrderLine2(minimum, unit),
+                  style: const TextStyle(color: muted),
+                ),
+              ],
+              if (maximum != null) ...[
+                const SizedBox(height: 2),
+                Text(
+                  SplyzoLanguageScope.of(context)
+                      .maximumOrderLine(maximum, unit),
+                  style: const TextStyle(color: muted),
+                ),
+              ],
               const SizedBox(height: 16),
               TextFormField(
                 controller: controller,

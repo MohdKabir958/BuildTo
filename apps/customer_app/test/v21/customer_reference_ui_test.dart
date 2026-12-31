@@ -446,6 +446,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 350));
     expect(find.text('Photo 2 of 2'), findsOneWidget);
     final specTab = find.widgetWithText(Tab, 'Specifications');
+    // Supplier choice now comes before the information tabs.
+    await tester.scrollUntilVisible(specTab, 250,
+        scrollable: find
+            .byWidgetPredicate(
+                (w) => w is Scrollable && w.axisDirection == AxisDirection.down)
+            .first);
     await tester.ensureVisible(specTab);
     await tester.tap(specTab);
     await tester.pumpAndSettle();

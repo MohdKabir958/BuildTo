@@ -113,9 +113,17 @@ void main() {
     await tester.tap(find.byKey(ValueKey('add-${id(2)}')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('no-nearby-supplier-sheet')), findsOneWidget);
-    expect(find.text('No nearby supplier for this address'), findsOneWidget);
-    expect(find.text('Change address'), findsOneWidget);
-    expect(find.text('Suggest a product'), findsOneWidget);
+    // Card behind the sheet also says no-nearby instead of a stale price.
+    final sheet = find.byKey(const Key('no-nearby-supplier-sheet'));
+    expect(
+        find.descendant(
+            of: sheet, matching: find.text('No nearby supplier for this address')),
+        findsOneWidget);
+    expect(find.descendant(of: sheet, matching: find.text('Change address')),
+        findsOneWidget);
+    expect(
+        find.descendant(of: sheet, matching: find.text('Suggest a product')),
+        findsOneWidget);
     // No global supplier is leaked into the empty state.
     expect(find.text('Shree Shyam Enterprises'), findsNothing);
   });
@@ -156,9 +164,17 @@ void main() {
         .pumpWidget(_wrap(fixture, ProductPage(fixture.products.first)));
     await tester.pumpAndSettle();
     await _reveal(tester, find.byKey(const Key('no-nearby-offers')));
-    expect(find.text('No nearby supplier for this address'), findsOneWidget);
-    expect(find.text('Change address'), findsOneWidget);
-    expect(find.text('Suggest a product'), findsOneWidget);
+    // Sticky bar also says no-nearby with a Change address action.
+    final empty = find.byKey(const Key('no-nearby-offers'));
+    expect(
+        find.descendant(
+            of: empty, matching: find.text('No nearby supplier for this address')),
+        findsOneWidget);
+    expect(find.descendant(of: empty, matching: find.text('Change address')),
+        findsOneWidget);
+    expect(
+        find.descendant(of: empty, matching: find.text('Suggest a product')),
+        findsOneWidget);
     expect(find.text('Shree Shyam Enterprises'), findsNothing);
   });
   testWidgets('legacy no-photo product is not buyable on card or ADD',
