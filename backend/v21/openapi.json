@@ -327,7 +327,8 @@
                     "required": [],
                     "additionalProperties": {
                       "$ref": "#/components/schemas/JsonValue"
-                    }
+                    },
+                    "description": "Free-form JSON object map; values are typed by additionalProperties."
                   }
                 },
                 "required": [
@@ -5488,7 +5489,10 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": false
+                "additionalProperties": false,
+                "properties": {},
+                "required": [],
+                "description": "Empty JSON object: this action takes no body fields; extra fields are rejected."
               }
             }
           }
@@ -5568,7 +5572,10 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": false
+                "additionalProperties": false,
+                "properties": {},
+                "required": [],
+                "description": "Empty JSON object: this action takes no body fields; extra fields are rejected."
               }
             }
           }
@@ -5659,7 +5666,10 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": false
+                "additionalProperties": false,
+                "properties": {},
+                "required": [],
+                "description": "Empty JSON object: this action takes no body fields; extra fields are rejected."
               }
             }
           }
@@ -5826,7 +5836,10 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": false
+                "additionalProperties": false,
+                "properties": {},
+                "required": [],
+                "description": "Empty JSON object: this action takes no body fields; extra fields are rejected."
               }
             }
           }
@@ -7203,7 +7216,10 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": false
+                "additionalProperties": false,
+                "properties": {},
+                "required": [],
+                "description": "Empty JSON object: this action takes no body fields; extra fields are rejected."
               }
             }
           }
@@ -7291,7 +7307,8 @@
                 "type": "object",
                 "additionalProperties": false,
                 "required": [],
-                "properties": {}
+                "properties": {},
+                "description": "Empty JSON object: this action takes no body fields; extra fields are rejected."
               }
             }
           }
@@ -7612,7 +7629,8 @@
                     "required": [],
                     "additionalProperties": {
                       "$ref": "#/components/schemas/JsonValue"
-                    }
+                    },
+                    "description": "Free-form JSON object map; values are typed by additionalProperties."
                   }
                 },
                 "required": [
@@ -7691,7 +7709,9 @@
               "schema": {
                 "type": "object",
                 "additionalProperties": false,
-                "properties": {}
+                "properties": {},
+                "required": [],
+                "description": "Empty JSON object: this action takes no body fields; extra fields are rejected."
               }
             }
           }
@@ -8190,7 +8210,9 @@
               "schema": {
                 "type": "object",
                 "additionalProperties": false,
-                "properties": {}
+                "properties": {},
+                "required": [],
+                "description": "Empty JSON object: this action takes no body fields; extra fields are rejected."
               }
             }
           }
@@ -8493,7 +8515,8 @@
                 "type": "object",
                 "additionalProperties": false,
                 "required": [],
-                "properties": {}
+                "properties": {},
+                "description": "Empty JSON object: this action takes no body fields; extra fields are rejected."
               }
             }
           }
@@ -8612,10 +8635,30 @@
                           "format": "uuid"
                         },
                         "status": {
-                          "type": "string"
+                          "type": "string",
+                          "enum": [
+                            "PENDING_ACCEPTANCE",
+                            "CONFIRMED",
+                            "PACKING",
+                            "READY",
+                            "DISPATCHED",
+                            "PARTIALLY_DELIVERED",
+                            "DELIVERED",
+                            "CANCELLED",
+                            "REJECTED"
+                          ]
                         },
                         "parentStatus": {
-                          "type": "string"
+                          "type": "string",
+                          "enum": [
+                            "PLACED",
+                            "CONFIRMED",
+                            "PARTIALLY_FULFILLED",
+                            "PARTIALLY_CANCELLED",
+                            "FULFILLED",
+                            "CANCELLED",
+                            "CLOSED"
+                          ]
                         }
                       },
                       "required": [
@@ -8936,7 +8979,8 @@
                 "type": "object",
                 "additionalProperties": false,
                 "required": [],
-                "properties": {}
+                "properties": {},
+                "description": "Empty JSON object: this action takes no body fields; extra fields are rejected."
               }
             }
           }
@@ -8962,7 +9006,18 @@
                           "format": "uuid"
                         },
                         "status": {
-                          "type": "string"
+                          "type": "string",
+                          "enum": [
+                            "PLANNED",
+                            "PACKED",
+                            "DISPATCHED",
+                            "OUT_FOR_DELIVERY",
+                            "PARTIALLY_DELIVERED",
+                            "DELIVERED",
+                            "FAILED",
+                            "RETURNED",
+                            "CANCELLED"
+                          ]
                         },
                         "replayed": {
                           "type": "boolean"
@@ -9039,7 +9094,8 @@
                 "type": "object",
                 "additionalProperties": false,
                 "required": [],
-                "properties": {}
+                "properties": {},
+                "description": "Empty JSON object: this action takes no body fields; extra fields are rejected."
               }
             }
           }
@@ -9065,7 +9121,18 @@
                           "format": "uuid"
                         },
                         "status": {
-                          "type": "string"
+                          "type": "string",
+                          "enum": [
+                            "PLANNED",
+                            "PACKED",
+                            "DISPATCHED",
+                            "OUT_FOR_DELIVERY",
+                            "PARTIALLY_DELIVERED",
+                            "DELIVERED",
+                            "FAILED",
+                            "RETURNED",
+                            "CANCELLED"
+                          ]
                         },
                         "replayed": {
                           "type": "boolean"
@@ -9142,7 +9209,8 @@
                 "type": "object",
                 "additionalProperties": false,
                 "required": [],
-                "properties": {}
+                "properties": {},
+                "description": "Empty JSON object: this action takes no body fields; extra fields are rejected."
               }
             }
           }
@@ -9168,7 +9236,18 @@
                           "format": "uuid"
                         },
                         "status": {
-                          "type": "string"
+                          "type": "string",
+                          "enum": [
+                            "PLANNED",
+                            "PACKED",
+                            "DISPATCHED",
+                            "OUT_FOR_DELIVERY",
+                            "PARTIALLY_DELIVERED",
+                            "DELIVERED",
+                            "FAILED",
+                            "RETURNED",
+                            "CANCELLED"
+                          ]
                         },
                         "replayed": {
                           "type": "boolean"
@@ -9548,7 +9627,12 @@
                 "type": "object",
                 "additionalProperties": false,
                 "required": [],
-                "properties": {}
+                "properties": {
+                  "replace": {
+                    "type": "boolean",
+                    "description": "True replaces an already-issued handover OTP."
+                  }
+                }
               }
             }
           }
@@ -9953,7 +10037,8 @@
                 "type": "object",
                 "additionalProperties": false,
                 "required": [],
-                "properties": {}
+                "properties": {},
+                "description": "Empty JSON object: this action takes no body fields; extra fields are rejected."
               }
             }
           }
@@ -9985,7 +10070,17 @@
                           "format": "uuid"
                         },
                         "status": {
-                          "type": "string"
+                          "type": "string",
+                          "enum": [
+                            "REQUESTED",
+                            "UNDER_REVIEW",
+                            "APPROVED",
+                            "REJECTED",
+                            "IN_TRANSIT",
+                            "RECEIVED",
+                            "RESOLVED",
+                            "CANCELLED"
+                          ]
                         },
                         "replayed": {
                           "type": "boolean"
@@ -10132,8 +10227,40 @@
               "schema": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": [],
-                "properties": {}
+                "required": [
+                  "lines"
+                ],
+                "properties": {
+                  "lines": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "orderItemId",
+                        "receivedQuantity",
+                        "condition"
+                      ],
+                      "properties": {
+                        "orderItemId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "receivedQuantity": {
+                          "type": "string",
+                          "pattern": "^[0-9]{1,14}(\\.[0-9]{1,3})?$",
+                          "description": "Cumulative received quantity as an exact decimal string; 0 records none received yet."
+                        },
+                        "condition": {
+                          "type": "string",
+                          "minLength": 3,
+                          "maxLength": 500
+                        }
+                      }
+                    }
+                  }
+                }
               }
             }
           }
@@ -10166,10 +10293,23 @@
                           "format": "uuid"
                         },
                         "status": {
-                          "type": "string"
+                          "type": "string",
+                          "enum": [
+                            "REQUESTED",
+                            "UNDER_REVIEW",
+                            "APPROVED",
+                            "REJECTED",
+                            "IN_TRANSIT",
+                            "RECEIVED",
+                            "RESOLVED",
+                            "CANCELLED"
+                          ]
                         },
                         "financialStatus": {
-                          "type": "string"
+                          "type": "string",
+                          "enum": [
+                            "NOT_REFUNDED"
+                          ]
                         },
                         "replayed": {
                           "type": "boolean"
@@ -10341,10 +10481,23 @@
                           "format": "uuid"
                         },
                         "status": {
-                          "type": "string"
+                          "type": "string",
+                          "enum": [
+                            "REQUESTED",
+                            "UNDER_REVIEW",
+                            "APPROVED",
+                            "REJECTED",
+                            "IN_TRANSIT",
+                            "RECEIVED",
+                            "RESOLVED",
+                            "CANCELLED"
+                          ]
                         },
                         "financialStatus": {
-                          "type": "string"
+                          "type": "string",
+                          "enum": [
+                            "NOT_REFUNDED"
+                          ]
                         }
                       }
                     },
@@ -12116,7 +12269,10 @@
                           "format": "uuid"
                         },
                         "status": {
-                          "type": "string"
+                          "type": "string",
+                          "enum": [
+                            "CANCELLED"
+                          ]
                         },
                         "replayed": {
                           "type": "boolean"
@@ -12177,7 +12333,8 @@
                 "type": "object",
                 "additionalProperties": false,
                 "required": [],
-                "properties": {}
+                "properties": {},
+                "description": "Empty JSON object: this action takes no body fields; extra fields are rejected."
               }
             }
           }
@@ -12219,7 +12376,13 @@
                           "pattern": "^[0-9]+$"
                         },
                         "status": {
-                          "type": "string"
+                          "type": "string",
+                          "enum": [
+                            "OPEN",
+                            "PARTIALLY_OFFSET",
+                            "SETTLED",
+                            "WRITTEN_OFF"
+                          ]
                         },
                         "replayed": {
                           "type": "boolean"
@@ -12356,7 +12519,11 @@
                           }
                         },
                         "eventType": {
-                          "type": "string"
+                          "type": "string",
+                          "enum": [
+                            "SETTLEMENT_ACCRUAL_MEMORANDUM",
+                            "COD_COMMISSION_MEMORANDUM"
+                          ]
                         },
                         "postedAt": {
                           "type": "string",
@@ -12428,7 +12595,8 @@
                 "type": "object",
                 "additionalProperties": false,
                 "required": [],
-                "properties": {}
+                "properties": {},
+                "description": "Empty JSON object: this action takes no body fields; extra fields are rejected."
               }
             }
           }
@@ -12730,7 +12898,8 @@
                 "type": "object",
                 "additionalProperties": false,
                 "required": [],
-                "properties": {}
+                "properties": {},
+                "description": "Empty JSON object: this action takes no body fields; extra fields are rejected."
               }
             }
           }
@@ -12839,7 +13008,8 @@
                 "type": "object",
                 "additionalProperties": false,
                 "required": [],
-                "properties": {}
+                "properties": {},
+                "description": "Empty JSON object: this action takes no body fields; extra fields are rejected."
               }
             }
           }
@@ -13441,7 +13611,8 @@
                 "type": "object",
                 "required": [],
                 "additionalProperties": false,
-                "properties": {}
+                "properties": {},
+                "description": "Empty JSON object: this action takes no body fields; extra fields are rejected."
               }
             }
           }
@@ -13788,7 +13959,17 @@
                           "type": "boolean"
                         },
                         "providerStatus": {
-                          "type": "string"
+                          "type": "string",
+                          "enum": [
+                            "queued",
+                            "pending",
+                            "processing",
+                            "processed",
+                            "reversed",
+                            "failed",
+                            "rejected",
+                            "cancelled"
+                          ]
                         }
                       }
                     },
@@ -13902,7 +14083,10 @@
                           "type": "boolean"
                         },
                         "bankEvidenceType": {
-                          "type": "string"
+                          "type": "string",
+                          "enum": [
+                            "HUMAN_ATTESTATION"
+                          ]
                         },
                         "replayed": {
                           "type": "boolean"
@@ -14709,7 +14893,11 @@
                     "format": "uuid"
                   },
                   "documentType": {
-                    "type": "string"
+                    "type": "string",
+                    "enum": [
+                      "BUSINESS_REGISTRATION",
+                      "GST_CERTIFICATE"
+                    ]
                   }
                 },
                 "required": [
@@ -15153,7 +15341,16 @@
             "name": "status",
             "in": "query",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "enum": [
+                "PLACED",
+                "CONFIRMED",
+                "PARTIALLY_FULFILLED",
+                "PARTIALLY_CANCELLED",
+                "FULFILLED",
+                "CANCELLED",
+                "CLOSED"
+              ]
             }
           },
           {
@@ -16204,7 +16401,12 @@
                           "type": "string"
                         },
                         "mimeType": {
-                          "type": "string"
+                          "type": "string",
+                          "enum": [
+                            "image/png",
+                            "application/pdf",
+                            "image/jpeg"
+                          ]
                         }
                       },
                       "required": [
@@ -17989,7 +18191,14 @@
                     "type": "string"
                   },
                   "valueType": {
-                    "type": "string"
+                    "type": "string",
+                    "enum": [
+                      "TEXT",
+                      "DECIMAL",
+                      "INTEGER",
+                      "BOOLEAN",
+                      "CHOICE"
+                    ]
                   },
                   "unitLabel": {
                     "type": "string",
@@ -19020,7 +19229,15 @@
                                 "type": "boolean"
                               },
                               "status": {
-                                "type": "string"
+                                "type": "string",
+                                "enum": [
+                                  "DRAFT",
+                                  "PENDING",
+                                  "APPROVED",
+                                  "REJECTED",
+                                  "SUSPENDED",
+                                  "ARCHIVED"
+                                ]
                               },
                               "active": {
                                 "type": "boolean"
@@ -19377,7 +19594,14 @@
             "name": "status",
             "in": "query",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "enum": [
+                "NEW",
+                "UNDER_REVIEW",
+                "SOURCED",
+                "DECLINED",
+                "DUPLICATE"
+              ]
             }
           },
           {
@@ -19510,7 +19734,14 @@
                 ],
                 "properties": {
                   "status": {
-                    "type": "string"
+                    "type": "string",
+                    "enum": [
+                      "NEW",
+                      "UNDER_REVIEW",
+                      "SOURCED",
+                      "DECLINED",
+                      "DUPLICATE"
+                    ]
                   },
                   "expectedVersion": {
                     "type": "integer"
@@ -19589,7 +19820,13 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "enum": [
+                "admins",
+                "suppliers",
+                "products",
+                "duplicates"
+              ]
             }
           },
           {
@@ -19929,7 +20166,13 @@
             "name": "status",
             "in": "query",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "enum": [
+                "DRAFT",
+                "APPROVED",
+                "REJECTED",
+                "REVOKED"
+              ]
             }
           }
         ],
@@ -20200,7 +20443,12 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "enum": [
+                "products",
+                "areas",
+                "listings"
+              ]
             }
           },
           {
@@ -20418,7 +20666,13 @@
             "name": "status",
             "in": "query",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "enum": [
+                "DRAFT",
+                "APPROVED",
+                "REJECTED",
+                "REVOKED"
+              ]
             }
           }
         ],
@@ -20691,7 +20945,12 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "enum": [
+                "categories",
+                "listings",
+                "platform"
+              ]
             }
           },
           {
@@ -21392,10 +21651,21 @@
                                 "type": "boolean"
                               },
                               "deliveryMode": {
-                                "type": "string"
+                                "type": "string",
+                                "enum": [
+                                  "FLAT",
+                                  "FREIGHT_QUOTE",
+                                  "NONE"
+                                ]
                               },
                               "stockStatus": {
-                                "type": "string"
+                                "type": "string",
+                                "enum": [
+                                  "SUFFICIENT",
+                                  "OUT_OF_STOCK",
+                                  "UNVERIFIED",
+                                  "NO_OFFER"
+                                ]
                               }
                             },
                             "required": [
@@ -21552,16 +21822,32 @@
                                 "nullable": true
                               },
                               "deliveryMode": {
-                                "type": "string"
+                                "type": "string",
+                                "enum": [
+                                  "FLAT",
+                                  "FREIGHT_QUOTE",
+                                  "NONE"
+                                ]
                               },
                               "stockStatus": {
-                                "type": "string"
+                                "type": "string",
+                                "enum": [
+                                  "SUFFICIENT",
+                                  "OUT_OF_STOCK",
+                                  "UNVERIFIED",
+                                  "NO_OFFER"
+                                ]
                               },
                               "serviceability": {
                                 "type": "string"
                               },
                               "storeStatus": {
-                                "type": "string"
+                                "type": "string",
+                                "enum": [
+                                  "OPEN",
+                                  "CLOSED",
+                                  "UNVERIFIED"
+                                ]
                               },
                               "nextOpening": {
                                 "type": "string",
@@ -21904,7 +22190,14 @@
                           "nullable": true
                         },
                         "status": {
-                          "type": "string"
+                          "type": "string",
+                          "enum": [
+                            "NEW",
+                            "UNDER_REVIEW",
+                            "SOURCED",
+                            "DECLINED",
+                            "DUPLICATE"
+                          ]
                         },
                         "createdAt": {
                           "type": "string",
@@ -21925,7 +22218,14 @@
                             "type": "object",
                             "properties": {
                               "status": {
-                                "type": "string"
+                                "type": "string",
+                                "enum": [
+                                  "NEW",
+                                  "UNDER_REVIEW",
+                                  "SOURCED",
+                                  "DECLINED",
+                                  "DUPLICATE"
+                                ]
                               },
                               "createdAt": {
                                 "type": "string",
@@ -22449,16 +22749,32 @@
                                 "nullable": true
                               },
                               "deliveryMode": {
-                                "type": "string"
+                                "type": "string",
+                                "enum": [
+                                  "FLAT",
+                                  "FREIGHT_QUOTE",
+                                  "NONE"
+                                ]
                               },
                               "stockStatus": {
-                                "type": "string"
+                                "type": "string",
+                                "enum": [
+                                  "SUFFICIENT",
+                                  "OUT_OF_STOCK",
+                                  "UNVERIFIED",
+                                  "NO_OFFER"
+                                ]
                               },
                               "serviceability": {
                                 "type": "string"
                               },
                               "storeStatus": {
-                                "type": "string"
+                                "type": "string",
+                                "enum": [
+                                  "OPEN",
+                                  "CLOSED",
+                                  "UNVERIFIED"
+                                ]
                               },
                               "nextOpening": {
                                 "type": "string",
@@ -23244,7 +23560,13 @@
                           "type": "boolean"
                         },
                         "stockStatus": {
-                          "type": "string"
+                          "type": "string",
+                          "enum": [
+                            "SUFFICIENT",
+                            "OUT_OF_STOCK",
+                            "UNVERIFIED",
+                            "NO_OFFER"
+                          ]
                         },
                         "availabilityScope": {
                           "type": "string"
@@ -23257,7 +23579,15 @@
                           "nullable": true
                         },
                         "priceStatus": {
-                          "type": "string"
+                          "type": "string",
+                          "enum": [
+                            "ADDRESS_REQUIRED",
+                            "COMPARABLE_MINIMUM_PRICE",
+                            "CHOOSE_OFFER",
+                            "UNVERIFIED",
+                            "OUT_OF_STOCK",
+                            "NO_OFFER"
+                          ]
                         },
                         "canAdd": {
                           "type": "boolean"
@@ -23306,7 +23636,14 @@
                                 "type": "string"
                               },
                               "valueType": {
-                                "type": "string"
+                                "type": "string",
+                                "enum": [
+                                  "TEXT",
+                                  "DECIMAL",
+                                  "INTEGER",
+                                  "BOOLEAN",
+                                  "CHOICE"
+                                ]
                               },
                               "unitLabel": {
                                 "type": "string",
@@ -23731,7 +24068,12 @@
                           "format": "uuid"
                         },
                         "reviewStatus": {
-                          "type": "string"
+                          "type": "string",
+                          "enum": [
+                            "DRAFT",
+                            "APPROVED",
+                            "REJECTED"
+                          ]
                         },
                         "imageUrl": {
                           "type": "string"
@@ -24322,7 +24664,11 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "enum": [
+                "schedules",
+                "slas"
+              ]
             }
           }
         ],
@@ -24387,7 +24733,11 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "enum": [
+                "schedules",
+                "slas"
+              ]
             }
           }
         ],
@@ -24658,7 +25008,11 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "enum": [
+                "schedules",
+                "slas"
+              ]
             }
           },
           {
@@ -25839,7 +26193,12 @@
             ]
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "ISSUED",
+              "VOIDED",
+              "CREDITED"
+            ]
           },
           "currency": {
             "type": "string"
@@ -26233,10 +26592,32 @@
               "properties": {
                 "fromStatus": {
                   "type": "string",
-                  "nullable": true
+                  "nullable": true,
+                  "enum": [
+                    "PLANNED",
+                    "PACKED",
+                    "DISPATCHED",
+                    "OUT_FOR_DELIVERY",
+                    "PARTIALLY_DELIVERED",
+                    "DELIVERED",
+                    "FAILED",
+                    "RETURNED",
+                    "CANCELLED"
+                  ]
                 },
                 "toStatus": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "PLANNED",
+                    "PACKED",
+                    "DISPATCHED",
+                    "OUT_FOR_DELIVERY",
+                    "PARTIALLY_DELIVERED",
+                    "DELIVERED",
+                    "FAILED",
+                    "RETURNED",
+                    "CANCELLED"
+                  ]
                 },
                 "at": {
                   "type": "string",
@@ -26371,10 +26752,25 @@
             "type": "string"
           },
           "claimKind": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "STANDARD",
+              "DAMAGED_OR_WRONG",
+              "LEGACY_REVIEW"
+            ]
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "REQUESTED",
+              "UNDER_REVIEW",
+              "APPROVED",
+              "REJECTED",
+              "IN_TRANSIT",
+              "RECEIVED",
+              "RESOLVED",
+              "CANCELLED"
+            ]
           },
           "resolutionNote": {
             "type": "string",
@@ -26426,7 +26822,10 @@
             }
           },
           "financialStatus": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "NOT_REFUNDED"
+            ]
           }
         },
         "required": [
@@ -26684,7 +27083,13 @@
                   "format": "uuid"
                 },
                 "status": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "PENDING",
+                    "PROCESSING",
+                    "SUCCEEDED",
+                    "FAILED"
+                  ]
                 },
                 "amountPaise": {
                   "type": "string"
@@ -27080,7 +27485,16 @@
             "nullable": true
           },
           "settlementStatus": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "ON_HOLD",
+              "APPROVED",
+              "PROCESSING",
+              "PAID",
+              "FAILED",
+              "CANCELLED"
+            ]
           },
           "bankEvidenceType": {
             "type": "string",
@@ -28344,7 +28758,13 @@
             "type": "boolean"
           },
           "stockStatus": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "SUFFICIENT",
+              "OUT_OF_STOCK",
+              "UNVERIFIED",
+              "NO_OFFER"
+            ]
           },
           "availabilityScope": {
             "type": "string"
@@ -28357,7 +28777,15 @@
             "nullable": true
           },
           "priceStatus": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "ADDRESS_REQUIRED",
+              "COMPARABLE_MINIMUM_PRICE",
+              "CHOOSE_OFFER",
+              "UNVERIFIED",
+              "OUT_OF_STOCK",
+              "NO_OFFER"
+            ]
           },
           "canAdd": {
             "type": "boolean"
@@ -28538,7 +28966,13 @@
             "type": "boolean"
           },
           "stockStatus": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "SUFFICIENT",
+              "OUT_OF_STOCK",
+              "UNVERIFIED",
+              "NO_OFFER"
+            ]
           },
           "availabilityScope": {
             "type": "string"
@@ -28551,7 +28985,15 @@
             "nullable": true
           },
           "priceStatus": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "ADDRESS_REQUIRED",
+              "COMPARABLE_MINIMUM_PRICE",
+              "CHOOSE_OFFER",
+              "UNVERIFIED",
+              "OUT_OF_STOCK",
+              "NO_OFFER"
+            ]
           },
           "canAdd": {
             "type": "boolean"
@@ -28656,10 +29098,16 @@
                   "type": "boolean"
                 },
                 "deliveryMode": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "FLAT"
+                  ]
                 },
                 "stockStatus": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "SUFFICIENT"
+                  ]
                 }
               },
               "required": [
@@ -28687,7 +29135,12 @@
             }
           },
           "storeStatus": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "CLOSED",
+              "UNVERIFIED"
+            ]
           },
           "serviceability": {
             "type": "string"
@@ -29027,7 +29480,15 @@
                   "type": "boolean"
                 },
                 "status": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "DRAFT",
+                    "PENDING",
+                    "APPROVED",
+                    "REJECTED",
+                    "SUSPENDED",
+                    "ARCHIVED"
+                  ]
                 },
                 "active": {
                   "type": "boolean"
@@ -29064,7 +29525,15 @@
                   "type": "boolean"
                 },
                 "priceStatus": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "ADDRESS_REQUIRED",
+                    "COMPARABLE_MINIMUM_PRICE",
+                    "CHOOSE_OFFER",
+                    "UNVERIFIED",
+                    "OUT_OF_STOCK",
+                    "NO_OFFER"
+                  ]
                 },
                 "requiresAddress": {
                   "type": "boolean"
@@ -29602,7 +30071,15 @@
                   "type": "boolean"
                 },
                 "status": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "DRAFT",
+                    "PENDING",
+                    "APPROVED",
+                    "REJECTED",
+                    "SUSPENDED",
+                    "ARCHIVED"
+                  ]
                 },
                 "active": {
                   "type": "boolean"
@@ -29731,7 +30208,15 @@
             "type": "boolean"
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "PENDING",
+              "APPROVED",
+              "REJECTED",
+              "SUSPENDED",
+              "ARCHIVED"
+            ]
           },
           "active": {
             "type": "boolean"
@@ -29840,7 +30325,15 @@
             "type": "boolean"
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "PENDING",
+              "APPROVED",
+              "REJECTED",
+              "SUSPENDED",
+              "ARCHIVED"
+            ]
           },
           "active": {
             "type": "boolean"
@@ -30698,7 +31191,17 @@
                   "format": "uuid"
                 },
                 "kind": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "RECEIPT",
+                    "SALE",
+                    "RESERVATION_RELEASE",
+                    "ADJUSTMENT",
+                    "DAMAGE",
+                    "RETURN",
+                    "TRANSFER_IN",
+                    "TRANSFER_OUT"
+                  ]
                 },
                 "delta": {
                   "type": "string"
@@ -30759,7 +31262,17 @@
             "format": "uuid"
           },
           "kind": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "RECEIPT",
+              "SALE",
+              "RESERVATION_RELEASE",
+              "ADJUSTMENT",
+              "DAMAGE",
+              "RETURN",
+              "TRANSFER_IN",
+              "TRANSFER_OUT"
+            ]
           },
           "delta": {
             "type": "string"
@@ -30903,7 +31416,15 @@
                   "type": "string"
                 },
                 "status": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "DRAFT",
+                    "OPEN",
+                    "CLOSED",
+                    "AWARDED",
+                    "CANCELLED",
+                    "EXPIRED"
+                  ]
                 },
                 "responseDueAt": {
                   "type": "string",
@@ -31008,7 +31529,15 @@
             "nullable": true
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "OPEN",
+              "CLOSED",
+              "AWARDED",
+              "CANCELLED",
+              "EXPIRED"
+            ]
           },
           "responseDueAt": {
             "type": "string",
@@ -31062,7 +31591,15 @@
             "nullable": true
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "OPEN",
+              "CLOSED",
+              "AWARDED",
+              "CANCELLED",
+              "EXPIRED"
+            ]
           },
           "responseDueAt": {
             "type": "string",
@@ -31138,7 +31675,10 @@
             "format": "uuid"
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "OPEN"
+            ]
           }
         },
         "additionalProperties": false
@@ -31151,7 +31691,10 @@
             "format": "uuid"
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "CANCELLED"
+            ]
           }
         },
         "required": [
@@ -31222,7 +31765,10 @@
             "format": "uuid"
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "AWARDED"
+            ]
           },
           "message": {
             "type": "string"
@@ -31264,7 +31810,15 @@
                   "nullable": true
                 },
                 "status": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "DRAFT",
+                    "OPEN",
+                    "CLOSED",
+                    "AWARDED",
+                    "CANCELLED",
+                    "EXPIRED"
+                  ]
                 },
                 "responseDueAt": {
                   "type": "string",
@@ -31342,7 +31896,16 @@
             "type": "integer"
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "SUBMITTED",
+              "REVISED",
+              "ACCEPTED",
+              "REJECTED",
+              "WITHDRAWN",
+              "EXPIRED"
+            ]
           },
           "subtotalPaise": {
             "type": "string"
@@ -31428,7 +31991,12 @@
                   "type": "string"
                 },
                 "type": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "PERCENTAGE",
+                    "FIXED_PAISE",
+                    "FREE_DELIVERY"
+                  ]
                 },
                 "amountPaise": {
                   "type": "string",
@@ -31517,7 +32085,12 @@
             "type": "string"
           },
           "type": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "PERCENTAGE",
+              "FIXED_PAISE",
+              "FREE_DELIVERY"
+            ]
           },
           "amountPaise": {
             "type": "string",
@@ -31588,7 +32161,12 @@
             "format": "uuid"
           },
           "settingsSnapshotState": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "VALID",
+              "ABSENT",
+              "INVALID"
+            ]
           },
           "marketplaceSettings": {
             "allOf": [
@@ -31602,7 +32180,13 @@
             "type": "integer"
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "CONSUMED",
+              "EXPIRED",
+              "INVALIDATED"
+            ]
           },
           "expiresAt": {
             "type": "string",
@@ -31668,7 +32252,12 @@
             "format": "uuid"
           },
           "settingsSnapshotState": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "VALID",
+              "ABSENT",
+              "INVALID"
+            ]
           },
           "marketplaceSettings": {
             "allOf": [
@@ -31682,7 +32271,13 @@
             "type": "integer"
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "CONSUMED",
+              "EXPIRED",
+              "INVALIDATED"
+            ]
           },
           "expiresAt": {
             "type": "string",
@@ -31753,10 +32348,30 @@
             "format": "uuid"
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "PLACED",
+              "CONFIRMED",
+              "PARTIALLY_FULFILLED",
+              "PARTIALLY_CANCELLED",
+              "FULFILLED",
+              "CANCELLED",
+              "CLOSED"
+            ]
           },
           "paymentStatus": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "COD_VERIFIED",
+              "COD_RECORDED_UNVERIFIED",
+              "COD_DUE",
+              "CAPTURED",
+              "CAPTURED_NEEDS_REVIEW",
+              "AUTHORIZED",
+              "PENDING",
+              "NOT_CAPTURED",
+              "NOT_STARTED"
+            ]
           },
           "reservationExpiresAt": {
             "type": "string",
@@ -31785,7 +32400,12 @@
             "$ref": "#/components/schemas/AddressSnapshot"
           },
           "settingsSnapshotState": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "VALID",
+              "ABSENT",
+              "INVALID"
+            ]
           },
           "marketplaceSettings": {
             "allOf": [
@@ -31813,7 +32433,18 @@
                   "format": "uuid"
                 },
                 "status": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "PENDING_ACCEPTANCE",
+                    "CONFIRMED",
+                    "PACKING",
+                    "READY",
+                    "DISPATCHED",
+                    "PARTIALLY_DELIVERED",
+                    "DELIVERED",
+                    "CANCELLED",
+                    "REJECTED"
+                  ]
                 },
                 "codObligationAmountPaise": {
                   "type": "string",
@@ -31824,7 +32455,14 @@
                   "nullable": true
                 },
                 "codStatus": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "NOT_COD",
+                    "VOID",
+                    "VERIFIED",
+                    "RECORDED_UNVERIFIED",
+                    "DUE"
+                  ]
                 },
                 "supplierName": {
                   "type": "string",
@@ -31832,7 +32470,13 @@
                 },
                 "reviewStatus": {
                   "type": "string",
-                  "nullable": true
+                  "nullable": true,
+                  "enum": [
+                    "PENDING",
+                    "PUBLISHED",
+                    "HIDDEN",
+                    "REJECTED"
+                  ]
                 },
                 "supplierContact": {
                   "type": "object",
@@ -32046,10 +32690,30 @@
             "format": "uuid"
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "PLACED",
+              "CONFIRMED",
+              "PARTIALLY_FULFILLED",
+              "PARTIALLY_CANCELLED",
+              "FULFILLED",
+              "CANCELLED",
+              "CLOSED"
+            ]
           },
           "paymentStatus": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "COD_VERIFIED",
+              "COD_RECORDED_UNVERIFIED",
+              "COD_DUE",
+              "CAPTURED",
+              "CAPTURED_NEEDS_REVIEW",
+              "AUTHORIZED",
+              "PENDING",
+              "NOT_CAPTURED",
+              "NOT_STARTED"
+            ]
           },
           "reservationExpiresAt": {
             "type": "string",
@@ -32078,7 +32742,12 @@
             "$ref": "#/components/schemas/AddressSnapshot"
           },
           "settingsSnapshotState": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "VALID",
+              "ABSENT",
+              "INVALID"
+            ]
           },
           "marketplaceSettings": {
             "allOf": [
@@ -32106,7 +32775,18 @@
                   "format": "uuid"
                 },
                 "status": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "PENDING_ACCEPTANCE",
+                    "CONFIRMED",
+                    "PACKING",
+                    "READY",
+                    "DISPATCHED",
+                    "PARTIALLY_DELIVERED",
+                    "DELIVERED",
+                    "CANCELLED",
+                    "REJECTED"
+                  ]
                 },
                 "supplierName": {
                   "type": "string",
@@ -32114,7 +32794,13 @@
                 },
                 "reviewStatus": {
                   "type": "string",
-                  "nullable": true
+                  "nullable": true,
+                  "enum": [
+                    "PENDING",
+                    "PUBLISHED",
+                    "HIDDEN",
+                    "REJECTED"
+                  ]
                 },
                 "supplierContact": {
                   "type": "object",
@@ -32320,7 +33006,10 @@
             "format": "uuid"
           },
           "state": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "CANCELLED"
+            ]
           },
           "replayed": {
             "type": "boolean"
@@ -32341,7 +33030,10 @@
             "format": "uuid"
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "CANCELLED"
+            ]
           },
           "replayed": {
             "type": "boolean"
@@ -32370,7 +33062,12 @@
             "format": "uuid"
           },
           "provider": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "RAZORPAY",
+              "MANUAL",
+              "OTHER"
+            ]
           },
           "paymentMethod": {
             "type": "string",
@@ -32383,7 +33080,15 @@
             ]
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "CREATED",
+              "PENDING",
+              "AUTHORIZED",
+              "CAPTURED",
+              "FAILED",
+              "CANCELLED"
+            ]
           },
           "providerOrderId": {
             "type": "string",
@@ -32458,7 +33163,10 @@
             "format": "uuid"
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "CONFIRMED"
+            ]
           },
           "replayed": {
             "type": "boolean"
@@ -32479,7 +33187,10 @@
             "format": "uuid"
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "CANCELLED"
+            ]
           },
           "replayed": {
             "type": "boolean"
@@ -32537,10 +33248,25 @@
                   "type": "string"
                 },
                 "claimKind": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "STANDARD",
+                    "DAMAGED_OR_WRONG",
+                    "LEGACY_REVIEW"
+                  ]
                 },
                 "status": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "REQUESTED",
+                    "UNDER_REVIEW",
+                    "APPROVED",
+                    "REJECTED",
+                    "IN_TRANSIT",
+                    "RECEIVED",
+                    "RESOLVED",
+                    "CANCELLED"
+                  ]
                 },
                 "resolutionNote": {
                   "type": "string",
@@ -32592,7 +33318,10 @@
                   }
                 },
                 "financialStatus": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "NOT_REFUNDED"
+                  ]
                 }
               },
               "required": [
@@ -32709,7 +33438,12 @@
                   "type": "string"
                 },
                 "fundingType": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "COD_SUPPLIER_HELD",
+                    "RAZORPAY_CAPTURE_VERIFIED",
+                    "ONLINE_UNVERIFIED"
+                  ]
                 },
                 "disputed": {
                   "type": "boolean"
@@ -33045,10 +33779,22 @@
                   "format": "uuid"
                 },
                 "documentType": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "BUSINESS_REGISTRATION",
+                    "GST_CERTIFICATE"
+                  ]
                 },
                 "status": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "UPLOADED",
+                    "PENDING",
+                    "REVIEWED",
+                    "VERIFIED",
+                    "REJECTED",
+                    "EXPIRED"
+                  ]
                 },
                 "reviewNote": {
                   "type": "string",
@@ -33100,10 +33846,22 @@
             "format": "uuid"
           },
           "documentType": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "BUSINESS_REGISTRATION",
+              "GST_CERTIFICATE"
+            ]
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "UPLOADED",
+              "PENDING",
+              "REVIEWED",
+              "VERIFIED",
+              "REJECTED",
+              "EXPIRED"
+            ]
           },
           "createdAt": {
             "type": "string",
@@ -33269,7 +34027,8 @@
             "format": "date-time"
           },
           "businessType": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 60
           },
           "contactEmail": {
             "type": "string",
@@ -33344,10 +34103,22 @@
                   "format": "uuid"
                 },
                 "documentType": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "BUSINESS_REGISTRATION",
+                    "GST_CERTIFICATE"
+                  ]
                 },
                 "status": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "UPLOADED",
+                    "PENDING",
+                    "REVIEWED",
+                    "VERIFIED",
+                    "REJECTED",
+                    "EXPIRED"
+                  ]
                 },
                 "reviewNote": {
                   "type": "string",
@@ -33365,7 +34136,12 @@
                   "type": "string"
                 },
                 "mimeType": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "image/png",
+                    "application/pdf",
+                    "image/jpeg"
+                  ]
                 },
                 "sizeBytes": {
                   "type": "string"
@@ -33421,7 +34197,15 @@
             "format": "uuid"
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "UPLOADED",
+              "PENDING",
+              "REVIEWED",
+              "VERIFIED",
+              "REJECTED",
+              "EXPIRED"
+            ]
           },
           "reviewNote": {
             "type": "string",
@@ -33593,7 +34377,16 @@
                   "type": "string"
                 },
                 "status": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "PLACED",
+                    "CONFIRMED",
+                    "PARTIALLY_FULFILLED",
+                    "PARTIALLY_CANCELLED",
+                    "FULFILLED",
+                    "CANCELLED",
+                    "CLOSED"
+                  ]
                 },
                 "currency": {
                   "type": "string"
@@ -33622,7 +34415,18 @@
                         "type": "string"
                       },
                       "status": {
-                        "type": "string"
+                        "type": "string",
+                        "enum": [
+                          "PENDING_ACCEPTANCE",
+                          "CONFIRMED",
+                          "PACKING",
+                          "READY",
+                          "DISPATCHED",
+                          "PARTIALLY_DELIVERED",
+                          "DELIVERED",
+                          "CANCELLED",
+                          "REJECTED"
+                        ]
                       }
                     },
                     "required": [
@@ -33678,7 +34482,16 @@
             "type": "string"
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "PLACED",
+              "CONFIRMED",
+              "PARTIALLY_FULFILLED",
+              "PARTIALLY_CANCELLED",
+              "FULFILLED",
+              "CANCELLED",
+              "CLOSED"
+            ]
           },
           "currency": {
             "type": "string"
@@ -33724,7 +34537,18 @@
                   "type": "string"
                 },
                 "status": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "PENDING_ACCEPTANCE",
+                    "CONFIRMED",
+                    "PACKING",
+                    "READY",
+                    "DISPATCHED",
+                    "PARTIALLY_DELIVERED",
+                    "DELIVERED",
+                    "CANCELLED",
+                    "REJECTED"
+                  ]
                 },
                 "codObligationAmountPaise": {
                   "type": "string",
@@ -33735,7 +34559,14 @@
                   "nullable": true
                 },
                 "codStatus": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "NOT_COD",
+                    "VOID",
+                    "VERIFIED",
+                    "RECORDED_UNVERIFIED",
+                    "DUE"
+                  ]
                 },
                 "totalPaise": {
                   "type": "string",
@@ -33806,7 +34637,18 @@
                         "type": "string"
                       },
                       "status": {
-                        "type": "string"
+                        "type": "string",
+                        "enum": [
+                          "PLANNED",
+                          "PACKED",
+                          "DISPATCHED",
+                          "OUT_FOR_DELIVERY",
+                          "PARTIALLY_DELIVERED",
+                          "DELIVERED",
+                          "FAILED",
+                          "RETURNED",
+                          "CANCELLED"
+                        ]
                       },
                       "createdAt": {
                         "type": "string",
@@ -33819,7 +34661,11 @@
                       },
                       "handoverMethod": {
                         "type": "string",
-                        "nullable": true
+                        "nullable": true,
+                        "enum": [
+                          "OTP",
+                          "APPROVED_EXCEPTION"
+                        ]
                       },
                       "exceptionApproved": {
                         "type": "boolean"
@@ -33865,10 +34711,23 @@
                   "format": "uuid"
                 },
                 "status": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "CREATED",
+                    "PENDING",
+                    "AUTHORIZED",
+                    "CAPTURED",
+                    "FAILED",
+                    "CANCELLED"
+                  ]
                 },
                 "provider": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "RAZORPAY",
+                    "MANUAL",
+                    "OTHER"
+                  ]
                 },
                 "paymentMethod": {
                   "type": "string",
@@ -33948,10 +34807,30 @@
             "format": "uuid"
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "PENDING_ACCEPTANCE",
+              "CONFIRMED",
+              "PACKING",
+              "READY",
+              "DISPATCHED",
+              "PARTIALLY_DELIVERED",
+              "DELIVERED",
+              "CANCELLED",
+              "REJECTED"
+            ]
           },
           "parentStatus": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "PLACED",
+              "CONFIRMED",
+              "PARTIALLY_FULFILLED",
+              "PARTIALLY_CANCELLED",
+              "FULFILLED",
+              "CANCELLED",
+              "CLOSED"
+            ]
           },
           "refundRequestId": {
             "type": "string",
@@ -33976,7 +34855,11 @@
             "nullable": true
           },
           "codStatus": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "VOID",
+              "NOT_COD"
+            ]
           },
           "orderId": {
             "type": "string",
@@ -34031,7 +34914,13 @@
                   "type": "string"
                 },
                 "status": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "RECORDED",
+                    "VERIFIED",
+                    "DISPUTED",
+                    "REVERSED"
+                  ]
                 },
                 "receivedAt": {
                   "type": "string",
@@ -34169,7 +35058,10 @@
                   "format": "uuid"
                 },
                 "status": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "RECEIVED"
+                  ]
                 },
                 "supplierTotalPaise": {
                   "type": "string"
@@ -34182,10 +35074,21 @@
                       "format": "uuid"
                     },
                     "kind": {
-                      "type": "string"
+                      "type": "string",
+                      "enum": [
+                        "TAX_INVOICE",
+                        "BILL_OF_SUPPLY",
+                        "CREDIT_NOTE",
+                        "DEBIT_NOTE"
+                      ]
                     },
                     "status": {
-                      "type": "string"
+                      "type": "string",
+                      "enum": [
+                        "ISSUED",
+                        "VOIDED",
+                        "CREDITED"
+                      ]
                     },
                     "totalPaise": {
                       "type": "string"
@@ -34259,7 +35162,8 @@
                   "type": "string"
                 },
                 "entityType": {
-                  "type": "string"
+                  "type": "string",
+                  "maxLength": 80
                 },
                 "entityId": {
                   "type": "string",
@@ -34267,7 +35171,8 @@
                 },
                 "actorRole": {
                   "type": "string",
-                  "nullable": true
+                  "nullable": true,
+                  "maxLength": 80
                 },
                 "actorUserId": {
                   "type": "string",
@@ -34336,7 +35241,10 @@
                   "nullable": true
                 },
                 "priceStatus": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "ADDRESS_REQUIRED"
+                  ]
                 },
                 "canAdd": {
                   "type": "boolean"
@@ -34431,7 +35339,11 @@
             "format": "uuid"
           },
           "mimeType": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "image/png",
+              "application/pdf"
+            ]
           },
           "sizeBytes": {
             "type": "string"
@@ -34662,7 +35574,12 @@
                       "nullable": true
                     },
                     "reviewStatus": {
-                      "type": "string"
+                      "type": "string",
+                      "enum": [
+                        "DRAFT",
+                        "APPROVED",
+                        "REJECTED"
+                      ]
                     }
                   },
                   "required": [
@@ -34700,7 +35617,12 @@
                   "format": "uuid"
                 },
                 "reviewStatus": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "DRAFT",
+                    "APPROVED",
+                    "REJECTED"
+                  ]
                 },
                 "proposedProductId": {
                   "type": "string",
@@ -34832,7 +35754,12 @@
             "format": "uuid"
           },
           "reviewStatus": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "APPROVED",
+              "REJECTED"
+            ]
           }
         },
         "required": [
@@ -34877,7 +35804,14 @@
                   "nullable": true
                 },
                 "status": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "NEW",
+                    "UNDER_REVIEW",
+                    "SOURCED",
+                    "DECLINED",
+                    "DUPLICATE"
+                  ]
                 },
                 "createdAt": {
                   "type": "string",
@@ -35006,7 +35940,14 @@
             "nullable": true
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "NEW",
+              "UNDER_REVIEW",
+              "SOURCED",
+              "DECLINED",
+              "DUPLICATE"
+            ]
           },
           "createdAt": {
             "type": "string",
@@ -35069,7 +36010,14 @@
                   "format": "date-time"
                 },
                 "status": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "NEW",
+                    "UNDER_REVIEW",
+                    "SOURCED",
+                    "DECLINED",
+                    "DUPLICATE"
+                  ]
                 },
                 "assignedAdminId": {
                   "type": "string",
@@ -35173,7 +36121,14 @@
             "nullable": true
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "NEW",
+              "UNDER_REVIEW",
+              "SOURCED",
+              "DECLINED",
+              "DUPLICATE"
+            ]
           },
           "createdAt": {
             "type": "string",
@@ -35236,7 +36191,14 @@
                   "format": "date-time"
                 },
                 "status": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "NEW",
+                    "UNDER_REVIEW",
+                    "SOURCED",
+                    "DECLINED",
+                    "DUPLICATE"
+                  ]
                 },
                 "assignedAdminId": {
                   "type": "string",
@@ -35465,7 +36427,10 @@
             "format": "uuid"
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "CANCELLED"
+            ]
           },
           "caseId": {
             "type": "string",
@@ -35660,7 +36625,14 @@
             "type": "string"
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "NOT_SERVICEABLE",
+              "OUT_OF_STOCK",
+              "STORE_CLOSED",
+              "ETA_UNKNOWN",
+              "UNVERIFIED"
+            ]
           },
           "reasons": {
             "type": "array",
@@ -35677,7 +36649,12 @@
             ]
           },
           "deliveryMode": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "FLAT",
+              "FREIGHT_QUOTE",
+              "NONE"
+            ]
           },
           "areaId": {
             "type": "string",
@@ -35702,10 +36679,20 @@
             "nullable": true
           },
           "stockStatus": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "SUFFICIENT",
+              "OUT_OF_STOCK",
+              "UNVERIFIED"
+            ]
           },
           "storeStatus": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "CLOSED",
+              "UNVERIFIED"
+            ]
           },
           "nextOpening": {
             "type": "string",
@@ -35815,7 +36802,12 @@
                   "format": "uuid"
                 },
                 "reviewStatus": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "DRAFT",
+                    "APPROVED",
+                    "REJECTED"
+                  ]
                 },
                 "proposedProductId": {
                   "type": "string",
@@ -35878,7 +36870,12 @@
                   "format": "uuid"
                 },
                 "reviewStatus": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "DRAFT",
+                    "APPROVED",
+                    "REJECTED"
+                  ]
                 },
                 "proposedProductId": {
                   "type": "string",
@@ -35944,7 +36941,12 @@
             "format": "uuid"
           },
           "reviewStatus": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "APPROVED",
+              "REJECTED"
+            ]
           },
           "proposedProductId": {
             "type": "string",
@@ -36015,7 +37017,15 @@
                   "type": "boolean"
                 },
                 "status": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "DRAFT",
+                    "PENDING",
+                    "APPROVED",
+                    "REJECTED",
+                    "SUSPENDED",
+                    "ARCHIVED"
+                  ]
                 },
                 "active": {
                   "type": "boolean"
@@ -36147,7 +37157,14 @@
                   "nullable": true
                 },
                 "status": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "NEW",
+                    "UNDER_REVIEW",
+                    "SOURCED",
+                    "DECLINED",
+                    "DUPLICATE"
+                  ]
                 },
                 "createdAt": {
                   "type": "string",
@@ -36223,7 +37240,14 @@
             "nullable": true
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "NEW",
+              "UNDER_REVIEW",
+              "SOURCED",
+              "DECLINED",
+              "DUPLICATE"
+            ]
           },
           "createdAt": {
             "type": "string",
@@ -36260,10 +37284,28 @@
             "format": "uuid"
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "PENDING_ACCEPTANCE",
+              "CONFIRMED",
+              "PACKING",
+              "READY",
+              "DISPATCHED",
+              "PARTIALLY_DELIVERED",
+              "DELIVERED",
+              "CANCELLED",
+              "REJECTED"
+            ]
           },
           "codStatus": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "NOT_COD",
+              "VOID",
+              "VERIFIED",
+              "RECORDED_UNVERIFIED",
+              "DUE"
+            ]
           },
           "codRecordedPaise": {
             "type": "string"
@@ -36275,7 +37317,12 @@
             "type": "boolean"
           },
           "settingsSnapshotState": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "VALID",
+              "ABSENT",
+              "INVALID"
+            ]
           },
           "totalPaise": {
             "type": "string"
@@ -36492,7 +37539,12 @@
             "$ref": "#/components/schemas/ScheduleExceptions"
           },
           "reviewStatus": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "APPROVED",
+              "REJECTED"
+            ]
           },
           "reviewedByUserId": {
             "type": "string",
@@ -36578,7 +37630,12 @@
             "type": "integer"
           },
           "reviewStatus": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "APPROVED",
+              "REJECTED"
+            ]
           },
           "reviewedByUserId": {
             "type": "string",
@@ -36684,7 +37741,13 @@
             "type": "string"
           },
           "reviewStatus": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "APPROVED",
+              "REJECTED",
+              "REVOKED"
+            ]
           },
           "reviewedByUserId": {
             "type": "string",
@@ -36785,7 +37848,14 @@
             "nullable": true
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "NEW",
+              "UNDER_REVIEW",
+              "SOURCED",
+              "DECLINED",
+              "DUPLICATE"
+            ]
           },
           "createdAt": {
             "type": "string",
@@ -36810,7 +37880,14 @@
                   "format": "date-time"
                 },
                 "status": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "NEW",
+                    "UNDER_REVIEW",
+                    "SOURCED",
+                    "DECLINED",
+                    "DUPLICATE"
+                  ]
                 }
               },
               "required": [
@@ -36866,7 +37943,10 @@
             "type": "object",
             "additionalProperties": {
               "$ref": "#/components/schemas/JsonValue"
-            }
+            },
+            "properties": {},
+            "required": [],
+            "description": "Free-form JSON object map; values are typed by additionalProperties."
           }
         ]
       },
@@ -37242,7 +38322,12 @@
           },
           "promotionType": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "enum": [
+              "PERCENTAGE",
+              "FIXED_PAISE",
+              "FREE_DELIVERY"
+            ]
           },
           "promotionAmountPaise": {
             "type": "string"
@@ -37466,7 +38551,14 @@
             "type": "string"
           },
           "valueType": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "TEXT",
+              "DECIMAL",
+              "INTEGER",
+              "BOOLEAN",
+              "CHOICE"
+            ]
           },
           "unitLabel": {
             "type": "string",
@@ -37507,7 +38599,14 @@
             "type": "string"
           },
           "valueType": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "TEXT",
+              "DECIMAL",
+              "INTEGER",
+              "BOOLEAN",
+              "CHOICE"
+            ]
           },
           "unitLabel": {
             "type": "string",
@@ -37556,7 +38655,8 @@
             "type": "string"
           },
           "state": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 100
           },
           "pinCode": {
             "type": "string"
@@ -37692,7 +38792,8 @@
             "additionalProperties": {
               "type": "string"
             },
-            "nullable": true
+            "nullable": true,
+            "description": "Free-form JSON object map; values are typed by additionalProperties."
           },
           "readAt": {
             "type": "string",
@@ -37819,7 +38920,18 @@
                 "type": "string"
               },
               "status": {
-                "type": "string"
+                "type": "string",
+                "enum": [
+                  "PLANNED",
+                  "PACKED",
+                  "DISPATCHED",
+                  "OUT_FOR_DELIVERY",
+                  "PARTIALLY_DELIVERED",
+                  "DELIVERED",
+                  "FAILED",
+                  "RETURNED",
+                  "CANCELLED"
+                ]
               },
               "warehouseId": {
                 "type": "string",
@@ -38089,7 +39201,13 @@
             "type": "string"
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "ON_HOLD",
+              "COMPLETED",
+              "ARCHIVED"
+            ]
           },
           "createdAt": {
             "type": "string",
@@ -38140,7 +39258,13 @@
                   "type": "string"
                 },
                 "status": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "ACTIVE",
+                    "ON_HOLD",
+                    "COMPLETED",
+                    "ARCHIVED"
+                  ]
                 },
                 "createdAt": {
                   "type": "string",
@@ -38195,7 +39319,13 @@
             "type": "string"
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "ON_HOLD",
+              "COMPLETED",
+              "ARCHIVED"
+            ]
           },
           "createdAt": {
             "type": "string",
@@ -38608,7 +39738,15 @@
                   "type": "boolean"
                 },
                 "status": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "DRAFT",
+                    "PENDING",
+                    "APPROVED",
+                    "REJECTED",
+                    "SUSPENDED",
+                    "ARCHIVED"
+                  ]
                 },
                 "active": {
                   "type": "boolean"
@@ -38645,7 +39783,15 @@
                   "type": "boolean"
                 },
                 "priceStatus": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "ADDRESS_REQUIRED",
+                    "COMPARABLE_MINIMUM_PRICE",
+                    "CHOOSE_OFFER",
+                    "UNVERIFIED",
+                    "OUT_OF_STOCK",
+                    "NO_OFFER"
+                  ]
                 },
                 "requiresAddress": {
                   "type": "boolean"
@@ -38976,7 +40122,14 @@
             "nullable": true
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "NEW",
+              "UNDER_REVIEW",
+              "SOURCED",
+              "DECLINED",
+              "DUPLICATE"
+            ]
           },
           "createdAt": {
             "type": "string",
@@ -39142,7 +40295,16 @@
             "type": "integer"
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "SUBMITTED",
+              "REVISED",
+              "ACCEPTED",
+              "REJECTED",
+              "WITHDRAWN",
+              "EXPIRED"
+            ]
           },
           "subtotalPaise": {
             "type": "string"
@@ -39320,7 +40482,13 @@
             "type": "boolean"
           },
           "stockStatus": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "SUFFICIENT",
+              "OUT_OF_STOCK",
+              "UNVERIFIED",
+              "NO_OFFER"
+            ]
           },
           "availabilityScope": {
             "type": "string"
@@ -39333,7 +40501,15 @@
             "nullable": true
           },
           "priceStatus": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "ADDRESS_REQUIRED",
+              "COMPARABLE_MINIMUM_PRICE",
+              "CHOOSE_OFFER",
+              "UNVERIFIED",
+              "OUT_OF_STOCK",
+              "NO_OFFER"
+            ]
           },
           "canAdd": {
             "type": "boolean"
@@ -39438,10 +40614,16 @@
                   "type": "boolean"
                 },
                 "deliveryMode": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "FLAT"
+                  ]
                 },
                 "stockStatus": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "SUFFICIENT"
+                  ]
                 }
               },
               "required": [
@@ -39469,7 +40651,12 @@
             }
           },
           "storeStatus": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "CLOSED",
+              "UNVERIFIED"
+            ]
           },
           "serviceability": {
             "type": "string"
@@ -39639,7 +40826,13 @@
             "type": "boolean"
           },
           "stockStatus": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "SUFFICIENT",
+              "OUT_OF_STOCK",
+              "UNVERIFIED",
+              "NO_OFFER"
+            ]
           },
           "availabilityScope": {
             "type": "string"
@@ -39652,7 +40845,15 @@
             "nullable": true
           },
           "priceStatus": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "ADDRESS_REQUIRED",
+              "COMPARABLE_MINIMUM_PRICE",
+              "CHOOSE_OFFER",
+              "UNVERIFIED",
+              "OUT_OF_STOCK",
+              "NO_OFFER"
+            ]
           },
           "canAdd": {
             "type": "boolean"
@@ -39757,10 +40958,16 @@
                   "type": "boolean"
                 },
                 "deliveryMode": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "FLAT"
+                  ]
                 },
                 "stockStatus": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "SUFFICIENT"
+                  ]
                 }
               },
               "required": [
@@ -39788,7 +40995,12 @@
             }
           },
           "storeStatus": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "CLOSED",
+              "UNVERIFIED"
+            ]
           },
           "serviceability": {
             "type": "string"
@@ -39905,7 +41117,13 @@
             "type": "string"
           },
           "reviewStatus": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "APPROVED",
+              "REJECTED",
+              "REVOKED"
+            ]
           },
           "reviewedByUserId": {
             "type": "string",
