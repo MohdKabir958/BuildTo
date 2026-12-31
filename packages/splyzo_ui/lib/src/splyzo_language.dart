@@ -7074,8 +7074,6 @@ class SplyzoStrings {
         earlierSuggestions,
         latestSuggestions,
         productSuggestion,
-        suggestionOriginCustomer('Asha'),
-        suggestionOriginCustomer(null),
         suggestionHistoryTruncated,
         productPhotosTruncated,
         reference,
