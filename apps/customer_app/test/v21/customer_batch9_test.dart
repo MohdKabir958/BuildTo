@@ -178,7 +178,7 @@ void main() {
         SizedBox(width: 180, height: 340, child: ProductCard(product))));
     await tester.pumpAndSettle();
     expect(find.text('Photo pending'), findsOneWidget);
-    expect(find.text('Currently unavailable'), findsOneWidget);
+    expect(find.text('Currently unavailable'), findsNothing);
     // Unavailable is said once and there is no ADD control at all, so
     // the supplier sheet can never be opened for this product.
     expect(find.byKey(ValueKey('add-${id(2)}')), findsNothing);

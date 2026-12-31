@@ -101,7 +101,7 @@ export function GalleryAdminPanel({products,moreProducts,loadingProducts,initial
      <input className="v21-input mt-1 w-full" value={productSearch} placeholder="e.g. Cement"
       onChange={e=>setProductSearch(e.target.value)}/></Field>
     <Field label="Gallery product" help="Kis product ki photo dekhni ya badalni hai, woh chuno.">
-     <select aria-label="Gallery product" className="v21-input mt-1 w-full" value={productId} disabled={busy||dirty||galleryLoading} onChange={e=>{setProductId(e.target.value);setPreviewId('');setNotice('');setError('');}}><option value="">Choose a product</option>{productId&&!products.some(p=>p.id===productId)&&<option value={productId}>Selected product (not in this list)</option>}{visibleProducts.map(p=><option key={p.id} value={p.id}>{p.name} ({p.code}){p.categoryName?' · '+p.categoryName:''}{p.active===false?' · Not published':''}</option>)}</select></Field>
+     <select className="v21-input mt-1 w-full" value={productId} disabled={busy||dirty||galleryLoading} onChange={e=>{setProductId(e.target.value);setPreviewId('');setNotice('');setError('');}}><option value="">Choose a product</option>{productId&&!products.some(p=>p.id===productId)&&<option value={productId}>Selected product (not in this list)</option>}{visibleProducts.map(p=><option key={p.id} value={p.id}>{p.name} ({p.code}){p.categoryName?' · '+p.categoryName:''}{p.active===false?' · Not published':''}</option>)}</select></Field>
    </div>
    {dirty&&<p role="status" className="rounded-lg bg-amber-50 p-3 text-sm font-semibold text-amber-900">Photo order me badlav save nahi hua hai. Pehle “Save gallery order” dabao, tabhi dusra product chun sakte ho.</p>}
    {moreProducts&&<><p role="status" className="text-xs font-semibold text-amber-900">Showing the first {products.length} products. More exist beyond this list — load more to reach them.</p><button type="button" className={button} disabled={loadingProducts||busy} onClick={moreProducts}>Load more gallery products</button></>}
@@ -146,7 +146,7 @@ export function GalleryAdminPanel({products,moreProducts,loadingProducts,initial
       <h4 className="flex items-center gap-2 font-bold">Upload photo
        <HelpTip label="Upload photo" text="Admin ki upload ki photo turant approved ho jati hai, isliye upload se pehle photo achhi tarah dekh lo. Ek product par zyada se zyada 12 photo."/></h4>
       <Field label="Gallery photo file" help="Phone ya computer se photo chuno. 8 MB se chhoti photo chalegi.">
-       <input ref={fileInput} aria-label="Gallery photo file" className="v21-input mt-1 w-full" type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/bmp,image/heic,image/heif,image/avif" disabled={busy||dirty||ids.length>=12} onChange={e=>setFile(e.target.files?.[0]??null)}/></Field>
+       <input ref={fileInput} className="v21-input mt-1 w-full" type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/bmp,image/heic,image/heif,image/avif" disabled={busy||dirty||ids.length>=12} onChange={e=>setFile(e.target.files?.[0]??null)}/></Field>
       <button type="button" className={primary} disabled={busy||dirty||!file||ids.length>=12} onClick={upload}>Upload gallery photo (approved immediately)</button>
       {ids.length>=12&&<p className="text-xs font-semibold text-amber-900">12 photo poori ho gayi hain. Nayi photo ke liye pehle ek purani hatao aur save karo.</p>}
      </div>

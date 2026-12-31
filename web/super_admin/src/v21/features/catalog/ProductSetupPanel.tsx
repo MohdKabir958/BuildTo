@@ -226,7 +226,7 @@ export function ProductSetupPanel({createRequest=null,photoGateSupported=false,o
      {draft.familyId&&<>
       <Field label="Option key" help="Family ke andar is size ki pehchan — jaise 50kg."><input required disabled={draft.physicalIdentityLocked} maxLength={120} className={field} value={draft.optionKey??''} onChange={e=>edit({optionKey:e.target.value})}/></Field>
       <Field label="Option label" help="Customer ko dikhne wala size naam — jaise 50 kg bag."><input required disabled={draft.physicalIdentityLocked} maxLength={160} className={field} value={draft.optionLabel??''} onChange={e=>edit({optionLabel:e.target.value})}/></Field></>}
-     <Field label="Description" className="sm:col-span-2" help="Product ke baare me 2-3 line — kis kaam aata hai, kya khaas hai."><textarea aria-label="Description" maxLength={4000} className={field} rows={3} value={draft.description??''} onChange={e=>edit({description:e.target.value})}/></Field>
+     <Field label="Description" className="sm:col-span-2" help="Product ke baare me 2-3 line — kis kaam aata hai, kya khaas hai."><textarea maxLength={4000} className={field} rows={3} value={draft.description??''} onChange={e=>edit({description:e.target.value})}/></Field>
     </div>
     {sectionTitle('Category and brand','Product kis category me hai aur kis brand ka hai. Banne ke baad category/brand badla nahi ja sakta.')}
     <div className="grid gap-3 sm:grid-cols-2">
