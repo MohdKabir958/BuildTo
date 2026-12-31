@@ -7727,6 +7727,13 @@ class SplyzoStrings {
         pickerGstNotVerified,
         pickerAdminRejected,
         pickerAdminReviewPending,
+        pickerMoreRowsExist,
+        pickerMoreUnitsExist,
+        pickerCheckTerms,
+        pickerShopClosed,
+        pickerCheckDelivery,
+        pickerCheckStock,
+        pickerTiersRetired,
       ];
 
   String get documentChecklist => _pick(

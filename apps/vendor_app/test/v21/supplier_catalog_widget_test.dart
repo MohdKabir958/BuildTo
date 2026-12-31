@@ -983,7 +983,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('picker-sheet-save')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Customers cannot see it yet'), findsWidgets);
+    // Specific blocker reason (stock), not a generic warning: the
+    // supplier is told what to fix and where.
+    expect(find.textContaining('Stock is not ready'), findsWidgets);
     expect(find.text('ON, not visible yet'), findsOneWidget);
     expect(find.text('Selling'), findsNothing);
   });
