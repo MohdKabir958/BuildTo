@@ -4,18 +4,19 @@ import 'customer_api.dart';
 import 'customer_design.dart';
 import 'customer_catalog.dart';
 
-/// Exact backend DTO validation for a customer suggestion: origin is
-/// CUSTOMER with a customer identity, status is known, and history
-/// truncation is a boolean when present. Anything else is a contract
-/// break, never rendered as the customer's own request.
+/// Exact backend DTO validation for a customer suggestion (customerDTO
+/// in backend sourcing-service): origin is CUSTOMER, or UNKNOWN for a
+/// legacy row predating origin tracking (never SUPPLIER in the customer
+/// list), no supplier origin, status is known, and history truncation
+/// is a boolean when present. The DTO carries no customerId. Anything
+/// else is a contract break, never rendered as the customer's request.
 Data validateCustomerSuggestion(Data data) {
   bool text(Object? v) => v is String && v.isNotEmpty;
   bool nullableText(Object? v) => v == null || text(v);
   if (!text(data['id']) ||
       !text(data['publicNumber']) ||
       !text(data['materialName']) ||
-      data['originType'] != 'CUSTOMER' ||
-      !text(data['customerId']) ||
+      !const {'CUSTOMER', 'UNKNOWN'}.contains(data['originType']) ||
       !nullableText(data['customerName']) ||
       data['originSupplierId'] != null ||
       !const {'NEW', 'UNDER_REVIEW', 'SOURCED', 'DECLINED', 'DUPLICATE'}

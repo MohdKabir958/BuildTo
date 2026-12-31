@@ -299,8 +299,12 @@ void main() {
     f.suggestions = [
       {
         'id': id(98),
+        'publicNumber': 'SRC-TEST',
         'materialName': 'Waterproof board',
-        'status': 'UNDER_REVIEW'
+        'status': 'UNDER_REVIEW',
+        'originType': 'CUSTOMER',
+        'originSupplierId': null,
+        'customerName': 'Asha'
       }
     ];
     final refresh =

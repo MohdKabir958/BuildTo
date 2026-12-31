@@ -47,13 +47,13 @@ async function legacyCase(){
  assert.equal(await page.getByLabel('Popular order (optional)').count(),0);
  assert.equal(await page.getByRole('button',{name:'Save selling units',exact:true}).count(),0);
  assert.equal(await page.getByRole('button',{name:'Save specification',exact:true}).count(),0);
- await page.getByRole('tab',{name:'Products',exact:true}).click();
+ await page.getByRole('tab',{name:'3 · Master product',exact:true}).click();
  await visible(page.getByText(/Advanced product setup is not enabled/));
  const productRow=()=>page.getByRole('row').filter({hasText:'CI-LEGACY-REVIEW'});
  await productRow().getByRole('button',{name:'Publish',exact:true}).click();await action('Confirm');await visible(productRow().getByText('Published',{exact:true}));
- await page.reload();await page.getByRole('tab',{name:'Products',exact:true}).click();await visible(productRow().getByText('Published',{exact:true}));
+ await page.reload();await page.getByRole('tab',{name:'3 · Master product',exact:true}).click();await visible(productRow().getByText('Published',{exact:true}));
  await productRow().getByRole('button',{name:'Deactivate',exact:true}).click();await action('Confirm');await visible(productRow().getByText('Not published',{exact:true}));
- assert.equal(await page.getByLabel('Product setup').count(),0);assert.equal(await page.getByRole('tab',{name:'Gallery and photos'}).count(),0);assert.equal(await page.getByRole('tab',{name:'Supplier offers',exact:true}).count(),0);assert.deepEqual(unsupported,[]);
+ assert.equal(await page.getByLabel('Product setup').count(),0);await page.getByRole('tab',{name:/Gallery and photos/}).click();await visible(page.getByText(/The photo gallery is not enabled/));assert.equal(await page.getByRole('tab',{name:'Supplier offers',exact:true}).count(),1);assert.deepEqual(unsupported,[]);
  await page.screenshot({path:out+'/07-legacy-product-review.png',fullPage:true});console.log('PASS legacy product review publish/deactivate/reload and no advanced product setup.');
  await page.goto(url+'?role=finance');await visible(page.getByRole('alert').filter({hasText:'catalog approval permission'}));assert.equal(await page.getByRole('button',{name:'Create category',exact:true}).count(),0);
  await page.screenshot({path:out+'/04-legacy-denied.png',fullPage:true});
@@ -108,7 +108,7 @@ try{
  const headers={Authorization:'Bearer category-fixture-catalog'};
  const catList=await page.request.get('http://127.0.0.1:4174/api/v2/admin/catalog/categories?limit=50',{headers});const cat=(await catList.json()).data.items.find(x=>x.slug==='ci-cement-bags');
  const definition=await page.request.put('http://127.0.0.1:4174/api/v2/admin/catalog/categories/'+cat.id+'/specifications/grade',{headers,data:{label:'Cement grade',valueType:'CHOICE',unitLabel:null,choices:['43','53'],required:true,active:true,displayOrder:0}});assert.equal(definition.status(),200);
- await page.getByRole('tab',{name:'Products',exact:true}).click();await visible(page.getByRole('button',{name:'New family',exact:true}));
+ await page.getByRole('tab',{name:'3 · Master product',exact:true}).click();await visible(page.getByRole('button',{name:'New family',exact:true}));
  await action('New family');await page.getByLabel('Family name').fill('CI Cement family');await page.getByLabel('Family code').fill('CI-CEMENT-FAMILY');await page.getByLabel('Family category').selectOption(cat.id);await action('Save family');await notice('Family saved.');
  await action('Activate family');await action('Confirm status');await notice('Master status saved.');
  async function option(kg){
@@ -130,21 +130,21 @@ try{
   await action('Publish option');await action('Confirm status');await notice('Master status saved.');
  }
  await option(25);await option(50);
- await page.reload();await page.getByRole('tab',{name:'Products',exact:true}).click();await visible(page.getByRole('button',{name:/CI Cement 25 kg · CI-CEMENT-25/}));
+ await page.reload();await page.getByRole('tab',{name:'3 · Master product',exact:true}).click();await visible(page.getByRole('button',{name:/CI Cement 25 kg · CI-CEMENT-25/}));
  await page.getByRole('button',{name:/CI Cement 25 kg · CI-CEMENT-25/}).click();await notice('Product loaded.');assert.equal(await page.getByLabel('Net weight (kg)').inputValue(),'25');assert.equal(await page.getByLabel('Cement grade *',{exact:true}).inputValue(),'53');
  await page.getByRole('region',{name:'Product setup'}).getByRole('textbox',{name:'Description',exact:true}).fill('Updated 25 kg description');await action('Save product option');await notice('Product saved.');
  await page.getByRole('button',{name:/CI Cement 50 kg · CI-CEMENT-50/}).click();await notice('Product loaded.');assert.equal(await page.getByLabel('Net weight (kg)').inputValue(),'50');
  await page.screenshot({path:out+'/08-distinct-product-options.png',fullPage:true});
- await page.reload();await page.getByRole('tab',{name:'Products',exact:true}).click();await page.getByRole('button',{name:/CI Cement 25 kg · CI-CEMENT-25/}).click();await notice('Product loaded.');assert.equal(await page.getByRole('region',{name:'Product setup'}).getByRole('textbox',{name:'Description',exact:true}).inputValue(),'Updated 25 kg description');
+ await page.reload();await page.getByRole('tab',{name:'3 · Master product',exact:true}).click();await page.getByRole('button',{name:/CI Cement 25 kg · CI-CEMENT-25/}).click();await notice('Product loaded.');assert.equal(await page.getByRole('region',{name:'Product setup'}).getByRole('textbox',{name:'Description',exact:true}).inputValue(),'Updated 25 kg description');
  await action('Archive option');await action('Confirm status');await notice('Master status saved.');
- await page.reload();await page.getByRole('tab',{name:'Products',exact:true}).click();await visible(page.getByRole('button',{name:/CI Cement 25 kg · CI-CEMENT-25 · Inactive/}));await page.screenshot({path:out+'/09-option-archived-reloaded.png',fullPage:true});
+ await page.reload();await page.getByRole('tab',{name:'3 · Master product',exact:true}).click();await visible(page.getByRole('button',{name:/CI Cement 25 kg · CI-CEMENT-25 · Inactive/}));await page.screenshot({path:out+'/09-option-archived-reloaded.png',fullPage:true});
  console.log('PASS actual product family and distinct 25/50 kg options, typed choice, description save/reload, archive/reload.');
  await page.getByRole('button',{name:/CI Listed cement 50 kg · CI-LOCKED-50/}).click();await notice('Product loaded.');
  await visible(page.getByText(/Physical identity locked by a supplier listing/));
  assert(await page.getByLabel('Net weight (kg)').isDisabled());assert(await page.getByLabel('Option key').isDisabled());assert(await page.getByLabel('Option label').isDisabled());assert(await page.getByLabel('Listed grade *',{exact:true}).isDisabled());
  assert.equal(await page.getByLabel('Net weight (kg)').inputValue(),'50');
  await page.getByRole('region',{name:'Product setup'}).getByRole('textbox',{name:'Description',exact:true}).fill('Reviewed instructions for listed 50 kg cement');await action('Save product option');await notice('Product saved.');
- await page.reload();await page.getByRole('tab',{name:'Products',exact:true}).click();await page.getByRole('button',{name:/CI Listed cement 50 kg · CI-LOCKED-50/}).click();await notice('Product loaded.');
+ await page.reload();await page.getByRole('tab',{name:'3 · Master product',exact:true}).click();await page.getByRole('button',{name:/CI Listed cement 50 kg · CI-LOCKED-50/}).click();await notice('Product loaded.');
  assert.equal(await page.getByRole('region',{name:'Product setup'}).getByRole('textbox',{name:'Description',exact:true}).inputValue(),'Reviewed instructions for listed 50 kg cement');assert(await page.getByLabel('Net weight (kg)').isDisabled());
  await page.screenshot({path:out+'/11-listed-option-locked.png',fullPage:true});
  console.log('PASS missing/invalid required specifications rejected by real API, listed physical fields disabled, listed description persists.');
@@ -159,14 +159,14 @@ try{
   const [saved]=await Promise.all([page.waitForResponse(r=>r.request().method()==='PATCH'&&r.url().includes('/admin/catalog/products/')),action('Save product option')]);
   assert.equal(saved.status(),200,await saved.text());assert.deepEqual(saved.request().postDataJSON(),{description:value});
   assert.deepEqual((await saved.json()).data.specification,{grade:'53'});await notice('Product saved.');
-  await page.reload();await page.getByRole('tab',{name:'Products',exact:true}).click();await button().click();await notice('Product loaded.');await visible(grade);
+  await page.reload();await page.getByRole('tab',{name:'3 · Master product',exact:true}).click();await button().click();await notice('Product loaded.');await visible(grade);
   assert.equal(await description().inputValue(),value);assert.equal(await grade.inputValue(),'53');assert(await grade.isDisabled());
   if(kind==='MISSING')assert.equal(await page.getByLabel('Legacy strength *',{exact:true}).inputValue(),'');
   const detail=await page.request.get(saved.url(),{headers});assert.equal(detail.status(),200);assert.deepEqual((await detail.json()).data.specification,{grade:'53'});
   await page.screenshot({path:out+'/12-legacy-'+kind.toLowerCase()+'-description.png',fullPage:true});
   console.log('PASS listed legacy '+kind+' description-only PATCH and reload; specifications unchanged.');
  }
- await page.getByRole('tab',{name:'Gallery and photos'}).click();
+ await page.getByRole('tab',{name:/Gallery and photos/}).click();
  const gallery=page.getByRole('region',{name:'Product gallery'});
  // Batch 9: no supplier-photo review queue in the Admin UI any more.
  assert.equal(await page.getByLabel('Photo review queue').count(),0);
@@ -195,7 +195,7 @@ try{
  const before=await readGallery();assert.equal(before.length,3);assert.equal(before[0],first);
  await gallery.getByRole('button',{name:'Set cover photo 3'}).click();await action('Save gallery order');await notice('Gallery saved.');
  const order=[before[2],before[0],before[1]];assert.deepEqual(await readGallery(),order);
- await page.reload();await page.getByRole('tab',{name:'Gallery and photos'}).click();await page.getByLabel('Gallery product').selectOption({label:'CI Listed cement 50 kg (CI-LOCKED-50) · CI Product Review'});await visible(gallery.getByText('3 / 12 photos'));
+ await page.reload();await page.getByRole('tab',{name:/Gallery and photos/}).click();await page.getByLabel('Gallery product').selectOption({label:'CI Listed cement 50 kg (CI-LOCKED-50) · CI Product Review'});await visible(gallery.getByText('3 / 12 photos'));
  assert.deepEqual(await readGallery(),order);
  await gallery.getByRole('button',{name:'Remove photo 2'}).click();await action('Save gallery order');await action('Confirm gallery save');await notice('Gallery saved.');
  assert.deepEqual(await readGallery(),[order[0],order[2]]);assert.equal((await publicPhoto(first)).status(),404);
@@ -212,7 +212,7 @@ try{
  assert.equal(revoked.status(),200,await revoked.text());assert.deepEqual(revoked.request().postDataJSON(),{decision:'REJECTED',expectedReviewStatus:'APPROVED'});
  await notice('Photo approval revoked.');await visible(gallery.getByText(/No gallery photos yet/));
  assert.equal((await publicPhoto(shared)).status(),404);
- await page.reload();await page.getByRole('tab',{name:'Gallery and photos'}).click();
+ await page.reload();await page.getByRole('tab',{name:/Gallery and photos/}).click();
  await page.getByLabel('Gallery product').selectOption({label:'CI Shared photo B (CI-SHARED-B) · CI Shared gallery'});await visible(gallery.getByText(/No gallery photos yet/));
  assert.equal((await publicPhoto(shared)).status(),404);
  await page.screenshot({path:out+'/14-gallery-revoked-shared.png',fullPage:true});console.log('PASS revoke approval across shared product galleries and category cover, public photo unavailable after reload.');
@@ -241,7 +241,7 @@ try{
  await page.getByLabel('Sourcing status').selectOption('DECLINED');await page.getByLabel('Resolution note').fill('Material unavailable in service area');await action('Save sourcing review');await notice('Sourcing review saved.');
  await reloadAndOpen('Product suggestions');const [savedQueue]=await Promise.all([page.waitForResponse(r=>r.url().includes('/admin/catalog/sourcing?status=DECLINED')&&r.request().method()==='GET'),page.getByLabel('Sourcing queue status').selectOption('DECLINED')]);assert.equal(savedQueue.status(),200,await savedQueue.text());assert((await savedQueue.json()).data.items.some(x=>x.materialName==='CI Unavailable cement'),'Declined request absent from server queue');await page.getByRole('button',{name:/CI Unavailable cement/}).click();await visible(page.getByText('Material unavailable in service area',{exact:true}));
  await page.screenshot({path:out+'/17-sourcing.png',fullPage:true});console.log('PASS sourcing review and terminal resolution persisted after reload.');
- await page.goto(url+'?role=finance');await visible(page.getByRole('alert').filter({hasText:'catalog approval permission'}));assert.equal(await page.getByRole('button',{name:'New category',exact:true}).count(),0);assert.equal(await page.getByLabel('Product setup').count(),0);assert.equal(await page.getByRole('tab',{name:'Gallery and photos'}).count(),0);
+ await page.goto(url+'?role=finance');await visible(page.getByRole('alert').filter({hasText:'catalog approval permission'}));assert.equal(await page.getByRole('button',{name:'New category',exact:true}).count(),0);assert.equal(await page.getByLabel('Product setup').count(),0);
  await page.screenshot({path:out+'/04-denied-finance.png',fullPage:true});console.log('PASS finance role denied by actual API.');
  await page.goto(url+'?role=linked&panel=delivery');await page.getByRole('tab',{name:'Supplier availability',exact:true}).click();
  const linkedAvailability=page.getByRole('region',{name:'Supplier availability review'});await visible(linkedAvailability.getByText('CI locked supplier',{exact:true}));assert(await linkedAvailability.getByRole('button',{name:'Approve availability'}).isDisabled());assert(await linkedAvailability.getByRole('button',{name:'Reject availability'}).isDisabled());
@@ -308,9 +308,9 @@ try{
  // U06: exercise the actual catalog form at narrow width and 200% root text.
  await page.setViewportSize({width:320,height:760});
  await page.goto(url);
- await visible(page.getByRole('tab',{name:'Categories',exact:true}));
+ await visible(page.getByRole('tab',{name:'1 · Categories',exact:true}));
  await page.evaluate(()=>{document.documentElement.style.fontSize='200%';});
- const tabs=page.getByRole('tab',{name:'Categories',exact:true});
+ const tabs=page.getByRole('tab',{name:'1 · Categories',exact:true});
  const bounds=await tabs.boundingBox();assert(bounds&&bounds.height>=44,'Category tab must remain a usable target');
  if(!legacy)await action('New category');
  const nameField=page.getByLabel('Name',{exact:true});

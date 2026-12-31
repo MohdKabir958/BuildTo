@@ -33,7 +33,6 @@ class SourcingFixture extends CustomerFixture {
         'originType': 'CUSTOMER',
         'originSupplierId': null,
         'originSupplierName': null,
-        'customerId': id(99),
         'customerName': 'Asha',
         'historyTruncated': true,
         'history': [
