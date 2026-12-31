@@ -98,3 +98,42 @@ test('smoke fails a stale deploy and never echoes tokens',async()=>{
  assert.equal(version.ok,false);
  assert.match(version.error,/deployed commit/);
 });
+
+test('route-registration mode covers every smoke route without network',()=>{
+ const fs=require('node:fs'),path=require('node:path');
+ const openapi=JSON.parse(fs.readFileSync(
+  path.join(__dirname,'..','openapi.json'),'utf8'));
+ const results=smoke.routeRegistrationChecks(openapi);
+ assert.ok(results.length>=30);
+ assert.deepEqual(results.filter(r=>!r.ok),[]);
+ // Removing one registered GET route must fail that exact check.
+ const broken=JSON.parse(JSON.stringify(openapi));
+ delete broken.paths['/api/v2/catalog/products'].get;
+ const failed=smoke.routeRegistrationChecks(broken).filter(r=>!r.ok);
+ assert.equal(failed.length,1);
+ assert.match(failed[0].name,/catalog\/products$/);
+ assert.throws(()=>smoke.routeRegistrationChecks({}),/SMOKE_REFUSED/);
+ assert.ok(smoke.runRouteRegistration([]).every(r=>r.ok));
+});
+
+test('live smoke fails an empty seeded catalog journey',async()=>{
+ const empty={data:{items:[],nextCursor:null,hasMore:false,truncated:false},requestId:'r1'};
+ const fetchImpl=async(url)=>{
+  const body=url.endsWith('/health')?{status:'ok',service:'buildto-v21-api',requestId:'r1'}
+   :url.endsWith('/version')?{status:'ok',service:'buildto-v21-api',
+     commit:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',commitShort:'aaaaaaaaaaaa',requestId:'r1'}
+   :url.endsWith('/ready')?{ready:true,requestId:'r1'}
+   :url.endsWith('/api/v2/system')?{data:{apiVersion:'v2',
+     capabilities:['catalog.master-catalog-toggle']},requestId:'r1'}
+   :url.includes('/support/contact')?{data:{configured:true},requestId:'r1'}
+   :empty;
+  return {status:200,text:async()=>JSON.stringify(body)};
+ };
+ const results=await smoke.runSmoke({STAGING_API_URL:'https://staging.example.com',
+  EXPECTED_COMMIT:'aaaaaaaaaaaa'},[],fetchImpl);
+ for(const name of ['catalog categories','catalog products','delivery cities']){
+  const check=results.find(r=>r.name===name);
+  assert.equal(check.ok,false,name);
+  assert.match(check.error,/is empty/);
+ }
+});

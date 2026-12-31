@@ -143,7 +143,11 @@ export function createV21App(deps:AppDependencies) {
   // a hex SHA, and reported as null when the platform did not provide
   // one -- an old/stale deploy can never masquerade as the new commit.
   app.get('/version',(_req,res)=>{
-    const raw=[process.env.BUILDTO_GIT_COMMIT_SHA,process.env.RAILWAY_GIT_COMMIT_SHA,
+    // RENDER_GIT_COMMIT is set automatically by Render (the staging
+    // host); without it an exact-commit smoke gate could never pass
+    // there. BUILDTO_GIT_COMMIT_SHA stays first as an explicit override.
+    const raw=[process.env.BUILDTO_GIT_COMMIT_SHA,process.env.RENDER_GIT_COMMIT,
+      process.env.RAILWAY_GIT_COMMIT_SHA,
       process.env.GIT_COMMIT_SHA,process.env.SOURCE_COMMIT,process.env.COMMIT_SHA]
       .find(v=>typeof v==='string'&&/^[0-9a-f]{7,64}$/i.test(v.trim()))?.trim().toLowerCase()??null;
     res.status(200).json({status:'ok',service:'buildto-v21-api',commit:raw,

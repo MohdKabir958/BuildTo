@@ -18,6 +18,15 @@
  * Tokens are sent only as Authorization headers and never logged.
  * Exit code is non-zero if any check fails; a stale deploy (commit
  * mismatch or unknown commit when EXPECTED_COMMIT is set) fails.
+ *
+ * PR route-registration mode (no network, no staging URL needed):
+ *   node v21/scripts/staging-smoke.cjs --route-registration
+ * A pull request cannot be live on staging yet, so PR runs prove every
+ * smoke route (public, authenticated and dependent) is registered as a
+ * GET route in this commit's v21/openapi.json -- the spec the OpenAPI
+ * parity tests tie to the Express app. Delivery runs (workflow_dispatch)
+ * must use live mode with EXPECTED_COMMIT=<exact github.sha>; route
+ * registration alone never proves a deploy and never delivers an APK.
  */
 function baseUrl(env,argv){
  const raw=argv.find(a=>a.startsWith('--url='))?.slice(6)||env.STAGING_API_URL||'';
@@ -78,7 +87,14 @@ function buildChecks(env){
   ['catalog products','/api/v2/catalog/products?page=true'],
   ['catalog suppliers','/api/v2/catalog/suppliers'],
   ['delivery cities','/api/v2/delivery/cities?page=true'],
- ])add(name,path,b=>page(envelope(b)));
+ ])add(name,path,b=>{
+   const d=page(envelope(b));
+   // Seeded staging must actually show the master catalog journey:
+   // an empty categories/products/cities page is a failed delivery
+   // gate (seed not run / sellable gate hiding everything), not a pass.
+   if(['catalog categories','catalog products','delivery cities'].includes(name)
+      &&d.items.length===0)throw new Error(name+' is empty (staging seed/sellable gate?)');
+  });
  add('support contact','/api/v2/support/contact',b=>{
   const d=envelope(b);
   if(typeof d.configured!=='boolean')throw new Error('support contact shape');});
@@ -116,6 +132,58 @@ function buildChecks(env){
   add('supplier listings','/api/v2/suppliers/'+id+'/listings?page=true',b=>page(envelope(b)),t);
  }
  return checks;
+}
+// Dependent live routes (ids discovered from live data in runSmoke);
+// registration mode checks their templates without guessing ids.
+const DEPENDENT_ROUTES=[
+ ['delivery areas','/api/v2/delivery/areas'],
+ ['catalog product detail','/api/v2/catalog/products/{productId}'],
+ ['catalog product offers','/api/v2/catalog/products/{productId}/offers'],
+ ['catalog listings','/api/v2/catalog/listings'],
+];
+function routeTemplate(path){
+ return path.split('?')[0].split('/').map(seg=>
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(seg)
+   ?'{param}':seg).join('/');
+}
+function templateMatches(template,registered){
+ const a=template.split('/'),b=registered.split('/');
+ return a.length===b.length&&a.every((seg,i)=>
+  seg===b[i]||seg==='{param}'&&/^\{[^}]+\}$/.test(b[i])
+  ||/^\{[^}]+\}$/.test(seg)&&/^\{[^}]+\}$/.test(b[i]));
+}
+function routeRegistrationChecks(openapi){
+ if(!isObject(openapi)||!isObject(openapi.paths))
+  throw new Error('SMOKE_REFUSED: openapi.json has no paths object.');
+ const registered=Object.entries(openapi.paths)
+  .filter(([,ops])=>isObject(ops)&&isObject(ops.get)).map(([path])=>path);
+ // Placeholder tokens/id so authenticated routes are always covered,
+ // even though PR mode sends nothing anywhere.
+ const checks=buildChecks({SMOKE_CUSTOMER_TOKEN:'route-registration',
+  SMOKE_ADMIN_TOKEN:'route-registration',
+  SMOKE_SUPPLIER_TOKEN:'route-registration',
+  SMOKE_SUPPLIER_ID:'11111111-1111-4111-8111-111111111111'});
+ const wanted=[...checks.map(c=>[c.name,c.path]),...DEPENDENT_ROUTES];
+ const seen=new Set();const results=[];
+ for(const [name,path] of wanted){
+  const template=routeTemplate(path);
+  if(seen.has(template))continue;seen.add(template);
+  const hit=registered.find(r=>templateMatches(template,r));
+  results.push(hit?{name:'route '+template,ok:true}
+   :{name:'route '+template,ok:false,
+     error:'GET route not registered in openapi.json ('+name+')'});
+ }
+ return results;
+}
+function runRouteRegistration(argv=[]){
+ const fs=require('node:fs'),path=require('node:path');
+ const arg=argv.find(a=>a.startsWith('--openapi='));
+ const file=arg?arg.slice(10)
+  :path.join(__dirname,'..','openapi.json');
+ let openapi;
+ try{openapi=JSON.parse(fs.readFileSync(file,'utf8'));}
+ catch{throw new Error('SMOKE_REFUSED: cannot read openapi.json at '+file);}
+ return routeRegistrationChecks(openapi);
 }
 async function runSmoke(env,argv=[],fetchImpl=globalThis.fetch){
  const origin=baseUrl(env,argv);
@@ -176,13 +244,18 @@ async function runSmoke(env,argv=[],fetchImpl=globalThis.fetch){
  return results;
 }
 async function main(){
- const results=await runSmoke(process.env,process.argv.slice(2));
+ const argv=process.argv.slice(2);
+ const registration=argv.includes('--route-registration')
+  ||process.env.SMOKE_MODE==='route-registration';
+ const results=registration?runRouteRegistration(argv)
+  :await runSmoke(process.env,argv);
  for(const r of results)
   process.stdout.write((r.ok?'PASS ':'FAIL ')+r.name+(r.ok?'':' -- '+r.error)+'\n');
  const failed=results.filter(r=>!r.ok).length;
  process.stdout.write(failed
   ?'FAIL: '+failed+'/'+results.length+' staging smoke checks failed.\n'
-  :'PASS: all '+results.length+' staging smoke checks passed.\n');
+  :'PASS: all '+results.length+' staging smoke checks passed'
+   +(registration?' (route-registration mode; live deploy NOT proven)':'')+'.\n');
  if(failed)process.exitCode=1;
 }
 if(require.main===module){
@@ -191,4 +264,4 @@ if(require.main===module){
   process.exitCode=1;
  });
 }
-module.exports={baseUrl,buildChecks,runSmoke};
+module.exports={baseUrl,buildChecks,runSmoke,routeRegistrationChecks,runRouteRegistration};
